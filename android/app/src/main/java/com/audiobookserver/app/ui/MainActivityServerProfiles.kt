@@ -34,6 +34,9 @@ internal fun MainActivity.activateServerAndReload(
     profileChanged: Boolean,
     keepServerSetupOpen: Boolean = false,
 ) {
+    connectionController.cancelReconnectProbe()
+    shellRevalidateJob?.cancel()
+    shellRevalidateJob = null
     clearResumeSnapshot()
     syncOrClearCookiesForActiveServer(targetUrl)
     if (profileChanged) {
@@ -135,6 +138,9 @@ internal fun MainActivity.pruneAbandonedEmptyProfiles(keepServerId: String? = ap
 
 internal fun MainActivity.openServerSetupScreen() {
     val activity = this
+    connectionController.cancelReconnectProbe()
+    shellRevalidateJob?.cancel()
+    shellRevalidateJob = null
     clearResumeSnapshot()
     pruneAbandonedEmptyProfiles()
     showServerSetup = true

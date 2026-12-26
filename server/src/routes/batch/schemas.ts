@@ -1,4 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
 import { QUICK_MATCH_OVERWRITE_FIELDS } from '../../services/batch-jobs';
 import {
   AudibleRegionSchema,
@@ -285,6 +286,7 @@ export const batchDeleteStartRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: {
     body: {
+      required: true,
       content: {
         'application/json': {
           schema: z.object({
@@ -454,6 +456,7 @@ export const batchSyncSidecarsRoute = createRoute({
   summary:
     'Queue background write/backfill of metadata.json sidecars (including match status) for matched books or a library (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       content: { 'application/json': { schema: BatchSyncSidecarsBodySchema } },
@@ -484,6 +487,7 @@ export const batchAnalyzeLoudnessRoute = createRoute({
   summary:
     'Queue background EBU R128 loudness analysis for unanalyzed or selected books (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       content: { 'application/json': { schema: BatchAnalyzeLoudnessBodySchema } },
@@ -524,6 +528,7 @@ export const batchRefreshRatingsRoute = createRoute({
   tags: ['Batch Operations'],
   summary: 'Queue background rating refresh from metadata providers (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       content: { 'application/json': { schema: BatchRefreshRatingsBodySchema } },
@@ -898,6 +903,7 @@ export const dismissFinishedBatchJobsRoute = createRoute({
   tags: ['Batch Operations'],
   summary: 'Dismiss finished batch jobs for the current user (synced across devices)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       content: {

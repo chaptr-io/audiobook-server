@@ -196,6 +196,15 @@ const PRECACHE_CORE_ROUTE_PATTERNS = [
   /^assets\/DownloadsPage-/,
   /^assets\/MobileNowPlayingSheet-/,
   /^assets\/cross-user-cache-cleanup-/,
+  /^assets\/ChaptersModal-/,
+  /^assets\/BookmarksModal-/,
+  /^assets\/PlaybackHistoryModal-/,
+  /^assets\/PlayerSettingsModal-/,
+  /^assets\/FileInfoModal-/,
+  /^assets\/BatchJobToast-/,
+  /^assets\/SignOutConfirmModal-/,
+  /^assets\/ReloadDiagnosticToast-/,
+  /^assets\/web-downloads-/,
 ];
 
 /**

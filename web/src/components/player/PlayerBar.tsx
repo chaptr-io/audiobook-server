@@ -35,6 +35,7 @@ import { useAuth } from '../../context/AuthContext';
 import { usePlayerState, usePlayerTime } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import { isEqActive } from '../../lib/audio-eq';
+import { runSpeculativePreload } from '../../lib/chunk-recovery';
 import { formatClock } from '../../lib/format';
 import {
   consumePendingNativeExpandPlayer,
@@ -49,6 +50,7 @@ import { useLongPress } from '../../lib/useLongPress';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { Popover } from '@base-ui/react/popover';
 import { getFloatingViewportPadding } from '../../lib/floating-viewport';
+import { AppErrorBoundary } from '../AppErrorBoundary';
 import { BookCover } from '../library/BookCover';
 import { Modal } from '../ui/Modal';
 import { PlayerDownloadChip } from './controls/PlayerDownloadChip';
@@ -287,9 +289,9 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
   useEffect(() => {
     if (!activeTabbedModal) return;
-    if (hasChaptersOrTracks) void loadChaptersModal();
-    void loadBookmarksModal();
-    void loadPlaybackHistoryModal();
+    if (hasChaptersOrTracks) void runSpeculativePreload(loadChaptersModal);
+    void runSpeculativePreload(loadBookmarksModal);
+    void runSpeculativePreload(loadPlaybackHistoryModal);
   }, [activeTabbedModal, hasChaptersOrTracks]);
 
   const handleSwitchTabbedModal = useCallback((tab: PlayerModalTab) => {
@@ -1021,74 +1023,99 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           ariaLabel={tabbedModalAriaLabel}
           panelClassName={PLAYER_MODAL_PANEL_CLASS}
         >
-          <Suspense
+          <AppErrorBoundary
+            resetKey={`${book.id}:${activeTabbedModal}`}
+            suppressReload
             fallback={
-              <div className="flex min-h-48 flex-1 items-center justify-center">
-                <Loader2 className="h-5 w-5 animate-spin text-stone-400" />
+              <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-stone-400">
+                <p>This panel could not be loaded while offline.</p>
+                <button
+                  type="button"
+                  onClick={handleCloseTabbedModal}
+                  className="rounded-lg border border-stone-700 px-3 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800"
+                >
+                  Close
+                </button>
               </div>
             }
           >
-            {activeTabbedModal === 'chapters' && (
-              <ConnectedChaptersModal
-                embedded
-                bookTitle={book.title}
-                chapters={modalChapters}
-                chapterSource={modalChapterSource}
-                currentTrackId={currentTrack.id}
-                isPlaying={player.isPlaying}
-                onSelectChapter={(ch) => void player.selectTimelineChapter(ch, true)}
-                onSwitchTab={handleSwitchTabbedModal}
-                onClose={handleCloseTabbedModal}
-              />
-            )}
+            <Suspense
+              fallback={
+                <div className="flex min-h-48 flex-1 items-center justify-center">
+                  <Loader2 className="h-5 w-5 animate-spin text-stone-400" />
+                </div>
+              }
+            >
+              {activeTabbedModal === 'chapters' && (
+                <ConnectedChaptersModal
+                  embedded
+                  bookTitle={book.title}
+                  chapters={modalChapters}
+                  chapterSource={modalChapterSource}
+                  currentTrackId={currentTrack.id}
+                  isPlaying={player.isPlaying}
+                  onSelectChapter={(ch) => void player.selectTimelineChapter(ch, true)}
+                  onSwitchTab={handleSwitchTabbedModal}
+                  onClose={handleCloseTabbedModal}
+                />
+              )}
 
-            {activeTabbedModal === 'bookmarks' && (
-              <BookmarksModal
-                embedded
-                bookTitle={book.title}
-                bookmarks={player.bookmarks}
-                timeline={timeline}
-                showChaptersTab={hasChaptersOrTracks}
-                chapterLabel={modalChapterHeading}
-                onBusyChange={setBookmarksBusy}
-                onSwitchTab={handleSwitchTabbedModal}
-                onCreateBookmark={(title) => player.createBookmark(title)}
-                onUpdateBookmark={(id, title) => player.updateBookmark(id, title)}
-                onDeleteBookmark={(id) => player.deleteBookmark(id)}
-                onJumpToBookmark={(bm) => void player.jumpToBookmark(bm, true)}
-                onClose={handleCloseTabbedModal}
-              />
-            )}
+              {activeTabbedModal === 'bookmarks' && (
+                <BookmarksModal
+                  embedded
+                  bookTitle={book.title}
+                  bookmarks={player.bookmarks}
+                  timeline={timeline}
+                  showChaptersTab={hasChaptersOrTracks}
+                  chapterLabel={modalChapterHeading}
+                  onBusyChange={setBookmarksBusy}
+                  onSwitchTab={handleSwitchTabbedModal}
+                  onCreateBookmark={(title) => player.createBookmark(title)}
+                  onUpdateBookmark={(id, title) => player.updateBookmark(id, title)}
+                  onDeleteBookmark={(id) => player.deleteBookmark(id)}
+                  onJumpToBookmark={(bm) => void player.jumpToBookmark(bm, true)}
+                  onClose={handleCloseTabbedModal}
+                />
+              )}
 
-            {activeTabbedModal === 'history' && (
-              <PlaybackHistoryModal
-                embedded
-                isOpen
-                bookTitle={book.title}
-                entries={player.playbackHistory}
-                showChaptersTab={hasChaptersOrTracks}
-                chapterLabel={modalChapterHeading}
-                onSwitchTab={handleSwitchTabbedModal}
-                onClose={handleCloseTabbedModal}
-                onJump={player.jumpToHistoryEntry}
-                onClear={player.clearPlaybackHistoryForBook}
-              />
-            )}
-          </Suspense>
+              {activeTabbedModal === 'history' && (
+                <PlaybackHistoryModal
+                  embedded
+                  isOpen
+                  bookTitle={book.title}
+                  entries={player.playbackHistory}
+                  showChaptersTab={hasChaptersOrTracks}
+                  chapterLabel={modalChapterHeading}
+                  onSwitchTab={handleSwitchTabbedModal}
+                  onClose={handleCloseTabbedModal}
+                  onJump={player.jumpToHistoryEntry}
+                  onClear={player.clearPlaybackHistoryForBook}
+                />
+              )}
+            </Suspense>
+          </AppErrorBoundary>
         </Modal>
       )}
 
-      <Suspense fallback={null}>
-        {/* Player Modals */}
-        {activeModal === 'settings' && <PlayerSettingsModal onClose={() => setActiveModal(null)} />}
-        {activeModal === 'file-info' && (
-          <FileInfoModal
-            book={book}
-            currentTrack={player.currentTrack}
-            onClose={() => setActiveModal(null)}
-          />
-        )}
-      </Suspense>
+      <AppErrorBoundary
+        resetKey={`${book.id}:${activeModal ?? 'none'}`}
+        fallback={null}
+        suppressReload
+      >
+        <Suspense fallback={null}>
+          {/* Player Modals */}
+          {activeModal === 'settings' && (
+            <PlayerSettingsModal onClose={() => setActiveModal(null)} />
+          )}
+          {activeModal === 'file-info' && (
+            <FileInfoModal
+              book={book}
+              currentTrack={player.currentTrack}
+              onClose={() => setActiveModal(null)}
+            />
+          )}
+        </Suspense>
+      </AppErrorBoundary>
     </>
   );
 }

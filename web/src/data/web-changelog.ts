@@ -7,6 +7,18 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.7',
+    date: '2026-12-26',
+    title: 'Stability, Offline & API Hardening',
+    changes: [
+      'Precached offline player modals, task tray, and download modules and isolated auxiliary lazy chunks from crashing active playback',
+      'Eliminated 10-second playback heartbeat refetch storms and preserved sessionStorage detail cache during playback',
+      'Fixed Narrator and Missing Series Audible detail lookups, Hardcover hc:<id> tracking/unmonitoring, and percent-sign URL decoding',
+      'Fixed MetadataEmbedder queued-cancel deadlocks, batch ZIP stream backpressure/cancellation, delta ratings sync, and OpenAPI body validation',
+      'Fixed BookDetailPage version-switch reset, deferred post-delete query cleanup, and native offline version preservation',
+    ],
+  },
+  {
     version: '1.71.6',
     date: '2026-12-26',
     title: 'Harden Zustand, TanStack Query & OpenAPI Migrations',

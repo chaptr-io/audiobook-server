@@ -13,6 +13,7 @@ import {
 } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
 import { type MappedTrackChapter, mapBookChaptersToTracks } from '../lib/chapters';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import {
   archiveBookCover,
   cleanupBookCoverHistory,
@@ -172,6 +173,7 @@ const revertBookHistoryRoute = createRoute({
   tags: ['Books'],
   summary: 'Revert metadata fields from a book history entry (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     params: z.object({
       id: z.string().uuid(),

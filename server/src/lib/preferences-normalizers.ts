@@ -1225,6 +1225,44 @@ export const patchPreferencesRoute = createRoute({
 
 export type UpdatePreferencesBody = z.infer<typeof UpdatePreferencesBodySchema>;
 
+function mergeThemeStylePatch(
+  base: ThemeStyle,
+  patch: NonNullable<UpdatePreferencesBody['themeStyle']>
+): ThemeStyle {
+  const {
+    borderOverrides: _rawBorderOverrides,
+    shadowOverrides: _rawShadowOverrides,
+    ...patchRest
+  } = patch;
+  const merged: Record<string, unknown> = {
+    ...base,
+    ...patchRest,
+    ...(patch.borders !== undefined && patch.borderStrength === undefined
+      ? { borderStrength: BORDER_PRESET_STRENGTH[patch.borders] }
+      : {}),
+    ...(patch.shadows !== undefined && patch.shadowStrength === undefined
+      ? { shadowStrength: SHADOW_PRESET_STRENGTH[patch.shadows] }
+      : {}),
+    borderOverrides: applyBorderOverridesPatch(base.borderOverrides, patch),
+    shadowOverrides: applyShadowOverridesPatch(base.shadowOverrides, patch),
+  };
+  if (patch.headerChromeStyle === 'solid') {
+    if (patch.classicTopHeaderBackdrop === undefined) {
+      delete merged.classicTopHeaderBackdrop;
+    }
+    if (patch.classicStickyHeaderBackdrop === undefined) {
+      delete merged.classicStickyHeaderBackdrop;
+    }
+  }
+  if (patch.playerChromeStyle === 'solid' && patch.classicPlayerBackdrop === undefined) {
+    delete merged.classicPlayerBackdrop;
+  }
+  if (patch.bottomChromeStyle === 'solid' && patch.classicBottomBackdrop === undefined) {
+    delete merged.classicBottomBackdrop;
+  }
+  return normalizeThemeStyle(merged);
+}
+
 export function buildPreferencesRow(
   userId: string,
   existing: UserPreference | undefined,
@@ -1387,23 +1425,7 @@ export function buildPreferencesRow(
       (() => {
         const base = existing ? normalizeThemeStyle(existing.themeStyle) : DEFAULT_THEME_STYLE;
         if (body.themeStyle === undefined) return base;
-        const {
-          borderOverrides: _rawBorderOverrides,
-          shadowOverrides: _rawShadowOverrides,
-          ...patchRest
-        } = body.themeStyle;
-        return normalizeThemeStyle({
-          ...base,
-          ...patchRest,
-          ...(body.themeStyle.borders !== undefined && body.themeStyle.borderStrength === undefined
-            ? { borderStrength: BORDER_PRESET_STRENGTH[body.themeStyle.borders] }
-            : {}),
-          ...(body.themeStyle.shadows !== undefined && body.themeStyle.shadowStrength === undefined
-            ? { shadowStrength: SHADOW_PRESET_STRENGTH[body.themeStyle.shadows] }
-            : {}),
-          borderOverrides: applyBorderOverridesPatch(base.borderOverrides, body.themeStyle),
-          shadowOverrides: applyShadowOverridesPatch(base.shadowOverrides, body.themeStyle),
-        });
+        return mergeThemeStylePatch(base, body.themeStyle);
       })()
     ),
     androidTheme:
@@ -1425,31 +1447,7 @@ export function buildPreferencesRow(
                   : existing
                     ? normalizeThemeStyle(existing.themeStyle)
                     : DEFAULT_THEME_STYLE;
-                const {
-                  borderOverrides: _rawBorderOverrides,
-                  shadowOverrides: _rawShadowOverrides,
-                  ...patchRest
-                } = body.androidThemeStyle;
-                return normalizeThemeStyle({
-                  ...base,
-                  ...patchRest,
-                  ...(body.androidThemeStyle.borders !== undefined &&
-                  body.androidThemeStyle.borderStrength === undefined
-                    ? { borderStrength: BORDER_PRESET_STRENGTH[body.androidThemeStyle.borders] }
-                    : {}),
-                  ...(body.androidThemeStyle.shadows !== undefined &&
-                  body.androidThemeStyle.shadowStrength === undefined
-                    ? { shadowStrength: SHADOW_PRESET_STRENGTH[body.androidThemeStyle.shadows] }
-                    : {}),
-                  borderOverrides: applyBorderOverridesPatch(
-                    base.borderOverrides,
-                    body.androidThemeStyle
-                  ),
-                  shadowOverrides: applyShadowOverridesPatch(
-                    base.shadowOverrides,
-                    body.androidThemeStyle
-                  ),
-                });
+                return mergeThemeStylePatch(base, body.androidThemeStyle);
               })()
             )
         : (existing?.androidThemeStyle ?? null),

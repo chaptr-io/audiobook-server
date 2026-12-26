@@ -200,6 +200,17 @@ const getMissingGapBookRoute = createRoute({
   },
 });
 
+function normalizeMissingAsinKey(raw: string | null | undefined): string {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return '';
+  if (/^hc:/i.test(trimmed)) {
+    return `hc:${trimmed.slice(3).trim()}`;
+  }
+  return normalizeAsinKey(trimmed) ?? '';
+}
+
+const AUDIBLE_ASIN_RE = /^[A-Z0-9]{10}$/;
+
 export function registerMissingBookBrowseRoutes(
   router: OpenAPIHono<HonoEnv>,
   deps: AppDependencies
@@ -212,16 +223,18 @@ export function registerMissingBookBrowseRoutes(
       authorId: preferredAuthorId,
       region: requestedRegion,
     } = c.req.valid('query');
-    const asinKey = normalizeAsinKey(rawAsin);
+    const asinKey = normalizeMissingAsinKey(rawAsin);
     if (!asinKey) {
       return c.json({ error: 'Missing book not found' }, 404);
     }
+    const isHardcoverSynthetic = asinKey.startsWith('hc:');
 
     const scope = buildAccessibleBooksConditions(auth);
     if (scope.impossible) {
       return c.json({ error: 'Missing book not found' }, 404);
     }
     const todayIso = new Date().toISOString().slice(0, 10);
+    let matchedInaccessible = false;
 
     // 1. Check if this ASIN is already an accessible owned book
     const ownedBookRows = deps.db
@@ -235,9 +248,13 @@ export function registerMissingBookBrowseRoutes(
       .from(books)
       .where(and(isNotNull(books.asin), isNull(books.missingAt), isNull(books.trashedAt)))
       .all();
-    const ownedHit = ownedBookRows.find(
-      (b) => normalizeAsinKey(b.asin) === asinKey && canAccessBook(auth, b)
+    const ownedAsinMatches = ownedBookRows.filter(
+      (b) => normalizeMissingAsinKey(b.asin) === asinKey
     );
+    const ownedHit = ownedAsinMatches.find((b) => canAccessBook(auth, b));
+    if (!ownedHit && ownedAsinMatches.length > 0) {
+      matchedInaccessible = true;
+    }
     const ownedBookId = ownedHit?.id ?? null;
 
     // 2. Check if this ASIN matches an accessible tracked book
@@ -246,11 +263,15 @@ export function registerMissingBookBrowseRoutes(
       .from(trackedBooks)
       .where(isNotNull(trackedBooks.asin))
       .all();
-    const trackedHit = trackedRows.find(
-      (tb) =>
-        normalizeAsinKey(tb.asin) === asinKey &&
-        canAccessTrackedSeries(auth, tb.libraryId, undefined)
+    const trackedAsinMatches = trackedRows.filter(
+      (tb) => normalizeMissingAsinKey(tb.asin) === asinKey
     );
+    const trackedHit = trackedAsinMatches.find((tb) =>
+      canAccessTrackedSeries(auth, tb.libraryId, undefined)
+    );
+    if (!trackedHit && trackedAsinMatches.length > 0) {
+      matchedInaccessible = true;
+    }
     const trackedBookId = trackedHit?.id ?? null;
 
     // 3. Load accessible series book libraries map
@@ -309,17 +330,18 @@ export function registerMissingBookBrowseRoutes(
     const matchedLibraryIds = new Set<string>();
 
     for (const s of seriesRows) {
+      const items = parseAudibleMissingArray(s.audibleMissingJson);
+      const hit = items.find((item) => normalizeMissingAsinKey(item.asin) === asinKey);
+      if (!hit) continue;
+
       const seriesLibIds = librariesBySeriesId.get(s.id);
       const hasAccessibleBooks = Boolean(seriesLibIds && seriesLibIds.size > 0);
       const allowedEmptyTracked =
         Boolean(s.tracked) && canAccessTrackedSeries(auth, s.trackedLibraryId, undefined);
       if (!hasAccessibleBooks && !allowedEmptyTracked && isContentRestricted(auth)) {
+        matchedInaccessible = true;
         continue;
       }
-
-      const items = parseAudibleMissingArray(s.audibleMissingJson);
-      const hit = items.find((item) => normalizeAsinKey(item.asin) === asinKey);
-      if (!hit) continue;
 
       const primaryLibId =
         seriesLibIds && seriesLibIds.size > 0
@@ -379,11 +401,15 @@ export function registerMissingBookBrowseRoutes(
 
     for (const a of authorRows) {
       if (!a.audibleMissingJson) continue;
-      if (isContentRestricted(auth) && !accessibleAuthorIds.has(a.id)) continue;
 
       const items = parseAudibleMissingArray(a.audibleMissingJson);
-      const hit = items.find((item) => normalizeAsinKey(item.asin) === asinKey);
+      const hit = items.find((item) => normalizeMissingAsinKey(item.asin) === asinKey);
       if (!hit) continue;
+
+      if (isContentRestricted(auth) && !accessibleAuthorIds.has(a.id)) {
+        matchedInaccessible = true;
+        continue;
+      }
 
       matchedFromAuthor = true;
       if (!authorMissingSeriesName && hit.seriesName?.trim()) {
@@ -396,7 +422,11 @@ export function registerMissingBookBrowseRoutes(
       }
     }
 
-    if (!bestItem && !trackedBookId && !ownedBookId) {
+    const hasLocalMatch = Boolean(bestItem || trackedBookId || ownedBookId);
+    if (
+      !hasLocalMatch &&
+      (matchedInaccessible || isHardcoverSynthetic || !AUDIBLE_ASIN_RE.test(asinKey))
+    ) {
       return c.json({ error: 'Missing book not found' }, 404);
     }
 
@@ -421,8 +451,20 @@ export function registerMissingBookBrowseRoutes(
 
     const region: AudibleRegion = bestRegion ?? requestedRegion ?? 'us';
 
-    // 6. Enrich on demand from Audible + Audnexus (cached in memory, graceful fallback)
-    const enriched = await fetchEnrichedAudibleMetadata(asinKey, region, deps, c.req.raw.signal);
+    // 6. Enrich on demand from Audible + Audnexus (cached in memory, graceful fallback).
+    // Skip Audible lookup for synthetic Hardcover IDs (`hc:<id>`).
+    const enriched = isHardcoverSynthetic
+      ? null
+      : await fetchEnrichedAudibleMetadata(asinKey, region, deps, c.req.raw.signal);
+
+    if (!hasLocalMatch) {
+      if (!enriched) {
+        return c.json({ error: 'Missing book not found' }, 404);
+      }
+      if (!auth.permissions.canAccessExplicit && enriched.explicit) {
+        return c.json({ error: 'Missing book not found' }, 404);
+      }
+    }
 
     // Merge any additional series from Audible/Audnexus (e.g. a book belonging to both
     // "Maasverse" and "A Court of Thorns and Roses" where only one series exists locally)
@@ -476,11 +518,15 @@ export function registerMissingBookBrowseRoutes(
       typeof bestItem?.ratingCount === 'number' && bestItem.ratingCount > 0
         ? bestItem.ratingCount
         : (enriched?.ratingCount ?? null);
-    const audibleUrl = bestItem?.audibleUrl?.trim() || buildAudibleProductUrl(asinKey, region);
+    const audibleUrl =
+      bestItem?.audibleUrl?.trim() ||
+      (isHardcoverSynthetic ? '' : buildAudibleProductUrl(asinKey, region));
 
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
     const unmonitorKey = `asin:${asinKey}`;
-    const isUnmonitored = unmonitoredKeys.has(unmonitorKey);
+    const isUnmonitored =
+      unmonitoredKeys.has(unmonitorKey) ||
+      (isHardcoverSynthetic && unmonitoredKeys.has(`asin:${asinKey.toUpperCase()}`));
 
     const origin: 'series' | 'author' | 'both' =
       matchedSeriesIds.size > 0 && matchedFromAuthor

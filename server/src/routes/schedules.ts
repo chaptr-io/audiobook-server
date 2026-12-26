@@ -158,6 +158,7 @@ export function createScheduleRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: PreviewCronBodySchema,
@@ -205,6 +206,7 @@ export function createScheduleRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: CreateScheduleBodySchema,
@@ -269,6 +271,7 @@ export function createScheduleRoutes(deps: AppDependencies) {
     request: {
       params: z.object({ id: z.string().min(1) }),
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: UpdateScheduleBodySchema,

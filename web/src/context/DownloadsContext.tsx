@@ -36,6 +36,7 @@ import {
 } from '../lib/native-bridge';
 import type { OfflineBookRecord } from '../lib/offline-db';
 import { invalidateProgressQueries } from '../lib/query-client';
+import { createMemoizedLoader } from '../lib/route-preload';
 import { getBookPrimarySeries } from '../lib/sort';
 import {
   applyDownloadsBatchUpdate,
@@ -66,10 +67,8 @@ export type {
 };
 export { useDownloadsShallow, useDownloadsStore };
 
-let offlineDbPromise: Promise<typeof import('../lib/offline-db')> | null = null;
-const loadOfflineDb = () => (offlineDbPromise ??= import('../lib/offline-db'));
-let webDownloadsPromise: Promise<typeof import('../lib/web-downloads')> | null = null;
-const loadWebDownloads = () => (webDownloadsPromise ??= import('../lib/web-downloads'));
+const loadOfflineDb = createMemoizedLoader(() => import('../lib/offline-db'), 0);
+const loadWebDownloads = createMemoizedLoader(() => import('../lib/web-downloads'), 0);
 
 export const DOWNLOAD_DELETED_EVENT = 'audiobook:download-deleted';
 export const DOWNLOAD_COMPLETED_EVENT = 'audiobook:download-completed';
@@ -835,6 +834,9 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
                 if (updated) {
                   void refreshWebState();
                 }
+              })
+              .catch(() => {
+                // Non-fatal: retry once chunk is available
               });
           }
         }

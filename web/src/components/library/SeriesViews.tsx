@@ -536,6 +536,17 @@ export function SeriesDetailView({
     invalidateCatalogQueries();
   }, [libraryId, queryClient, seriesId]);
 
+  useEffect(
+    () => () => {
+      const oldKey = pendingRemovedSeriesKeyRef.current;
+      if (!oldKey) return;
+      pendingRemovedSeriesKeyRef.current = null;
+      queryClient.removeQueries({ queryKey: oldKey });
+      invalidateCatalogQueries();
+    },
+    [queryClient]
+  );
+
   useEffect(() => {
     if (!seriesId) return;
     if (loadedSeriesIdRef.current !== seriesId) {
@@ -787,7 +798,7 @@ export function SeriesDetailView({
     setDeleteError(null);
     try {
       await api.deleteSeries(detail.id);
-      queryClient.removeQueries({ queryKey: queryKeys.series.detail(detail.id, libraryId) });
+      pendingRemovedSeriesKeyRef.current = queryKeys.series.detail(detail.id, libraryId);
       removeSessionDetail(seriesSessionKey(detail.id, libraryId));
       setShowDeleteConfirm(false);
       onEntityUpdated();

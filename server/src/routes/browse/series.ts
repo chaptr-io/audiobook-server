@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
 import {
   type Book,
   bookSeries,
@@ -272,6 +273,7 @@ const batchCheckSeriesAudibleRoute = createRoute({
   tags: ['Browse'],
   summary: 'Check all or unchecked series on Audible for missing released books (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       required: false,

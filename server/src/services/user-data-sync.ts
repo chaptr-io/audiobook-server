@@ -17,7 +17,11 @@ import {
   users,
 } from '../db/schema';
 import { generateId } from '../lib/crypto';
-import { canAccessBook, loadUserAllowedLibraryIds } from '../lib/permissions';
+import {
+  canAccessBook,
+  loadUserAllowedLibraryIds,
+  resolveEffectivePermissions,
+} from '../lib/permissions';
 import { chunkArray, queryInChunks } from '../lib/sql-chunks';
 import {
   buildPreferencesRow,
@@ -840,6 +844,9 @@ export async function exportUserData(
       if (exported.userRatings) {
         exported.userRatings = exported.userRatings.filter((r) => isAfterSince(r.updatedAt));
       }
+      if (exported.ratings) {
+        exported.ratings = exported.ratings.filter((r) => isAfterSince(r.ratingCheckedAt));
+      }
       if (exported.bookMetadata) {
         exported.bookMetadata = exported.bookMetadata.filter(
           (m) => isAfterSince(m.metadataUpdatedAt) || isAfterSince(m.updatedAt)
@@ -868,6 +875,7 @@ export async function exportUserData(
         if (s.bookKey) retainedKeys.add(s.bookKey);
       }
       for (const r of exported.userRatings ?? []) retainedKeys.add(r.bookKey);
+      for (const r of exported.ratings ?? []) retainedKeys.add(r.bookKey);
       for (const c of exported.collections ?? []) {
         for (const item of c.books) retainedKeys.add(item.bookKey);
       }
@@ -981,19 +989,22 @@ export async function importUserData(
     if (options.auth) return options.auth;
     const u = deps.db.select().from(users).where(eq(users.id, userId)).get();
     const role: 'admin' | 'user' = u?.role === 'admin' ? 'admin' : 'user';
-    const isAdminUser = role === 'admin';
-    const allowedLibraryIds = isAdminUser ? [] : loadUserAllowedLibraryIds(deps.db, userId);
+    const rawAllowedLibraryIds = role === 'admin' ? [] : loadUserAllowedLibraryIds(deps.db, userId);
+    const permissions = resolveEffectivePermissions(
+      {
+        role,
+        canAccessAllLibraries: role === 'admin' ? true : Boolean(u?.canAccessAllLibraries ?? true),
+        canDownload: role === 'admin' ? true : Boolean(u?.canDownload ?? true),
+        canAccessExplicit: role === 'admin' ? true : Boolean(u?.canAccessExplicit ?? true),
+      },
+      rawAllowedLibraryIds
+    );
     return {
       userId,
       username: u?.username ?? '',
       role,
       sessionId: options.sessionId ?? '',
-      permissions: {
-        canAccessAllLibraries: isAdminUser ? true : Boolean(u?.canAccessAllLibraries ?? true),
-        canDownload: isAdminUser ? true : Boolean(u?.canDownload ?? true),
-        canAccessExplicit: isAdminUser ? true : Boolean(u?.canAccessExplicit ?? true),
-        allowedLibraryIds,
-      },
+      permissions,
     } satisfies AuthContext;
   })();
   const isAdmin = effectiveAuth.role === 'admin';

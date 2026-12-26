@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { safeClientError } from '../lib/error-response';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import { recordActivity } from '../services/activity-log';
 import {
   exportUserData,
@@ -397,6 +398,7 @@ const runAutoSyncRoute = createRoute({
   tags: ['User Data Sync'],
   summary: 'Trigger a 1-click Smart Merge sync (or dry-run preview) using the saved connection',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       required: false,

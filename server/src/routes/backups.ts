@@ -1,12 +1,12 @@
 import { createWriteStream, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import type { MiddlewareHandler } from 'hono';
 import type { Context } from 'hono';
 import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import { safeClientError } from '../lib/error-response';
 import { combineAbortSignals } from '../lib/spawn-utils';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import {
   BackupAlreadyRunningError,
   deleteBackup,
@@ -403,6 +403,7 @@ export function createBackupRoutes(deps: AppDependencies) {
     path: '/',
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
+    middleware: [tolerateOptionalJsonBody] as const,
     request: {
       body: {
         required: false,
@@ -556,30 +557,12 @@ export function createBackupRoutes(deps: AppDependencies) {
     return c.json({ deleted: true, filename }, 200);
   });
 
-  const tolerateOptionalRestoreJsonBody: MiddlewareHandler<HonoEnv> = async (c, next) => {
-    const contentType = c.req.header('content-type');
-    if (contentType) {
-      const isJson = contentType.toLowerCase().includes('json');
-      const text = isJson ? await c.req.text().catch(() => '') : '';
-      if (!isJson || text.trim() === '') {
-        const headers = new Headers(c.req.raw.headers);
-        headers.delete('content-type');
-        headers.delete('content-length');
-        Object.defineProperty(c.req, 'raw', {
-          value: new Request(c.req.raw.url, { method: c.req.raw.method, headers }),
-          configurable: true,
-        });
-      }
-    }
-    await next();
-  };
-
   const restoreExistingRoute = createRoute({
     method: 'post',
     path: '/{filename}/restore',
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
-    middleware: [tolerateOptionalRestoreJsonBody] as const,
+    middleware: [tolerateOptionalJsonBody] as const,
     request: {
       params: FilenameParamSchema,
       body: {
@@ -742,7 +725,7 @@ export function createBackupRoutes(deps: AppDependencies) {
     path: '/{filename}/restore/start',
     tags: ['Admin', 'Backups'],
     security: [{ BearerAuth: [] }],
-    middleware: [tolerateOptionalRestoreJsonBody] as const,
+    middleware: [tolerateOptionalJsonBody] as const,
     request: {
       params: z.object({ filename: z.string().min(1) }),
       body: {

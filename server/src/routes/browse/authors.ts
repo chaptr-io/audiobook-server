@@ -13,6 +13,7 @@ import {
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { isTranslatorAuthor, normalizeAuthorRole } from '../../lib/metadata-utils';
 import { naturalCompare } from '../../lib/natural-sort';
+import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
 import {
   buildAccessibleBooksConditions,
   getAccessScopeEtagKey,
@@ -140,6 +141,7 @@ const normalizeAuthorRolesRoute = createRoute({
   tags: ['Browse'],
   summary: 'Normalize author role suffixes (e.g. "- translated by" to "- translator") (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       required: false,

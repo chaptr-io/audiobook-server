@@ -176,6 +176,15 @@ describe('Bundle splitting & precache regressions', () => {
     expect(matchesPrecache('assets/BookDetailPage-abc123.js')).toBe(true);
     expect(matchesPrecache('assets/AuthenticatedAppShell-abc123.js')).toBe(true);
     expect(matchesPrecache('assets/cross-user-cache-cleanup-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/ChaptersModal-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/BookmarksModal-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/PlaybackHistoryModal-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/PlayerSettingsModal-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/FileInfoModal-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/BatchJobToast-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/SignOutConfirmModal-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/ReloadDiagnosticToast-abc123.js')).toBe(true);
+    expect(matchesPrecache('assets/web-downloads-abc123.js')).toBe(true);
     expect(matchesPrecache('assets/MissingBookDetailPage-abc123.js')).toBe(false);
   });
 

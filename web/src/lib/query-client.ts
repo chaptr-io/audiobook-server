@@ -145,19 +145,33 @@ export function invalidateCatalogQueries(options?: {
 /**
  * Invalidates progress-sensitive queries (Home shelves, stats, series/narrator/collection views,
  * and optional specific books) after batch, single, or remote progress mutations.
+ *
+ * Pass `{ refetchType: 'none', clearSessionCache: false }` on high-frequency playback
+ * heartbeats so cached queries are marked stale for future navigation without triggering
+ * a live refetch storm across mounted pages every 10 seconds.
  */
-export function invalidateProgressQueries(bookIds?: string[]): void {
-  clearSessionDetailCache();
-  void appQueryClient.invalidateQueries({ queryKey: queryKeys.home.all });
-  void appQueryClient.invalidateQueries({ queryKey: queryKeys.stats.all });
-  void appQueryClient.invalidateQueries({ queryKey: queryKeys.series.all });
-  void appQueryClient.invalidateQueries({ queryKey: queryKeys.authors.all });
-  void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrators.all });
-  void appQueryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+export function invalidateProgressQueries(
+  bookIds?: string[],
+  options?: {
+    refetchType?: 'active' | 'inactive' | 'all' | 'none';
+    clearSessionCache?: boolean;
+  }
+): void {
+  const refetchType = options?.refetchType ?? 'active';
+  if (options?.clearSessionCache !== false) {
+    clearSessionDetailCache();
+  }
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.home.all, refetchType });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.stats.all, refetchType });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.series.all, refetchType });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.authors.all, refetchType });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrators.all, refetchType });
+  void appQueryClient.invalidateQueries({ queryKey: queryKeys.collections.all, refetchType });
   if (bookIds) {
     for (const bookId of bookIds) {
       void appQueryClient.invalidateQueries({
         queryKey: queryKeys.books.detailPrefix(bookId),
+        refetchType,
       });
     }
   }

@@ -52,6 +52,7 @@ import {
   getInboxHistoryPage,
   recordInboxHistory,
 } from '../services/inbox-history';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
   AudibleBookMatchSchema,
@@ -430,6 +431,7 @@ const scanInboxRoute = createRoute({
   summary:
     'Scan the inbox folder, probe audio tags, run Audible Quick Match, and preview target placements (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       required: false,
@@ -459,6 +461,7 @@ const startInboxScanRoute = createRoute({
   tags: ['Inbox'],
   summary: 'Start an asynchronous inbox scan job with live toast progress (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       required: false,
@@ -1334,6 +1337,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: z.object({
@@ -1586,6 +1590,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: z.object({

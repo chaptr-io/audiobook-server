@@ -283,6 +283,7 @@ const createTrackedBookRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: {
     body: {
+      required: true,
       content: {
         'application/json': {
           schema: CreateTrackedBookRequestSchema,
@@ -386,6 +387,7 @@ const updateTrackedBookRoute = createRoute({
       id: z.string().uuid(),
     }),
     body: {
+      required: true,
       content: {
         'application/json': {
           schema: UpdateTrackedBookRequestSchema,

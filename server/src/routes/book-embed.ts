@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import { books } from '../db/schema';
 import { requireAdmin } from '../middleware/auth';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import type { AppDependencies, HonoEnv } from '../types';
 import { EmbedJobSchema, ErrorSchema, nullableRef } from './schemas';
 
@@ -12,6 +13,7 @@ const startEmbedRoute = createRoute({
   summary:
     'Embed current database metadata and cover art into the audio file(s) using lossless ffmpeg stream copy (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     params: z.object({
       id: z.string().uuid(),

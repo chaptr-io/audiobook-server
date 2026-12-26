@@ -28,6 +28,15 @@ object DownloadSyncHelper {
         return true
     }
 
+    fun selectLocalBookForVersionPlayback(
+        localBook: BookDetailDto?,
+        versionId: String?,
+    ): BookDetailDto? {
+        if (localBook == null || localBook.tracks.isEmpty()) return null
+        if (!versionId.isNullOrBlank() && localBook.activeVersionId != versionId) return null
+        return localBook
+    }
+
     fun resolvePlaybackBook(
         serverBook: BookDetailDto?,
         localBook: BookDetailDto?,

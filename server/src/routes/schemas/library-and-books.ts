@@ -1064,7 +1064,7 @@ export const BatchJobItemDetailSchema = z
 
 export const BatchJobItemResultSchema = z
   .object({
-    bookId: z.string().uuid(),
+    bookId: z.string().min(1),
     importedBookId: z.string().uuid().optional(),
     title: z.string(),
     status: z.enum(['succeeded', 'skipped', 'failed']),
@@ -1116,7 +1116,7 @@ export const BatchJobSchema = z
     succeededCount: z.number().int().nonnegative(),
     skippedCount: z.number().int().nonnegative(),
     failedCount: z.number().int().nonnegative(),
-    currentBookId: z.string().uuid().nullable(),
+    currentBookId: z.string().min(1).nullable(),
     currentBookTitle: z.string().nullable(),
     percent: z.number().min(0).max(100),
     stage: z.string().nullable().optional(),

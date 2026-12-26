@@ -511,17 +511,19 @@ describe('TanStack Query migration regressions', () => {
       const { toggleUnmonitor } = useUnmonitoredMissingBooks(true);
       triggerToggle = () =>
         toggleUnmonitor({
-          kind: 'missing',
           key: 'asin:B0TEST123',
           asin: 'B0TEST123',
           title: 'Missing Book',
           authorLabel: 'Author',
           sequence: '2',
+          sequenceSort: 2,
           coverUrl: null,
           publishedDate: null,
+          publishedYear: null,
           durationSec: null,
-          region: 'us',
           audibleUrl: 'https://www.audible.com/pd/B0TEST123',
+          audibleTld: 'com',
+          customSearchLinks: [],
           isUpcoming: false,
           source: 'audible',
         });

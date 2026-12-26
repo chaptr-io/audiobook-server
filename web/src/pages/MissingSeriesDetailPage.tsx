@@ -72,7 +72,7 @@ export function MissingSeriesDetailPage({
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
 
-  const seriesName = rawSeriesName ? decodeURIComponent(rawSeriesName) : '';
+  const seriesName = rawSeriesName ?? '';
   const authorParam = searchParams.get('author')?.trim() || null;
   const regionParam = parseRegion(searchParams.get('region'));
   const effectiveLibraryId = routeLibraryId ?? activeLibraryId ?? null;

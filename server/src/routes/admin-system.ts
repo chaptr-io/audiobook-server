@@ -33,6 +33,7 @@ import { clearAllBookHistory, getBookHistoryStats } from '../services/book-histo
 import { normalizeFolderPath } from '../services/libraries';
 import { formatServerLogsAsText, getServerLogBuffer } from '../services/server-logs';
 import { getSystemDiagnosticsTracker } from '../services/system-diagnostics';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
   AdminSettingsSchema,
@@ -500,6 +501,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: z.object({
@@ -579,6 +581,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: z.object({
@@ -672,6 +675,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: z.object({
@@ -716,8 +720,10 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     tags: ['Admin'],
     summary: 'Test connectivity for Audio Intro/Outro Identification backend (admin only)',
     security: [{ BearerAuth: [] }],
+    middleware: [tolerateOptionalJsonBody] as const,
     request: {
       body: {
+        required: false,
         content: {
           'application/json': {
             schema: z
@@ -823,8 +829,10 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     tags: ['Admin'],
     summary: 'List available Gemini models for Audio Intro Identification (admin only)',
     security: [{ BearerAuth: [] }],
+    middleware: [tolerateOptionalJsonBody] as const,
     request: {
       body: {
+        required: false,
         content: {
           'application/json': {
             schema: z

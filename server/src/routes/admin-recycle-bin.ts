@@ -19,6 +19,7 @@ import {
   resolveRecycledVersionPreviewFile,
   restoreRecycledBooks,
 } from '../services/recycle-bin';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import type { AppDependencies, HonoEnv } from '../types';
 import { BatchJobSchema, BookVersionIdSchema, BookVersionSchema, ErrorSchema } from './schemas';
 
@@ -147,6 +148,7 @@ const deleteRecycleBinRoute = createRoute({
   tags: ['Admin'],
   summary: 'Permanently delete specific items from the Recycle Bin or empty it (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     query: z.object({
       libraryId: z.string().uuid().optional(),
@@ -446,6 +448,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     security: [{ BearerAuth: [] }],
     request: {
       body: {
+        required: true,
         content: {
           'application/json': {
             schema: z.object({ bookIds: z.array(RecycleItemIdSchema).min(1).max(2000) }),
@@ -485,6 +488,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     tags: ['Admin'],
     summary: 'Start an asynchronous recycle-bin permanent delete or empty job (admin only)',
     security: [{ BearerAuth: [] }],
+    middleware: [tolerateOptionalJsonBody] as const,
     request: {
       query: z.object({
         libraryId: z.string().uuid().optional(),

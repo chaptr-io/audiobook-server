@@ -274,6 +274,7 @@ const createUnmonitoredMissingBookRoute = createRoute({
   summary: 'Unmonitor a specific missing book (admin only)',
   request: {
     body: {
+      required: true,
       content: { 'application/json': { schema: CreateUnmonitoredMissingBookSchema } },
     },
   },
@@ -767,11 +768,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
 
   router.openapi(deleteUnmonitoredMissingBookRoute, async (c) => {
     const { key } = c.req.valid('param');
-    const decodedKey = decodeURIComponent(key);
-    deps.db
-      .delete(unmonitoredMissingBooks)
-      .where(eq(unmonitoredMissingBooks.key, decodedKey))
-      .run();
+    deps.db.delete(unmonitoredMissingBooks).where(eq(unmonitoredMissingBooks.key, key)).run();
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json({ ok: true }, 200);
   });

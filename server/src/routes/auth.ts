@@ -13,6 +13,7 @@ import { hasUsableEnabledSsoProvider } from './sso';
 import { generateId, generateRefreshToken, sha256Hex } from '../lib/crypto';
 import { signAccessToken } from '../lib/jwt';
 import { loadUserAllowedLibraryIds, serializeUserPermissions } from '../lib/permissions';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import {
   createAccountLockoutTracker,
   createRateLimiter,
@@ -328,6 +329,7 @@ const refreshRoute = createRoute({
   summary: 'Rotate refresh token and issue a new access token',
   description:
     'Accepts refreshToken in JSON body (mobile) or HttpOnly refresh_token cookie (web). Includes a short grace window for concurrent mobile requests.',
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       content: { 'application/json': { schema: RefreshBodySchema } },
@@ -338,6 +340,10 @@ const refreshRoute = createRoute({
     200: {
       description: 'Tokens refreshed',
       content: { 'application/json': { schema: AuthTokensResponseSchema } },
+    },
+    400: {
+      description: 'Malformed JSON body',
+      content: { 'application/json': { schema: ErrorSchema } },
     },
     401: {
       description: 'Missing, invalid, expired, or reused refresh token',
@@ -355,6 +361,7 @@ const logoutRoute = createRoute({
   path: '/logout',
   tags: ['Auth'],
   summary: 'Revoke the current device session and clear auth cookies',
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       content: { 'application/json': { schema: LogoutBodySchema } },

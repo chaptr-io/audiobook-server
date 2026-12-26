@@ -1367,6 +1367,9 @@ class MainActivity : ComponentActivity() {
     }
 
     internal suspend fun prepareForServerSwitch() {
+        connectionController.cancelReconnectProbe()
+        shellRevalidateJob?.cancel()
+        shellRevalidateJob = null
         val controller = mediaController
         if (controller != null) {
             runCatching {
@@ -1872,6 +1875,7 @@ class MainActivity : ComponentActivity() {
         targetUrl: String,
         reloadIfChanged: Boolean,
     ) {
+        val expectedServerId = app.serverConfigStore.activeServerId
         shellRevalidateJob?.cancel()
         shellRevalidateJob = lifecycleScope.launch(Dispatchers.IO) {
             val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
@@ -1879,13 +1883,31 @@ class MainActivity : ComponentActivity() {
                 is com.audiobookserver.app.data.HtmlFetchResult.Ok -> fetchRes.bytes
                 is com.audiobookserver.app.data.HtmlFetchResult.Redirect -> {
                     val upgraded = fetchRes.upgradedServerUrl
-                    if (upgraded != null && upgraded != serverUrl) {
+                    if (
+                        upgraded != null &&
+                        upgraded != serverUrl &&
+                        shouldApplyServerScopedResult(
+                            expectedServerId = expectedServerId,
+                            currentServerId = app.serverConfigStore.activeServerId,
+                            expectedUrl = serverUrl,
+                            currentUrl = savedServerUrl,
+                        )
+                    ) {
                         val activeId = app.serverConfigStore.activeServerId
-                        if (activeId != null) {
+                        if (activeId != null && activeId == expectedServerId) {
                             app.serverConfigStore.updateServerUrl(activeId, upgraded)
                         }
                         mainHandler.post {
-                            if (!isFinishing && !isDestroyed && savedServerUrl == serverUrl) {
+                            if (
+                                !isFinishing &&
+                                !isDestroyed &&
+                                shouldApplyServerScopedResult(
+                                    expectedServerId = expectedServerId,
+                                    currentServerId = app.serverConfigStore.activeServerId,
+                                    expectedUrl = serverUrl,
+                                    currentUrl = savedServerUrl,
+                                )
+                            ) {
                                 savedServerUrl = upgraded
                                 pendingRestoreUrl = upgraded
                                 bypassShellCacheOnce = true
@@ -1903,7 +1925,18 @@ class MainActivity : ComponentActivity() {
                 if (reloadIfChanged) {
                     val hasDownloads = app.downloadStore.listDownloadedBooks().isNotEmpty()
                     mainHandler.post {
-                        if (!isFinishing && !isDestroyed && savedServerUrl == serverUrl && !showOfflineLibrary && webErrorMessage == null) {
+                        if (
+                            !isFinishing &&
+                            !isDestroyed &&
+                            shouldApplyServerScopedResult(
+                                expectedServerId = expectedServerId,
+                                currentServerId = app.serverConfigStore.activeServerId,
+                                expectedUrl = serverUrl,
+                                currentUrl = savedServerUrl,
+                            ) &&
+                            !showOfflineLibrary &&
+                            webErrorMessage == null
+                        ) {
                             if (hasDownloads) {
                                 showOfflineLibrary = true
                                 clearResumeSnapshot()

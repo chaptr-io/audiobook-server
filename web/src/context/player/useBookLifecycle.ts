@@ -349,9 +349,9 @@ export function useBookLifecycle({
               offline.detail
             );
             if (!freshOfflineTimeline && !options.versionId) {
-              void loadWebDownloads().then(({ refreshOfflineBookMetadata }) =>
-                refreshOfflineBookMetadata(bookId, fresh)
-              );
+              void loadWebDownloads()
+                .then(({ refreshOfflineBookMetadata }) => refreshOfflineBookMetadata(bookId, fresh))
+                .catch(() => {});
             }
           },
         });
@@ -374,9 +374,9 @@ export function useBookLifecycle({
       }
 
       if (serverBook && offlineMatchesVersion && !usingOfflineTimeline && !options.versionId) {
-        void loadWebDownloads().then(({ refreshOfflineBookMetadata }) =>
-          refreshOfflineBookMetadata(bookId, serverBook)
-        );
+        void loadWebDownloads()
+          .then(({ refreshOfflineBookMetadata }) => refreshOfflineBookMetadata(bookId, serverBook))
+          .catch(() => {});
       }
 
       let freshBook = resolvedBook;

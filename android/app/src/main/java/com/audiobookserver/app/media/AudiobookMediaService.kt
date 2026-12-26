@@ -1325,10 +1325,11 @@ class AudiobookMediaService : MediaLibraryService() {
         val base = app.apiClient.baseUrl()
         val localRecord = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId) }
         if (loadBookGeneration.get() != generation) return null
-        val hasLocalTracks = localRecord != null &&
-            localRecord.book.tracks.isNotEmpty() &&
-            (versionId.isNullOrBlank() || localRecord.book.activeVersionId == versionId)
-        val fetchedBook = if (hasLocalTracks) {
+        val matchingLocalBook = DownloadSyncHelper.selectLocalBookForVersionPlayback(
+            localBook = localRecord?.book,
+            versionId = versionId,
+        )
+        val fetchedBook = if (matchingLocalBook != null) {
             null
         } else {
             suspendRunCatching { app.apiClient.getBook(bookId, versionId = versionId) }.getOrNull()
@@ -1336,7 +1337,7 @@ class AudiobookMediaService : MediaLibraryService() {
         if (loadBookGeneration.get() != generation) return null
         val (rawBook, usingOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(
             fetchedBook,
-            localRecord?.book,
+            matchingLocalBook,
         )
         if (rawBook == null || rawBook.tracks.isEmpty()) return null
 
@@ -1485,8 +1486,8 @@ class AudiobookMediaService : MediaLibraryService() {
             emitSnapshot()
             WidgetUpdater.requestUpdate(this@AudiobookMediaService)
 
-            if (hasLocalTracks && hasActiveNetwork()) {
-                val downloadedBook = localRecord.book
+            if (matchingLocalBook != null && hasActiveNetwork()) {
+                val downloadedBook = matchingLocalBook
                 val downloadedVersionId = downloadedBook.activeVersionId?.takeIf { it.isNotBlank() }
                 val bgJob = serviceScope.launch {
                     try {

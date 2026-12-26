@@ -1356,6 +1356,10 @@ export class UserRemoteSyncService {
         });
       }
 
+      if (this.inFlightUsers.get(userId) === controller) {
+        this.inFlightUsers.delete(userId);
+      }
+
       return {
         ...syncOutput,
         settings: this.getSettings(userId),

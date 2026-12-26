@@ -4,6 +4,8 @@ import { isChunkLoadError, tryRecoverFromChunkError } from '../lib/chunk-recover
 interface AppErrorBoundaryProps {
   children: ReactNode;
   resetKey?: string;
+  fallback?: ReactNode;
+  suppressReload?: boolean;
 }
 
 interface AppErrorBoundaryState {
@@ -38,7 +40,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   }
 
   componentDidCatch(error: Error, _errorInfo: ErrorInfo) {
-    if (isChunkLoadError(error) && tryRecoverFromChunkError()) {
+    if (!this.props.suppressReload && isChunkLoadError(error) && tryRecoverFromChunkError()) {
       this.setState({ reloadingForUpdate: true });
     }
   }
@@ -50,6 +52,10 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   render() {
     if (!this.state.hasError) {
       return this.props.children;
+    }
+
+    if (this.props.fallback !== undefined) {
+      return this.props.fallback;
     }
 
     if (this.state.reloadingForUpdate) {

@@ -13,6 +13,7 @@ import { safeClientError } from '../../lib/error-response';
 import { HardcoverClient } from '../../lib/hardcover';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { getUserHardcoverToken } from '../../services/hardcover-sync';
+import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
 import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import {
@@ -166,6 +167,7 @@ const batchCheckAuthorsAudibleRoute = createRoute({
   tags: ['Browse'],
   summary: 'Queue sequential Audible missing-book checks for multiple authors (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       required: false,

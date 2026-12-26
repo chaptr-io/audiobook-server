@@ -743,7 +743,41 @@ export class MetadataEmbedder {
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     const settled = await Promise.race([
-      activePromise.then((job) => ({ finished: true as const, job })),
+      activePromise.then(
+        (job) => ({ finished: true as const, job }),
+        (err) => {
+          const current = this.getJob(bookId);
+          if (current && current.status !== 'running') {
+            return { finished: true as const, job: current };
+          }
+          const isAbort = err instanceof Error && err.name === 'AbortError';
+          const fallbackJob: EmbedJobState = {
+            ...(current ?? {
+              jobId: generateId(),
+              bookId,
+              bookTitle: bookId,
+              batchJobId: null,
+              stage: 'preparing',
+              currentTrack: 1,
+              totalTracks: 0,
+              trackFilename: null,
+              percent: 0,
+              transferBytesPerSec: null,
+              transferredBytes: null,
+              totalBytes: null,
+              startedAt: new Date().toISOString(),
+            }),
+            status: isAbort ? 'cancelled' : 'failed',
+            finishedAt: new Date().toISOString(),
+            error: isAbort
+              ? 'Embedding cancelled'
+              : err instanceof Error
+                ? err.message
+                : String(err),
+          };
+          return { finished: true as const, job: fallbackJob };
+        }
+      ),
       new Promise<{ finished: false }>((resolveTimeout) => {
         timer = setTimeout(() => resolveTimeout({ finished: false }), waitTimeoutMs);
       }),
@@ -849,6 +883,24 @@ export class MetadataEmbedder {
           ),
         controller.signal
       )
+      .catch((err): EmbedJobState => {
+        const isAbort =
+          controller.signal.aborted || (err instanceof Error && err.name === 'AbortError');
+        const message = isAbort
+          ? 'Embedding cancelled'
+          : err instanceof Error
+            ? err.message
+            : String(err);
+        const current = this.jobs.get(bookId);
+        if (current && current.status !== 'running') {
+          return current;
+        }
+        return this.updateJob(bookId, {
+          status: isAbort ? 'cancelled' : 'failed',
+          finishedAt: new Date().toISOString(),
+          error: message,
+        });
+      })
       .finally(() => {
         externalSignal?.removeEventListener('abort', onExternalAbort);
         if (this.activeControllers.get(bookId) === controller) {

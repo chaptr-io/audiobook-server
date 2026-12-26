@@ -10,6 +10,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
+ * Returns true only if the active server profile and URL still match the values captured
+ * when an asynchronous probe or shell revalidation started. Prevents stale responses from
+ * overwriting another server's URL or hijacking navigation after a server switch.
+ */
+internal fun shouldApplyServerScopedResult(
+    expectedServerId: String?,
+    currentServerId: String?,
+    expectedUrl: String?,
+    currentUrl: String?,
+): Boolean {
+    if (expectedUrl.isNullOrBlank() || currentUrl != expectedUrl) return false
+    if (expectedServerId != null && currentServerId != expectedServerId) return false
+    return true
+}
+
+/**
  * Coordinates connectivity monitoring, server reconnect probing, offline-library transitions,
  * and initial WebView load timeouts for [MainActivity].
  */
@@ -60,8 +76,16 @@ internal class MainActivityConnectionController(
         activity.mainHandler.postDelayed(runnable, MainActivity.INITIAL_WEB_LOAD_TIMEOUT_MS)
     }
 
+    fun cancelReconnectProbe() {
+        reconnectProbeJob?.cancel()
+        reconnectProbeJob = null
+        backgroundReconnectInFlight = false
+        activity.isReconnectingToServer = false
+    }
+
     fun attemptReconnectToServer(userInitiated: Boolean) {
         val url = activity.savedServerUrl?.takeIf { it.isNotBlank() } ?: return
+        val expectedServerId = activity.app.serverConfigStore.activeServerId
         if (!userInitiated && (activity.isReconnectingToServer || backgroundReconnectInFlight)) return
         reconnectProbeJob?.cancel()
         reconnectProbeJob = activity.lifecycleScope.launch {
@@ -82,11 +106,21 @@ internal class MainActivityConnectionController(
                     backgroundReconnectInFlight = false
                 }
             }
+            if (
+                !shouldApplyServerScopedResult(
+                    expectedServerId = expectedServerId,
+                    currentServerId = activity.app.serverConfigStore.activeServerId,
+                    expectedUrl = url,
+                    currentUrl = activity.savedServerUrl,
+                )
+            ) {
+                return@launch
+            }
             if (result.isSuccess) {
                 val effectiveUrl = result.getOrNull()?.takeIf { it.isNotBlank() } ?: url
                 if (effectiveUrl != url) {
                     val activeId = activity.app.serverConfigStore.activeServerId
-                    if (activeId != null) {
+                    if (activeId != null && activeId == expectedServerId) {
                         activity.app.serverConfigStore.updateServerUrl(activeId, effectiveUrl)
                     }
                     activity.savedServerUrl = effectiveUrl

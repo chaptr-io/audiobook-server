@@ -209,7 +209,19 @@ export function BookDetailPage({
   const canDownload = canUserDownload(user);
 
   const [trackedFallbackState, setTrackedFallbackState] = useState<TrackedBookSummary | null>(null);
-  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [selectedVersionState, setSelectedVersionState] = useState<{
+    bookId: string;
+    versionId: string;
+  } | null>(null);
+  const selectedVersionId =
+    bookId && selectedVersionState?.bookId === bookId ? selectedVersionState.versionId : null;
+  const setSelectedVersionId = useCallback(
+    (versionId: string | null) => {
+      setSelectedVersionState(bookId && versionId ? { bookId, versionId } : null);
+    },
+    [bookId]
+  );
+  const pendingRemovedBookIdRef = useRef<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const setError = setActionError;
   const [startingLoudness, setStartingLoudness] = useState(false);
@@ -481,6 +493,16 @@ export function BookDetailPage({
     };
   }, [bookId, isAdmin, hasFullDetail, embedJob, onEmbedJobUpdate]);
 
+  useEffect(
+    () => () => {
+      const pendingRemoved = pendingRemovedBookIdRef.current;
+      if (!pendingRemoved) return;
+      pendingRemovedBookIdRef.current = null;
+      queryClient.removeQueries({ queryKey: queryKeys.books.detailPrefix(pendingRemoved) });
+    },
+    [queryClient]
+  );
+
   // Reset per-book UI state on bookId switch and eagerly seed from offline-db when uncached
   useEffect(() => {
     if (!bookId) return;
@@ -488,8 +510,13 @@ export function BookDetailPage({
     prevBookIdRef.current = bookId;
 
     if (isNewBook) {
+      const pendingRemoved = pendingRemovedBookIdRef.current;
+      if (pendingRemoved && pendingRemoved !== bookId) {
+        pendingRemovedBookIdRef.current = null;
+        queryClient.removeQueries({ queryKey: queryKeys.books.detailPrefix(pendingRemoved) });
+      }
       setTrackedFallbackState(null);
-      setSelectedVersionId(null);
+      setSelectedVersionState(null);
       setActionError(null);
       setEditing(isAdmin && shouldOpenEditMetadata);
       setMatchingAudible(false);
@@ -852,7 +879,7 @@ export function BookDetailPage({
     setStatusMsg(null);
     try {
       await api.pruneMissingBook(targetId);
-      queryClient.removeQueries({ queryKey: queryKeys.books.detailPrefix(targetId) });
+      pendingRemovedBookIdRef.current = targetId;
       removeSessionDetail(bookSessionKey(targetId));
       onBookPurged?.(targetTitle);
       if (activeBookIdRef.current !== targetId) return;

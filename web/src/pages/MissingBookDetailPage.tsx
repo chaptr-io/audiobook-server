@@ -318,7 +318,7 @@ export function MissingBookDetailPage({
         isbn: detail.isbn,
         audibleUrl: detail.audibleUrl,
         region: detail.region,
-        source: 'audible',
+        source: detail.asin?.toLowerCase().startsWith('hc:') ? 'hardcover' : 'audible',
         externalId: detail.asin,
         rating: detail.rating,
         ratingCount: detail.ratingCount,

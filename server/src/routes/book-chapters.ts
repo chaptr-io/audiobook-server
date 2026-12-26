@@ -13,6 +13,7 @@ import { resolvePathInsideRoot } from '../lib/path-safety';
 import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
 import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import { recordActivity } from '../services/activity-log';
 import {
   chaptersSnapshotsEqual,
@@ -98,6 +99,7 @@ const detectSilenceRoute = createRoute({
   tags: ['Books'],
   summary: 'Run FFmpeg silencedetect on a book’s audio to propose chapter splits (admin only)',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     params: z.object({ id: z.string().uuid() }),
     body: {

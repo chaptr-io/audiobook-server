@@ -82,6 +82,7 @@ import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
 import { clearAppQueryCache, useAppQueryClient } from './lib/query-client';
 import { queryKeys } from './lib/query-keys';
+import { useReloadDiagnosticsEnabled } from './lib/reload-diagnostics';
 import { createMemoizedLoader, loadHomePage } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
 import { resolveEffectiveThemeStyle } from './lib/theme-style';
@@ -296,6 +297,18 @@ function ConnectedHeaderTasksButton({
     <HeaderTasksButton summary={summary} open={open} onToggle={toggle} onClose={close}>
       {children}
     </HeaderTasksButton>
+  );
+}
+
+function ConnectedReloadDiagnosticToast() {
+  const enabled = useReloadDiagnosticsEnabled();
+  if (!enabled) return null;
+  return (
+    <AppErrorBoundary resetKey="reload-diagnostic-toast" fallback={null} suppressReload>
+      <Suspense fallback={null}>
+        <ReloadDiagnosticToast />
+      </Suspense>
+    </AppErrorBoundary>
   );
 }
 
@@ -1271,23 +1284,33 @@ function LibraryWorkspace() {
                     userId={user?.id ?? null}
                     summaryParams={toastTraySummaryParams}
                   >
-                    <Suspense
+                    <AppErrorBoundary
+                      resetKey="tasks-tray"
+                      suppressReload
                       fallback={
-                        <div className="flex flex-col">
-                          <div className="flex items-center justify-between border-b border-stone-800/80 px-3 py-1.5">
-                            <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
-                          </div>
-                          <div className="space-y-2 p-3">
-                            <div className="h-14 animate-pulse rounded-xl bg-stone-900/80" />
-                          </div>
+                        <div className="p-3 text-xs text-stone-400">
+                          Tasks panel unavailable offline.
                         </div>
                       }
                     >
-                      <ConnectedBatchJobToast
-                        {...sharedBatchJobToastProps}
-                        onCloseTray={closeTasksTray}
-                      />
-                    </Suspense>
+                      <Suspense
+                        fallback={
+                          <div className="flex flex-col">
+                            <div className="flex items-center justify-between border-b border-stone-800/80 px-3 py-1.5">
+                              <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
+                            </div>
+                            <div className="space-y-2 p-3">
+                              <div className="h-14 animate-pulse rounded-xl bg-stone-900/80" />
+                            </div>
+                          </div>
+                        }
+                      >
+                        <ConnectedBatchJobToast
+                          {...sharedBatchJobToastProps}
+                          onCloseTray={closeTasksTray}
+                        />
+                      </Suspense>
+                    </AppErrorBoundary>
                   </ConnectedHeaderTasksButton>
                 ) : undefined
               }
@@ -1578,222 +1601,224 @@ function LibraryWorkspace() {
           />
 
           {/* Optional Reload / Blink Diagnostics Toast */}
-          <Suspense fallback={null}>
-            <ReloadDiagnosticToast />
-          </Suspense>
+          <ConnectedReloadDiagnosticToast />
 
           {showSelectionDownloadModal && selectedBooks.length > 0 && (
-            <Suspense fallback={null}>
-              <SeriesDownloadModal
-                entityLabel="Selection"
-                seriesName={
-                  selectedBooks.length === 1
-                    ? selectedBooks[0]!.title
-                    : `${selectedBooks.length} Selected Books`
-                }
-                books={selectedBooks}
-                onClose={() => setShowSelectionDownloadModal(false)}
-              />
-            </Suspense>
+            <AppErrorBoundary resetKey="selection-download-modal" fallback={null} suppressReload>
+              <Suspense fallback={null}>
+                <SeriesDownloadModal
+                  entityLabel="Selection"
+                  seriesName={
+                    selectedBooks.length === 1
+                      ? selectedBooks[0]!.title
+                      : `${selectedBooks.length} Selected Books`
+                  }
+                  books={selectedBooks}
+                  onClose={() => setShowSelectionDownloadModal(false)}
+                />
+              </Suspense>
+            </AppErrorBoundary>
           )}
 
-          <WorkspaceModals
-            isAdmin={isAdmin}
-            isNative={isNativeAndroid()}
-            user={user}
-            activeLibraryId={activeLibraryId}
-            selectedBooks={selectedBooks}
-            batchJobs={batchJobs}
-            showBatchEdit={showBatchEdit}
-            onCloseBatchEdit={() => setShowBatchEdit(false)}
-            onBatchEditSaved={(updatedItems) => {
-              setShowBatchEdit(false);
-              clearSelection();
-              const map = new Map(updatedItems.map((b) => [b.id, b]));
-              setBooks((prev) => prev.map((b) => map.get(b.id) ?? b));
-              const updatedActive = player.book ? map.get(player.book.id) : undefined;
-              if (updatedActive) {
-                player.updateActiveBookMetadata(updatedActive);
-              }
-              void loadAll();
-              bumpRefreshKey();
-            }}
-            showBatchDelete={showBatchDelete}
-            singleDeleteBook={singleDeleteBook}
-            onCloseBatchDelete={() => {
-              setShowBatchDelete(false);
-              setSingleDeleteBook(null);
-            }}
-            onBatchDeleteStarted={(job) => {
-              const targetIds = new Set(
-                singleDeleteBook ? [singleDeleteBook.id] : selectedBooks.map((b) => b.id)
-              );
-              const wasSingle = singleDeleteBook !== null;
-              setShowBatchDelete(false);
-              setSingleDeleteBook(null);
-              if (!wasSingle) {
+          <AppErrorBoundary resetKey={location.pathname} fallback={null} suppressReload>
+            <WorkspaceModals
+              isAdmin={isAdmin}
+              isNative={isNativeAndroid()}
+              user={user}
+              activeLibraryId={activeLibraryId}
+              selectedBooks={selectedBooks}
+              batchJobs={batchJobs}
+              showBatchEdit={showBatchEdit}
+              onCloseBatchEdit={() => setShowBatchEdit(false)}
+              onBatchEditSaved={(updatedItems) => {
+                setShowBatchEdit(false);
                 clearSelection();
-              }
-              upsertBatchJob(job);
-              const activeDetailMatch = location.pathname.match(/^\/books\/([^/]+)/);
-              if (activeDetailMatch?.[1] && targetIds.has(activeDetailMatch[1])) {
-                void navigate('/library', { replace: true });
-              }
-            }}
-            quickMatchTarget={quickMatchTarget}
-            onCloseQuickMatch={() => setQuickMatchTarget(null)}
-            onQuickMatchStarted={(job) => {
-              const target = quickMatchTarget;
-              setQuickMatchTarget(null);
-              if (target?.mode === 'selection') {
-                clearSelection();
-              } else if (target?.mode === 'series') {
-                setSeriesQuickMatchJobs((prev) => ({
-                  ...prev,
-                  [target.seriesId]: job.jobId,
-                }));
-              } else if (target?.mode === 'book') {
-                setBookQuickMatchJobs((prev) => ({
-                  ...prev,
-                  [target.book.id]: job.jobId,
-                }));
-              }
-              upsertBatchJob(job);
-            }}
-            manualMatchTarget={manualMatchTarget}
-            onCloseManualMatch={() => setManualMatchTarget(null)}
-            onManualMatchSaved={(result) => {
-              const wasSelection = manualMatchTarget?.mode === 'selection';
-              setManualMatchTarget(null);
-              if (wasSelection) {
-                clearSelection();
-              }
-              if (result.items.length > 0) {
-                const map = new Map(result.items.map((b) => [b.id, b]));
+                const map = new Map(updatedItems.map((b) => [b.id, b]));
                 setBooks((prev) => prev.map((b) => map.get(b.id) ?? b));
                 const updatedActive = player.book ? map.get(player.book.id) : undefined;
                 if (updatedActive) {
                   player.updateActiveBookMetadata(updatedActive);
                 }
-              }
-              void loadAll();
-              bumpRefreshKey();
-            }}
-            importFileMetadataTarget={importFileMetadataTarget}
-            onCloseImportFileMetadata={() => setImportFileMetadataTarget(null)}
-            onImportFileMetadataStarted={(job) => {
-              const wasSelection = importFileMetadataTarget?.mode === 'selection';
-              setImportFileMetadataTarget(null);
-              if (wasSelection) {
-                clearSelection();
-              }
-              upsertBatchJob(job);
-            }}
-            embedSeriesTarget={embedSeriesTarget}
-            onCloseEmbedSeries={() => setEmbedSeriesTarget(null)}
-            onEmbedSeriesStarted={(job) => {
-              setEmbedSeriesTarget(null);
-              upsertBatchJob(job);
-            }}
-            onEmbedCheckStarted={upsertBatchJob}
-            showSignOutConfirm={showSignOutConfirm}
-            onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
-            onConfirmSignOut={async () => {
-              if (player.book) {
-                player.closePlayer({ silent: true, persistClosed: false });
-              }
-              clearAppQueryCache();
-              clearCachedLibraries();
-              clearHomeCaches();
-              clearCachedPlayerStandby();
-              await logout();
-            }}
-            pendingBatchProgressAction={pendingBatchProgressAction}
-            batchProgressBookCount={
-              pendingBatchProgressAction === 'mark-finished'
-                ? selectionProgress.unfinishedIds.length
-                : selectionProgress.resettableIds.length
-            }
-            onCloseBatchProgressAction={() => setPendingBatchProgressAction(null)}
-            onConfirmBatchProgressAction={() =>
-              handleBatchProgress(pendingBatchProgressAction === 'mark-finished')
-            }
-            addAccountState={addAccountState}
-            onBeforeAddAccountSwitch={() => {
-              clearAppQueryCache();
-              clearCachedLibraries();
-              clearHomeCaches();
-              clearCachedPlayerStandby();
-              if (player.book) {
-                player.closePlayer({ silent: true, persistClosed: false });
-              }
-            }}
-            onCloseAddAccount={() => setAddAccountState({ open: false })}
-            pendingRemoveAccount={pendingRemoveAccount}
-            onCloseRemoveAccount={() => setPendingRemoveAccount(null)}
-            onConfirmRemoveAccount={() => {
-              if (!pendingRemoveAccount) return;
-              const target = pendingRemoveAccount;
-              setPendingRemoveAccount(null);
-              if (isNativeAndroid()) {
-                setRemovedNativeProfileIds((prev) => new Set(prev).add(target.id));
-                removeNativeServerProfile(target.id);
-              } else {
-                removeSavedAccount(target.id);
-              }
-            }}
-          />
-
-          {scanModalLibrary !== null && (
-            <Suspense fallback={null}>
-              <ScanModeModal
-                isOpen={true}
-                scopeLabel={`"${scanModalLibrary.name}"`}
-                isBusy={
-                  scanningLibraryIds.has(scanModalLibrary.id) ||
-                  (scanModalLibrary.id === activeLibrary?.id && quickScanning)
+                void loadAll();
+                bumpRefreshKey();
+              }}
+              showBatchDelete={showBatchDelete}
+              singleDeleteBook={singleDeleteBook}
+              onCloseBatchDelete={() => {
+                setShowBatchDelete(false);
+                setSingleDeleteBook(null);
+              }}
+              onBatchDeleteStarted={(job) => {
+                const targetIds = new Set(
+                  singleDeleteBook ? [singleDeleteBook.id] : selectedBooks.map((b) => b.id)
+                );
+                const wasSingle = singleDeleteBook !== null;
+                setShowBatchDelete(false);
+                setSingleDeleteBook(null);
+                if (!wasSingle) {
+                  clearSelection();
                 }
-                onClose={() => setScanModalLibrary(null)}
-                onConfirm={() => {
-                  const target = scanModalLibrary;
-                  setScanModalLibrary(null);
-                  if (target) {
-                    void handleScanLibrary(target);
+                upsertBatchJob(job);
+                const activeDetailMatch = location.pathname.match(/^\/books\/([^/]+)/);
+                if (activeDetailMatch?.[1] && targetIds.has(activeDetailMatch[1])) {
+                  void navigate('/library', { replace: true });
+                }
+              }}
+              quickMatchTarget={quickMatchTarget}
+              onCloseQuickMatch={() => setQuickMatchTarget(null)}
+              onQuickMatchStarted={(job) => {
+                const target = quickMatchTarget;
+                setQuickMatchTarget(null);
+                if (target?.mode === 'selection') {
+                  clearSelection();
+                } else if (target?.mode === 'series') {
+                  setSeriesQuickMatchJobs((prev) => ({
+                    ...prev,
+                    [target.seriesId]: job.jobId,
+                  }));
+                } else if (target?.mode === 'book') {
+                  setBookQuickMatchJobs((prev) => ({
+                    ...prev,
+                    [target.book.id]: job.jobId,
+                  }));
+                }
+                upsertBatchJob(job);
+              }}
+              manualMatchTarget={manualMatchTarget}
+              onCloseManualMatch={() => setManualMatchTarget(null)}
+              onManualMatchSaved={(result) => {
+                const wasSelection = manualMatchTarget?.mode === 'selection';
+                setManualMatchTarget(null);
+                if (wasSelection) {
+                  clearSelection();
+                }
+                if (result.items.length > 0) {
+                  const map = new Map(result.items.map((b) => [b.id, b]));
+                  setBooks((prev) => prev.map((b) => map.get(b.id) ?? b));
+                  const updatedActive = player.book ? map.get(player.book.id) : undefined;
+                  if (updatedActive) {
+                    player.updateActiveBookMetadata(updatedActive);
                   }
-                }}
-              />
-            </Suspense>
-          )}
+                }
+                void loadAll();
+                bumpRefreshKey();
+              }}
+              importFileMetadataTarget={importFileMetadataTarget}
+              onCloseImportFileMetadata={() => setImportFileMetadataTarget(null)}
+              onImportFileMetadataStarted={(job) => {
+                const wasSelection = importFileMetadataTarget?.mode === 'selection';
+                setImportFileMetadataTarget(null);
+                if (wasSelection) {
+                  clearSelection();
+                }
+                upsertBatchJob(job);
+              }}
+              embedSeriesTarget={embedSeriesTarget}
+              onCloseEmbedSeries={() => setEmbedSeriesTarget(null)}
+              onEmbedSeriesStarted={(job) => {
+                setEmbedSeriesTarget(null);
+                upsertBatchJob(job);
+              }}
+              onEmbedCheckStarted={upsertBatchJob}
+              showSignOutConfirm={showSignOutConfirm}
+              onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
+              onConfirmSignOut={async () => {
+                if (player.book) {
+                  player.closePlayer({ silent: true, persistClosed: false });
+                }
+                clearAppQueryCache();
+                clearCachedLibraries();
+                clearHomeCaches();
+                clearCachedPlayerStandby();
+                await logout();
+              }}
+              pendingBatchProgressAction={pendingBatchProgressAction}
+              batchProgressBookCount={
+                pendingBatchProgressAction === 'mark-finished'
+                  ? selectionProgress.unfinishedIds.length
+                  : selectionProgress.resettableIds.length
+              }
+              onCloseBatchProgressAction={() => setPendingBatchProgressAction(null)}
+              onConfirmBatchProgressAction={() =>
+                handleBatchProgress(pendingBatchProgressAction === 'mark-finished')
+              }
+              addAccountState={addAccountState}
+              onBeforeAddAccountSwitch={() => {
+                clearAppQueryCache();
+                clearCachedLibraries();
+                clearHomeCaches();
+                clearCachedPlayerStandby();
+                if (player.book) {
+                  player.closePlayer({ silent: true, persistClosed: false });
+                }
+              }}
+              onCloseAddAccount={() => setAddAccountState({ open: false })}
+              pendingRemoveAccount={pendingRemoveAccount}
+              onCloseRemoveAccount={() => setPendingRemoveAccount(null)}
+              onConfirmRemoveAccount={() => {
+                if (!pendingRemoveAccount) return;
+                const target = pendingRemoveAccount;
+                setPendingRemoveAccount(null);
+                if (isNativeAndroid()) {
+                  setRemovedNativeProfileIds((prev) => new Set(prev).add(target.id));
+                  removeNativeServerProfile(target.id);
+                } else {
+                  removeSavedAccount(target.id);
+                }
+              }}
+            />
 
-          {showScanLibrariesModal && (
-            <Suspense fallback={null}>
-              <ScanLibrariesModal
-                isOpen={true}
-                libraries={libraries}
-                activeLibraryId={activeLibraryId}
-                scanningLibraryIds={scanningLibraryIds}
-                isAllScanning={scanProgressList.some(
-                  (s) =>
-                    s.libraryId === null &&
-                    (s.phase === 'discovering' ||
-                      s.phase === 'scanning' ||
-                      s.phase === 'finalizing')
-                )}
-                onClose={() => setShowScanLibrariesModal(false)}
-                onConfirm={({ all, libraries: selected }) => {
-                  setShowScanLibrariesModal(false);
-                  if (all) {
-                    void handleScanAllLibraries(libraries.map((lib) => lib.id));
-                  } else {
-                    const toScan = selected.filter((lib) => !scanningLibraryIds.has(lib.id));
-                    if (toScan.length > 0) {
-                      void handleScanLibraries(toScan);
-                    }
+            {scanModalLibrary !== null && (
+              <Suspense fallback={null}>
+                <ScanModeModal
+                  isOpen={true}
+                  scopeLabel={`"${scanModalLibrary.name}"`}
+                  isBusy={
+                    scanningLibraryIds.has(scanModalLibrary.id) ||
+                    (scanModalLibrary.id === activeLibrary?.id && quickScanning)
                   }
-                }}
-              />
-            </Suspense>
-          )}
+                  onClose={() => setScanModalLibrary(null)}
+                  onConfirm={() => {
+                    const target = scanModalLibrary;
+                    setScanModalLibrary(null);
+                    if (target) {
+                      void handleScanLibrary(target);
+                    }
+                  }}
+                />
+              </Suspense>
+            )}
+
+            {showScanLibrariesModal && (
+              <Suspense fallback={null}>
+                <ScanLibrariesModal
+                  isOpen={true}
+                  libraries={libraries}
+                  activeLibraryId={activeLibraryId}
+                  scanningLibraryIds={scanningLibraryIds}
+                  isAllScanning={scanProgressList.some(
+                    (s) =>
+                      s.libraryId === null &&
+                      (s.phase === 'discovering' ||
+                        s.phase === 'scanning' ||
+                        s.phase === 'finalizing')
+                  )}
+                  onClose={() => setShowScanLibrariesModal(false)}
+                  onConfirm={({ all, libraries: selected }) => {
+                    setShowScanLibrariesModal(false);
+                    if (all) {
+                      void handleScanAllLibraries(libraries.map((lib) => lib.id));
+                    } else {
+                      const toScan = selected.filter((lib) => !scanningLibraryIds.has(lib.id));
+                      if (toScan.length > 0) {
+                        void handleScanLibraries(toScan);
+                      }
+                    }
+                  }}
+                />
+              </Suspense>
+            )}
+          </AppErrorBoundary>
         </div>
       </PageAmbientProvider>
     </HeaderBackProvider>

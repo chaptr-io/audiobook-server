@@ -173,6 +173,8 @@ export function useLibraryWorkspaceData({
     () => initialHomeSnapshot?.books ?? []
   );
   const [progressOverrides, setProgressOverrides] = useState<Record<string, Progress>>({});
+  const progressOverridesRef = useRef<Record<string, Progress>>(progressOverrides);
+  progressOverridesRef.current = progressOverrides;
   const books = useMemo(() => {
     if (Object.keys(progressOverrides).length === 0) return catalogBooks;
     let changed = false;
@@ -914,9 +916,17 @@ export function useLibraryWorkspaceData({
       onProgress: (ev) => {
         const cb = sseCallbacksRef.current;
         if (cb.sessionId && ev.originSessionId === cb.sessionId) return;
+        const prevBook = catalogBooksRef.current.find((b) => b.id === ev.progress.bookId);
+        const prevFinished = Boolean(
+          (progressOverridesRef.current[ev.progress.bookId] ?? prevBook?.progress)?.isFinished
+        );
         cb.applyProgressUpdate(ev.progress);
         cb.applyRemoteProgress(ev.progress);
-        invalidateProgressQueries([ev.progress.bookId]);
+        const finishedChanged = Boolean(ev.progress.isFinished) !== prevFinished;
+        invalidateProgressQueries([ev.progress.bookId], {
+          refetchType: finishedChanged ? 'active' : 'none',
+          clearSessionCache: finishedChanged,
+        });
         hasServerSyncTimeRef.current = true;
         lastSyncRef.current = ev.progress.serverUpdatedAt;
       },

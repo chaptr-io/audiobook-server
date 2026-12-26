@@ -2262,7 +2262,12 @@ object VisualThemes {
         hourOfDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
     ): AppVisualTheme {
         var style = parseStyleJson(styleJson)
-        val effectiveId = resolveCircadianThemeId(id, style, hourOfDay)
+        val normalizedId = id?.trim()?.lowercase()
+        val effectiveId = if (normalizedId == "custom") {
+            "custom"
+        } else {
+            resolveCircadianThemeId(id, style, hourOfDay)
+        }
         val base = if (effectiveId == "custom") {
             val customPayload = customJson?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
                 runCatching { customJsonParser.decodeFromString<CustomVisualThemePayload>(raw) }.getOrNull()

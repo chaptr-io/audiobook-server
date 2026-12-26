@@ -818,7 +818,7 @@ cmd_ci() {
     )"
 
     if grep -qE '^server/' <<< "$changed"; then check_server=1; check_docker=1; fi
-    if grep -qE '^(web/|android/app/src/main/java/com/audiobookserver/app/ui/(AudiobookJsBridge|NativeBridgePayloads|VisualThemePresets)\.kt$|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$changed"; then check_web=1; fi
+    if grep -qE '^(web/|android/app/src/main/java/com/audiobookserver/app/(data/ApiModels|ui/(AudiobookJsBridge|MainActivity|NativeBridgePayloads|VisualThemePresets|WebViewBackPolicy))\.kt$|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$changed"; then check_web=1; fi
     if grep -qE '^web/' <<< "$changed"; then check_docker=1; fi
     if grep -qE '^(android/|server/src/routes/schemas/|server/tests/fixtures/contract-golden\.json$)' <<< "$changed"; then check_android=1; fi
     if grep -qE '^(Dockerfile|\.dockerignore|docker-compose|compose\.release\.yml|e2e/|dev$)' <<< "$changed"; then check_docker=1; fi

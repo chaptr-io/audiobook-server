@@ -271,31 +271,33 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         : `audiobooks-${orderedBooks.length}-items.zip`;
 
     const rawStream = createStoreZipStream(entries, { signal: c.req.raw.signal });
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     const trackedStream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        const reader = rawStream.getReader();
-        const pump = (): void => {
-          reader
-            .read()
-            .then(({ done, value }) => {
-              if (done) {
-                releaseSlot();
-                controller.close();
-                return;
-              }
-              if (value) controller.enqueue(value);
-              pump();
-            })
-            .catch((err) => {
-              releaseSlot();
-              controller.error(err);
-            });
-        };
-        pump();
+      start() {
+        reader = rawStream.getReader();
+      },
+      async pull(controller) {
+        if (!reader) {
+          releaseSlot();
+          controller.close();
+          return;
+        }
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            releaseSlot();
+            controller.close();
+            return;
+          }
+          if (value) controller.enqueue(value);
+        } catch (err) {
+          releaseSlot();
+          controller.error(err);
+        }
       },
       cancel(reason) {
         releaseSlot();
-        return rawStream.cancel(reason);
+        return reader ? reader.cancel(reason) : rawStream.cancel(reason);
       },
     });
     return new Response(trackedStream, {

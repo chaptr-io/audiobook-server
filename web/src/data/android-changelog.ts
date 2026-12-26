@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.15',
+    date: '2026-12-26',
+    title: 'Playback, Theme & Multi-Server Reliability',
+    changes: [
+      'Fixed alternate audio version playback on downloaded books so requesting a non-downloaded version streams that version instead of playing the local download',
+      'Cancelled and server-scoped reconnect probes and shell-cache revalidations across server switches to prevent stale URL overwrites or WebView hijacks',
+      'Preserved Web-synced custom and Chameleon palettes on native Android chrome when Circadian auto-switch is enabled',
+    ],
+  },
+  {
     version: '1.16.14',
     date: '2026-12-25',
     title: 'HTTPS Redirect Safety & Authenticated APK Updates',

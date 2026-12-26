@@ -401,4 +401,49 @@ class VisualThemeTest {
         assertEquals("hidden", hiddenNav.classicBottomBackdrop)
         assertEquals("translucent", hiddenNav.classicPlayerBackdrop)
     }
+
+    @Test
+    fun resolvePreservesSyncedCustomChameleonPaletteWhenCircadianIsEnabled() {
+        val customJson = """
+            {
+              "name": "Chameleon Tint",
+              "mode": "dark",
+              "bg": "#111214",
+              "surface": "#1a1b1f",
+              "border": "#30333b",
+              "text": "#f5f5f4",
+              "muted": "#a8a29e",
+              "accent": "#22c55e",
+              "accentSecondary": "#16a34a"
+            }
+        """.trimIndent()
+        val circadianStyleJson = """
+            {
+              "circadianEnabled": true,
+              "circadianDayTheme": "matcha",
+              "circadianNightTheme": "espresso",
+              "circadianDayStartHour": 7,
+              "circadianNightStartHour": 19,
+              "chameleonMode": "full"
+            }
+        """.trimIndent()
+
+        val resolvedDay = VisualThemes.resolve(
+            id = "custom",
+            customJson = customJson,
+            styleJson = circadianStyleJson,
+            hourOfDay = 12,
+        )
+        assertEquals("custom", resolvedDay.id)
+        assertEquals(Color(0xFF22C55E), resolvedDay.accent)
+        assertTrue(resolvedDay.style.circadianEnabled)
+
+        val resolvedBuiltIn = VisualThemes.resolve(
+            id = "warm-stone",
+            customJson = null,
+            styleJson = circadianStyleJson,
+            hourOfDay = 12,
+        )
+        assertEquals("matcha", resolvedBuiltIn.id)
+    }
 }

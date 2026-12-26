@@ -523,6 +523,7 @@ export function createSearchRoutes(deps: AppDependencies) {
         totalDurationSec += entry.book.durationSec;
         if (seriesProgressMap.get(entry.book.id)?.isFinished) completedCount++;
       }
+      const parsedCheckedRegion = AudibleRegionSchema.safeParse(s.audibleCheckedRegion);
       return {
         id: s.id,
         name: s.name,
@@ -531,7 +532,7 @@ export function createSearchRoutes(deps: AppDependencies) {
         fallbackDescriptionBookTitle: null,
         audibleMissingCount: s.audibleMissingCount ?? null,
         audibleCheckedAt: s.audibleCheckedAt ?? null,
-        audibleCheckedRegion: s.audibleCheckedRegion ?? null,
+        audibleCheckedRegion: parsedCheckedRegion.success ? parsedCheckedRegion.data : null,
         audibleMissingBooks: null,
         ignoreMissingReleased: Boolean(s.ignoreMissingReleased),
         tracked: Boolean(s.tracked),
@@ -740,8 +741,8 @@ export function createSearchRoutes(deps: AppDependencies) {
       score: number;
     };
 
-    const seenAsins = new Set<string>();
-    const seenTitleAuthor = new Set<string>();
+    const seenAsinEntries = new Map<string, MissingMatchEntry>();
+    const seenTitleAuthorEntries = new Map<string, MissingMatchEntry>();
     const matchedUpcoming: MissingMatchEntry[] = [];
     const matchedMissing: MissingMatchEntry[] = [];
 
@@ -763,7 +764,14 @@ export function createSearchRoutes(deps: AppDependencies) {
       const asin = rawBook.asin?.trim() || null;
       const asinKey = asin ? asin.toLowerCase() : null;
       if (asinKey) {
-        if (ownedAsins.has(asinKey) || seenAsins.has(asinKey)) return;
+        if (ownedAsins.has(asinKey)) return;
+        const existingByAsin = seenAsinEntries.get(asinKey);
+        if (existingByAsin) {
+          if (!existingByAsin.trackedBookId && meta.trackedBookId) {
+            existingByAsin.trackedBookId = meta.trackedBookId;
+          }
+          return;
+        }
         if (unmonitoredKeys.has(`asin:${asin}`)) return;
       }
 
@@ -775,7 +783,15 @@ export function createSearchRoutes(deps: AppDependencies) {
         bookAuthorsList.length > 0 ? bookAuthorsList.join(', ') : meta.authorName
       );
       const taKey = `${titleNorm}|${authorNorm}`;
-      if (taKey !== '|' && seenTitleAuthor.has(taKey)) return;
+      if (taKey !== '|') {
+        const existingByTa = seenTitleAuthorEntries.get(taKey);
+        if (existingByTa) {
+          if (!existingByTa.trackedBookId && meta.trackedBookId) {
+            existingByTa.trackedBookId = meta.trackedBookId;
+          }
+          return;
+        }
+      }
       const narratorNorm = bookNarratorsList.map(normalize).join(' ');
       const seriesNorm = normalize(meta.seriesName);
       const asinNorm = asinKey ?? '';
@@ -783,9 +799,6 @@ export function createSearchRoutes(deps: AppDependencies) {
 
       const haystack = `${titleNorm} ${subtitleNorm} ${authorNorm} ${narratorNorm} ${seriesNorm} ${asinNorm} ${pubDateNorm}`;
       if (!matchesAllTokens(haystack, tokens)) return;
-
-      if (asinKey) seenAsins.add(asinKey);
-      if (taKey !== '|') seenTitleAuthor.add(taKey);
 
       const score =
         Math.max(
@@ -827,6 +840,9 @@ export function createSearchRoutes(deps: AppDependencies) {
         isUpcoming,
         score,
       };
+
+      if (asinKey) seenAsinEntries.set(asinKey, entry);
+      if (taKey !== '|') seenTitleAuthorEntries.set(taKey, entry);
 
       if (isUpcoming) {
         matchedUpcoming.push(entry);

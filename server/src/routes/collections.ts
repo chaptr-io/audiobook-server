@@ -315,7 +315,10 @@ export function createCollectionRoutes(deps: AppDependencies) {
     tags: ['Collections'],
     security: [{ BearerAuth: [] }],
     request: {
-      body: { content: { 'application/json': { schema: CreateCollectionBodySchema } } },
+      body: {
+        required: true,
+        content: { 'application/json': { schema: CreateCollectionBodySchema } },
+      },
     },
     responses: {
       201: {
@@ -458,7 +461,10 @@ export function createCollectionRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: {
       params: CollectionIdParamSchema,
-      body: { content: { 'application/json': { schema: UpdateCollectionBodySchema } } },
+      body: {
+        required: true,
+        content: { 'application/json': { schema: UpdateCollectionBodySchema } },
+      },
     },
     responses: {
       200: {
@@ -570,7 +576,10 @@ export function createCollectionRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: {
       params: CollectionIdParamSchema,
-      body: { content: { 'application/json': { schema: CollectionBooksBodySchema } } },
+      body: {
+        required: true,
+        content: { 'application/json': { schema: CollectionBooksBodySchema } },
+      },
     },
     responses: {
       200: {
@@ -700,7 +709,10 @@ export function createCollectionRoutes(deps: AppDependencies) {
     security: [{ BearerAuth: [] }],
     request: {
       params: CollectionIdParamSchema,
-      body: { content: { 'application/json': { schema: ReorderCollectionBooksBodySchema } } },
+      body: {
+        required: true,
+        content: { 'application/json': { schema: ReorderCollectionBooksBodySchema } },
+      },
     },
     responses: {
       200: {

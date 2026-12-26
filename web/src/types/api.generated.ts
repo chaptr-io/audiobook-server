@@ -154,7 +154,7 @@ export interface paths {
       };
     };
     put: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             apiKey?: string;
@@ -292,7 +292,7 @@ export interface paths {
       };
     };
     put: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             confidentMatchThreshold?: number;
@@ -653,7 +653,7 @@ export interface paths {
       };
     };
     put: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             apiKey?: string;
@@ -1279,7 +1279,7 @@ export interface paths {
   };
   "/api/admin/recycle-bin/restore/start": {
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             bookIds: string[];
@@ -1746,7 +1746,7 @@ export interface paths {
       };
     };
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             cronExpression?: string;
@@ -1817,7 +1817,7 @@ export interface paths {
           id: string;
         };
       };
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             cronExpression?: string;
@@ -1924,7 +1924,7 @@ export interface paths {
   };
   "/api/admin/schedules/preview-cron": {
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             cronExpression: string;
@@ -2401,6 +2401,11 @@ export interface paths {
         "200": {
           content: {
             "application/json": components['schemas']['AuthTokensResponse'];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
           };
         };
         "401": {
@@ -5274,7 +5279,7 @@ export interface paths {
   };
   "/api/books/batch/delete/start": {
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             bookIds: string[];
@@ -6038,7 +6043,7 @@ export interface paths {
       };
     };
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             description?: string | null;
@@ -6118,7 +6123,7 @@ export interface paths {
           id: string;
         };
       };
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             description?: string | null;
@@ -6164,7 +6169,7 @@ export interface paths {
           id: string;
         };
       };
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             bookIds: string[];
@@ -6229,7 +6234,7 @@ export interface paths {
           id: string;
         };
       };
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             bookIds: string[];
@@ -6706,7 +6711,7 @@ export interface paths {
   };
   "/api/inbox/delete/start": {
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             items: {
@@ -6785,7 +6790,7 @@ export interface paths {
   };
   "/api/inbox/identify-audio": {
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": {
             durationSec?: number | null;
@@ -7487,7 +7492,7 @@ export interface paths {
       };
     };
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": components['schemas']['CreateUnmonitoredMissingBook'];
         };
@@ -8644,7 +8649,7 @@ export interface paths {
       };
     };
     post: {
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": components['schemas']['CreateTrackedBookRequest'];
         };
@@ -8747,7 +8752,7 @@ export interface paths {
           id: string;
         };
       };
-      requestBody?: {
+      requestBody: {
         content: {
           "application/json": components['schemas']['UpdateTrackedBookRequest'];
         };

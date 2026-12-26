@@ -16,6 +16,7 @@ import { booksApi } from '../lib/api/books';
 import { ApiError, ensureFreshSession } from '../lib/api/client';
 import { playerApi } from '../lib/api/player';
 import { invalidateProgressQueries } from '../lib/query-client';
+import { createMemoizedLoader } from '../lib/route-preload';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -87,10 +88,8 @@ import { usePlaybackTransport } from './player/usePlaybackTransport';
 import { usePlayerPreferences as usePlayerPreferencesState } from './player/usePlayerPreferences';
 import { useSleepTimer } from './player/useSleepTimer';
 
-let offlineDbPromise: Promise<typeof import('../lib/offline-db')> | null = null;
-const loadOfflineDb = () => (offlineDbPromise ??= import('../lib/offline-db'));
-let webDownloadsPromise: Promise<typeof import('../lib/web-downloads')> | null = null;
-const loadWebDownloads = () => (webDownloadsPromise ??= import('../lib/web-downloads'));
+const loadOfflineDb = createMemoizedLoader(() => import('../lib/offline-db'), 0);
+const loadWebDownloads = createMemoizedLoader(() => import('../lib/web-downloads'), 0);
 
 import type { ActiveListeningSession, PlayerPreferencesPatch } from '../lib/player-preferences';
 import type {
@@ -672,6 +671,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       overridePosition?: number;
       overrideTrackId?: string;
       requireActiveOrDirty?: boolean;
+      isHeartbeat?: boolean;
     }) => {
       const activeBook = bookRef.current;
       const audio = audioRef.current;
@@ -717,20 +717,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         lastLocalProgressMsRef.current = updatedAtMs;
       }
 
-      void loadOfflineDb().then(({ updateOfflineBookProgress }) =>
-        updateOfflineBookProgress(activeBook.id, {
-          bookId: activeBook.id,
-          trackId,
-          positionSec: roundedPos,
-          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
-          isFinished,
-          finishedAt: isFinished ? updatedAt : null,
-          clientUpdatedAt: updatedAt,
-          serverUpdatedAt: updatedAt,
-        })
-      );
+      void loadOfflineDb()
+        .then(({ updateOfflineBookProgress }) =>
+          updateOfflineBookProgress(activeBook.id, {
+            bookId: activeBook.id,
+            trackId,
+            positionSec: roundedPos,
+            ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
+            isFinished,
+            finishedAt: isFinished ? updatedAt : null,
+            clientUpdatedAt: updatedAt,
+            serverUpdatedAt: updatedAt,
+          })
+        )
+        .catch(() => {});
 
       try {
+        const prevFinished = Boolean(activeBook.progress?.isFinished);
         const res = await playerApi.putProgress(activeBook.id, {
           trackId,
           positionSec: roundedPos,
@@ -740,7 +743,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           updatedAt,
         });
         notifyProgressListeners(res.progress);
-        invalidateProgressQueries([activeBook.id]);
+        const finishedChanged = Boolean(res.progress.isFinished) !== prevFinished;
+        if (opts?.isHeartbeat && !finishedChanged) {
+          invalidateProgressQueries([activeBook.id], {
+            refetchType: 'none',
+            clearSessionCache: false,
+          });
+        } else {
+          invalidateProgressQueries([activeBook.id]);
+        }
 
         const isSameActiveBook = bookRef.current?.id === activeBook.id;
         const noNewerLocalChange =
@@ -1401,7 +1412,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const id = window.setInterval(() => {
       commitListeningDelta(false);
       void flushListeningSession({ force: false });
-      void syncProgressNow();
+      void syncProgressNow({ isHeartbeat: true });
     }, 10_000);
     return () => window.clearInterval(id);
   }, [commitListeningDelta, flushListeningSession, isPlaying, syncProgressNow]);

@@ -4,6 +4,7 @@ import { books } from '../db/schema';
 import { HardcoverApiError } from '../lib/hardcover';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
+import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema, nullableRef } from './schemas';
 
@@ -138,6 +139,7 @@ const testConnectionRoute = createRoute({
   tags: ['Hardcover'],
   summary: 'Test Hardcover API token',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
   request: {
     body: {
       content: {
