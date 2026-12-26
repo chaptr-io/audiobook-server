@@ -411,7 +411,13 @@ export function buildServerYearInReview(
       updatedAt: books.updatedAt,
     })
     .from(books)
-    .where(and(isNull(books.missingAt), ...(libraryId ? [eq(books.libraryId, libraryId)] : [])))
+    .where(
+      and(
+        isNull(books.missingAt),
+        isNull(books.trashedAt),
+        ...(libraryId ? [eq(books.libraryId, libraryId)] : [])
+      )
+    )
     .orderBy(desc(books.createdAt))
     .all();
 

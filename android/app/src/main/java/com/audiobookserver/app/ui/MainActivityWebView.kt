@@ -28,7 +28,6 @@ import com.audiobookserver.app.BuildConfig
 import com.audiobookserver.app.media.AudiobookMediaService
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
-import java.io.File
 
 internal fun MainActivity.createConfiguredWebView(
     ctx: Context,
@@ -79,7 +78,6 @@ internal fun MainActivity.createConfiguredWebView(
                         apkUpdateController.downloadAndInstallApk(app.apiClient, filename)
                         return@runCatching true
                     }
-                    var targetApkFile: File? = null
                     val request = DownloadManager.Request(uri).apply {
                         val cookie = CookieManager.getInstance().getCookie(url)
                         if (!cookie.isNullOrBlank()) {
@@ -90,28 +88,22 @@ internal fun MainActivity.createConfiguredWebView(
                         }
                         if (!mimeType.isNullOrBlank()) {
                             setMimeType(mimeType)
-                        } else if (apkDownload) {
-                            setMimeType(APK_MIME_TYPE)
                         }
                         setTitle(filename)
                         setNotificationVisibility(
                             DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
                         )
-                        val apkDir = if (apkDownload) {
-                            activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                        } else {
-                            null
-                        }
-                        if (apkDownload && apkDir != null) {
-                            pruneStaleApkFiles(apkDir)
-                            setDestinationInExternalFilesDir(
-                                activity,
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            setDestinationInExternalPublicDir(
                                 Environment.DIRECTORY_DOWNLOADS,
                                 filename,
                             )
-                            targetApkFile = File(apkDir, filename)
                         } else {
-                            setDestinationInExternalPublicDir(
+                            // API 26–28 require WRITE_EXTERNAL_STORAGE for public Downloads; use
+                            // app-specific external Downloads so authenticated downloads succeed
+                            // without falling back to an unauthenticated external browser.
+                            setDestinationInExternalFilesDir(
+                                activity,
                                 Environment.DIRECTORY_DOWNLOADS,
                                 filename,
                             )
@@ -119,10 +111,7 @@ internal fun MainActivity.createConfiguredWebView(
                     }
                     val dm = activity.getSystemService(DownloadManager::class.java)
                         ?: return@runCatching false
-                    val downloadId = dm.enqueue(request)
-                    if (apkDownload) {
-                        apkDownloadTracker.track(downloadId, filename, targetApkFile)
-                    }
+                    dm.enqueue(request)
                     Toast.makeText(
                         activity,
                         "Downloading $filename...",

@@ -313,6 +313,20 @@ function updateBookAndTracksInDb(
         .from(bookVersions)
         .where(eq(bookVersions.bookId, bookId))
         .all();
+      if (targetLocation?.folderChanged) {
+        const trashedVersionIds = db
+          .select({ id: bookVersions.id })
+          .from(bookVersions)
+          .where(and(eq(bookVersions.bookId, bookId), isNotNull(bookVersions.trashedAt)))
+          .all()
+          .map((v) => v.id);
+        for (const vid of trashedVersionIds) {
+          db.update(tracks)
+            .set({ folderId: targetLocation.folderId, updatedAt: nowIso })
+            .where(and(eq(tracks.bookId, bookId), eq(tracks.versionId, vid)))
+            .run();
+        }
+      }
       for (const v of otherBookVersions) {
         if (!v.storageSubdir || !v.storageSubdir.startsWith(oldPrefix)) continue;
         const rewrittenSubdir = `${targetBookRelPath}/${v.storageSubdir.slice(oldPrefix.length)}`;

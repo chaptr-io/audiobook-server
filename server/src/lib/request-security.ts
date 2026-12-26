@@ -147,7 +147,7 @@ export function extractPeerAddress(c: Context): string | null {
 export function isPeerTrustedProxy(peerIp: string | null, policy: TrustProxyPolicy): boolean {
   if (!policy.enabled) return false;
   if (policy.cidrs.length === 0) return true;
-  if (!peerIp || peerIp === 'direct') return true;
+  if (!peerIp || peerIp === 'direct') return false;
   return policy.cidrs.some((cidr) => isIpInCidr(peerIp, cidr));
 }
 

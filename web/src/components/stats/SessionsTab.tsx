@@ -25,6 +25,7 @@ interface SessionsTabProps {
   range: StatsRange;
   dateFilter: string | null;
   timeZone: string;
+  refreshToken?: number;
   onDateFilterChange: (date: string | null) => void;
   onSessionDeleted: () => void;
 }
@@ -48,6 +49,7 @@ export function SessionsTab({
   range,
   dateFilter,
   timeZone,
+  refreshToken = 0,
   onDateFilterChange,
   onSessionDeleted,
 }: SessionsTabProps) {
@@ -116,7 +118,7 @@ export function SessionsTab({
 
   useEffect(() => {
     void loadPage(page);
-  }, [loadPage, page]);
+  }, [loadPage, page, refreshToken]);
 
   const handleConfirmDelete = async () => {
     if (!sessionToDelete) return;

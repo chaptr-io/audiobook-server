@@ -68,7 +68,7 @@ export const PortablePreferencesSchema = UpdatePreferencesBodySchema.extend({
   // buildPreferencesRow normalizes unknown values safely on import.
   theme: z.string().max(120).optional(),
   androidTheme: z.string().max(120).nullable().optional(),
-  favoriteThemes: z.array(z.string().max(120)).max(50).optional(),
+  favoriteThemes: z.array(z.string().max(120)).max(200).optional(),
   eqPreset: z.string().max(64).optional(),
   sleepTimerResetTonePreset: z.string().max(64).optional(),
   sleepTimerWarningTonePreset: z.string().max(64).optional(),

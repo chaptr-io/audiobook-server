@@ -321,7 +321,8 @@ function MobileNowPlayingSheetImpl({
           className="absolute inset-0 flex flex-col overflow-hidden overscroll-contain bg-transparent theme-sheet-shadow"
           style={{
             paddingTop: 'var(--safe-inset-top)',
-            paddingBottom: 'var(--safe-inset-bottom)',
+            paddingBottom:
+              'max(var(--native-bottom-chrome-height, 0px), var(--safe-inset-bottom, 0px))',
             contain: 'layout paint',
           }}
         >

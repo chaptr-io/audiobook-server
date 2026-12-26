@@ -167,6 +167,7 @@ export function invalidateProgressQueries(
   void appQueryClient.invalidateQueries({ queryKey: queryKeys.authors.all, refetchType });
   void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrators.all, refetchType });
   void appQueryClient.invalidateQueries({ queryKey: queryKeys.collections.all, refetchType });
+  void appQueryClient.invalidateQueries({ queryKey: ['books', 'list'], refetchType });
   if (bookIds) {
     for (const bookId of bookIds) {
       void appQueryClient.invalidateQueries({

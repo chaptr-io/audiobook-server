@@ -127,7 +127,6 @@ export function AudioIdentifySettingsSection() {
 
   const persist = async (patch: Parameters<typeof api.updateAudioIdentifySettings>[0]) => {
     setSaving(true);
-    setStatusMessage(null);
     try {
       const updated = await api.updateAudioIdentifySettings(patch);
       setState(updated);
@@ -148,7 +147,6 @@ export function AudioIdentifySettingsSection() {
 
   const handleTest = async () => {
     setTesting(true);
-    setStatusMessage(null);
     try {
       const effectiveOpenaiModel =
         state.provider === 'openai_compatible' &&

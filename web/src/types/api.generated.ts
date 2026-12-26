@@ -3331,6 +3331,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };

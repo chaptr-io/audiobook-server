@@ -145,7 +145,7 @@ internal class MainActivityConnectionController(
             } else if (userInitiated) {
                 val msg = "Server is still unreachable. Check your connection or VPN."
                 activity.offlineReconnectError = msg
-                if (!activity.showOfflineLibrary && activity.webErrorMessage != null) {
+                if (!activity.showOfflineLibrary) {
                     activity.webErrorMessage = msg
                 }
                 activity.syncUiState()

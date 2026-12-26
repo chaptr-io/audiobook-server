@@ -800,6 +800,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           creditDuration: opts?.creditDuration,
           updatedAt,
         });
+        notifyProgressListeners({
+          bookId: activeBook.id,
+          trackId,
+          positionSec: roundedPos,
+          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
+          isFinished,
+          finishedAt: isFinished ? (activeBook.progress?.finishedAt ?? updatedAt) : null,
+          clientUpdatedAt: updatedAt,
+          serverUpdatedAt: updatedAt,
+        });
+        invalidateProgressQueries([activeBook.id], {
+          refetchType: 'none',
+          clearSessionCache: false,
+        });
         window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
       }
     },

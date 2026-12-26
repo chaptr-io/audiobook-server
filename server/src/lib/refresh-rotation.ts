@@ -200,7 +200,8 @@ export async function rotateRefreshTokenSession(
     if (!user.isActive) {
       return {
         ok: false,
-        status: 403,
+        status: inactiveActiveStatus,
+        code: 'account_disabled',
         error: 'Account is disabled',
         clearCookies: true,
       };

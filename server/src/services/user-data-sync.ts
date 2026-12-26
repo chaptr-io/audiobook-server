@@ -853,7 +853,9 @@ export async function exportUserData(
         );
       }
       if (exported.chapters) {
-        exported.chapters = exported.chapters.filter((ch) => isAfterSince(ch.chaptersUpdatedAt));
+        exported.chapters = exported.chapters.filter(
+          (ch) => isAfterSince(ch.chaptersUpdatedAt) || isAfterSince(ch.updatedAt)
+        );
       }
       if (exported.loudness) {
         exported.loudness = exported.loudness.filter((l) => isAfterSince(l.loudnessAnalyzedAt));
@@ -1709,13 +1711,22 @@ export async function importUserData(
           entry.preferredVersion
         );
         const existing = existingByBookId.get(matched.bookId);
-        const resolvedPos = resolveCrossEditionPosition(
-          matched.bookId,
-          targetPreferredVersionId ?? existing?.preferredVersionId ?? null,
-          rawTargetTrackId,
-          entry.positionSec,
-          entry.overallPositionSec
-        );
+        const isUnstartedReset =
+          !entry.isFinished &&
+          entry.trackKey === null &&
+          entry.positionSec <= 0 &&
+          (entry.overallPositionSec === undefined ||
+            entry.overallPositionSec === null ||
+            entry.overallPositionSec <= 0);
+        const resolvedPos = isUnstartedReset
+          ? { trackId: null, positionSec: 0 }
+          : resolveCrossEditionPosition(
+              matched.bookId,
+              targetPreferredVersionId ?? existing?.preferredVersionId ?? null,
+              rawTargetTrackId,
+              entry.positionSec,
+              entry.overallPositionSec
+            );
         const targetTrackId = resolvedPos.trackId;
         const targetPositionSec = resolvedPos.positionSec;
 

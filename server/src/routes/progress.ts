@@ -146,6 +146,17 @@ export function createProgressRoutes(deps: AppDependencies) {
       return c.json({ error: 'Book not found' }, 404);
     }
 
+    const existing = deps.db
+      .select()
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, bookId)))
+      .get();
+
+    const effectivePreferredVersionId =
+      body.preferredVersionId !== undefined
+        ? body.preferredVersionId
+        : (existing?.preferredVersionId ?? null);
+
     let validatedTrackIndex: number | null = null;
     let resolvedBodyTrackId: string | null | undefined = body.trackId;
     let resolvedBodyPositionSec = body.positionSec;
@@ -165,7 +176,7 @@ export function createProgressRoutes(deps: AppDependencies) {
           // Stale trackId (e.g., offline client synced after book conversion/replacement):
           // remap overallPositionSec onto the active version instead of failing 400.
           const activeVersion = resolveBookVersion(deps.db, bookId, {
-            userPreferredVersionId: body.preferredVersionId ?? null,
+            userPreferredVersionId: effectivePreferredVersionId,
           });
           if (activeVersion) {
             const mapped = mapOverallPositionToVersion(
@@ -199,7 +210,7 @@ export function createProgressRoutes(deps: AppDependencies) {
       body.overallPositionSec! > 0
     ) {
       const activeVersion = resolveBookVersion(deps.db, bookId, {
-        userPreferredVersionId: body.preferredVersionId ?? null,
+        userPreferredVersionId: effectivePreferredVersionId,
       });
       if (activeVersion) {
         const mapped = mapOverallPositionToVersion(
@@ -232,12 +243,6 @@ export function createProgressRoutes(deps: AppDependencies) {
       incomingClientMs = nowMs;
     }
     const incomingClientIso = new Date(incomingClientMs).toISOString();
-
-    const existing = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, bookId)))
-      .get();
 
     if (existing) {
       const existingClientMs = Date.parse(existing.clientUpdatedAt);

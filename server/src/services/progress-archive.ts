@@ -612,8 +612,18 @@ export function restoreArchivedUserDataForBook(
     for (const { best, allIds } of matchedByUser.values()) {
       let trackId = best.trackIndex !== null ? (trackIdByIndex.get(best.trackIndex) ?? null) : null;
       let positionSec = best.positionSec;
+      const isUnstartedReset =
+        !best.isFinished &&
+        best.trackIndex === null &&
+        best.positionSec <= 0 &&
+        (best.overallPositionSec === null ||
+          best.overallPositionSec === undefined ||
+          best.overallPositionSec <= 0);
 
-      if (best.overallPositionSec !== null && best.overallPositionSec !== undefined) {
+      if (isUnstartedReset) {
+        trackId = null;
+        positionSec = 0;
+      } else if (best.overallPositionSec !== null && best.overallPositionSec !== undefined) {
         const ordered = getOrderedTracksWithDur();
         if (ordered.length > 0) {
           let directOffsetMatches = false;
@@ -695,12 +705,29 @@ export function restoreArchivedUserDataForBook(
 
         let trackId = row.trackIndex !== null ? (trackIdByIndex.get(row.trackIndex) ?? null) : null;
         let positionSec = row.positionSec;
-        if (trackId === null && row.timeSec >= 0) {
+        if (row.timeSec >= 0) {
           const ordered = getOrderedTracksWithDur();
           if (ordered.length > 0) {
-            const mapped = mapOverallToTracks(ordered, row.timeSec);
-            trackId = mapped.trackId;
-            positionSec = mapped.positionSec;
+            let directOffsetMatches = false;
+            if (trackId !== null) {
+              let offset = 0;
+              for (const t of ordered) {
+                if (t.id === trackId) {
+                  const directOverall = offset + Math.max(0, row.positionSec);
+                  const fitsTrack = t.durationSec <= 0 || row.positionSec <= t.durationSec + 2;
+                  if (fitsTrack && Math.abs(directOverall - row.timeSec) <= 2) {
+                    directOffsetMatches = true;
+                  }
+                  break;
+                }
+                offset += Math.max(0, t.durationSec);
+              }
+            }
+            if (!directOffsetMatches) {
+              const mapped = mapOverallToTracks(ordered, row.timeSec);
+              trackId = mapped.trackId;
+              positionSec = mapped.positionSec;
+            }
           }
         }
 

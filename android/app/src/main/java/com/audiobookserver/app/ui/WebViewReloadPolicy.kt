@@ -62,3 +62,31 @@ internal fun shouldFallbackToOfflineOnLoadTimeout(
     hasActiveNetwork: Boolean,
     hasDownloadedBooks: Boolean,
 ): Boolean = !hasActiveNetwork || hasDownloadedBooks
+
+/**
+ * Decides whether MainActivity.onStart() must invoke syncUiState() to recover a WebView whose
+ * renderer process was killed while the Activity was stopped (onRenderProcessGone sets
+ * forceRecreateWebView = true and webView = null and returns early while stopped).
+ */
+internal fun shouldSyncWebViewOnStart(
+    forceRecreateWebView: Boolean,
+    needsComposeOverlay: Boolean,
+    savedServerUrl: String?,
+    hasWebView: Boolean,
+): Boolean {
+    if (needsComposeOverlay || savedServerUrl.isNullOrBlank()) return false
+    return forceRecreateWebView || !hasWebView
+}
+
+/**
+ * Builds a same-origin WebView search URL for Android's MEDIA_PLAY_FROM_SEARCH voice intent.
+ */
+internal fun buildSearchUrlForMediaIntent(
+    serverUrl: String?,
+    rawQuery: String?,
+): String? {
+    val base = serverUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return null
+    val query = rawQuery?.trim()?.takeIf { it.isNotEmpty() } ?: return "$base/"
+    val encoded = java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")
+    return "$base/search?q=$encoded"
+}

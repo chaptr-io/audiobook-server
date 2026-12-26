@@ -587,10 +587,19 @@ async function flushOfflineQueueInSwUnlocked() {
             if (data?.bookmark?.id) {
               localToServerId.set(op.bookmarkId, data.bookmark.id);
               syncedBookIds.add(op.bookId);
+              const pendingUpdate = pendingBookmarks.find(
+                (candidate) =>
+                  candidate.op === 'update' &&
+                  candidate.bookmarkId === op.bookmarkId &&
+                  typeof candidate.title === 'string'
+              );
+              const mergedBookmark = pendingUpdate
+                ? { ...data.bookmark, title: pendingUpdate.title }
+                : data.bookmark;
               bookmarkRemaps.push({
                 bookId: op.bookId,
                 localId: op.bookmarkId,
-                bookmark: data.bookmark,
+                bookmark: mergedBookmark,
               });
               await remapPendingBookmarkIds(op.bookmarkId, data.bookmark.id);
               if (db.objectStoreNames.contains('books')) {
@@ -602,7 +611,7 @@ async function flushOfflineQueueInSwUnlocked() {
                   const nextBookmarks = existingBook.detail.bookmarks.map((bm) => {
                     if (bm.id === op.bookmarkId) {
                       changed = true;
-                      return { ...bm, ...data.bookmark, id: data.bookmark.id };
+                      return { ...bm, ...mergedBookmark, id: mergedBookmark.id };
                     }
                     return bm;
                   });
@@ -645,6 +654,9 @@ async function flushOfflineQueueInSwUnlocked() {
             }
           );
           if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            if (res.ok) {
+              syncedBookIds.add(op.bookId);
+            }
             await deleteFrom('pendingBookmarks', op.id);
           } else {
             hadTransientFailure = true;
@@ -663,6 +675,9 @@ async function flushOfflineQueueInSwUnlocked() {
             { method: 'DELETE' }
           );
           if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            if (res.ok) {
+              syncedBookIds.add(op.bookId);
+            }
             await deleteFrom('pendingBookmarks', op.id);
           } else {
             hadTransientFailure = true;

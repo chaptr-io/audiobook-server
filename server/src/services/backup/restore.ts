@@ -17,6 +17,7 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import type { AppConfig } from '../../config';
 import { ensureBooksFts } from '../../db/fts';
+import { LEGACY_REWRITTEN_WHEN_MAP } from '../../db/index';
 import type { AppDependencies } from '../../types';
 import { recordActivity } from '../activity-log';
 import { validateBackupArchiveEntries } from './archive-inspect';
@@ -145,7 +146,8 @@ function validateAndPrepareStagedDatabase(dbPath: string, clearSessions: boolean
     if (knownHashes.size > 0) {
       for (const row of appliedMigrations) {
         const hash = typeof row.hash === 'string' ? row.hash : '';
-        const createdAt = Number(row.created_at ?? 0);
+        const rawCreatedAt = Number(row.created_at ?? 0);
+        const createdAt = LEGACY_REWRITTEN_WHEN_MAP.get(rawCreatedAt) ?? rawCreatedAt;
         if (!knownHashes.has(hash) && createdAt > maxJournalWhen) {
           throw new Error(
             'Backup database was created by a newer server version with unsupported migrations; upgrade the server before restoring'

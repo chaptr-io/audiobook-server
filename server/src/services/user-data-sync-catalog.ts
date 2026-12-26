@@ -2052,9 +2052,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         geminiModel: srcAudioId.geminiModel,
         openaiBaseUrl: srcAudioId.openaiBaseUrl,
         openaiModel: srcAudioId.openaiModel,
-        introSeconds: srcAudioId.introSeconds,
-        outroSeconds:
-          srcAudioId.outroSeconds <= 0 ? 0 : Math.max(10, Math.min(300, srcAudioId.outroSeconds)),
+        introSeconds: Math.max(15, Math.min(180, Math.round(srcAudioId.introSeconds))),
+        outroSeconds: Math.max(0, Math.min(120, Math.round(srcAudioId.outroSeconds))),
         autoFallbackInInbox: srcAudioId.autoFallbackInInbox,
       };
       const nextJson = JSON.stringify(mergedAudioId);

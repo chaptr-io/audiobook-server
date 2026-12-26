@@ -339,7 +339,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
         ? 'Bookmarks'
         : 'Playback position history';
 
-  const useMobileDockPortal = !isDesktop && mobileDockSlot !== undefined;
+  const useNativeChrome = useNativeBottomChrome();
+  const useMobileDockPortal = !isDesktop && !useNativeChrome && mobileDockSlot !== undefined;
 
   const barElement = (
     <div

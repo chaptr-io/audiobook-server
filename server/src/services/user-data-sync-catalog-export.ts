@@ -769,14 +769,11 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
                 : 'whisper-1',
             introSeconds:
               typeof parsed.introSeconds === 'number' && Number.isFinite(parsed.introSeconds)
-                ? Math.max(10, Math.min(300, Math.round(parsed.introSeconds)))
+                ? Math.max(15, Math.min(180, Math.round(parsed.introSeconds)))
                 : 60,
             outroSeconds:
               typeof parsed.outroSeconds === 'number' && Number.isFinite(parsed.outroSeconds)
-                ? (() => {
-                    const rounded = Math.round(parsed.outroSeconds);
-                    return rounded <= 0 ? 0 : Math.max(10, Math.min(300, rounded));
-                  })()
+                ? Math.max(0, Math.min(120, Math.round(parsed.outroSeconds)))
                 : 45,
             autoFallbackInInbox: Boolean(parsed.autoFallbackInInbox),
             updatedAt: row.updatedAt,

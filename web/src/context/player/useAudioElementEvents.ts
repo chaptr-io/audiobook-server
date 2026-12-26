@@ -321,23 +321,25 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
       }
       if (isSleepTimerPause) {
         sleepTimerExpiredJustNowRef.current = false;
-      } else {
+      } else if (!audio.ended) {
         emitPlaybackActivity('play_paused', { pauseReason });
       }
       sleepWarningFiredKeyRef.current = null;
       setAudioFadeMultiplier(audio, 1, mutedRef.current ? 0 : volumeRef.current);
       commitListeningDelta(true);
       void flushListeningSession({ force: true });
-      // Reset sleep timer back to full duration (paused) whenever playback pauses
-      const st = sleepTimerRef.current;
-      if (st.kind === 'minutes' && st.endsAtMs !== null) {
-        setSleepTimer({
-          kind: 'minutes',
-          durationSec: st.durationSec,
-          endsAtMs: null,
-        });
+      if (!audio.ended) {
+        // Reset sleep timer back to full duration (paused) whenever playback pauses manually
+        const st = sleepTimerRef.current;
+        if (st.kind === 'minutes' && st.endsAtMs !== null) {
+          setSleepTimer({
+            kind: 'minutes',
+            durationSec: st.durationSec,
+            endsAtMs: null,
+          });
+        }
+        void syncProgressNow({ requireActiveOrDirty: true });
       }
-      void syncProgressNow({ requireActiveOrDirty: true });
     };
 
     const onWaiting = () => {
@@ -476,6 +478,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
             void syncProgressNow();
           }
         } else {
+          sleepTimerExpiredJustNowRef.current = false;
           finishedBookIdRef.current = activeBook.id;
           setIsPlaying(false);
           void flushListeningSession({ force: true, clearAfter: true });
@@ -487,7 +490,6 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
                 ? audio.duration
                 : durationRef.current,
           });
-          onBookFinished?.(activeBook);
         }
         return;
       }

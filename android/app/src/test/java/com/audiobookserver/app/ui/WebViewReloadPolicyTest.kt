@@ -143,4 +143,63 @@ class WebViewReloadPolicyTest {
         assertTrue(shouldFallbackToOfflineOnLoadTimeout(hasActiveNetwork = true, hasDownloadedBooks = true))
         assertFalse(shouldFallbackToOfflineOnLoadTimeout(hasActiveNetwork = true, hasDownloadedBooks = false))
     }
+
+    @Test
+    fun `syncs WebView onStart when renderer died in background or webView is missing`() {
+        assertTrue(
+            shouldSyncWebViewOnStart(
+                forceRecreateWebView = true,
+                needsComposeOverlay = false,
+                savedServerUrl = "https://books.example.com",
+                hasWebView = false,
+            ),
+        )
+        assertTrue(
+            shouldSyncWebViewOnStart(
+                forceRecreateWebView = false,
+                needsComposeOverlay = false,
+                savedServerUrl = "https://books.example.com",
+                hasWebView = false,
+            ),
+        )
+        assertFalse(
+            shouldSyncWebViewOnStart(
+                forceRecreateWebView = false,
+                needsComposeOverlay = false,
+                savedServerUrl = "https://books.example.com",
+                hasWebView = true,
+            ),
+        )
+        assertFalse(
+            shouldSyncWebViewOnStart(
+                forceRecreateWebView = true,
+                needsComposeOverlay = true,
+                savedServerUrl = "https://books.example.com",
+                hasWebView = false,
+            ),
+        )
+        assertFalse(
+            shouldSyncWebViewOnStart(
+                forceRecreateWebView = true,
+                needsComposeOverlay = false,
+                savedServerUrl = null,
+                hasWebView = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `builds search URL for MEDIA_PLAY_FROM_SEARCH intent`() {
+        org.junit.Assert.assertEquals(
+            "https://books.example.com/search?q=Project%20Hail%20Mary",
+            buildSearchUrlForMediaIntent("https://books.example.com/", "Project Hail Mary"),
+        )
+        org.junit.Assert.assertEquals(
+            "https://books.example.com/",
+            buildSearchUrlForMediaIntent("https://books.example.com/", "   "),
+        )
+        org.junit.Assert.assertNull(
+            buildSearchUrlForMediaIntent(null, "Dune"),
+        )
+    }
 }

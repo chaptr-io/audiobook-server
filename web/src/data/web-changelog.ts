@@ -7,6 +7,32 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.16',
+    date: '2026-12-26',
+    title: 'Audio Identification Settings Scroll Fix',
+    changes: [
+      'Prevent the Audio Intro Identification settings panel from jumping when saving or testing while a status banner is visible',
+    ],
+  },
+  {
+    version: '1.71.15',
+    date: '2026-12-26',
+    title: 'Stability, player, offline sync, and server hardening',
+    changes: [
+      'Fixed multi-track timed sleep timer resetting on track boundaries and End-of-Chapter sleep timer honoring stop over auto-play next in series',
+      'Fixed Android mobile preview playback controls, offline bookmark deletion/rename sync, standby bookmark return, and offline progress UI updates',
+      'Fixed HTTPS IP-literal outbound TLS SNI errors, cross-folder trashed version restore, folder path swap updates, and server-to-server sync validation & delta chapter exports',
+    ],
+  },
+  {
+    version: '1.71.14',
+    date: '2026-12-26',
+    title: 'Subtle Delayed Top Header Scroll Scrim',
+    changes: [
+      'Delayed and softened the Liquid Glass top-edge header scrim so it stays invisible near the top of the page and fades in gradually over 120–320 px of scroll',
+    ],
+  },
+  {
     version: '1.71.13',
     date: '2026-12-26',
     title: 'Cross-stack reliability, auth, playback & offline fixes',

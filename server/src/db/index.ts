@@ -81,7 +81,7 @@ function readJournalMigrations(migrationsFolder: string): JournalMigrationInfo |
 // (before 0099_data_integrity_hardening at 1798221000000). Mapping these by exact
 // legacy timestamp ensures databases upgraded from older releases (including any
 // pre-release variant whose SQL hash differed) normalize cleanly and still apply 0099.
-const LEGACY_REWRITTEN_WHEN_MAP = new Map<number, number>([
+export const LEGACY_REWRITTEN_WHEN_MAP = new Map<number, number>([
   [1798263200000, 1798176860000], // 0087_book_cover_palette
   [1798349600000, 1798176920000], // 0088_drop_app_icon
   [1798436000000, 1798176980000], // 0089_tracked_series

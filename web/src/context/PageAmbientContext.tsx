@@ -10,7 +10,11 @@ import {
   useState,
 } from 'react';
 import { type CoverAmbientPalette, primeCoverPaletteCache } from '../lib/cover-palette';
-import { STICKY_HEADER_SCROLL_FADE_PX } from '../lib/sticky-header-scroll';
+import {
+  HEADER_SCRIM_SCROLL_RANGE_PX,
+  HEADER_SCRIM_SCROLL_START_PX,
+  STICKY_HEADER_SCROLL_FADE_PX,
+} from '../lib/sticky-header-scroll';
 
 interface CoverAmbientEntry {
   src: string | null;
@@ -75,6 +79,7 @@ export function PageAmbientProvider({
     const root = document.documentElement;
     let rafId: number | null = null;
     let lastProgressStr: string | null = null;
+    let lastScrimProgressStr: string | null = null;
     let lastScrolled: boolean | null = null;
     const apply = () => {
       rafId = null;
@@ -84,6 +89,15 @@ export function PageAmbientProvider({
       if (nextStr !== lastProgressStr) {
         lastProgressStr = nextStr;
         root.style.setProperty('--ambient-scroll-progress', nextStr);
+      }
+      const scrimProgress = Math.max(
+        0,
+        Math.min(1, (scrollY - HEADER_SCRIM_SCROLL_START_PX) / HEADER_SCRIM_SCROLL_RANGE_PX)
+      );
+      const nextScrimStr = scrimProgress.toFixed(3);
+      if (nextScrimStr !== lastScrimProgressStr) {
+        lastScrimProgressStr = nextScrimStr;
+        root.style.setProperty('--header-scrim-progress', nextScrimStr);
       }
       const isScrolled = scrollY > 0;
       if (isScrolled !== lastScrolled) {
@@ -109,6 +123,7 @@ export function PageAmbientProvider({
         window.cancelAnimationFrame(rafId);
       }
       root.style.removeProperty('--ambient-scroll-progress');
+      root.style.removeProperty('--header-scrim-progress');
       delete root.dataset.pageScrolled;
     };
   }, []);

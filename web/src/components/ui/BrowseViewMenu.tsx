@@ -80,12 +80,12 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
     } else {
       sort.onChange(option.value, option.defaultDirection);
     }
-    setOpen(false);
+    handleOpenChange(false);
   };
 
   const handleToggleSortDirection = () => {
     sort.onChange(sort.value, sort.direction === 'asc' ? 'desc' : 'asc');
-    setOpen(false);
+    handleOpenChange(false);
   };
 
   return (
@@ -135,7 +135,7 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
               type="button"
               onClick={() => {
                 filter.onChange(filter.defaultValue);
-                setOpen(false);
+                handleOpenChange(false);
               }}
               aria-label={`Clear ${activeFilterOption.label} filter`}
               title={`Clear ${activeFilterOption.label}`}
@@ -254,7 +254,7 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
                             aria-selected={isSelected}
                             onClick={() => {
                               filter.onChange(opt.key);
-                              setOpen(false);
+                              handleOpenChange(false);
                             }}
                             className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
                               isSelected

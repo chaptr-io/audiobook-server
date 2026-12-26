@@ -1364,14 +1364,13 @@ class MainActivity : ComponentActivity() {
                         ConnectionErrorOverlay(
                             errorMessage = errorMsg,
                             hasDownloads = state.downloadsSnapshot.items.any { it.status == "downloaded" },
+                            isReconnecting = state.isReconnectingToServer,
                             onOpenOfflineDownloads = {
                                 clearResumeSnapshot()
                                 showOfflineLibrary = true
                                 syncUiState()
                             },
                             onRetry = {
-                                webErrorMessage = null
-                                syncUiState()
                                 connectionController.attemptReconnectToServer(userInitiated = true)
                             },
                             onChangeServer = {
@@ -1559,6 +1558,29 @@ class MainActivity : ComponentActivity() {
             handleSsoCallbackUri(intentData)
             return
         }
+        if (launchIntent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            val query = launchIntent.getStringExtra(android.app.SearchManager.QUERY)?.trim()
+            launchIntent.action = null
+            launchIntent.removeExtra(android.app.SearchManager.QUERY)
+            if (showServerSetup || savedServerUrl.isNullOrBlank()) return
+            if (showOfflineLibrary || !hasActiveNetwork()) {
+                clearResumeSnapshot()
+                showOfflineLibrary = true
+                webContentReady = true
+                syncUiState()
+                return
+            }
+            val searchUrl = buildSearchUrlForMediaIntent(savedServerUrl, query) ?: return
+            val activeWebView = webView
+            if (activeWebView != null && !needsComposeOverlay()) {
+                activeWebView.loadUrl(searchUrl)
+            } else {
+                pendingRestoreUrl = searchUrl
+                reloadTrigger++
+                syncUiState()
+            }
+            return
+        }
         val shouldExpand = launchIntent.action == ACTION_OPEN_EXPANDED_PLAYER ||
             launchIntent.getBooleanExtra(EXTRA_EXPAND_PLAYER, false)
         if (!shouldExpand) return
@@ -1677,6 +1699,15 @@ class MainActivity : ComponentActivity() {
             clearResumeSnapshot()
             showOfflineLibrary = true
             webContentReady = true
+            syncUiState()
+        } else if (
+            shouldSyncWebViewOnStart(
+                forceRecreateWebView = forceRecreateWebView,
+                needsComposeOverlay = needsComposeOverlay(),
+                savedServerUrl = savedServerUrl,
+                hasWebView = webView != null,
+            )
+        ) {
             syncUiState()
         }
         val startImmediately = webContentReady ||
@@ -2067,6 +2098,7 @@ class MainActivity : ComponentActivity() {
     internal fun ConnectionErrorOverlay(
         errorMessage: String,
         hasDownloads: Boolean,
+        isReconnecting: Boolean = false,
         onOpenOfflineDownloads: () -> Unit,
         onRetry: () -> Unit,
         onChangeServer: () -> Unit,
@@ -2087,12 +2119,13 @@ class MainActivity : ComponentActivity() {
             Row {
                 Button(
                     onClick = onRetry,
+                    enabled = !isReconnecting,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = theme.accent,
                         contentColor = theme.onAccent,
                     ),
                 ) {
-                    Text("Retry")
+                    Text(if (isReconnecting) "Retrying..." else "Retry")
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 OutlinedButton(onClick = onChangeServer) {

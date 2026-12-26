@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.20',
+    date: '2026-12-26',
+    title: 'WebView lifecycle, retry overlay, downloads, and theme fixes',
+    changes: [
+      'Fixed background WebView renderer death leaving a blank screen on resume',
+      'Fixed Connection Error Retry keeping error recovery visible when the server is still unreachable',
+      'Fixed authenticated non-APK WebView downloads on Android 8-9, circadian custom theme transitions, and voice search intent routing',
+    ],
+  },
+  {
     version: '1.16.19',
     date: '2026-12-26',
     title: 'SSO login, playback, offline sync & Android Lint fixes',

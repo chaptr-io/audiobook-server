@@ -186,6 +186,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
       : null;
 
   const [reviewRefreshToken, setReviewRefreshToken] = useState(0);
+  const [sessionsRefreshToken, setSessionsRefreshToken] = useState(0);
 
   const handleRefresh = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.stats.all, refetchType: 'none' });
@@ -193,6 +194,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
     if (activeTab === 'insights') void insightsQuery.refetch();
     if (activeTab === 'library') void libraryStatsQuery.refetch();
     if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
+    if (activeTab === 'sessions') setSessionsRefreshToken((n) => n + 1);
   };
 
   useAppRefresh(async () => {
@@ -201,6 +203,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
     if (activeTab === 'insights') tasks.push(insightsQuery.refetch());
     if (activeTab === 'library') tasks.push(libraryStatsQuery.refetch());
     if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
+    if (activeTab === 'sessions') setSessionsRefreshToken((n) => n + 1);
     await Promise.allSettled(tasks);
   });
 
@@ -400,6 +403,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
             range={range}
             dateFilter={sessionDateFilter}
             timeZone={timeZone}
+            refreshToken={sessionsRefreshToken}
             onDateFilterChange={(date) => updateParams({ date })}
             onSessionDeleted={() => {
               void queryClient.invalidateQueries({ queryKey: queryKeys.stats.all });

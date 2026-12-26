@@ -26,6 +26,7 @@ import {
 import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
+import { useAppRefresh } from '../lib/app-refresh';
 import { ApiError, api } from '../lib/api';
 import { parseOrganizeSearchParams } from '../lib/organize-route';
 import { DEFAULT_ORGANIZATION_CONFIG } from '../lib/organizer-preview';
@@ -404,6 +405,21 @@ export function OrganizeFilesPage({
     }
     void loadPreview();
   }, [loadPreview, orgConfigKey]);
+
+  useAppRefresh(async () => {
+    await loadPreview({ force: true });
+  });
+
+  useEffect(() => {
+    const cache = queryClient.getQueryCache();
+    return cache.subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'invalidate') return;
+      const key = event.query.queryKey;
+      if (Array.isArray(key) && key[0] === 'organize') {
+        void loadPreview({ force: true });
+      }
+    });
+  }, [loadPreview, queryClient]);
 
   const libraryNameById = useMemo(() => new Map(libraries.map((l) => [l.id, l.name])), [libraries]);
 

@@ -2275,7 +2275,8 @@ object VisualThemes {
         } else {
             resolveCircadianThemeId(id, style, hourOfDay)
         }
-        val base = if (effectiveId == "custom") {
+        val isCustom = effectiveId == "custom" || effectiveId.startsWith("custom:")
+        val base = if (isCustom) {
             val customPayload = customJson?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
                 runCatching { customJsonParser.decodeFromString<CustomVisualThemePayload>(raw) }.getOrNull()
             }

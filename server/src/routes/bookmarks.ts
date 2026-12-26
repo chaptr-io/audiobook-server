@@ -311,7 +311,23 @@ export function createBookmarkRoutes(deps: AppDependencies) {
         userPreferredVersionId: userProgress?.preferredVersionId ?? null,
       });
       const bookTracks = activeVersion
-        ? allBookTracks.filter((t) => t.versionId === activeVersion.id)
+        ? deps.db
+            .select({
+              id: tracks.id,
+              versionId: tracks.versionId,
+              trackIndex: tracks.trackIndex,
+              durationSec: tracks.durationSec,
+            })
+            .from(tracks)
+            .where(
+              and(
+                eq(tracks.bookId, bookId),
+                eq(tracks.versionId, activeVersion.id),
+                isNull(tracks.missingAt)
+              )
+            )
+            .orderBy(asc(tracks.trackIndex))
+            .all()
         : allBookTracks;
       const tracksTotal = bookTracks.reduce((sum, t) => sum + Math.max(0, t.durationSec), 0);
       const maxBookDuration = tracksTotal > 0 ? tracksTotal : book.durationSec;

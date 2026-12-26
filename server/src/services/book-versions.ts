@@ -755,7 +755,7 @@ export async function promoteVersionToPrimary(
 
       for (const u of newPrimaryUpdates) {
         tx.update(tracks)
-          .set({ relativePath: u.newRelPath, updatedAt: now })
+          .set({ relativePath: u.newRelPath, folderId: folder.id, updatedAt: now })
           .where(eq(tracks.id, u.trackId))
           .run();
       }
@@ -1136,7 +1136,7 @@ export async function restoreBookVersion(
 
       for (const u of trackUpdates) {
         tx.update(tracks)
-          .set({ relativePath: u.newRelPath, missingAt: null, updatedAt: now })
+          .set({ relativePath: u.newRelPath, folderId: folder.id, missingAt: null, updatedAt: now })
           .where(eq(tracks.id, u.trackId))
           .run();
       }

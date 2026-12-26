@@ -67,6 +67,39 @@ describe('AudioIdentifySettingsSection', () => {
         expect(updateSpy).toHaveBeenCalledWith({ enabled: true });
         expect(getByText('Audio identification settings saved.')).toBeTruthy();
       });
+
+      // Regression: subsequent saves must not unmount the status banner while in flight,
+      // which previously shrank the bottom of the page and caused the scroll position to jump.
+      let resolveSecondSave!: (
+        value: Awaited<ReturnType<typeof api.updateAudioIdentifySettings>>
+      ) => void;
+      api.updateAudioIdentifySettings = mock(
+        () =>
+          new Promise<Awaited<ReturnType<typeof api.updateAudioIdentifySettings>>>((resolve) => {
+            resolveSecondSave = resolve;
+          })
+      ) as typeof api.updateAudioIdentifySettings;
+
+      fireEvent.click(getByRole('button', { name: 'Save Settings' }));
+
+      expect(getByText('Audio identification settings saved.')).toBeTruthy();
+
+      await act(async () => {
+        resolveSecondSave({
+          enabled: true,
+          provider: 'gemini',
+          geminiModel: 'gemini-2.5-flash',
+          openaiBaseUrl: 'https://api.openai.com/v1',
+          openaiModel: 'whisper-1',
+          introSeconds: 60,
+          outroSeconds: 45,
+          autoFallbackInInbox: false,
+          hasApiKey: false,
+          configured: false,
+        });
+      });
+
+      expect(getByText('Audio identification settings saved.')).toBeTruthy();
     } finally {
       api.getAudioIdentifySettings = origGet;
       api.updateAudioIdentifySettings = origUpdate;

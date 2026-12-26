@@ -487,4 +487,49 @@ class VisualThemeTest {
             offlineSheetSource.contains("value = CoverAmbientPalette.Neutral"),
         )
     }
+
+    @Test
+    fun resolvesCircadianTransitionsBetweenBuiltInAndSavedCustomThemes() {
+        val lightCustomJson = """
+            {
+              "mode": "light",
+              "bg": "#f7f4ef",
+              "surface": "#ffffff",
+              "border": "#dcd5c9",
+              "text": "#1f1b16",
+              "muted": "#6e655a",
+              "accent": "#1d4ed8"
+            }
+        """.trimIndent()
+        val circadianStyleJson = """
+            {
+              "circadianEnabled": true,
+              "circadianDayTheme": "custom:sunlit-1",
+              "circadianNightTheme": "dracula",
+              "circadianDayStartHour": 7,
+              "circadianNightStartHour": 20
+            }
+        """.trimIndent()
+
+        // Starting from built-in night theme during daytime resolves saved custom:<id> theme
+        val dayFromBuiltIn = VisualThemes.resolve(
+            id = "dracula",
+            customJson = lightCustomJson,
+            styleJson = circadianStyleJson,
+            hourOfDay = 12,
+        )
+        assertEquals("custom", dayFromBuiltIn.id)
+        assertTrue(dayFromBuiltIn.isLight)
+        assertEquals(Color(0xFFF7F4EF), dayFromBuiltIn.bg)
+
+        // Starting from built-in theme during nighttime resolves built-in night theme
+        val nightFromBuiltIn = VisualThemes.resolve(
+            id = "warm-stone",
+            customJson = lightCustomJson,
+            styleJson = circadianStyleJson,
+            hourOfDay = 22,
+        )
+        assertEquals("dracula", nightFromBuiltIn.id)
+        assertFalse(nightFromBuiltIn.isLight)
+    }
 }

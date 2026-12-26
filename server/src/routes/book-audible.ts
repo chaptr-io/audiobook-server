@@ -259,6 +259,10 @@ const applyAudibleMatchRoute = createRoute({
       description: 'Book not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Conflict with active library scan or file job',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -1266,6 +1270,20 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const existing = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!existing) {
       return c.json({ error: 'Book not found' }, 404);
+    }
+
+    if (
+      body.embedAudio &&
+      (deps.scanner.isRunning() ||
+        deps.batchJobs.hasScanConflictingJob(existing.libraryId ?? undefined))
+    ) {
+      return c.json(
+        {
+          error:
+            'Cannot embed audio metadata while a library scan or conflicting file job is running',
+        },
+        409
+      );
     }
 
     const existingRel = loadBookRelationsMap(deps.db, [id]).get(id);

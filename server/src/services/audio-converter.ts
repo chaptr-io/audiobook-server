@@ -1979,9 +1979,11 @@ export async function convertBookAudio(
             originalHandling === 'recycle' &&
             (p.preferredVersionId === sourceVersion.id ||
               (p.trackId !== null && sourceTrackIdSet.has(p.trackId)));
+          const isUnstartedReset = !p.isFinished && p.positionSec <= 0 && p.trackId === null;
           const shouldMoveToNewPrimary =
             makePrimary &&
             !p.preferredVersionId &&
+            !isUnstartedReset &&
             (p.trackId === null || sourceTrackIdSet.has(p.trackId));
 
           if (wasOnRecycledSource || shouldMoveToNewPrimary) {
@@ -1990,12 +1992,15 @@ export async function convertBookAudio(
               overallSec > finalDurationSec && finalDurationSec > 0
                 ? Math.max(0, finalDurationSec - 1)
                 : overallSec;
+            const nextTrackId = !p.isFinished && nextPos <= 0 ? null : newTrackId;
             tx.update(progress)
               .set({
-                trackId: newTrackId,
+                trackId: nextTrackId,
                 positionSec: nextPos,
                 serverUpdatedAt: nowIso,
-                ...(wasOnRecycledSource ? { preferredVersionId: null } : {}),
+                ...(wasOnRecycledSource
+                  ? { preferredVersionId: makePrimary ? null : newVersionId }
+                  : {}),
               })
               .where(and(eq(progress.userId, p.userId), eq(progress.bookId, p.bookId)))
               .run();

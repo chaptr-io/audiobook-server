@@ -536,6 +536,7 @@ export async function fetchWithPinnedDns(
     let settled = false;
     let activeRes: import('node:http').IncomingMessage | null = null;
     const reqFn = isHttps ? httpsRequest : httpRequest;
+    const isIpLiteral = isIP(bareHostname) !== 0;
     const req = reqFn(
       {
         protocol: parsed.protocol,
@@ -544,7 +545,7 @@ export async function fetchWithPinnedDns(
         path: `${parsed.pathname}${parsed.search}`,
         method,
         headers: reqHeaders,
-        ...(isHttps ? { servername: bareHostname } : {}),
+        ...(isHttps && !isIpLiteral ? { servername: bareHostname } : {}),
         lookup: pinnedLookup as never,
       },
       (res) => {

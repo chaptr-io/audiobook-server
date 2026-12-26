@@ -641,17 +641,31 @@ export function createLibraryRoutes(deps: AppDependencies) {
       }
 
       const tx = deps.sqlite.transaction(() => {
+        // Two-pass path update so swapping/shifting existing folder paths never collides on
+        // the unique (library_id, full_path) index mid-update.
+        const foldersToUpdate = plannedFolders.filter((p) => {
+          if (!p.matchedExistingId) return false;
+          const old = existingById.get(p.matchedExistingId);
+          return Boolean(
+            old && (old.fullPath !== p.fullPath || (old.clientPath ?? null) !== p.clientPath)
+          );
+        });
+        for (const p of foldersToUpdate) {
+          deps.db
+            .update(libraryFolders)
+            .set({ fullPath: `__tmp_swap_${p.matchedExistingId}_${generateId()}` })
+            .where(eq(libraryFolders.id, p.matchedExistingId!))
+            .run();
+        }
+        for (const p of foldersToUpdate) {
+          deps.db
+            .update(libraryFolders)
+            .set({ fullPath: p.fullPath, clientPath: p.clientPath })
+            .where(eq(libraryFolders.id, p.matchedExistingId!))
+            .run();
+        }
         for (const p of plannedFolders) {
-          if (p.matchedExistingId) {
-            const old = existingById.get(p.matchedExistingId);
-            if (old && (old.fullPath !== p.fullPath || (old.clientPath ?? null) !== p.clientPath)) {
-              deps.db
-                .update(libraryFolders)
-                .set({ fullPath: p.fullPath, clientPath: p.clientPath })
-                .where(eq(libraryFolders.id, p.matchedExistingId))
-                .run();
-            }
-          } else {
+          if (!p.matchedExistingId) {
             deps.db
               .insert(libraryFolders)
               .values({

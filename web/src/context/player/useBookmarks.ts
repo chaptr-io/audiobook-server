@@ -328,6 +328,14 @@ export function useBookmarks({
           if (currentItems || offlineBookmarks !== null) {
             syncBookmarksForBook(targetBookId, resolvedNext);
           }
+          const nativeBridge = getNativeBridge();
+          if (
+            isNativeAndroid() &&
+            nativeBridge &&
+            typeof nativeBridge.queueOfflineBookmarkDelete === 'function'
+          ) {
+            nativeBridge.queueOfflineBookmarkDelete(targetBookId, bookmarkId);
+          }
           const pending = await listPendingBookmarkOps();
           for (const op of pending) {
             if (op.bookmarkId === bookmarkId) {
@@ -447,11 +455,12 @@ export function useBookmarks({
         bookmark.title
       );
       const nativeBridge = getNativeBridge();
-      if (
-        nativeBridge &&
-        typeof nativeBridge.jumpToBookmark === 'function' &&
-        !isStandbyBookRef.current
-      ) {
+      if (nativeBridge && typeof nativeBridge.jumpToBookmark === 'function') {
+        if (isStandbyBookRef.current) {
+          // Activate standby book at its current standby position first so native ExoPlayer
+          // captures the true pre-jump return position when jumpToBookmark runs.
+          await actionsRef.current.selectTrack(curTrackIndex, curTrackPos, false);
+        }
         setBookmarkReturnPosition(captured);
         nativeBridge.jumpToBookmark(
           targetTrackIndex,

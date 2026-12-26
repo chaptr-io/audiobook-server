@@ -500,6 +500,10 @@ export function upsertBookProgress(
       remaining -= dur;
     }
   }
+  if (!nextFinished && resolvedPositionSec <= 0 && resolvedTrackId === targetTracks[0]?.id) {
+    resolvedTrackId = null;
+    resolvedPositionSec = 0;
+  }
 
   deps.sqlite.transaction(() => {
     if (existing) {

@@ -726,6 +726,14 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     deps.deletePendingBookmarkOp
   ) {
     const pendingBookmarks = await deps.listPendingBookmarkOps();
+    // Track the latest pending rename for each local-bm-* id so the initial create remap
+    // does not overwrite a subsequent offline rename in IndexedDB or live React state.
+    const latestPendingTitleByBookmarkId = new Map<string, string>();
+    for (const op of pendingBookmarks) {
+      if (op.op === 'update' && typeof op.title === 'string') {
+        latestPendingTitleByBookmarkId.set(op.bookmarkId, op.title);
+      }
+    }
     const localToServerId = new Map<string, string>();
     const failedLocalCreateIds = new Set<string>();
     for (const op of pendingBookmarks) {
@@ -738,12 +746,21 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
           });
           if (res?.bookmark?.id) {
             localToServerId.set(op.bookmarkId, res.bookmark.id);
+            const pendingRenamedTitle = latestPendingTitleByBookmarkId.get(op.bookmarkId);
+            const remappedBookmark =
+              pendingRenamedTitle !== undefined
+                ? { ...res.bookmark, title: pendingRenamedTitle }
+                : res.bookmark;
             await deps.remapPendingBookmarkOpIds?.(op.bookmarkId, res.bookmark.id);
-            await deps.remapOfflineBookBookmarkId?.(op.bookId, op.bookmarkId, res.bookmark);
+            await deps.remapOfflineBookBookmarkId?.(op.bookId, op.bookmarkId, remappedBookmark);
             if (typeof window !== 'undefined') {
               window.dispatchEvent(
                 new CustomEvent('audiobook-offline-bookmark-remapped', {
-                  detail: { bookId: op.bookId, localId: op.bookmarkId, bookmark: res.bookmark },
+                  detail: {
+                    bookId: op.bookId,
+                    localId: op.bookmarkId,
+                    bookmark: remappedBookmark,
+                  },
                 })
               );
             }

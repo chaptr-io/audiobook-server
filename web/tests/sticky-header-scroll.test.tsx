@@ -30,4 +30,14 @@ describe('PageHeader attributes and scroll CSS', () => {
     expect(css).toContain('[data-sticky-header-children="true"],');
     expect(css).toContain('[data-sticky-header-left="true"] :is(button, a)');
   });
+
+  it('fades the subtle Liquid Glass top header scrim gradually via --header-scrim-progress instead of popping on data-page-scrolled', () => {
+    const css = readCssBundle();
+    expect(css).toMatch(
+      /html:not\(\[data-chrome-style="classic"\]\):not\(\[data-header-chrome\]\)\s+header\[data-ambient-chrome="true"\]::before\s*\{[^}]*opacity:\s*var\(--header-scrim-progress,\s*0\);/
+    );
+    expect(css).not.toMatch(
+      /\[data-page-scrolled="true"\]\s+header\[data-ambient-chrome="true"\]::before/
+    );
+  });
 });
