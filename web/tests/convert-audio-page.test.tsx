@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HeaderBackProvider } from '../src/context/HeaderBackContext';
 import { PlayerProvider } from '../src/context/PlayerContext';
@@ -49,11 +49,14 @@ describe('ConvertAudioPage inline A/B preview', () => {
     URL.revokeObjectURL = () => {};
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await act(async () => {
+      cleanup();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     globalThis.fetch = origFetch;
     URL.createObjectURL = origCreateObjectURL;
     URL.revokeObjectURL = origRevokeObjectURL;
-    cleanup();
     dom.cleanup();
   });
 

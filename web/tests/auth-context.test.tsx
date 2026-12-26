@@ -189,9 +189,12 @@ describe('AuthProvider (DOM behavioral tests)', () => {
       })) as unknown as typeof fetch;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await act(async () => {
+      cleanup();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     globalThis.fetch = origFetch;
-    cleanup();
     dom.cleanup();
   });
 

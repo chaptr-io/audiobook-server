@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../src/context/AuthContext';
 import { DownloadsProvider } from '../src/context/DownloadsContext';
@@ -158,7 +158,10 @@ describe('MissingBookDetailPage', () => {
 
       expect(getDetailSpy).toHaveBeenCalled();
     } finally {
-      cleanup();
+      await act(async () => {
+        cleanup();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
       meSpy.mockRestore();
       getDetailSpy.mockRestore();
       unmonitorSpy.mockRestore();

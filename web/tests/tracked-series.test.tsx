@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { SeriesCard } from '../src/components/library/SeriesCard';
@@ -580,7 +580,10 @@ describe('Tracked Series Web UI', () => {
         expect(container.querySelector('a[href="/library/lib-2/books"]')).not.toBeNull();
       });
     } finally {
-      cleanup();
+      await act(async () => {
+        cleanup();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
       meSpy.mockRestore();
       unmonitoredSpy.mockRestore();
       getSeriesSpy.mockRestore();

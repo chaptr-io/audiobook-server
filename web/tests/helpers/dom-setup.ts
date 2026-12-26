@@ -5,6 +5,18 @@ export interface DomTestEnvironment {
   cleanup: () => void;
 }
 
+let beforeDomCleanupHook: (() => void) | null = null;
+
+/**
+ * Registers a synchronous callback executed by `dom.cleanup()` immediately before
+ * closing the happy-dom window and tearing down global DOM bindings (used by
+ * `preload-react-dom.ts` to flush queued React scheduler passive-effect callbacks
+ * while `window` is still defined).
+ */
+export function registerBeforeDomCleanup(hook: () => void): void {
+  beforeDomCleanupHook = hook;
+}
+
 const DOM_GLOBALS = [
   'window',
   'document',
@@ -37,6 +49,7 @@ export function setupDomEnvironment(): DomTestEnvironment {
   return {
     window: win,
     cleanup: () => {
+      beforeDomCleanupHook?.();
       win.close();
       for (const key of DOM_GLOBALS) {
         const desc = saved.get(key);

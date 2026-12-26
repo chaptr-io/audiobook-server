@@ -1,11 +1,51 @@
-import { setupDomEnvironment } from './dom-setup';
+import { registerBeforeDomCleanup, setupDomEnvironment } from './dom-setup';
+
+// Capture React 19's scheduler `setImmediate` callbacks so `dom.cleanup()` can flush any
+// queued `performWorkUntilDeadline` passive-effect tasks before deleting `globalThis.window`.
+// Without this, React's scheduled `schedulerEvent = window.event` read can fire between test
+// files after `dom.cleanup()` removes `window`, causing flaky `ReferenceError: window is not defined`.
+const pendingSchedulerCallbacks = new Map<ReturnType<typeof setImmediate>, () => void>();
+const nativeSetImmediate = globalThis.setImmediate;
+const nativeClearImmediate = globalThis.clearImmediate;
+
+if (typeof nativeSetImmediate === 'function' && typeof nativeClearImmediate === 'function') {
+  const trackedSetImmediate = ((fn: (...args: unknown[]) => void, ...args: unknown[]) => {
+    const id = nativeSetImmediate(() => {
+      pendingSchedulerCallbacks.delete(id);
+      fn(...args);
+    });
+    pendingSchedulerCallbacks.set(id, () => fn(...args));
+    return id;
+  }) as typeof setImmediate;
+
+  registerBeforeDomCleanup(() => {
+    let passes = 0;
+    while (pendingSchedulerCallbacks.size > 0 && passes < 16) {
+      passes += 1;
+      const batch = Array.from(pendingSchedulerCallbacks.entries());
+      pendingSchedulerCallbacks.clear();
+      for (const [id, run] of batch) {
+        nativeClearImmediate(id);
+        run();
+      }
+    }
+  });
+
+  globalThis.setImmediate = trackedSetImmediate;
+}
 
 // Initialize react-dom and @floating-ui/react once while happy-dom globals are present so
 // module-level `typeof document !== 'undefined'` checks (controlled inputs, Floating UI layout
 // effects) evaluate as client-side regardless of test file load order, then restore globals so
 // non-DOM tests still run in a clean environment.
 const initialDom = setupDomEnvironment();
-await import('react-dom/client');
+try {
+  await import('react-dom/client');
+} finally {
+  if (typeof nativeSetImmediate === 'function') {
+    globalThis.setImmediate = nativeSetImmediate;
+  }
+}
 await import('@testing-library/react');
 await import('@floating-ui/react');
 initialDom.cleanup();

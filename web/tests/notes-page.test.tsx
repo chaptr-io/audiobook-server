@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { NotesPage } from '../src/pages/NotesPage';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
@@ -25,8 +25,11 @@ describe('NotesPage (DOM behavioral tests)', () => {
       )) as unknown as typeof fetch;
   });
 
-  afterEach(() => {
-    cleanup();
+  afterEach(async () => {
+    await act(async () => {
+      cleanup();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     globalThis.fetch = origFetch;
     setOnlineStatus(true);
     dom.cleanup();

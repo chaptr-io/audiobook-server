@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PlayerProvider } from '../src/context/PlayerContext';
 import { InboxPage } from '../src/pages/InboxPage';
@@ -160,9 +160,12 @@ describe('InboxPage scan result clearing', () => {
     dom = setupDomEnvironment();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await act(async () => {
+      cleanup();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     globalThis.fetch = origFetch;
-    cleanup();
     dom.cleanup();
   });
 
