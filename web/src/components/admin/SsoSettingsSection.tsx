@@ -1,5 +1,5 @@
 import { Check, Copy, KeyRound, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import type {
   AdminSsoProvider,
@@ -123,11 +123,26 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
     }
   };
 
+  const copiedTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopyCallback = async () => {
     try {
       await navigator.clipboard.writeText(previewCallbackUrl);
       setCopiedCallback(true);
-      setTimeout(() => setCopiedCallback(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedCallback(false);
+      }, 1800);
     } catch {
       // Clipboard may be unavailable
     }
@@ -196,6 +211,7 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
     <Modal
       onClose={onClose}
       disableClose={saving}
+      ariaLabel={editing ? `Edit SSO Provider: ${editing.displayName}` : 'Add OIDC SSO Provider'}
       panelClassName="max-w-xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
@@ -390,7 +406,9 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
               disabled={clearClientSecret}
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}
-              placeholder={editing?.hasClientSecret ? '••••••••••••' : 'Optional'}
+              placeholder={
+                editing?.hasClientSecret ? 'Saved — paste new secret to replace' : 'Optional'
+              }
               className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 disabled:opacity-50"
             />
             {editing?.hasClientSecret && (

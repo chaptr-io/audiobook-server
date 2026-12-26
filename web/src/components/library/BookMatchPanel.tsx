@@ -1756,6 +1756,7 @@ export function BookMatchPanel({
                       <input
                         id={`audible-match-field-${row.key}`}
                         name={`selectedFields.${row.key}`}
+                        aria-label={`Apply ${row.label}`}
                         type="checkbox"
                         checked={selectedFields[row.key]}
                         onChange={() => toggleField(row.key)}

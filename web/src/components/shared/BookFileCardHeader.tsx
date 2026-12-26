@@ -130,8 +130,8 @@ export function BookFileCardHeader({
         </h3>
         {author && <p className="truncate text-xs text-stone-300">{author}</p>}
         {narrator && (
-          <p className="truncate text-xs text-stone-400">
-            <span className="text-stone-500">Narrated by</span> {narrator}
+          <p className="truncate text-xs text-stone-300">
+            <span className="text-stone-400">Narrated by</span> {narrator}
           </p>
         )}
         {series && <p className="truncate text-xs text-stone-400">{series}</p>}

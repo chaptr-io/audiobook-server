@@ -1,5 +1,13 @@
+import { useMergeRefs } from '@floating-ui/react';
 import { ChevronDown, Loader2, Settings2 } from 'lucide-react';
-import { type ReactNode, useId, useRef } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+} from 'react';
+import { focusMenuItemByEdge, handleMenuPanelKeyDown } from '../../lib/menu-keyboard';
 import { useFloatingPopover } from '../../lib/useFloatingPopover';
 
 export interface ToolbarMenuProps {
@@ -43,7 +51,7 @@ export function ToolbarMenuSection({
       <div
         role="presentation"
         className={`px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider ${
-          danger ? 'text-rose-400/80' : 'text-stone-500'
+          danger ? 'text-rose-400/80' : 'text-stone-400'
         }`}
       >
         {label}
@@ -66,6 +74,8 @@ export function ToolbarMenu({
   children,
 }: ToolbarMenuProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusEdgeRef = useRef<'first' | 'last' | null>(null);
   const menuId = useId();
 
   const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
@@ -76,6 +86,27 @@ export function ToolbarMenu({
     offset: 8,
     returnFocusRef: triggerRef,
   });
+  const mergedMenuRef = useMergeRefs([refs.setFloating, menuRef]);
+
+  useEffect(() => {
+    if (!open || !pendingFocusEdgeRef.current) return;
+    const edge = pendingFocusEdgeRef.current;
+    pendingFocusEdgeRef.current = null;
+    window.requestAnimationFrame(() => focusMenuItemByEdge(menuRef.current, edge));
+  }, [open]);
+
+  const handleTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const edge = e.key === 'ArrowUp' ? 'last' : 'first';
+      if (open) {
+        focusMenuItemByEdge(menuRef.current, edge);
+      } else {
+        pendingFocusEdgeRef.current = edge;
+        onOpenChange(true);
+      }
+    }
+  };
 
   const isHighlighted = open || busy || active;
   const resolvedAriaLabel = ariaLabel ?? title ?? label;
@@ -92,6 +123,7 @@ export function ToolbarMenu({
         aria-label={resolvedAriaLabel}
         title={title ?? label}
         onClick={() => onOpenChange(!open)}
+        onKeyDown={handleTriggerKeyDown}
         className={`inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-medium transition ${
           alwaysShowLabel ? 'px-3' : 'w-9 sm:w-auto sm:px-3'
         } ${
@@ -124,11 +156,13 @@ export function ToolbarMenu({
       {open && (
         <div
           id={menuId}
-          ref={refs.setFloating}
+          ref={mergedMenuRef}
           role="menu"
           aria-label={resolvedMenuLabel}
           style={floatingStyles}
-          {...getFloatingProps()}
+          {...getFloatingProps({
+            onKeyDown: (e) => handleMenuPanelKeyDown(e, menuRef.current),
+          })}
           className={`animate-popover-in z-40 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl ${panelClassName}`}
         >
           {children}

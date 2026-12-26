@@ -522,10 +522,12 @@ export function AuthorDetailPage({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs text-stone-400">
+            <label htmlFor="author-edit-name" className="mb-1 block text-xs text-stone-400">
               Author Name (renames globally)
             </label>
             <ClearableInput
+              id="author-edit-name"
+              name="authorName"
               type="text"
               required
               value={name}
@@ -582,6 +584,9 @@ export function AuthorDetailPage({
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <ClearableInput
+                id="author-portrait-url"
+                name="portraitUrl"
+                aria-label="Author portrait image URL"
                 type="url"
                 clearSize="sm"
                 wrapperClassName="min-w-[220px] flex-1"

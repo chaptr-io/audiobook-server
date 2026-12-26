@@ -469,19 +469,17 @@ export function ChangelogPage({
   const currentVersionForTab = activeTab === 'web' ? webVersion : installedVersion;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
-        sticky={false}
+        singleRow
         left={
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
-              <History className="h-5 w-5" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
+              <History className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-xl font-bold tracking-tight text-stone-100 sm:text-2xl">
-                Changelog
-              </h1>
-              <p className="mt-0.5 text-xs text-stone-400 sm:text-sm">
+              <h1 className="truncate text-lg font-bold text-stone-100">Changelog</h1>
+              <p className="hidden text-xs text-stone-400 sm:block">
                 Release history for the Web and Android apps.
               </p>
             </div>
@@ -502,223 +500,223 @@ export function ChangelogPage({
             )
           )
         }
-        className="border-b border-stone-800/80 pb-5"
       />
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedTabs
-          inline
-          ariaLabel="Changelog platform"
-          activeTab={activeTab}
-          onChange={selectTab}
-          tabs={[
-            {
-              id: 'web',
-              label: 'Web',
-              icon: <Globe className="h-3.5 w-3.5" />,
-              badge: (
-                <>
-                  <span className="rounded bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                    v{displayedLatestWebVersion}
-                  </span>
-                  {hasWebUpdate && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                  )}
-                </>
-              ),
-            },
-            {
-              id: 'android',
-              label: 'Android',
-              icon: <Smartphone className="h-3.5 w-3.5" />,
-              badge: (
-                <>
-                  {displayedLatestAndroidVersion && (
+      <div className="mx-auto max-w-4xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedTabs
+            inline
+            ariaLabel="Changelog platform"
+            activeTab={activeTab}
+            onChange={selectTab}
+            tabs={[
+              {
+                id: 'web',
+                label: 'Web',
+                icon: <Globe className="h-3.5 w-3.5" />,
+                badge: (
+                  <>
                     <span className="rounded bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                      v{displayedLatestAndroidVersion}
+                      v{displayedLatestWebVersion}
                     </span>
-                  )}
-                  {hasUpdate && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                  )}
-                </>
-              ),
-            },
-          ]}
-        />
-
-        {!showSkeleton && !showEmptyError && (appliedQuery || totalPages > 1) && (
-          <span className="text-xs font-medium text-stone-400 tabular-nums">
-            {appliedQuery
-              ? `${total} matching ${total === 1 ? 'release' : 'releases'}${
-                  totalPages > 1 ? ` · Page ${currentPage} of ${totalPages}` : ''
-                }`
-              : `${total} releases · Page ${currentPage} of ${totalPages}`}
-          </span>
-        )}
-      </div>
-
-      {activeTab === 'web' && hasWebUpdate && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Globe className="h-4 w-4 shrink-0 text-amber-400" />
-              <span className="text-sm font-semibold text-stone-100">
-                Update available: v{displayedLatestWebVersion}
-              </span>
-            </div>
-            <p className="text-xs text-stone-400">
-              You&apos;re viewing v{webVersion}. Refresh the page to load the latest web version.
-              {isPlaying ? ' Refreshing will pause playback.' : ''}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Refresh Now</span>
-          </button>
-        </div>
-      )}
-
-      {activeTab === 'android' && apkAvailable && (
-        <div
-          className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 ${
-            hasUpdate
-              ? 'border-amber-500/35 bg-amber-500/10'
-              : 'border-stone-800/80 bg-stone-900/60'
-          }`}
-        >
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Smartphone
-                className={`h-4 w-4 shrink-0 ${hasUpdate ? 'text-amber-400' : 'text-stone-400'}`}
-              />
-              <span className="text-sm font-semibold text-stone-100">
-                {hasUpdate
-                  ? `Update available: v${apkVersion}`
-                  : apkVersion
-                    ? `Latest Android build: v${apkVersion}`
-                    : 'Latest Android build available'}
-              </span>
-            </div>
-            {apkMeta && <p className="text-xs text-stone-400">{apkMeta}</p>}
-            {isLowerVersion && (
-              <p className="text-xs text-amber-300/90">
-                Installed v{installedVersion} is higher than this build — uninstall the current app
-                first if Android blocks the install.
-              </p>
-            )}
-          </div>
-
-          <a
-            href="/api/mobile/android/apk"
-            download={apkDownloadName}
-            onClick={(e) => {
-              if (triggerNativeApkDownloadAndInstall()) {
-                e.preventDefault();
-              }
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>{hasUpdate ? 'Download Update' : 'Download APK'}</span>
-          </a>
-        </div>
-      )}
-
-      <div className="relative">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-stone-500"
-          aria-hidden="true"
-        />
-        <ClearableInput
-          id={`changelog-search-${activeTab}`}
-          name="q"
-          type="search"
-          autoExpand={false}
-          value={activeSearchInput}
-          onChange={(e) => handleSearchChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && activeSearchInput) {
-              e.preventDefault();
-              handleClearSearch();
-            }
-          }}
-          onClear={handleClearSearch}
-          clearLabel={`Clear ${activeTab === 'web' ? 'Web' : 'Android'} changelog search`}
-          placeholder={
-            activeTab === 'web'
-              ? 'Search Web changelog by text, version, or date...'
-              : 'Search Android changelog by text, version, or date...'
-          }
-          aria-label={`Search ${activeTab === 'web' ? 'Web' : 'Android'} changelog`}
-          className="w-full rounded-xl border border-stone-800/80 bg-stone-900/60 py-2.5 pl-10 text-sm text-stone-100 placeholder:text-stone-500 transition focus:border-amber-500/70 focus:outline-none"
-        />
-      </div>
-
-      {showSkeleton ? (
-        <ReleaseCardsSkeleton />
-      ) : showEmptyError ? (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-5">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-stone-100">Failed to load changelog</p>
-              <p className="text-xs text-stone-400">{error}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => loadChangelogPage(activeTab, 1, appliedQuery)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Retry</span>
-          </button>
-        </div>
-      ) : entries.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-8 text-center">
-          <p className="text-sm text-stone-400">
-            {appliedQuery
-              ? `No matching ${activeTab === 'web' ? 'Web' : 'Android'} releases for "${appliedQuery}".`
-              : 'No changelog entries available yet.'}
-          </p>
-          {appliedQuery && (
-            <button
-              type="button"
-              onClick={handleClearSearch}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800"
-            >
-              Clear search
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          <ReleaseCards
-            entries={entries}
-            currentVersion={currentVersionForTab}
-            dimmed={loading}
-            hasMore={hasMore}
-            loadingMore={loadingMore}
-            onLoadMore={handleLoadMore}
-            resetKey={`${activeTab}:${appliedQuery}`}
+                    {hasWebUpdate && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                    )}
+                  </>
+                ),
+              },
+              {
+                id: 'android',
+                label: 'Android',
+                icon: <Smartphone className="h-3.5 w-3.5" />,
+                badge: (
+                  <>
+                    {displayedLatestAndroidVersion && (
+                      <span className="rounded bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        v{displayedLatestAndroidVersion}
+                      </span>
+                    )}
+                    {hasUpdate && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                    )}
+                  </>
+                ),
+              },
+            ]}
           />
 
-          {loadingMore && (
-            <div className="flex items-center justify-center gap-2 py-4 text-xs text-stone-400">
-              <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
-              <span>
-                Loading more releases ({entries.length} of {total})…
-              </span>
-            </div>
+          {!showSkeleton && !showEmptyError && (appliedQuery || totalPages > 1) && (
+            <span className="text-xs font-medium text-stone-400 tabular-nums">
+              {appliedQuery
+                ? `${total} matching ${total === 1 ? 'release' : 'releases'}${
+                    totalPages > 1 ? ` · Page ${currentPage} of ${totalPages}` : ''
+                  }`
+                : `${total} releases · Page ${currentPage} of ${totalPages}`}
+            </span>
           )}
-        </>
-      )}
+        </div>
+
+        {activeTab === 'web' && hasWebUpdate && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Globe className="h-4 w-4 shrink-0 text-amber-400" />
+                <span className="text-sm font-semibold text-stone-100">
+                  Update available: v{displayedLatestWebVersion}
+                </span>
+              </div>
+              <p className="text-xs text-stone-400">
+                You&apos;re viewing v{webVersion}. Refresh the page to load the latest web version.
+                {isPlaying ? ' Refreshing will pause playback.' : ''}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Refresh Now</span>
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'android' && apkAvailable && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 ${
+              hasUpdate
+                ? 'border-amber-500/35 bg-amber-500/10'
+                : 'border-stone-800/80 bg-stone-900/60'
+            }`}
+          >
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Smartphone
+                  className={`h-4 w-4 shrink-0 ${hasUpdate ? 'text-amber-400' : 'text-stone-400'}`}
+                />
+                <span className="text-sm font-semibold text-stone-100">
+                  {hasUpdate
+                    ? `Update available: v${apkVersion}`
+                    : apkVersion
+                      ? `Latest Android build: v${apkVersion}`
+                      : 'Latest Android build available'}
+                </span>
+              </div>
+              {apkMeta && <p className="text-xs text-stone-400">{apkMeta}</p>}
+              {isLowerVersion && (
+                <p className="text-xs text-amber-300/90">
+                  Installed v{installedVersion} is higher than this build — uninstall the current
+                  app first if Android blocks the install.
+                </p>
+              )}
+            </div>
+
+            <a
+              href="/api/mobile/android/apk"
+              download={apkDownloadName}
+              onClick={(e) => {
+                if (triggerNativeApkDownloadAndInstall()) {
+                  e.preventDefault();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>{hasUpdate ? 'Download Update' : 'Download APK'}</span>
+            </a>
+          </div>
+        )}
+
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-stone-500"
+            aria-hidden="true"
+          />
+          <ClearableInput
+            id={`changelog-search-${activeTab}`}
+            name="q"
+            type="search"
+            autoExpand={false}
+            value={activeSearchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && activeSearchInput) {
+                e.preventDefault();
+                handleClearSearch();
+              }
+            }}
+            onClear={handleClearSearch}
+            clearLabel={`Clear ${activeTab === 'web' ? 'Web' : 'Android'} changelog search`}
+            placeholder={
+              activeTab === 'web'
+                ? 'Search Web changelog by text, version, or date...'
+                : 'Search Android changelog by text, version, or date...'
+            }
+            aria-label={`Search ${activeTab === 'web' ? 'Web' : 'Android'} changelog`}
+            className="w-full rounded-xl border border-stone-800/80 bg-stone-900/60 py-2.5 pl-10 text-sm text-stone-100 placeholder:text-stone-500 transition focus:border-amber-500/70 focus:outline-none"
+          />
+        </div>
+
+        {showSkeleton ? (
+          <ReleaseCardsSkeleton />
+        ) : showEmptyError ? (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-5">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-stone-100">Failed to load changelog</p>
+                <p className="text-xs text-stone-400">{error}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadChangelogPage(activeTab, 1, appliedQuery)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        ) : entries.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-8 text-center">
+            <p className="text-sm text-stone-400">
+              {appliedQuery
+                ? `No matching ${activeTab === 'web' ? 'Web' : 'Android'} releases for "${appliedQuery}".`
+                : 'No changelog entries available yet.'}
+            </p>
+            {appliedQuery && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800"
+              >
+                Clear search
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <ReleaseCards
+              entries={entries}
+              currentVersion={currentVersionForTab}
+              dimmed={loading}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={handleLoadMore}
+              resetKey={`${activeTab}:${appliedQuery}`}
+            />
+
+            {loadingMore && (
+              <div className="flex items-center justify-center gap-2 py-4 text-xs text-stone-400">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                <span>
+                  Loading more releases ({entries.length} of {total})…
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

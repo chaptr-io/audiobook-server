@@ -126,12 +126,27 @@ export function AuthScreen() {
     };
   }, []);
 
+  const ssoRedirectTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (ssoRedirectTimerRef.current !== null) {
+        window.clearTimeout(ssoRedirectTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleSsoLogin = (provider: SsoProviderPublic) => {
     setError(null);
     setSsoRedirectingSlug(provider.slug);
     if (isNative && startNativeSsoLogin(provider.slug)) {
       // Android Chrome Custom Tab launched; clear spinner after a brief delay in case user cancels
-      setTimeout(() => setSsoRedirectingSlug(null), 2000);
+      if (ssoRedirectTimerRef.current !== null) {
+        window.clearTimeout(ssoRedirectTimerRef.current);
+      }
+      ssoRedirectTimerRef.current = window.setTimeout(() => {
+        ssoRedirectTimerRef.current = null;
+        setSsoRedirectingSlug(null);
+      }, 2000);
       return;
     }
     const qs = new URLSearchParams({ client: 'web' });

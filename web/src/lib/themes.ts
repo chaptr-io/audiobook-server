@@ -1079,6 +1079,22 @@ function syncBuiltinThemeCss(
   });
 }
 
+function computeOnAccentColor(hex: string): string {
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#ffffff';
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const r = toLinear(Number.parseInt(clean.slice(0, 2), 16));
+  const g = toLinear(Number.parseInt(clean.slice(2, 4), 16));
+  const b = toLinear(Number.parseInt(clean.slice(4, 6), 16));
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const contrastWhite = 1.05 / (lum + 0.05);
+  const contrastDark = (lum + 0.05) / 0.053;
+  return contrastDark >= contrastWhite ? '#0c0a09' : '#ffffff';
+}
+
 export function applyVisualTheme(
   themeId: VisualThemeId,
   doc: Document | null = typeof document !== 'undefined' ? document : null,
@@ -1194,6 +1210,8 @@ export function applyVisualTheme(
     root.style.colorScheme = def.mode;
     root.style.backgroundColor = activeCustomPalette ? activeCustomPalette.bg : def.swatch.bg;
     root.style.color = activeCustomPalette ? activeCustomPalette.text : def.swatch.text;
+    const effectiveAccentHex = activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent;
+    root.style.setProperty('--theme-on-accent', computeOnAccentColor(effectiveAccentHex));
 
     if (activeCustomPalette) {
       const vars = buildCustomThemeCssVars(activeCustomPalette);

@@ -455,12 +455,13 @@ export function GlobalSearchBar({
         ref={inputRef}
         id="global-search"
         name="q"
+        autoExpand={false}
         aria-label="Global search"
         aria-expanded={showDropdown}
         aria-controls={showDropdown ? 'global-search-results' : undefined}
         aria-autocomplete="list"
         role="combobox"
-        type="text"
+        type="search"
         value={query}
         onFocus={() => {
           void loadSearchResultsPage().catch(() => {});

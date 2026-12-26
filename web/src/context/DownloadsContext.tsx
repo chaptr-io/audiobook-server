@@ -352,6 +352,8 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     setPendingSyncCount(snap.pendingSyncCount ?? 0);
   }, []);
 
+  const mountedRef = useRef(true);
+
   const refreshWebState = useCallback(async () => {
     const { countPendingSyncItems, getStorageEstimate, listOfflineBooks } = await loadOfflineDb();
     const [books, pending, storage] = await Promise.all([
@@ -359,6 +361,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       countPendingSyncItems(),
       getStorageEstimate(),
     ]);
+    if (!mountedRef.current) return;
 
     const nextCoverUrls = reconcileCoverObjectUrls(coverObjectUrlsRef.current, books);
     coverObjectUrlsRef.current = nextCoverUrls;
@@ -460,6 +463,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
 
   // Initial load + native event listeners
   useEffect(() => {
+    mountedRef.current = true;
     ensureNativeCallbacksRegistered();
     void refresh();
 
@@ -507,12 +511,20 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
 
     const handlePendingChanged = () => {
       void loadOfflineDb().then(({ countPendingSyncItems }) =>
-        countPendingSyncItems().then(setPendingSyncCount)
+        countPendingSyncItems().then((count) => {
+          if (mountedRef.current) setPendingSyncCount(count);
+        })
       );
     };
     window.addEventListener(PENDING_SYNC_CHANGED_EVENT, handlePendingChanged);
     return () => {
+      mountedRef.current = false;
       window.removeEventListener(PENDING_SYNC_CHANGED_EVENT, handlePendingChanged);
+      for (const controller of abortControllersRef.current.values()) {
+        controller.abort();
+      }
+      abortControllersRef.current.clear();
+      webQueueRef.current = [];
       for (const entry of coverObjectUrlsRef.current.values()) {
         URL.revokeObjectURL(entry.url);
       }
@@ -678,10 +690,10 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   );
 
   const drainWebQueue = useCallback(async () => {
-    if (webQueueRunningRef.current) return;
+    if (webQueueRunningRef.current || !mountedRef.current) return;
     webQueueRunningRef.current = true;
     try {
-      while (webQueueRef.current.length > 0) {
+      while (mountedRef.current && webQueueRef.current.length > 0) {
         const nextBook = webQueueRef.current.shift();
         if (!nextBook) continue;
         if (

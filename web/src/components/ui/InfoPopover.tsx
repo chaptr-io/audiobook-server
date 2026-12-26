@@ -56,8 +56,8 @@ export function InfoPopover({
         aria-controls={open ? panelId : undefined}
         aria-haspopup="dialog"
         title={label}
-        className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-          open ? 'text-amber-400' : 'text-stone-500 hover:text-stone-300'
+        className={`inline-flex h-6 w-6 -m-1 shrink-0 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+          open ? 'text-amber-400' : 'text-stone-400 hover:text-stone-200'
         } ${buttonClassName}`.trim()}
       >
         <Info className="h-3.5 w-3.5" aria-hidden="true" />
@@ -85,7 +85,7 @@ export function InfoPopover({
               type="button"
               onClick={close}
               aria-label={`Close ${title} info`}
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-stone-400 transition hover:bg-stone-800 hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-stone-400 transition hover:bg-stone-800 hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

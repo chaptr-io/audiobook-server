@@ -17,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
+import { downloadBlobFile } from '../../lib/download-blob';
 import { formatClock } from '../../lib/format';
 import type { BatchJob, BookDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -645,12 +646,7 @@ export function ChapterEditorModal({
       setInfo('Copied plain-text chapter list to clipboard.');
     } catch {
       const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${detail.title.replace(/[^\w.-]+/g, '_')}_chapters.txt`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlobFile(blob, `${detail.title.replace(/[^\w.-]+/g, '_')}_chapters.txt`);
     }
   };
 
@@ -658,12 +654,7 @@ export function ChapterEditorModal({
     const filename = detail.tracks[0]?.filename ?? `${detail.title}.m4b`;
     const cue = buildCueExport(sortedPreviewRows, filename, detail.title);
     const blob = new Blob([cue], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${detail.title.replace(/[^\w.-]+/g, '_')}.cue`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlobFile(blob, `${detail.title.replace(/[^\w.-]+/g, '_')}.cue`);
     setInfo('Downloaded .cue chapter sheet.');
   };
 
@@ -715,7 +706,7 @@ export function ChapterEditorModal({
         panelClassName="max-w-4xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <h2
               id="chapter-editor-title"
@@ -990,6 +981,7 @@ export function ChapterEditorModal({
             <textarea
               id="chapter-import-text"
               name="importText"
+              aria-label="Chapter import text"
               rows={4}
               value={importText}
               onChange={(e) => setImportText(e.target.value)}

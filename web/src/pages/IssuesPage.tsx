@@ -234,11 +234,11 @@ export function IssuesPage({
               <AlertTriangle
                 className={`h-4 w-4 ${hasAnyMissing ? 'text-rose-400' : 'text-stone-500'}`}
               />
-              <h2 className="text-base font-bold text-stone-100">
+              <h1 className="text-base font-bold text-stone-100">
                 {search.trim()
                   ? `${filteredBooks.length} of ${books.length} ${books.length === 1 ? 'Book' : 'Books'}`
                   : `${books.length} ${books.length === 1 ? 'Book' : 'Books'}`}
-              </h2>
+              </h1>
             </div>
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
@@ -293,6 +293,7 @@ export function IssuesPage({
           <button
             type="button"
             onClick={() => setError(null)}
+            aria-label="Dismiss error"
             className="text-rose-300 hover:text-rose-100"
           >
             <X className="h-4 w-4" />
@@ -497,6 +498,7 @@ export function IssuesPage({
               type="button"
               disabled={purging}
               onClick={() => setConfirmTarget(null)}
+              aria-label="Close modal"
               className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
             >
               <X className="h-4 w-4" />

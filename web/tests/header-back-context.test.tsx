@@ -158,7 +158,7 @@ describe('AppHeader UserMenu Themes entry', () => {
       </MemoryRouter>
     );
 
-    const trigger = view.getByRole('button', { name: 'Account menu (alice)' });
+    const trigger = view.getByRole('button', { name: 'alice — Account menu' });
     expect(trigger.className).toContain('border-amber-500/40');
 
     fireEvent.click(trigger);

@@ -193,6 +193,7 @@ export function LibrariesPage({
             <button
               type="button"
               onClick={() => setError(null)}
+              aria-label="Dismiss error"
               className="text-rose-300 hover:text-rose-100"
             >
               <X className="h-4 w-4" />
@@ -358,6 +359,8 @@ export function LibrariesPage({
                             >
                               <button
                                 type="button"
+                                aria-haspopup="menu"
+                                aria-expanded={isMenuOpen}
                                 onClick={() => setOpenMenuId(isMenuOpen ? null : lib.id)}
                                 aria-label={`Actions for ${lib.name}`}
                                 className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
@@ -368,12 +371,15 @@ export function LibrariesPage({
                               {isMenuOpen && (
                                 <div
                                   ref={menuPopover.refs.setFloating}
+                                  role="menu"
+                                  aria-label={`Actions for ${lib.name}`}
                                   style={menuPopover.floatingStyles}
                                   {...menuPopover.getFloatingProps()}
                                   className="z-30 w-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 py-1 theme-popover-shadow"
                                 >
                                   <button
                                     type="button"
+                                    role="menuitem"
                                     onClick={() => {
                                       setOpenMenuId(null);
                                       onEditLibrary(lib);
@@ -385,6 +391,7 @@ export function LibrariesPage({
                                   </button>
                                   <button
                                     type="button"
+                                    role="menuitem"
                                     disabled={isScanning}
                                     onClick={() => {
                                       setOpenMenuId(null);
@@ -799,6 +806,7 @@ export function LibrariesPage({
               type="button"
               disabled={deleting}
               onClick={() => setConfirmDelete(null)}
+              aria-label="Close delete library modal"
               className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
             >
               <X className="h-4 w-4" />

@@ -326,6 +326,8 @@ export function BookLibraryFilesAccordion({
                             <button
                               type="button"
                               disabled={isDeleting}
+                              aria-haspopup="menu"
+                              aria-expanded={menuOpen}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onSetOpenMenuKey(menuOpen ? null : menuKey);
@@ -342,13 +344,16 @@ export function BookLibraryFilesAccordion({
                             {menuOpen && (
                               <div
                                 ref={setOpenMenuFloating}
+                                role="menu"
+                                aria-label={`Actions for ${file.filename}`}
                                 style={rowMenuPopoverStyle}
                                 {...rowMenuFloatingProps}
                                 onClick={(e) => e.stopPropagation()}
-                                className="z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left shadow-xl"
+                                className="z-30 w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left theme-popover-shadow"
                               >
                                 {canDownload && (
                                   <a
+                                    role="menuitem"
                                     href={file.downloadUrl}
                                     download={file.filename}
                                     onClick={() => onSetOpenMenuKey(null)}

@@ -186,8 +186,15 @@ export function AuthorMatchPanel({
 
       <form onSubmit={handleSubmitSearch} className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
         <div className="sm:col-span-5">
-          <label className="mb-1 block text-[11px] font-medium text-stone-400">Author Name</label>
+          <label
+            htmlFor="author-match-name"
+            className="mb-1 block text-[11px] font-medium text-stone-400"
+          >
+            Author Name
+          </label>
           <ClearableInput
+            id="author-match-name"
+            name="authorName"
             type="text"
             clearSize="sm"
             value={query}
@@ -199,10 +206,15 @@ export function AuthorMatchPanel({
           />
         </div>
         <div className="sm:col-span-3">
-          <label className="mb-1 block text-[11px] font-medium text-stone-400">
-            Author ASIN <span className="text-stone-500">(optional)</span>
+          <label
+            htmlFor="author-match-asin"
+            className="mb-1 block text-[11px] font-medium text-stone-400"
+          >
+            Author ASIN <span className="text-stone-400">(optional)</span>
           </label>
           <ClearableInput
+            id="author-match-asin"
+            name="authorAsin"
             type="text"
             clearSize="sm"
             value={asin}

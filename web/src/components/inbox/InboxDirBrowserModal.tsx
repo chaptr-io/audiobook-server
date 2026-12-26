@@ -22,6 +22,7 @@ export function InboxDirBrowserModal({
   return (
     <Modal
       onClose={onClose}
+      ariaLabel="Select Inbox Directory"
       panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-3.5">
@@ -29,6 +30,7 @@ export function InboxDirBrowserModal({
         <button
           type="button"
           onClick={onClose}
+          aria-label="Close directory browser"
           className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
         >
           <X className="h-4 w-4" />
@@ -41,6 +43,7 @@ export function InboxDirBrowserModal({
           disabled={!browseData?.parentPath || browseLoading}
           onClick={() => browseData?.parentPath && onLoadDirectory(browseData.parentPath)}
           className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-40"
+          aria-label="Parent folder"
           title="Parent folder"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
@@ -50,6 +53,7 @@ export function InboxDirBrowserModal({
           disabled={!browseData?.defaultPath || browseLoading}
           onClick={() => browseData?.defaultPath && onLoadDirectory(browseData.defaultPath)}
           className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-40"
+          aria-label="Default audiobooks folder"
           title="Default audiobooks folder"
         >
           <Home className="h-3.5 w-3.5" />

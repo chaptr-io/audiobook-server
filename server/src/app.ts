@@ -330,7 +330,8 @@ export function createApp(deps: AppDependencies) {
   const outboundSyncLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
   const externalLookupLimiter = createRateLimiter({ windowMs: 60_000, max: 60 });
   const heavyJobLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
-  const searchAndCollageLimiter = createRateLimiter({ windowMs: 60_000, max: 120 });
+  const searchLimiter = createRateLimiter({ windowMs: 60_000, max: 120 });
+  const seriesCollageLimiter = createRateLimiter({ windowMs: 60_000, max: 600 });
   const sseConnectLimiter = createRateLimiter({ windowMs: 60_000, max: 60 });
   const absApiLimiter = createRateLimiter({ windowMs: 60_000, max: 300 });
   const absCoverLimiter = createRateLimiter({ windowMs: 60_000, max: 180 });
@@ -415,17 +416,24 @@ export function createApp(deps: AppDependencies) {
       })
     );
   }
-  for (const p of ['/api/search', '/api/books/series-collage']) {
-    app.use(
-      p,
-      createRateLimitMiddleware({
-        limiter: searchAndCollageLimiter,
-        scope: 'search-collage',
-        trustProxy,
-        methods: ['GET'],
-      })
-    );
-  }
+  app.use(
+    '/api/search',
+    createRateLimitMiddleware({
+      limiter: searchLimiter,
+      scope: 'search',
+      trustProxy,
+      methods: ['GET'],
+    })
+  );
+  app.use(
+    '/api/books/series-collage',
+    createRateLimitMiddleware({
+      limiter: seriesCollageLimiter,
+      scope: 'series-collage',
+      trustProxy,
+      methods: ['GET'],
+    })
+  );
   app.use(
     '/api/events',
     createRateLimitMiddleware({

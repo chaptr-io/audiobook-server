@@ -1,5 +1,6 @@
 import { Check, CloudOff, Loader2, RefreshCw, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { api } from '../lib/api';
 
@@ -328,94 +329,95 @@ export function NotesPage({ userId }: NotesPageProps) {
   useHeaderBackAction({ to: '/', label: 'Back to Home' });
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
+    <div className="space-y-4">
+      <PageHeader
+        singleRow
+        left={
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
               <StickyNote className="h-4 w-4" />
             </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-stone-100 sm:text-xl">
-                Notes
-              </h1>
-              <p className="text-xs text-stone-400">Personal scratchpad synced to your account</p>
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-bold text-stone-100">Notes</h1>
+              <p className="hidden text-xs text-stone-400 sm:block">
+                Personal scratchpad synced to your account
+              </p>
             </div>
           </div>
-        </div>
-
-        {/* Sync status */}
-        <div className="flex items-center gap-2">
-          {syncState === 'loading' && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs text-stone-400">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Loading…
-            </span>
-          )}
-          {syncState === 'saving' && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs text-amber-300">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Saving…
-            </span>
-          )}
-          {syncState === 'saved' && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300">
-              <Check className="h-3.5 w-3.5" />
-              Saved
-            </span>
-          )}
-          {syncState === 'offline' && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
-              <CloudOff className="h-3.5 w-3.5" />
-              Saved locally · Offline
-            </span>
-          )}
-          {syncState === 'error' && (
-            <button
-              type="button"
-              onClick={() => {
-                if (pendingSyncRef.current) {
-                  void syncToServer(latestContentRef.current);
-                } else {
-                  void loadFromServer();
+        }
+        controls={
+          <div className="flex items-center gap-2">
+            {syncState === 'loading' && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs text-stone-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Loading…
+              </span>
+            )}
+            {syncState === 'saving' && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs text-amber-300">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Saving…
+              </span>
+            )}
+            {syncState === 'saved' && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300">
+                <Check className="h-3.5 w-3.5" />
+                Saved
+              </span>
+            )}
+            {syncState === 'offline' && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
+                <CloudOff className="h-3.5 w-3.5" />
+                Saved locally · Offline
+              </span>
+            )}
+            {syncState === 'error' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (pendingSyncRef.current) {
+                    void syncToServer(latestContentRef.current);
+                  } else {
+                    void loadFromServer();
+                  }
+                }}
+                title={
+                  errorMessage ??
+                  (pendingSyncRef.current ? 'Retry saving note' : 'Retry loading note')
                 }
-              }}
-              title={
-                errorMessage ??
-                (pendingSyncRef.current ? 'Retry saving note' : 'Retry loading note')
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-xs font-medium text-red-200 transition hover:bg-red-500/25"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Sync failed · Retry
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Scratchpad Editor */}
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50 shadow-sm focus-within:border-amber-500/40">
-        <textarea
-          id="user-notes-scratchpad"
-          name="notes"
-          value={content}
-          onChange={(e) => handleChange(e.target.value)}
-          placeholder="Jot down book ideas, listening notes, quotes, or reminders…"
-          aria-label="Personal notes scratchpad"
-          spellCheck
-          className="min-h-[55vh] w-full resize-y bg-transparent p-4 text-sm leading-relaxed text-stone-100 placeholder:text-stone-500 focus:outline-none sm:min-h-[62vh] sm:p-5 sm:text-[15px]"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 bg-stone-950/40 px-4 py-2 text-[11px] text-stone-400">
-          <div className="flex items-center gap-3">
-            <span>
-              {wordCount} {wordCount === 1 ? 'word' : 'words'}
-            </span>
-            <span>
-              {content.length.toLocaleString()} / {MAX_NOTE_LENGTH.toLocaleString()} chars
-            </span>
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-xs font-medium text-red-200 transition hover:bg-red-500/25"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Sync failed · Retry
+              </button>
+            )}
           </div>
-          {formattedUpdatedAt && <span>Updated {formattedUpdatedAt}</span>}
+        }
+      />
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+        {/* Scratchpad Editor */}
+        <div className="flex flex-col overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50 shadow-sm focus-within:border-amber-500/40">
+          <textarea
+            id="user-notes-scratchpad"
+            name="notes"
+            value={content}
+            onChange={(e) => handleChange(e.target.value)}
+            placeholder="Jot down book ideas, listening notes, quotes, or reminders…"
+            aria-label="Personal notes scratchpad"
+            spellCheck
+            className="min-h-[55vh] w-full resize-y bg-transparent p-4 text-sm leading-relaxed text-stone-100 placeholder:text-stone-500 focus:outline-none sm:min-h-[62vh] sm:p-5 sm:text-[15px]"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 bg-stone-950/40 px-4 py-2 text-[11px] text-stone-400">
+            <div className="flex items-center gap-3">
+              <span>
+                {wordCount} {wordCount === 1 ? 'word' : 'words'}
+              </span>
+              <span>
+                {content.length.toLocaleString()} / {MAX_NOTE_LENGTH.toLocaleString()} chars
+              </span>
+            </div>
+            {formattedUpdatedAt && <span>Updated {formattedUpdatedAt}</span>}
+          </div>
         </div>
       </div>
     </div>

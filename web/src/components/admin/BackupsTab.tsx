@@ -645,6 +645,7 @@ export function BackupsTab({
                         onClick={() => setDeleteTarget(item)}
                         disabled={deleting || restoring}
                         className="inline-flex shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50 sm:px-2.5 sm:text-xs"
+                        aria-label={`Delete backup ${item.filename}`}
                         title="Delete backup"
                       >
                         <Trash2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />

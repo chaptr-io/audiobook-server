@@ -190,6 +190,7 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
                   if (isExpanded) onCollapse();
                   onDismissDownloads();
                 }}
+                aria-label="Dismiss downloads notification"
                 title="Dismiss"
                 className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
               >

@@ -456,7 +456,7 @@ function MobileBottomNav({
               variant="sheet"
               ariaLabel="More navigation"
               backdropClassName="md:hidden"
-              panelClassName="ambient-glass-popover animate-sheet-up relative overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 pb-[calc(var(--safe-inset-bottom)+1rem)] theme-sheet-shadow backdrop-blur-xl"
+              panelClassName="ambient-glass-popover animate-sheet-up relative overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 modal-sheet-safe-bottom theme-sheet-shadow backdrop-blur-xl"
             >
               <div
                 className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-700"
@@ -488,7 +488,7 @@ function MobileBottomNav({
                     browseOverflowItems.length > 0 ? 'mt-4 border-t border-stone-800/80 pt-3' : ''
                   }
                 >
-                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                     Library Admin
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
@@ -648,7 +648,10 @@ export function Sidebar({
           collapsed ? 'p-2' : 'p-2.5'
         }`}
       >
-        <nav className="-m-0.5 min-h-0 flex-1 space-y-1 overflow-y-auto p-0.5">
+        <nav
+          aria-label="Primary navigation"
+          className="-m-0.5 min-h-0 flex-1 space-y-1 overflow-y-auto p-0.5"
+        >
           {(() => {
             const browseItems = navItems.filter(
               (item) => !PERSONAL_NAV_KEYS.has(item.key) && !ADMIN_NAV_KEYS.has(item.key)
@@ -720,7 +723,7 @@ export function Sidebar({
                           className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                             isActive
                               ? 'bg-amber-500/20 text-amber-200'
-                              : 'bg-stone-900 text-stone-500'
+                              : 'bg-stone-900 text-stone-400'
                           }`}
                         >
                           {count}
@@ -736,7 +739,7 @@ export function Sidebar({
               collapsed ? (
                 <div className="my-2 border-t border-stone-800/80" aria-hidden="true" />
               ) : (
-                <div className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                <div className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
                   {label}
                 </div>
               );

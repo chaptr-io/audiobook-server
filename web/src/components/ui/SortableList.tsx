@@ -2,6 +2,8 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
+  DragOverlay,
+  type DragStartEvent,
   KeyboardSensor,
   PointerSensor,
   useSensor,
@@ -24,6 +26,7 @@ import {
   useCallback,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 
 export { arrayMove };
@@ -42,6 +45,8 @@ export interface SortableListContextProps {
   items: readonly string[];
   disabled?: boolean;
   onReorder: (fromIndex: number, toIndex: number) => void;
+  /** Optional drag overlay renderer — keeps actively dragged rows visible in virtualized lists. */
+  renderDragOverlay?: (activeId: string) => ReactNode;
   children: ReactNode;
 }
 
@@ -53,8 +58,10 @@ export function SortableListContext({
   items,
   disabled = false,
   onReorder,
+  renderDragOverlay,
   children,
 }: SortableListContextProps) {
+  const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 6 },
@@ -73,8 +80,17 @@ export function SortableListContext({
   const itemsKey = items.join('\0');
   const stableItems = useMemo(() => [...items], [itemsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    setActiveId(String(event.active.id));
+  }, []);
+
+  const handleDragCancel = useCallback(() => {
+    setActiveId(null);
+  }, []);
+
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
+      setActiveId(null);
       if (disabled) return;
       const { active, over } = event;
       if (!over || active.id === over.id) return;
@@ -92,6 +108,8 @@ export function SortableListContext({
       sensors={sensors}
       collisionDetection={closestCenter}
       autoScroll={SORTABLE_AUTO_SCROLL}
+      onDragStart={handleDragStart}
+      onDragCancel={handleDragCancel}
       onDragEnd={handleDragEnd}
     >
       <SortableContext
@@ -101,6 +119,9 @@ export function SortableListContext({
       >
         {children}
       </SortableContext>
+      {renderDragOverlay ? (
+        <DragOverlay>{activeId ? renderDragOverlay(activeId) : null}</DragOverlay>
+      ) : null}
     </DndContext>
   );
 }

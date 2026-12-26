@@ -1439,7 +1439,7 @@ export function InboxPage({
           {isScanning ? (
             <>
               <Loader2 className="mx-auto h-10 w-10 animate-spin text-amber-400" />
-              <h3 className="mt-3 text-base font-semibold text-stone-200">Scanning inbox…</h3>
+              <h2 className="mt-3 text-base font-semibold text-stone-200">Scanning inbox…</h2>
               <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
                 {activeScanJob?.stage ? (
                   <>
@@ -1457,9 +1457,9 @@ export function InboxPage({
           ) : config?.valid && liveInboxCount > 0 ? (
             <>
               <Inbox className="mx-auto h-10 w-10 text-amber-400" />
-              <h3 className="mt-3 text-base font-semibold text-stone-200">
+              <h2 className="mt-3 text-base font-semibold text-stone-200">
                 {liveInboxCount} audiobook{liveInboxCount === 1 ? '' : 's'} waiting in inbox
-              </h3>
+              </h2>
               <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
                 Scan your inbox to probe audio tags, match on Audible, and preview library
                 placement.
@@ -1477,9 +1477,9 @@ export function InboxPage({
           ) : (
             <>
               <Inbox className="mx-auto h-10 w-10 text-stone-600" />
-              <h3 className="mt-3 text-base font-semibold text-stone-200">
+              <h2 className="mt-3 text-base font-semibold text-stone-200">
                 {scannedAt ? 'No audiobooks in inbox' : 'Ready to scan your inbox'}
-              </h3>
+              </h2>
               <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
                 {config?.valid
                   ? `Drop .m4b, .mp3, .m4a, .opus, .ogg, or audio-only .mp4 audiobook files or folders into ${config.inboxPath} and click "Scan Inbox" to review and organize them.`
@@ -1610,7 +1610,7 @@ export function InboxPage({
       {items.length > 0 && filteredItems.length === 0 && (
         <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-6 py-10 text-center">
           <Search className="mx-auto h-8 w-8 text-stone-600" />
-          <h3 className="mt-3 text-sm font-semibold text-stone-200">No matching audiobooks</h3>
+          <h2 className="mt-3 text-sm font-semibold text-stone-200">No matching audiobooks</h2>
           <p className="mx-auto mt-1 max-w-md text-xs text-stone-400">
             No staged audiobooks match “{trimmedSearchQuery}”.
           </p>

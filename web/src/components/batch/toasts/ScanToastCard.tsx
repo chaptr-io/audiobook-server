@@ -317,6 +317,7 @@ export const ScanToastCard = memo(function ScanToastCard({
                     e.stopPropagation();
                     onDismissScan(scan.runId);
                   }}
+                  aria-label="Dismiss scan notification"
                   title="Dismiss"
                   className="shrink-0 rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
                 >

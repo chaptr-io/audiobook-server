@@ -7,6 +7,17 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.66.2',
+    date: '2026-12-25',
+    title: 'Accessibility, Performance & UI Polish',
+    changes: [
+      'Fixed missing theme token styles on personal book reviews and star ratings, and split series cover collage rate limits to eliminate HTTP 429 errors when scrolling large libraries',
+      'Fixed inbox count badge polling endpoint, modal safe-area bottom padding, and contrast across light themes and secondary metadata labels',
+      'Improved keyboard navigation, ARIA roles/labels, and screen-reader accessibility across menus, popovers, dropdowns, modals, and tables',
+      'Hardened audio/download unmount cleanup, added drag overlay support for virtualized collection sorting, reduced virtualizer layout reflows, and shrank the initial web bundle',
+    ],
+  },
+  {
     version: '1.66.1',
     date: '2026-12-25',
     title: 'Production Readiness & Self-Hosting Hardening',

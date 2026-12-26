@@ -1,6 +1,7 @@
 import { AlertCircle, Loader2, Pencil, X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { ApiError, api } from '../../../lib/api';
+import { ClearableInput } from '../../ui/ClearableInput';
 import { Modal } from '../../ui/Modal';
 
 export interface QuickEditBookTarget {
@@ -69,6 +70,7 @@ export function QuickEditBookMetadataModal({
     <Modal
       onClose={onClose}
       disableClose={saving}
+      ariaLabel="Edit Book Metadata"
       panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col">
@@ -113,7 +115,7 @@ export function QuickEditBookMetadataModal({
             >
               Title
             </label>
-            <input
+            <ClearableInput
               id="quick-edit-book-title"
               name="title"
               type="text"
@@ -122,6 +124,8 @@ export function QuickEditBookMetadataModal({
               disabled={saving}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onClear={() => setTitle('')}
+              clearLabel="Clear title"
               className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
             />
           </div>
@@ -133,13 +137,15 @@ export function QuickEditBookMetadataModal({
             >
               Author
             </label>
-            <input
+            <ClearableInput
               id="quick-edit-book-author"
               name="author"
               type="text"
               disabled={saving}
               value={author}
               onChange={(e) => setAuthor(e.target.value)}
+              onClear={() => setAuthor('')}
+              clearLabel="Clear author"
               placeholder="Unknown Author"
               className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
             />
@@ -153,13 +159,15 @@ export function QuickEditBookMetadataModal({
               >
                 Series
               </label>
-              <input
+              <ClearableInput
                 id="quick-edit-book-series"
                 name="series"
                 type="text"
                 disabled={saving}
                 value={series}
                 onChange={(e) => setSeries(e.target.value)}
+                onClear={() => setSeries('')}
+                clearLabel="Clear series"
                 placeholder="Optional series"
                 className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
               />
@@ -172,13 +180,15 @@ export function QuickEditBookMetadataModal({
               >
                 Book #
               </label>
-              <input
+              <ClearableInput
                 id="quick-edit-book-series-index"
                 name="seriesIndex"
                 type="text"
                 disabled={saving || !trimmedSeries}
                 value={seriesIndex}
                 onChange={(e) => setSeriesIndex(e.target.value)}
+                onClear={() => setSeriesIndex('')}
+                clearLabel="Clear book number"
                 placeholder="e.g. 1"
                 className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
               />

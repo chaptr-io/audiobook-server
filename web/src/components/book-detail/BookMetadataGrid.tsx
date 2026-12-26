@@ -683,7 +683,7 @@ export function BookMetadataGrid({
                 </span>
               )
             ) : (
-              <span className="text-stone-500">Not analyzed</span>
+              <span className="text-stone-400">Not analyzed</span>
             )}
           </dd>
 

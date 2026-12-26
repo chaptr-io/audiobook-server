@@ -318,6 +318,15 @@ export function Select<T extends string = string>({
   );
 
   const displayLabel = selectedOption?.label ?? placeholder ?? String(value ?? '');
+  const resolvedTriggerAriaLabel = ariaLabel
+    ? displayLabel && !ariaLabel.toLowerCase().includes(displayLabel.toLowerCase())
+      ? `${ariaLabel}: ${displayLabel}`
+      : ariaLabel
+    : undefined;
+  const activeOptionId =
+    open && activeIndex !== null && activeIndex >= 0
+      ? `${listboxId}-opt-${activeIndex}`
+      : undefined;
   const isPlaceholder = !selectedOption && Boolean(placeholder);
   const variantStyles = VARIANT_CLASSES[variant];
   const optionTextSize = size === 'md' ? 'text-sm' : size === 'xs' ? 'text-[11px]' : 'text-xs';
@@ -331,6 +340,7 @@ export function Select<T extends string = string>({
     return (
       <button
         key={opt.value}
+        id={`${listboxId}-opt-${idx}`}
         ref={(el) => {
           optionRefs.current[idx] = el;
         }}
@@ -365,12 +375,14 @@ export function Select<T extends string = string>({
           ref={mergedTriggerRef}
           id={triggerId}
           type="button"
+          role="combobox"
           disabled={disabled}
-          aria-label={ariaLabel}
+          aria-label={resolvedTriggerAriaLabel}
           aria-labelledby={ariaLabelledBy}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={open ? listboxId : undefined}
+          aria-activedescendant={activeOptionId}
           title={selectedOption?.title ?? selectedOption?.label ?? placeholder}
           {...getReferenceProps({
             onClick: () => (open ? closeMenu() : openMenu()),

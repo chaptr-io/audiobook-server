@@ -771,6 +771,7 @@ export function DownloadsPage() {
                       <button
                         type="button"
                         onClick={() => void cancelDownload(entry.bookId)}
+                        aria-label={`Cancel download for ${entry.title}`}
                         title="Cancel download"
                         className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-700 bg-stone-800/80 text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
                       >

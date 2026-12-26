@@ -651,7 +651,7 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
 
     // Opening Edit metadata reveals the per-book library override
     fireEvent.click(getByRole('button', { name: /Edit metadata/i }));
-    const overrideTrigger = getByLabelText('Library override for Dragonsteel Prime');
+    const overrideTrigger = getByLabelText(/^Library override for Dragonsteel Prime/);
     fireEvent.click(overrideTrigger);
     fireEvent.click(getByRole('option', { name: 'scifi' }));
     fireEvent.click(getByRole('button', { name: 'Save' }));

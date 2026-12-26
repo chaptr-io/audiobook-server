@@ -2156,6 +2156,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     return () => {
+      playBookGenRef.current += 1;
+      audioLoadGenRef.current += 1;
       const audio = audioRef.current;
       if (audio) {
         audio.pause();

@@ -235,7 +235,7 @@ export function BookUserReviewSection({
                   type="button"
                   onClick={() => setConfirmAction('all')}
                   disabled={saving}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-destructive disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-stone-400 transition-colors hover:bg-stone-800/60 hover:text-rose-400 disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Clear
@@ -245,7 +245,7 @@ export function BookUserReviewSection({
           </div>
 
           {hardcoverLinked && (
-            <p className="mt-2 text-[11px] text-muted-foreground">
+            <p className="mt-2 text-[11px] text-stone-400">
               {hardcoverSyncReviews
                 ? 'Star rating and written review sync to Hardcover (Hardcover reviews are public).'
                 : 'Star rating syncs to Hardcover; written review stays private.'}
@@ -257,7 +257,7 @@ export function BookUserReviewSection({
               <button
                 type="button"
                 onClick={() => setIsEditingReview(true)}
-                className="text-xs font-medium text-primary hover:underline"
+                className="text-xs font-medium text-amber-400 hover:underline"
               >
                 + Add a private review
               </button>
@@ -267,16 +267,17 @@ export function BookUserReviewSection({
               <textarea
                 id={`book-user-review-${bookId}`}
                 name="bookUserReview"
+                aria-label="Private review"
                 value={review}
                 onChange={(e) => setReview(e.target.value)}
                 placeholder="Write your thoughts about this audiobook..."
                 rows={3}
                 maxLength={10000}
                 disabled={saving}
-                className="w-full rounded-lg border border-border/70 bg-background/80 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/50"
+                className="w-full rounded-lg border border-stone-700 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500/50"
               />
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-[11px] text-stone-400">
                   {updatedAt
                     ? `Updated ${new Date(updatedAt).toLocaleDateString()}`
                     : 'Only visible to you'}
@@ -290,7 +291,7 @@ export function BookUserReviewSection({
                         if (!savedReview) setIsEditingReview(false);
                       }}
                       disabled={saving}
-                      className="rounded-lg border border-border/70 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground disabled:opacity-50"
+                      className="rounded-lg border border-stone-700 px-3 py-1.5 text-xs font-medium text-stone-300 hover:bg-stone-800/70 hover:text-stone-100 disabled:opacity-50"
                     >
                       Cancel
                     </button>
@@ -299,7 +300,7 @@ export function BookUserReviewSection({
                     type="button"
                     onClick={handleSaveReview}
                     disabled={saving || !reviewDirty}
-                    className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-medium text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
                   >
                     {saving ? 'Saving…' : 'Save Review'}
                   </button>
@@ -308,7 +309,7 @@ export function BookUserReviewSection({
             </div>
           )}
 
-          {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
+          {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
         </div>
       )}
 

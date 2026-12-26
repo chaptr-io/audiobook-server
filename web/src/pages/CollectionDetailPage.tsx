@@ -416,7 +416,8 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                               src={book.coverUrl}
                               alt={book.title}
                               className="h-full w-full object-cover"
-                              loading="lazy"
+                              loading={idx < 4 ? 'eager' : 'lazy'}
+                              fetchPriority={idx === 0 ? 'high' : undefined}
                               decoding="async"
                             />
                           ) : (
@@ -456,6 +457,24 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           items={collection.books.map((b) => b.id)}
           disabled={!collection.canEdit || collection.books.length <= 1}
           onReorder={(fromIndex, toIndex) => void handleReorder(fromIndex, toIndex)}
+          renderDragOverlay={(activeId) => {
+            const draggedIdx = collection.books.findIndex((b) => b.id === activeId);
+            const dragged = draggedIdx >= 0 ? collection.books[draggedIdx] : null;
+            if (!dragged) return null;
+            return (
+              <div className="flex items-center gap-3 rounded-xl border border-amber-500/60 bg-stone-900/95 px-4 py-3 theme-popover-shadow backdrop-blur">
+                <span className="w-5 shrink-0 text-center font-mono text-xs text-amber-300">
+                  {draggedIdx + 1}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-stone-100">{dragged.title}</p>
+                  <p className="truncate text-xs text-stone-400">
+                    {dragged.author ?? 'Unknown Author'}
+                  </p>
+                </div>
+              </div>
+            );
+          }}
         >
           <div
             ref={listContainerRef}
@@ -508,7 +527,8 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                                 src={book.coverUrl}
                                 alt={book.title}
                                 className="h-full w-full object-cover"
-                                loading="lazy"
+                                loading={idx < 4 ? 'eager' : 'lazy'}
+                                fetchPriority={idx === 0 ? 'high' : undefined}
                                 decoding="async"
                               />
                             ) : (
@@ -535,6 +555,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                           <button
                             type="button"
                             onClick={() => onPlayBookId(book.id)}
+                            aria-label={`Play ${book.title}`}
                             title="Play"
                             className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
                           >
@@ -546,6 +567,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                                 type="button"
                                 disabled={idx === 0}
                                 onClick={() => handleMove(idx, -1)}
+                                aria-label={`Move ${book.title} up`}
                                 title="Move up"
                                 className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
                               >
@@ -555,6 +577,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                                 type="button"
                                 disabled={idx === collection.books.length - 1}
                                 onClick={() => handleMove(idx, 1)}
+                                aria-label={`Move ${book.title} down`}
                                 title="Move down"
                                 className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
                               >

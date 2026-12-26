@@ -50,10 +50,7 @@ import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { useFloatingPopover } from '../../lib/useFloatingPopover';
 import { BookCover } from '../library/BookCover';
 import { Modal } from '../ui/Modal';
-import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
 import { PlayerDownloadChip } from './controls/PlayerDownloadChip';
-import { SleepTimerPanel } from './controls/SleepTimerPanel';
-import { SpeedControlPanel } from './controls/SpeedControlPanel';
 import { DesktopPlayerScrubber } from './DesktopPlayerScrubber';
 import { MobileMiniPlayer } from './MobileMiniPlayer';
 import type { ActivePlayerModal } from './MobileNowPlayingSheet';
@@ -65,6 +62,16 @@ import {
 import { PLAYER_MODAL_PANEL_CLASS, type PlayerModalTab } from './PlayerModalTabs';
 import { useLongSkipFeedback } from './useLongSkipFeedback';
 import { usePlayerScrubber } from './usePlayerScrubber';
+
+const SpeedControlPanel = lazy(() =>
+  import('./controls/SpeedControlPanel').then((m) => ({ default: m.SpeedControlPanel }))
+);
+const AudioBoostEqPanel = lazy(() =>
+  import('./controls/AudioBoostEqPanel').then((m) => ({ default: m.AudioBoostEqPanel }))
+);
+const SleepTimerPanel = lazy(() =>
+  import('./controls/SleepTimerPanel').then((m) => ({ default: m.SleepTimerPanel }))
+);
 
 const loadMobileNowPlayingSheet = createMemoizedLoader(() => import('./MobileNowPlayingSheet'));
 const loadPlayerSettingsModal = createMemoizedLoader(() => import('./PlayerSettingsModal'));
@@ -210,6 +217,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const [activeModal, setActiveModal] = useState<ActivePlayerModal>(null);
   const [bookmarksBusy, setBookmarksBusy] = useState(false);
 
+  const speedTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const audioTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const sleepTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const downloadTriggerRef = useRef<HTMLButtonElement | null>(null);
+
   const speedPopover = useFloatingPopover({
     open: showSpeedMenu,
     onOpenChange: setShowSpeedMenu,
@@ -217,6 +229,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     side: 'top',
     offset: 8,
     topLayer: true,
+    returnFocusRef: speedTriggerRef,
+    role: 'dialog',
   });
 
   const audioPopover = useFloatingPopover({
@@ -226,6 +240,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     side: 'top',
     offset: 8,
     topLayer: true,
+    returnFocusRef: audioTriggerRef,
+    role: 'dialog',
   });
 
   const sleepPopover = useFloatingPopover({
@@ -235,6 +251,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     side: 'top',
     offset: 8,
     topLayer: true,
+    returnFocusRef: sleepTriggerRef,
+    role: 'dialog',
   });
 
   const downloadPopover = useFloatingPopover({
@@ -244,6 +262,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     side: 'top',
     offset: 8,
     topLayer: true,
+    returnFocusRef: downloadTriggerRef,
+    role: 'dialog',
   });
 
   useEffect(() => {
@@ -537,6 +557,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     {!player.isPreviewOnly && (
                       <PlayerDownloadChip
                         variant="desktop"
+                        triggerRef={downloadTriggerRef}
                         bookId={book.id}
                         bookTitle={book.title}
                         missingAt={book.missingAt}
@@ -572,7 +593,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     className="relative"
                   >
                     <button
+                      ref={speedTriggerRef}
                       type="button"
+                      aria-haspopup="dialog"
+                      aria-expanded={showSpeedMenu}
+                      aria-label={`Playback speed ${formatRate(player.playbackRate)}`}
                       onClick={() => {
                         setShowSpeedMenu((v) => !v);
                         setShowAudioMenu(false);
@@ -592,18 +617,26 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       <div
                         ref={speedPopover.refs.setFloating}
                         popover="manual"
+                        role="dialog"
+                        aria-label="Playback speed"
                         style={speedPopover.floatingStyles}
                         {...speedPopover.getFloatingProps()}
                         className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
-                        <SpeedControlPanel
-                          variant="desktop"
-                          playbackRate={player.playbackRate}
-                          defaultPlaybackRate={player.defaultPlaybackRate}
-                          hasBookRateOverride={player.hasBookRateOverride}
-                          onChangeRate={player.setPlaybackRate}
-                          onResetToDefault={player.resetBookRateToDefault}
-                        />
+                        <Suspense
+                          fallback={
+                            <div className="h-32 animate-pulse rounded-xl bg-stone-800/50" />
+                          }
+                        >
+                          <SpeedControlPanel
+                            variant="desktop"
+                            playbackRate={player.playbackRate}
+                            defaultPlaybackRate={player.defaultPlaybackRate}
+                            hasBookRateOverride={player.hasBookRateOverride}
+                            onChangeRate={player.setPlaybackRate}
+                            onResetToDefault={player.resetBookRateToDefault}
+                          />
+                        </Suspense>
                       </div>
                     )}
                   </div>
@@ -615,7 +648,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     className="relative"
                   >
                     <button
+                      ref={audioTriggerRef}
                       type="button"
+                      aria-haspopup="dialog"
+                      aria-expanded={showAudioMenu}
                       onClick={() => {
                         setShowAudioMenu((v) => !v);
                         setShowSpeedMenu(false);
@@ -645,34 +681,44 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       <div
                         ref={audioPopover.refs.setFloating}
                         popover="manual"
+                        role="dialog"
+                        aria-label="Sound and equalizer"
                         style={audioPopover.floatingStyles}
                         {...audioPopover.getFloatingProps()}
                         className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
-                        <AudioBoostEqPanel
-                          variant="desktop"
-                          hasLoudnessAnalysis={Boolean(player.book?.loudness)}
-                          autoNormalizeEnabled={player.autoNormalizeEnabled}
-                          autoNormalizeGainDb={player.autoNormalizeGainDb}
-                          drcEnabled={player.drcEnabled}
-                          hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
-                          hasBookDrcOverride={player.hasBookDrcOverride}
-                          volumeBoostDb={player.volumeBoostDb}
-                          defaultVolumeBoostDb={player.defaultVolumeBoostDb}
-                          hasBookBoostOverride={player.hasBookBoostOverride}
-                          eqPreset={player.eqPreset}
-                          eqBands={player.eqBands}
-                          hasBookEqOverride={player.hasBookEqOverride}
-                          onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
-                          onSetDrcEnabled={player.setDrcEnabled}
-                          onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
-                          onResetBookDrcToDefault={player.resetBookDrcToDefault}
-                          onSetVolumeBoostDb={player.setVolumeBoostDb}
-                          onResetBookBoostToDefault={player.resetBookBoostToDefault}
-                          onSelectEqPreset={player.setEqPreset}
-                          onChangeEqBand={player.setEqBand}
-                          onResetBookEqToDefault={player.resetBookEqToDefault}
-                        />
+                        <Suspense
+                          fallback={
+                            <div className="h-56 animate-pulse rounded-xl bg-stone-800/50" />
+                          }
+                        >
+                          <AudioBoostEqPanel
+                            variant="desktop"
+                            hasLoudnessAnalysis={Boolean(player.book?.loudness)}
+                            autoNormalizeEnabled={player.autoNormalizeEnabled}
+                            autoNormalizeGainDb={player.autoNormalizeGainDb}
+                            drcEnabled={player.drcEnabled}
+                            hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
+                            hasBookDrcOverride={player.hasBookDrcOverride}
+                            volumeBoostDb={player.volumeBoostDb}
+                            defaultVolumeBoostDb={player.defaultVolumeBoostDb}
+                            hasBookBoostOverride={player.hasBookBoostOverride}
+                            eqPreset={player.eqPreset}
+                            eqBands={player.eqBands}
+                            hasBookEqOverride={player.hasBookEqOverride}
+                            onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
+                            onSetDrcEnabled={player.setDrcEnabled}
+                            onResetBookAutoNormalizeToDefault={
+                              player.resetBookAutoNormalizeToDefault
+                            }
+                            onResetBookDrcToDefault={player.resetBookDrcToDefault}
+                            onSetVolumeBoostDb={player.setVolumeBoostDb}
+                            onResetBookBoostToDefault={player.resetBookBoostToDefault}
+                            onSelectEqPreset={player.setEqPreset}
+                            onChangeEqBand={player.setEqBand}
+                            onResetBookEqToDefault={player.resetBookEqToDefault}
+                          />
+                        </Suspense>
                       </div>
                     )}
                   </div>
@@ -684,7 +730,19 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     className="relative"
                   >
                     <button
+                      ref={sleepTriggerRef}
                       type="button"
+                      aria-haspopup="dialog"
+                      aria-expanded={showSleepMenu}
+                      aria-label={
+                        player.sleepTimer.kind === 'minutes'
+                          ? player.sleepTimer.endsAtMs === null
+                            ? 'Sleep timer armed'
+                            : 'Sleep timer running'
+                          : player.sleepTimer.kind === 'end_of_chapter'
+                            ? 'Sleep timer: End Ch'
+                            : 'Sleep timer'
+                      }
                       onClick={() => {
                         setShowSleepMenu((v) => !v);
                         setShowSpeedMenu(false);
@@ -717,30 +775,38 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       <div
                         ref={sleepPopover.refs.setFloating}
                         popover="manual"
+                        role="dialog"
+                        aria-label="Sleep timer"
                         style={sleepPopover.floatingStyles}
                         {...sleepPopover.getFloatingProps()}
                         className="ambient-glass-popover animate-popover-in fixed z-40 m-0 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 text-stone-100 theme-popover-shadow backdrop-blur-xl"
                       >
-                        <SleepTimerPanel
-                          variant="desktop"
-                          sleepTimer={player.sleepTimer}
-                          shakeToResetSleepTimer={player.shakeToResetSleepTimer}
-                          shakeToResetIntensity={player.shakeToResetIntensity}
-                          onSetSleepMinutes={player.setSleepMinutes}
-                          onSetSleepDurationSec={player.setSleepDurationSec}
-                          onSetSleepEndOfChapter={player.setSleepEndOfChapter}
-                          onToggleShakeToReset={() =>
-                            player.updatePreferences({
-                              shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
-                            })
+                        <Suspense
+                          fallback={
+                            <div className="h-44 animate-pulse rounded-xl bg-stone-800/50" />
                           }
-                          onChangeShakeIntensity={(intensity) =>
-                            player.updatePreferences({
-                              shakeToResetIntensity: intensity,
-                            })
-                          }
-                          onClose={() => setShowSleepMenu(false)}
-                        />
+                        >
+                          <SleepTimerPanel
+                            variant="desktop"
+                            sleepTimer={player.sleepTimer}
+                            shakeToResetSleepTimer={player.shakeToResetSleepTimer}
+                            shakeToResetIntensity={player.shakeToResetIntensity}
+                            onSetSleepMinutes={player.setSleepMinutes}
+                            onSetSleepDurationSec={player.setSleepDurationSec}
+                            onSetSleepEndOfChapter={player.setSleepEndOfChapter}
+                            onToggleShakeToReset={() =>
+                              player.updatePreferences({
+                                shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
+                              })
+                            }
+                            onChangeShakeIntensity={(intensity) =>
+                              player.updatePreferences({
+                                shakeToResetIntensity: intensity,
+                              })
+                            }
+                            onClose={() => setShowSleepMenu(false)}
+                          />
+                        </Suspense>
                       </div>
                     )}
                   </div>

@@ -1,3 +1,4 @@
+import { useMergeRefs } from '@floating-ui/react';
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -15,8 +16,15 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { runSpeculativePreload } from '../../lib/chunk-recovery';
+import { focusMenuItemByEdge, handleMenuPanelKeyDown } from '../../lib/menu-keyboard';
 import {
   loadAdminPage,
   loadNotesPage,
@@ -86,6 +94,8 @@ export function UserMenu({
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<'main' | 'accounts'>('main');
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusEdgeRef = useRef<'first' | 'last' | null>(null);
   const menuId = useId();
 
   const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
@@ -97,6 +107,27 @@ export function UserMenu({
     recomputeKey: view,
     dismiss: { escapeKey: false },
   });
+  const mergedMenuRef = useMergeRefs([refs.setFloating, menuRef]);
+
+  useEffect(() => {
+    if (!open || !pendingFocusEdgeRef.current) return;
+    const edge = pendingFocusEdgeRef.current;
+    pendingFocusEdgeRef.current = null;
+    window.requestAnimationFrame(() => focusMenuItemByEdge(menuRef.current, edge));
+  }, [open]);
+
+  const handleTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const edge = e.key === 'ArrowUp' ? 'last' : 'first';
+      if (open) {
+        focusMenuItemByEdge(menuRef.current, edge);
+      } else {
+        pendingFocusEdgeRef.current = edge;
+        setOpen(true);
+      }
+    }
+  };
 
   useEffect(() => {
     if (!open || hasAppUpdate) return;
@@ -150,9 +181,10 @@ export function UserMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`Account menu (${user.username})`}
+        aria-label={`${user.username} — Account menu`}
         title={`${user.username} — Account & settings`}
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={handleTriggerKeyDown}
         className={`relative inline-flex h-9 items-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition lg:gap-2 lg:px-2.5 ${
           open || isAdminActive || isSettingsActive || isThemesActive || isNotesActive
             ? 'border-amber-500/40 bg-amber-500/10 text-stone-100'
@@ -167,7 +199,15 @@ export function UserMenu({
               : 'bg-stone-800 text-stone-200 ring-stone-700'
           }`}
         >
-          {initial || <UserRound className="h-3.5 w-3.5" />}
+          {initial ? (
+            <span
+              aria-hidden="true"
+              data-initial={initial}
+              className="leading-none after:content-[attr(data-initial)]"
+            />
+          ) : (
+            <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
         </span>
         <span className="hidden max-w-[110px] truncate lg:inline">{user.username}</span>
         <ChevronDown
@@ -185,12 +225,14 @@ export function UserMenu({
 
       {open && (
         <div
-          ref={refs.setFloating}
+          ref={mergedMenuRef}
           id={menuId}
           role="menu"
           aria-label="Account menu"
           style={floatingStyles}
-          {...getFloatingProps()}
+          {...getFloatingProps({
+            onKeyDown: (e) => handleMenuPanelKeyDown(e, menuRef.current),
+          })}
           className="animate-popover-in z-40 flex w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl"
         >
           {view === 'main' ? (
@@ -208,7 +250,7 @@ export function UserMenu({
                     {user.role}
                   </span>
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-stone-500">
+                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-stone-400">
                   <span
                     aria-hidden="true"
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${

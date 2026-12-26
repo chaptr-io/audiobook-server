@@ -59,8 +59,8 @@ describe('BookExternalLinksMenu', () => {
       expect(showPopoverSpy).toHaveBeenCalledTimes(1);
 
       // Opening the nested Region select keeps the Links menu open and updates region
-      const regionTrigger = getByRole('button', {
-        name: 'Audible and Amazon storefront region',
+      const regionTrigger = getByRole('combobox', {
+        name: /^Audible and Amazon storefront region/,
       });
       fireEvent.click(regionTrigger);
       fireEvent.click(getByRole('option', { name: 'UK (.co.uk)' }));

@@ -68,9 +68,9 @@ export function HomeHeroSection({
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <LibraryIcon name={activeLibrary.icon} className="h-4 w-4 shrink-0 text-amber-400" />
-            <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-stone-300">
+            <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-stone-300">
               Ready to Listen
-            </h3>
+            </h2>
           </div>
           <Link
             to={paths.books}
@@ -82,13 +82,13 @@ export function HomeHeroSection({
         </div>
 
         <div className="space-y-3">
-          <h2 className="text-xl font-bold tracking-tight text-stone-50 sm:text-2xl">
+          <p className="text-xl font-bold tracking-tight text-stone-50 sm:text-2xl">
             {activeLibrary.name}
-          </h2>
+          </p>
 
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
                 Books
               </p>
               <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
@@ -97,7 +97,7 @@ export function HomeHeroSection({
             </div>
 
             <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
                 Total
               </p>
               <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
@@ -106,7 +106,7 @@ export function HomeHeroSection({
             </div>
 
             <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
                 Finished
               </p>
               <p

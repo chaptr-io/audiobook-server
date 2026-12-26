@@ -853,13 +853,15 @@ export function AddSeriesPage({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label htmlFor="manual-series-name" className="block space-y-1">
                     <span className="text-xs font-medium text-stone-300">Series Name *</span>
-                    <input
+                    <ClearableInput
                       id="manual-series-name"
                       name="manualSeriesName"
                       type="text"
                       required
                       value={manualSeriesName}
                       onChange={(e) => setManualSeriesName(e.target.value)}
+                      onClear={() => setManualSeriesName('')}
+                      clearLabel="Clear series name"
                       placeholder="e.g. Dungeon Crawler Carl"
                       className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                     />
@@ -867,14 +869,16 @@ export function AddSeriesPage({
                   <label htmlFor="manual-series-author" className="block space-y-1">
                     <span className="text-xs font-medium text-stone-300">
                       Author Hint{' '}
-                      <span className="text-stone-500">(optional, improves Audible matching)</span>
+                      <span className="text-stone-400">(optional, improves Audible matching)</span>
                     </span>
-                    <input
+                    <ClearableInput
                       id="manual-series-author"
                       name="manualSeriesAuthor"
                       type="text"
                       value={manualSeriesAuthor}
                       onChange={(e) => setManualSeriesAuthor(e.target.value)}
+                      onClear={() => setManualSeriesAuthor('')}
+                      clearLabel="Clear author hint"
                       placeholder="e.g. Matt Dinniman"
                       className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                     />
@@ -929,41 +933,47 @@ export function AddSeriesPage({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label htmlFor="manual-book-title" className="block space-y-1">
                     <span className="text-xs font-medium text-stone-300">Book Title *</span>
-                    <input
+                    <ClearableInput
                       id="manual-book-title"
                       name="manualBookTitle"
                       type="text"
                       required
                       value={manualBookTitle}
                       onChange={(e) => setManualBookTitle(e.target.value)}
+                      onClear={() => setManualBookTitle('')}
+                      clearLabel="Clear book title"
                       placeholder="e.g. Project Hail Mary"
                       className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                     />
                   </label>
                   <label htmlFor="manual-book-author" className="block space-y-1">
                     <span className="text-xs font-medium text-stone-300">
-                      Author <span className="text-stone-500">(optional)</span>
+                      Author <span className="text-stone-400">(optional)</span>
                     </span>
-                    <input
+                    <ClearableInput
                       id="manual-book-author"
                       name="manualBookAuthor"
                       type="text"
                       value={manualBookAuthor}
                       onChange={(e) => setManualBookAuthor(e.target.value)}
+                      onClear={() => setManualBookAuthor('')}
+                      clearLabel="Clear author"
                       placeholder="e.g. Andy Weir"
                       className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                     />
                   </label>
                   <label htmlFor="manual-book-series" className="block space-y-1">
                     <span className="text-xs font-medium text-stone-300">
-                      Series <span className="text-stone-500">(optional)</span>
+                      Series <span className="text-stone-400">(optional)</span>
                     </span>
-                    <input
+                    <ClearableInput
                       id="manual-book-series"
                       name="manualBookSeries"
                       type="text"
                       value={manualBookSeries}
                       onChange={(e) => setManualBookSeries(e.target.value)}
+                      onClear={() => setManualBookSeries('')}
+                      clearLabel="Clear series"
                       placeholder="Leave blank for standalone"
                       className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                     />
@@ -971,24 +981,28 @@ export function AddSeriesPage({
                   <div className="grid grid-cols-2 gap-2.5">
                     <label htmlFor="manual-book-sequence" className="block space-y-1">
                       <span className="text-xs font-medium text-stone-300">Book #</span>
-                      <input
+                      <ClearableInput
                         id="manual-book-sequence"
                         name="manualBookSequence"
                         type="text"
                         value={manualBookSequence}
                         onChange={(e) => setManualBookSequence(e.target.value)}
+                        onClear={() => setManualBookSequence('')}
+                        clearLabel="Clear book number"
                         placeholder="e.g. 3"
                         className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                       />
                     </label>
                     <label htmlFor="manual-book-date" className="block space-y-1">
                       <span className="text-xs font-medium text-stone-300">Release Date</span>
-                      <input
+                      <ClearableInput
                         id="manual-book-date"
                         name="manualBookPublishedDate"
                         type="text"
                         value={manualBookPublishedDate}
                         onChange={(e) => setManualBookPublishedDate(e.target.value)}
+                        onClear={() => setManualBookPublishedDate('')}
+                        clearLabel="Clear release date"
                         placeholder="YYYY-MM-DD"
                         className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                       />

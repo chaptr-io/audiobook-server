@@ -143,7 +143,7 @@ export function useAppVersionAndInbox({
       inboxCountAbortRef.current = controller;
       const requestId = ++inboxCountRequestIdRef.current;
 
-      apiRequest<{ count: number }>('/api/admin/inbox/count', { signal: controller.signal })
+      apiRequest<{ count: number }>('/api/inbox/count', { signal: controller.signal })
         .then((res) => {
           if (inboxCountRequestIdRef.current === requestId && !controller.signal.aborted) {
             setInboxCount(Math.max(0, res.count));

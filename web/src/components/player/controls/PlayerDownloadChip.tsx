@@ -1,5 +1,5 @@
 import { AlertCircle, Download, HardDrive, Loader2, Radio, Trash2, X } from 'lucide-react';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, type RefObject, useEffect, useState } from 'react';
 import { useDownloadProgress, useDownloads } from '../../../context/DownloadsContext';
 import { formatByteProgress, formatBytes } from '../../../lib/format';
 import { useModalBackHandler } from '../../../lib/useModalBackHandler';
@@ -19,6 +19,7 @@ export interface DesktopPlayerDownloadChipProps extends BasePlayerDownloadChipPr
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   setReference: (node: HTMLElement | null) => void;
   setFloating: (node: HTMLElement | null) => void;
   referenceProps: Record<string, unknown>;
@@ -245,10 +246,13 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
         </span>
       ) : (
         <button
+          ref={props.triggerRef}
           type="button"
           onClick={props.onToggle}
           title={chipTitle}
-          aria-label="Offline download"
+          aria-label={`Offline download: ${chipLabel}`}
+          aria-haspopup="dialog"
+          aria-expanded={props.open}
           className={chipClass}
         >
           {isDownloading ? (
@@ -268,6 +272,8 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
         <div
           ref={props.setFloating}
           popover="manual"
+          role="dialog"
+          aria-label="Offline download options"
           style={props.popoverStyle}
           {...props.floatingProps}
           className="animate-popover-in fixed z-40 m-0 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl"

@@ -41,9 +41,14 @@ export function useInboxAudioPreview({
     setPreviewError(null);
   }, []);
 
+  const previewAudioCleanupRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     return () => {
       stopItemPreview();
+      previewAudioCleanupRef.current?.();
+      previewAudioCleanupRef.current = null;
+      previewAudioRef.current = null;
     };
   }, [stopItemPreview]);
 
@@ -62,27 +67,27 @@ export function useInboxAudioPreview({
       if (!audio) {
         audio = new Audio();
         audio.preload = 'metadata';
-        audio.addEventListener('playing', () => {
+        const onPlaying = () => {
           setPreviewPlaying(true);
           setPreviewLoading(false);
-        });
-        audio.addEventListener('pause', () => {
+        };
+        const onPause = () => {
           setPreviewPlaying(false);
           setPreviewLoading(false);
-        });
-        audio.addEventListener('waiting', () => {
+        };
+        const onWaiting = () => {
           setPreviewLoading(true);
-        });
-        audio.addEventListener('timeupdate', () => {
+        };
+        const onTimeUpdate = () => {
           const nextSec = Math.floor(audio?.currentTime ?? 0);
           setPreviewTimeSec((prev) => (prev === nextSec ? prev : nextSec));
-        });
-        audio.addEventListener('ended', () => {
+        };
+        const onEnded = () => {
           setPreviewPlaying(false);
           setPreviewLoading(false);
           setPreviewTimeSec(0);
-        });
-        audio.addEventListener('error', () => {
+        };
+        const onError = () => {
           const currentItemId = activePreviewItemIdRef.current;
           if (!currentItemId || !audio?.getAttribute('src')) return;
           setPreviewPlaying(false);
@@ -91,7 +96,23 @@ export function useInboxAudioPreview({
             itemId: currentItemId,
             message: 'Unable to play audio preview',
           });
-        });
+        };
+        audio.addEventListener('playing', onPlaying);
+        audio.addEventListener('pause', onPause);
+        audio.addEventListener('waiting', onWaiting);
+        audio.addEventListener('timeupdate', onTimeUpdate);
+        audio.addEventListener('ended', onEnded);
+        audio.addEventListener('error', onError);
+        const boundAudio = audio;
+        previewAudioCleanupRef.current = () => {
+          if (typeof boundAudio.removeEventListener !== 'function') return;
+          boundAudio.removeEventListener('playing', onPlaying);
+          boundAudio.removeEventListener('pause', onPause);
+          boundAudio.removeEventListener('waiting', onWaiting);
+          boundAudio.removeEventListener('timeupdate', onTimeUpdate);
+          boundAudio.removeEventListener('ended', onEnded);
+          boundAudio.removeEventListener('error', onError);
+        };
         previewAudioRef.current = audio;
       }
 

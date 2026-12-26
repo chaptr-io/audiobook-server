@@ -147,6 +147,7 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
     <Modal
       onClose={onClose}
       disableClose={saving}
+      ariaLabel={`Batch Edit Metadata (${books.length} ${books.length === 1 ? 'book' : 'books'})`}
       panelClassName="max-w-2xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
@@ -167,6 +168,7 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
           type="button"
           disabled={saving}
           onClick={onClose}
+          aria-label="Close modal"
           className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
         >
           <X className="h-5 w-5" />
@@ -190,6 +192,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
             onModeChange={setAuthorsMode}
           >
             <ClearableInput
+              id="batch-edit-authors"
+              name="authors"
+              aria-label="Authors"
               type="text"
               disabled={!enableAuthors}
               value={authorsText}
@@ -210,6 +215,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
             onModeChange={setNarratorsMode}
           >
             <ClearableInput
+              id="batch-edit-narrators"
+              name="narrators"
+              aria-label="Narrators"
               type="text"
               disabled={!enableNarrators}
               value={narratorsText}
@@ -231,6 +239,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
             onModeChange={setSeriesMode}
           >
             <ClearableInput
+              id="batch-edit-series"
+              name="series"
+              aria-label="Series"
               type="text"
               disabled={!enableSeries}
               value={seriesName}
@@ -246,6 +257,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <FieldRow checked={enablePublisher} onToggle={setEnablePublisher} label="Publisher">
               <ClearableInput
+                id="batch-edit-publisher"
+                name="publisher"
+                aria-label="Publisher"
                 type="text"
                 disabled={!enablePublisher}
                 value={publisher}
@@ -259,6 +273,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
 
             <FieldRow checked={enableYear} onToggle={setEnableYear} label="Published Year">
               <ClearableInput
+                id="batch-edit-year"
+                name="publishedYear"
+                aria-label="Published year"
                 type="text"
                 inputMode="numeric"
                 disabled={!enableYear}
@@ -273,6 +290,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
 
             <FieldRow checked={enableLanguage} onToggle={setEnableLanguage} label="Language">
               <ClearableInput
+                id="batch-edit-language"
+                name="language"
+                aria-label="Language"
                 type="text"
                 disabled={!enableLanguage}
                 value={language}
@@ -294,6 +314,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
             onModeChange={setGenresMode}
           >
             <ClearableInput
+              id="batch-edit-genres"
+              name="genres"
+              aria-label="Genres"
               type="text"
               disabled={!enableGenres}
               value={genresText}
@@ -314,6 +337,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
             onModeChange={setTagsMode}
           >
             <ClearableInput
+              id="batch-edit-tags"
+              name="tags"
+              aria-label="Tags"
               type="text"
               disabled={!enableTags}
               value={tagsText}

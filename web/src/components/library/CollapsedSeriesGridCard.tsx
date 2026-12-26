@@ -20,6 +20,7 @@ export interface CollapsedSeriesGridCardProps {
   isActiveSeries?: boolean;
   isPlaying?: boolean;
   priority?: boolean;
+  headingLevel?: 'h2' | 'h3';
 }
 
 export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
@@ -35,6 +36,7 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
   isActiveSeries = false,
   isPlaying = false,
   priority = false,
+  headingLevel = 'h3',
 }: CollapsedSeriesGridCardProps) {
   const paths = libraryPaths(libraryId);
   const allSelected = selectionState === 'all';
@@ -80,7 +82,13 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
           allSelected ? 'ring-2 ring-amber-400' : someSelected ? 'ring-2 ring-amber-400/60' : ''
         }`}
       >
-        <Link to={targetUrl} onClick={handleLinkClick} className="block h-full w-full">
+        <Link
+          to={targetUrl}
+          onClick={handleLinkClick}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="block h-full w-full"
+        >
           <SeriesCoverGrid
             books={group.coverBooks ?? group.books}
             coverVersions={coverVersions}
@@ -183,13 +191,23 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
       </div>
 
       <Link to={targetUrl} onClick={handleLinkClick} className="flex flex-1 flex-col pt-2">
-        <h3
-          className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
-            compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
-          }`}
-        >
-          {group.name}
-        </h3>
+        {headingLevel === 'h2' ? (
+          <h2
+            className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
+              compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+            }`}
+          >
+            {group.name}
+          </h2>
+        ) : (
+          <h3
+            className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
+              compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+            }`}
+          >
+            {group.name}
+          </h3>
+        )}
         <p
           className={`mt-0.5 line-clamp-1 text-stone-400 ${
             compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'

@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   isValidLibraryFileMetadataFilter,
   LIBRARY_FILE_METADATA_LABELS,
@@ -678,6 +678,8 @@ export function LibraryFilterPopover({
 
   const activeCount = activeFilters.length;
   const singleActiveFilter = activeCount === 1 ? activeFilters[0]! : null;
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelId = useId();
   const { refs, floatingStyles, getReferenceProps, getFloatingProps } = useFloatingPopover({
     open,
     onOpenChange: setOpen,
@@ -686,6 +688,7 @@ export function LibraryFilterPopover({
     offset: 6,
     recomputeKey: `${activeCategory ?? 'root'}:${activeCount}:${query.length}:${filterQuery.length}`,
     dismiss: { escapeKey: false },
+    returnFocusRef: triggerRef,
   });
   const mergedPanelRef = useMergeRefs([refs.setFloating, panelRef]);
 
@@ -727,6 +730,7 @@ export function LibraryFilterPopover({
           setQuery('');
         } else {
           setOpen(false);
+          triggerRef.current?.focus({ preventScroll: true });
         }
       }
     };
@@ -912,6 +916,9 @@ export function LibraryFilterPopover({
         <div className="shrink-0 border-b border-stone-800/80 p-2">
           <ClearableInput
             ref={filterSearchInputRef}
+            id="library-filter-categories-search"
+            name="filterCategorySearch"
+            aria-label="Search filters"
             type="text"
             clearSize="sm"
             value={filterQuery}
@@ -1109,6 +1116,7 @@ export function LibraryFilterPopover({
         }`}
       >
         <button
+          ref={triggerRef}
           type="button"
           aria-label={
             singleActiveFilter
@@ -1126,6 +1134,7 @@ export function LibraryFilterPopover({
           }
           aria-haspopup="dialog"
           aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
           onClick={handleToggleOpen}
           className={`inline-flex h-full items-center justify-center gap-1.5 transition ${
             activeCount > 0
@@ -1199,7 +1208,10 @@ export function LibraryFilterPopover({
 
       {open && (
         <div
+          id={panelId}
           ref={mergedPanelRef}
+          role="dialog"
+          aria-label={hasViewControls ? 'View, sort, and filter library' : 'Filter library'}
           style={floatingStyles}
           {...getFloatingProps()}
           className="z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl sm:w-80"
@@ -1374,6 +1386,9 @@ export function LibraryFilterPopover({
                 <div className="shrink-0 border-b border-stone-800/80 p-2">
                   <ClearableInput
                     ref={searchInputRef}
+                    id="library-filter-facet-search"
+                    name="filterFacetSearch"
+                    aria-label={`Search ${activeDescriptor.pluralLabel}`}
                     type="text"
                     clearSize="sm"
                     value={query}

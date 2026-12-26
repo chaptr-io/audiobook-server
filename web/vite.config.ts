@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, transformWithOxc } from 'vite';
 import { ANDROID_CHANGELOG } from './src/data/android-changelog';
 import { WEB_CHANGELOG } from './src/data/web-changelog';
 
@@ -180,12 +180,48 @@ function serveChangelogJson(): Plugin {
 }
 
 const PRECACHE_CORE_ROUTE_PATTERNS = [
+  /AuthenticatedAppShell-/,
   /HomePage-/,
   /LibraryPage-/,
   /BookDetailPage-/,
   /DownloadsPage-/,
   /MobileNowPlayingSheet-/,
 ];
+
+/**
+ * Injects `<link rel="preload" as="font">` for the primary Latin Inter variable font in
+ * production builds so the browser discovers it immediately instead of chaining behind CSS.
+ */
+function preloadInterFont(): Plugin {
+  return {
+    name: 'preload-inter-font',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const bundle = ctx.bundle;
+        if (!bundle) return [];
+        const latinFont = Object.keys(bundle).find((fileName) =>
+          /^assets\/inter-latin-wght-normal-.*\.woff2$/.test(fileName)
+        );
+        if (!latinFont) return [];
+        return [
+          {
+            tag: 'link',
+            attrs: {
+              rel: 'preload',
+              href: `/${latinFont}`,
+              as: 'font',
+              type: 'font/woff2',
+              crossorigin: '',
+            },
+            injectTo: 'head',
+          },
+        ];
+      },
+    },
+  };
+}
 
 const PRECACHE_ALLOWED_FONT_PATTERNS = [/inter-latin(-ext)?-wght-normal-.*\.woff2$/];
 
@@ -257,7 +293,25 @@ function emitPrecacheManifest(): Plugin {
         source: manifestSource,
       });
     },
-    closeBundle() {
+    async closeBundle() {
+      // Minify dist/theme-init.js while keeping it an external same-origin script so strict
+      // `script-src 'self'` CSP remains intact without `'unsafe-inline'`.
+      const themeInitDistPath = resolve(resolvedOutDir, 'theme-init.js');
+      if (existsSync(themeInitDistPath)) {
+        try {
+          const raw = readFileSync(themeInitDistPath, 'utf8');
+          const result = await transformWithOxc(raw, 'theme-init.js', {
+            lang: 'js',
+            minify: true,
+          } as Parameters<typeof transformWithOxc>[2]);
+          if (result.code && result.code.length < raw.length) {
+            writeFileSync(themeInitDistPath, result.code, 'utf8');
+          }
+        } catch {
+          // Keep original unminified theme-init.js if minification fails
+        }
+      }
+
       // Stamp dist/sw.js with the manifest SHA-256 revision so every frontend release produces
       // a byte-distinct sw.js, triggering browser SW install, fresh offline precaching, and
       // activation cleanup of previous app-shell caches.
@@ -279,6 +333,7 @@ export default defineConfig({
     tailwindcss(),
     suppressHmrDisconnectReload(),
     serveChangelogJson(),
+    preloadInterFont(),
     emitPrecacheManifest(),
   ],
   server: {
@@ -311,6 +366,11 @@ export default defineConfig({
               name: 'vendor-react',
               test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
               priority: 20,
+            },
+            {
+              name: 'vendor-icons',
+              test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+              priority: 15,
             },
             {
               name: 'initial',

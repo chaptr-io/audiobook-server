@@ -174,6 +174,7 @@ export function InboxUploadModal({
     <Modal
       variant="dialog"
       onClose={handleClose}
+      ariaLabel="Upload Books to Inbox"
       panelClassName="max-w-xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
       {/* Header */}

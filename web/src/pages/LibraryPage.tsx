@@ -1003,6 +1003,7 @@ export function LibraryPage({
                             return (
                               <CollapsedSeriesGridCard
                                 key={entry.key}
+                                headingLevel="h2"
                                 group={entry}
                                 libraryId={libraryId}
                                 coverVersions={coverVersions}
@@ -1073,6 +1074,7 @@ export function LibraryPage({
                           return (
                             <BookCard
                               key={book.id}
+                              headingLevel="h2"
                               book={book}
                               coverVersion={coverVersions[book.id] ?? 0}
                               metaLine={getBookSortMetaLine(

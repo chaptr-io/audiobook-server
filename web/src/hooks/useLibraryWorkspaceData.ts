@@ -242,21 +242,31 @@ export function useLibraryWorkspaceData({
     const currentBooks = booksRef.current;
     const currentSeries = seriesListRef.current;
     if (!startupReady || (currentBooks.length === 0 && currentSeries.length === 0)) return;
+    const useHigherResPreload =
+      typeof window !== 'undefined' && (window.devicePixelRatio > 1 || window.innerWidth >= 640);
+    const bookPreloadSize = useHigherResPreload ? 'small' : 'thumb';
+    const collagePreloadSize = useHigherResPreload ? 'medium' : 'thumb';
     const urls: Array<string | null> = [];
     for (const book of currentBooks.slice(0, 16)) {
       if (book.coverUrl) {
         urls.push(
-          buildCoverUrl(book.coverUrl, { version: coverVersions[book.id] ?? 0, size: 'thumb' })
+          buildCoverUrl(book.coverUrl, {
+            version: coverVersions[book.id] ?? 0,
+            size: bookPreloadSize,
+          })
         );
       }
     }
     for (const entry of currentSeries.slice(0, 12)) {
       if (entry.books.length >= 2) {
-        urls.push(buildSeriesCollageUrl(entry.books, coverVersions, 'thumb'));
+        urls.push(buildSeriesCollageUrl(entry.books, coverVersions, collagePreloadSize));
       } else if (entry.books[0]?.coverUrl) {
         const only = entry.books[0];
         urls.push(
-          buildCoverUrl(only.coverUrl, { version: coverVersions[only.id] ?? 0, size: 'thumb' })
+          buildCoverUrl(only.coverUrl, {
+            version: coverVersions[only.id] ?? 0,
+            size: bookPreloadSize,
+          })
         );
       }
     }

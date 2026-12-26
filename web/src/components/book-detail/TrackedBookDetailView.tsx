@@ -9,6 +9,7 @@ import { libraryPaths } from '../../lib/library-routes';
 import { buildTrackedBookMissingItem, getMissingBookUnmonitorKey } from '../../lib/series-missing';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
 import type { LibrarySummary, TrackedBookSummary } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Select, type SelectOption } from '../ui/Select';
 import { MissingBookDetailShell } from './MissingBookDetailShell';
@@ -297,35 +298,41 @@ export function TrackedBookDetailView({
           <div className="grid gap-3 sm:grid-cols-2">
             <label htmlFor="tracked-book-edit-title" className="block space-y-1">
               <span className="text-xs font-medium text-stone-300">Title *</span>
-              <input
+              <ClearableInput
                 id="tracked-book-edit-title"
                 name="title"
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                onClear={() => setTitle('')}
+                clearLabel="Clear title"
                 className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500/60"
               />
             </label>
             <label htmlFor="tracked-book-edit-subtitle" className="block space-y-1">
               <span className="text-xs font-medium text-stone-300">Subtitle</span>
-              <input
+              <ClearableInput
                 id="tracked-book-edit-subtitle"
                 name="subtitle"
                 type="text"
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
+                onClear={() => setSubtitle('')}
+                clearLabel="Clear subtitle"
                 className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500/60"
               />
             </label>
             <label htmlFor="tracked-book-edit-authors" className="block space-y-1">
               <span className="text-xs font-medium text-stone-300">Authors (comma-separated)</span>
-              <input
+              <ClearableInput
                 id="tracked-book-edit-authors"
                 name="authors"
                 type="text"
                 value={authorsInput}
                 onChange={(e) => setAuthorsInput(e.target.value)}
+                onClear={() => setAuthorsInput('')}
+                clearLabel="Clear authors"
                 className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500/60"
               />
             </label>
@@ -333,23 +340,27 @@ export function TrackedBookDetailView({
               <span className="text-xs font-medium text-stone-300">
                 Narrators (comma-separated)
               </span>
-              <input
+              <ClearableInput
                 id="tracked-book-edit-narrators"
                 name="narrators"
                 type="text"
                 value={narratorsInput}
                 onChange={(e) => setNarratorsInput(e.target.value)}
+                onClear={() => setNarratorsInput('')}
+                clearLabel="Clear narrators"
                 className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500/60"
               />
             </label>
             <label htmlFor="tracked-book-edit-series" className="block space-y-1">
               <span className="text-xs font-medium text-stone-300">Series Name</span>
-              <input
+              <ClearableInput
                 id="tracked-book-edit-series"
                 name="seriesName"
                 type="text"
                 value={seriesName}
                 onChange={(e) => setSeriesName(e.target.value)}
+                onClear={() => setSeriesName('')}
+                clearLabel="Clear series name"
                 placeholder="Leave blank for standalone"
                 className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
               />
@@ -357,23 +368,27 @@ export function TrackedBookDetailView({
             <div className="grid grid-cols-2 gap-2.5">
               <label htmlFor="tracked-book-edit-sequence" className="block space-y-1">
                 <span className="text-xs font-medium text-stone-300">Book #</span>
-                <input
+                <ClearableInput
                   id="tracked-book-edit-sequence"
                   name="seriesSequence"
                   type="text"
                   value={seriesSequence}
                   onChange={(e) => setSeriesSequence(e.target.value)}
+                  onClear={() => setSeriesSequence('')}
+                  clearLabel="Clear book number"
                   className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500/60"
                 />
               </label>
               <label htmlFor="tracked-book-edit-date" className="block space-y-1">
                 <span className="text-xs font-medium text-stone-300">Release Date</span>
-                <input
+                <ClearableInput
                   id="tracked-book-edit-date"
                   name="publishedDate"
                   type="text"
                   value={publishedDate}
                   onChange={(e) => setPublishedDate(e.target.value)}
+                  onClear={() => setPublishedDate('')}
+                  clearLabel="Clear release date"
                   placeholder="YYYY-MM-DD"
                   className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
                 />

@@ -38,7 +38,7 @@ export function BrowseSummaryBar<TSort extends string>({
           onClick={sort.onToggleDirection}
           aria-label={`Sorted by ${activeSortLabel} (${directionWord}). Click to reverse sort order.`}
           title={`Sorted by ${activeSortLabel} (${directionWord}) — click to reverse`}
-          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md py-0.5 text-xs font-medium text-stone-400 transition hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
+          className="ml-auto inline-flex min-h-6 shrink-0 items-center gap-1 rounded-md py-1 text-xs font-medium text-stone-400 transition hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
         >
           <span>{activeSortLabel}</span>
           {sort.direction === 'asc' ? (

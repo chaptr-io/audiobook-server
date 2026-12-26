@@ -15,6 +15,7 @@ import {
 import { type ChangeEvent, type FormEvent, useId, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
+import { downloadBlobFile } from '../../lib/download-blob';
 import type {
   RemoteUserDataSyncResponse,
   UserDataExportSnapshot,
@@ -184,14 +185,7 @@ export function DataSyncSettingsTab() {
       const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
         type: 'application/json;charset=utf-8',
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      downloadBlobFile(blob, filename);
       setExportMessage(
         `Exported ${filename} (${Object.keys(snapshot.books).length} books referenced).`
       );

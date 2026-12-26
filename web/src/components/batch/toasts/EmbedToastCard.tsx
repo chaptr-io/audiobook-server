@@ -189,6 +189,7 @@ export const EmbedToastCard = memo(function EmbedToastCard({
                   e.stopPropagation();
                   onDismissEmbed(embed.jobId);
                 }}
+                aria-label="Dismiss embed notification"
                 title="Dismiss"
                 className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
               >

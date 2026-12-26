@@ -22,6 +22,7 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { LibraryOrganizationSchemaSection } from '../components/admin/LibraryOrganizationSchemaSection';
 import { ClearableInput } from '../components/ui/ClearableInput';
+import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { ApiError, api } from '../lib/api';
 import { isLibraryIconName, LIBRARY_ICON_OPTIONS, LibraryIcon } from '../lib/library-icons';
@@ -227,6 +228,7 @@ function LibraryFormContent({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const iconTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const iconPopover = useFloatingPopover({
     open: showIconPicker,
@@ -234,6 +236,8 @@ function LibraryFormContent({
     align: 'right',
     side: 'bottom',
     offset: 6,
+    returnFocusRef: iconTriggerRef,
+    role: 'dialog',
     dismiss: {
       escapeKey: !browsing && !saving,
       outsidePress: !saving,
@@ -374,23 +378,14 @@ function LibraryFormContent({
 
   return (
     <div className="min-h-full pb-28">
-      {/* Page Header */}
-      <div
-        data-ambient-chrome="true"
-        data-sticky-page-header="true"
-        className="sticky z-[25] -mx-4 -mt-6 bg-transparent sm:-mx-6 lg:-mx-8"
-        style={{ top: 'var(--app-sticky-top, 65px)' }}
-      >
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold text-stone-100">
-                {browsing ? 'Browse for Folder' : isEdit ? 'Update Library' : 'New Library'}
-              </h1>
-            </div>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        singleRow
+        left={
+          <h1 className="truncate text-lg font-bold text-stone-100">
+            {browsing ? 'Browse for Folder' : isEdit ? 'Update Library' : 'New Library'}
+          </h1>
+        }
+      />
 
       {/* Main Content */}
       <div className="mx-auto max-w-3xl px-4 py-5 sm:px-6">
@@ -548,9 +543,19 @@ function LibraryFormContent({
                   {...iconPopover.getReferenceProps()}
                   className="relative"
                 >
-                  <label className="mb-1.5 block text-xs font-medium text-stone-300">Icon</label>
+                  <label
+                    htmlFor="library-form-icon-btn"
+                    className="mb-1.5 block text-xs font-medium text-stone-300"
+                  >
+                    Icon
+                  </label>
                   <button
+                    ref={iconTriggerRef}
+                    id="library-form-icon-btn"
                     type="button"
+                    aria-label="Choose library icon"
+                    aria-haspopup="dialog"
+                    aria-expanded={showIconPicker}
                     onClick={() => setShowIconPicker((v) => !v)}
                     title="Choose library icon"
                     className="flex h-[42px] w-[46px] items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/50 hover:bg-stone-800"
@@ -561,6 +566,8 @@ function LibraryFormContent({
                   {showIconPicker && (
                     <div
                       ref={iconPopover.refs.setFloating}
+                      role="dialog"
+                      aria-label="Select library icon"
                       style={iconPopover.floatingStyles}
                       {...iconPopover.getFloatingProps()}
                       className="theme-popover-shadow z-20 w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5"
@@ -574,6 +581,7 @@ function LibraryFormContent({
                             <button
                               key={opt.name}
                               type="button"
+                              aria-label={opt.label}
                               title={opt.label}
                               onClick={() => {
                                 setIcon(opt.name);
@@ -632,6 +640,7 @@ function LibraryFormContent({
                           <button
                             type="button"
                             onClick={() => handleRemoveFolder(idx)}
+                            aria-label={`Remove folder ${f.fullPath}`}
                             title="Remove folder"
                             className="shrink-0 rounded-lg p-1 text-stone-500 transition hover:bg-rose-500/15 hover:text-rose-300"
                           >

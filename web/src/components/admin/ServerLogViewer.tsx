@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { downloadBlobFile } from '../../lib/download-blob';
 import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -181,6 +182,15 @@ export function ServerLogViewer() {
     return () => window.cancelAnimationFrame(raf);
   }, [entries, autoScroll, scrollToIndex]);
 
+  const statusNoteTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (statusNoteTimerRef.current !== null) {
+        window.clearTimeout(statusNoteTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopy = async () => {
     const text = entries
       .map((e) => `${e.timestamp} [${e.level.toUpperCase()}] [${e.scope}] ${e.message}`)
@@ -188,7 +198,13 @@ export function ServerLogViewer() {
     try {
       await navigator.clipboard.writeText(text);
       setStatusNote(`Copied ${entries.length} log line${entries.length === 1 ? '' : 's'}.`);
-      window.setTimeout(() => setStatusNote(null), 2500);
+      if (statusNoteTimerRef.current !== null) {
+        window.clearTimeout(statusNoteTimerRef.current);
+      }
+      statusNoteTimerRef.current = window.setTimeout(() => {
+        statusNoteTimerRef.current = null;
+        setStatusNote(null);
+      }, 2500);
     } catch {
       setError('Failed to copy logs to clipboard.');
     }
@@ -199,12 +215,10 @@ export function ServerLogViewer() {
       .map((e) => `${e.timestamp} [${e.level.toUpperCase()}] [${e.scope}] ${e.message}`)
       .join('\n');
     const blob = new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `audiobook-server-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlobFile(
+      blob,
+      `audiobook-server-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`
+    );
   };
 
   const handleConfirmClear = async () => {
@@ -318,6 +332,7 @@ export function ServerLogViewer() {
 
               <button
                 type="button"
+                aria-label="Refresh logs"
                 title="Refresh logs"
                 onClick={() => void fetchInitial()}
                 className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 transition hover:bg-stone-800"
@@ -329,6 +344,7 @@ export function ServerLogViewer() {
 
               <button
                 type="button"
+                aria-label="Copy visible logs"
                 title="Copy visible logs"
                 disabled={entries.length === 0}
                 onClick={() => void handleCopy()}
@@ -339,6 +355,7 @@ export function ServerLogViewer() {
 
               <button
                 type="button"
+                aria-label="Download log file"
                 title="Download .log file"
                 disabled={entries.length === 0}
                 onClick={handleDownload}
@@ -349,6 +366,7 @@ export function ServerLogViewer() {
 
               <button
                 type="button"
+                aria-label="Clear log buffer"
                 title="Clear log buffer"
                 disabled={totalBuffered === 0}
                 onClick={() => setConfirmClearOpen(true)}

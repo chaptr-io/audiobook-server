@@ -1,6 +1,7 @@
 import { Loader2 } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
 import { createMemoizedLoader } from '../../lib/route-preload';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchJob, BookSummary, LibrarySummary, User } from '../../types/api';
 import type { BatchManualMatchResult } from '../batch/BatchManualMatchModal';
 
@@ -62,6 +63,7 @@ const BatchManualMatchModal = lazy(() =>
 );
 
 function ModalLoadingFallback() {
+  useModalBackHandler(() => {}, { enabled: true });
   return (
     <div
       role="status"

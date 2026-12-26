@@ -1,5 +1,5 @@
 import { describe, expect, it, mock, spyOn } from 'bun:test';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { TrackedBookDetailView } from '../src/components/book-detail/TrackedBookDetailView';
@@ -282,7 +282,10 @@ describe('Tracked Standalone & Single Series Books Web UI', () => {
       expect(updateSpy.mock.calls[0]?.[1]?.libraryId).toBe('lib-2');
     } finally {
       updateSpy.mockRestore();
-      cleanup();
+      await act(async () => {
+        cleanup();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
       dom.cleanup();
     }
   });

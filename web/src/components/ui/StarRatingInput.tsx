@@ -74,7 +74,7 @@ export function StarRatingInput({
         aria-valuetext={value != null ? `${value} out of 5 stars` : 'Not rated'}
         onKeyDown={handleKeyDown}
         onMouseLeave={() => setHoverValue(null)}
-        className="inline-flex items-center gap-0.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+        className="inline-flex items-center gap-0.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
       >
         {[1, 2, 3, 4, 5].map((starIndex) => {
           const fillRatio = Math.max(0, Math.min(1, displayValue - (starIndex - 1)));
@@ -89,7 +89,7 @@ export function StarRatingInput({
                 if (!disabled) setHoverValue(computeHalfStarFromEvent(starIndex, e));
               }}
               aria-label={`Rate ${starIndex} stars`}
-              className="relative p-0.5 text-muted-foreground/35 transition-transform hover:scale-110 disabled:pointer-events-none disabled:opacity-50"
+              className="relative p-0.5 text-stone-600 transition-transform hover:scale-110 disabled:pointer-events-none disabled:opacity-50"
             >
               <span className={`relative block ${iconClass}`}>
                 <Star className={iconClass} />
@@ -108,7 +108,7 @@ export function StarRatingInput({
       </div>
 
       {showValueLabel && (
-        <span className="min-w-[3.25rem] text-xs font-medium text-muted-foreground tabular-nums">
+        <span className="min-w-[3.25rem] text-xs font-medium text-stone-400 tabular-nums">
           {hoverValue != null
             ? `${hoverValue.toFixed(1)} / 5`
             : value != null
@@ -123,7 +123,7 @@ export function StarRatingInput({
           onClick={() => onChange(null)}
           title="Clear rating"
           aria-label="Clear rating"
-          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="rounded-md p-1 text-stone-400 transition-colors hover:bg-stone-800/60 hover:text-stone-100"
         >
           <X className="h-3.5 w-3.5" />
         </button>

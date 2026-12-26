@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { AudioIdentifySettingsSection } from '../src/components/admin/AudioIdentifySettingsSection';
 import { api } from '../src/lib/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
@@ -10,8 +10,11 @@ beforeEach(() => {
   domEnv = setupDomEnvironment();
 });
 
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await act(async () => {
+    cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   domEnv?.cleanup();
   domEnv = null;
 });

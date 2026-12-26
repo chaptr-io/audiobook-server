@@ -258,6 +258,7 @@ export function InboxManualMatchModal({
   return (
     <Modal
       onClose={onClose}
+      ariaLabel="Match Book Metadata"
       panelClassName="max-w-3xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-stone-800 px-5 py-3.5">

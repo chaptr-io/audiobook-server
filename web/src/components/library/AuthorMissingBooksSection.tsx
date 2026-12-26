@@ -606,8 +606,18 @@ export function AuthorMissingBooksSection({
                 return [
                   <tr
                     key={`group-row-${group.key}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isExpanded}
                     onClick={() => toggleMissingSeriesExpanded(group.key)}
-                    className="cursor-pointer border-b border-stone-800/70 bg-stone-900/50 transition hover:bg-stone-800/60"
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleMissingSeriesExpanded(group.key);
+                      }
+                    }}
+                    className="cursor-pointer border-b border-stone-800/70 bg-stone-900/50 transition hover:bg-stone-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70"
                   >
                     <td colSpan={3} className="py-2.5 pl-4 pr-3 font-semibold text-amber-200">
                       <span className="inline-flex max-w-full items-center gap-2">

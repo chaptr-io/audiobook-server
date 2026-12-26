@@ -50,7 +50,7 @@ describe('Select', () => {
       />
     );
 
-    const trigger = getByRole('button', { name: 'Choose hour' });
+    const trigger = getByRole('combobox', { name: 'Choose hour: 07:00' });
     expect(trigger.textContent).toContain('07:00');
     expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -88,7 +88,7 @@ describe('Select', () => {
       />
     );
 
-    const trigger = getByRole('button', { name: 'Region' });
+    const trigger = getByRole('combobox', { name: 'Region: United States' });
     fireEvent.click(trigger);
 
     const listbox = getByRole('listbox', { name: 'Region' });
@@ -121,11 +121,12 @@ describe('Select', () => {
       />
     );
 
-    const trigger = getByRole('button', { name: 'Format' });
+    const trigger = getByRole('combobox', { name: 'Format: Alpha' });
 
     // Open with ArrowDown (starts on selected 'Alpha')
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     expect(getByRole('listbox')).toBeTruthy();
+    expect(trigger.getAttribute('aria-activedescendant')).toBeTruthy();
 
     // ArrowDown skips disabled 'Beta' -> lands on 'Charlie'
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
@@ -158,7 +159,7 @@ describe('Select', () => {
         />
       );
 
-      const trigger = getByRole('button', { name: 'Status' });
+      const trigger = getByRole('combobox', { name: 'Status: All' });
       fireEvent.click(trigger);
       expect(getByRole('listbox')).toBeTruthy();
 
@@ -199,7 +200,7 @@ describe('Select', () => {
       />
     );
 
-    fireEvent.click(getByRole('button', { name: 'Theme' }));
+    fireEvent.click(getByRole('combobox', { name: 'Theme: Clean Light' }));
     expect(getByText('Light themes')).toBeTruthy();
     expect(getByText('Dark themes')).toBeTruthy();
 
@@ -225,7 +226,7 @@ describe('Select', () => {
         />
       );
 
-      fireEvent.click(getByRole('button', { name: 'Hour' }));
+      fireEvent.click(getByRole('combobox', { name: 'Hour: 19:00' }));
       expect(getByRole('listbox')).toBeTruthy();
       expect(scrollIntoViewSpy).not.toHaveBeenCalled();
     } finally {

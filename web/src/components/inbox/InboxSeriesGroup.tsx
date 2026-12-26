@@ -213,7 +213,7 @@ export function InboxSeriesGroup({
             </span>
             {distinctPrimaryNarrators.length > 0 && (
               <p className="min-w-0 flex-1 truncate" title={distinctPrimaryNarrators.join(', ')}>
-                <span className="text-stone-500">Narrator:</span>{' '}
+                <span className="text-stone-400">Narrator:</span>{' '}
                 {distinctPrimaryNarrators.join(', ')}
               </p>
             )}

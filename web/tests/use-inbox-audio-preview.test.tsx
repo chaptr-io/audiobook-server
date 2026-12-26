@@ -21,6 +21,14 @@ class FakeAudio {
     set.add(listener);
   }
 
+  removeEventListener(event: string, listener: () => void) {
+    this.listeners.get(event)?.delete(listener);
+  }
+
+  getAttribute(name: string) {
+    return name === 'src' ? this.src || null : null;
+  }
+
   emit(event: string) {
     for (const listener of this.listeners.get(event) ?? []) {
       listener();
@@ -82,9 +90,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
-  globalThis.Audio = originalAudio;
-  dom.cleanup();
+  try {
+    cleanup();
+  } finally {
+    globalThis.Audio = originalAudio;
+    dom.cleanup();
+  }
 });
 
 describe('useInboxAudioPreview handleSeekItemPreview', () => {

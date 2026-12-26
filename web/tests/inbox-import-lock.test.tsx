@@ -283,7 +283,7 @@ describe('InboxPage import, delete, & scan lockdown', () => {
       true
     );
     expect(
-      (getByRole('button', { name: /Set library for selected items/i }) as HTMLButtonElement)
+      (getByRole('combobox', { name: /Set library for selected items/i }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
     for (const delBtn of getAllByRole('button', { name: /Delete Selected/i })) {
@@ -300,7 +300,7 @@ describe('InboxPage import, delete, & scan lockdown', () => {
     );
     expect(
       (
-        getByRole('button', {
+        getByRole('combobox', {
           name: /Target library for series Stormlight Archive/i,
         }) as HTMLButtonElement
       ).disabled

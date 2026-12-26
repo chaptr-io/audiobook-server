@@ -943,10 +943,12 @@ export function NarratorDetailView({
             className="flex flex-wrap items-end gap-3 rounded-2xl border border-stone-800 bg-stone-900/60 p-4"
           >
             <div className="min-w-[240px] flex-1">
-              <label className="mb-1 block text-xs text-stone-400">
+              <label htmlFor="narrator-edit-name" className="mb-1 block text-xs text-stone-400">
                 Narrator Name (renames globally)
               </label>
               <ClearableInput
+                id="narrator-edit-name"
+                name="narratorName"
                 type="text"
                 required
                 value={name}

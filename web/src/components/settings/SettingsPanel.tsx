@@ -107,9 +107,9 @@ export function SettingsPanel({
           aria-expanded={open}
           className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 py-2.5 pl-4 pr-3 text-left transition hover:bg-stone-800/40"
         >
-          <h3 className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-stone-400">
+          <h2 className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-stone-400">
             {title}
-          </h3>
+          </h2>
           <div className="flex shrink-0 items-center gap-2">
             {summary !== undefined && summary !== null && (
               <span className="rounded-full bg-stone-800/90 px-2 py-0.5 text-[11px] font-medium text-stone-300">

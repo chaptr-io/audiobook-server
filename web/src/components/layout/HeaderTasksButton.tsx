@@ -97,6 +97,11 @@ export function HeaderTasksButton({
       ? `${summary.badgeCount} ${summary.badgeCount === 1 ? 'task' : 'tasks'}`
       : 'Tasks';
 
+  const accessibleLabel =
+    desktopLabel === 'Tasks' || titleText.toLowerCase().includes(desktopLabel.toLowerCase())
+      ? titleText
+      : `${desktopLabel} — ${statusParts.join(', ')}`;
+
   const ringOffset =
     summary.aggregatePercent !== null
       ? RING_CIRCUMFERENCE * (1 - summary.aggregatePercent / 100)
@@ -110,7 +115,7 @@ export function HeaderTasksButton({
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        aria-label={titleText}
+        aria-label={accessibleLabel}
         title={titleText}
         className={`relative inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:w-auto sm:px-3 ${buttonTone}`}
       >
@@ -173,18 +178,18 @@ export function HeaderTasksButton({
             aria-hidden="true"
           />
         )}
-
-        {summary.badgeCount > 0 && (
-          <span
-            className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
-              hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'theme-accent-2-solid'
-            }`}
-            aria-hidden="true"
-          >
-            {summary.badgeCount > 9 ? '9+' : summary.badgeCount}
-          </span>
-        )}
       </button>
+
+      {summary.badgeCount > 0 && (
+        <span
+          className={`pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
+            hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'theme-accent-2-solid'
+          }`}
+          aria-hidden="true"
+        >
+          {summary.badgeCount > 9 ? '9+' : summary.badgeCount}
+        </span>
+      )}
 
       {open && (
         <div

@@ -796,6 +796,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                   e.stopPropagation();
                   onDismiss(job.jobId);
                 }}
+                aria-label="Dismiss task notification"
                 title="Dismiss"
                 className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
               >

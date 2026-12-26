@@ -79,10 +79,10 @@ describe('QuickEditBookMetadataModal', () => {
     );
 
     expect(html).toContain('Edit Book Metadata');
-    expect(html).toContain('value="Escalation (v2)"');
-    expect(html).toContain('value="Ryk Brown"');
-    expect(html).toContain('value="Frontiers Saga"');
-    expect(html).toContain('value="1"');
+    expect(html).toContain('>Escalation (v2)</textarea>');
+    expect(html).toContain('>Ryk Brown</textarea>');
+    expect(html).toContain('>Frontiers Saga</textarea>');
+    expect(html).toContain('>1</textarea>');
     expect(html).toContain('Save Metadata');
   });
 });

@@ -596,6 +596,7 @@ export function SchedulesTab({
                               setEditingTask(task);
                               setModalOpen(true);
                             }}
+                            aria-label="Edit schedule"
                             title="Edit schedule"
                             className="rounded-lg border border-stone-700 bg-stone-800/80 p-1.5 text-stone-300 hover:bg-stone-700"
                           >
@@ -606,6 +607,7 @@ export function SchedulesTab({
                             type="button"
                             onClick={() => handleDelete(task)}
                             disabled={deletingId === task.id}
+                            aria-label="Delete schedule"
                             title="Delete schedule"
                             className="rounded-lg border border-stone-700 bg-stone-800/80 p-1.5 text-stone-400 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
                           >

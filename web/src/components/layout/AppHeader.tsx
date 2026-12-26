@@ -241,7 +241,7 @@ export function AppHeader({
                     ? `Web app v${WEB_APP_VERSION} — v${latestWebVersion} available (view changelog)`
                     : `Android app v${nativeAppVersion} — view changelog`
               }
-              aria-label={`Android app version ${nativeAppVersion}, view changelog`}
+              aria-label={`Android app v${nativeAppVersion}, view changelog`}
               className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition-colors sm:inline-flex ${
                 pathname === '/changelog'
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
@@ -263,8 +263,8 @@ export function AppHeader({
               }
               aria-label={
                 hasWebUpdate && latestWebVersion
-                  ? `Web app version ${WEB_APP_VERSION}, version ${latestWebVersion} available, view changelog`
-                  : `Web app version ${WEB_APP_VERSION}, view changelog`
+                  ? `Web app v${WEB_APP_VERSION}, v${latestWebVersion} available, view changelog`
+                  : `Web app v${WEB_APP_VERSION}, view changelog`
               }
               className={`relative hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 font-mono text-xs font-medium transition-colors sm:inline-flex ${
                 pathname === '/changelog'

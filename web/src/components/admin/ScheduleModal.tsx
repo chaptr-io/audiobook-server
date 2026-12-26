@@ -356,6 +356,7 @@ export function ScheduleModal({
     <Modal
       onClose={onClose}
       disableClose={saving}
+      ariaLabel={editingTask ? 'Edit Scheduled Task' : 'New Scheduled Task'}
       panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl sm:h-[42rem]"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-900/95 px-5 py-4">
@@ -487,6 +488,7 @@ export function ScheduleModal({
               <input
                 id="schedule-interval-hours"
                 name="intervalHours"
+                aria-label="Interval hours"
                 type="number"
                 inputMode="numeric"
                 min={1}
@@ -500,6 +502,7 @@ export function ScheduleModal({
               <input
                 id="schedule-interval-minute"
                 name="intervalMinute"
+                aria-label="Interval minute"
                 type="number"
                 inputMode="numeric"
                 min={0}
@@ -541,6 +544,7 @@ export function ScheduleModal({
                 <input
                   id="schedule-time"
                   name="scheduleTime"
+                  aria-label="Schedule time"
                   type="time"
                   value={`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`}
                   onChange={(e) => {

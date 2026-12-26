@@ -201,7 +201,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
         {coverUrlOpen && (
           <form
             onSubmit={(e) => void handleCoverFromUrl(e)}
-            className="absolute inset-x-2 bottom-12 z-20 flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950/95 p-2 shadow-xl backdrop-blur"
+            className="absolute inset-x-2 bottom-12 z-20 flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950/95 p-2 theme-popover-shadow backdrop-blur"
           >
             <ClearableInput
               id="book-cover-url"
@@ -484,8 +484,12 @@ export function BookMetadataEditor({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className="mb-1 block text-xs text-stone-400">Title</label>
+          <label htmlFor="book-edit-title" className="mb-1 block text-xs text-stone-400">
+            Title
+          </label>
           <ClearableInput
+            id="book-edit-title"
+            name="title"
             type="text"
             required
             value={formTitle}
@@ -496,8 +500,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">Subtitle</label>
+          <label htmlFor="book-edit-subtitle" className="mb-1 block text-xs text-stone-400">
+            Subtitle
+          </label>
           <ClearableInput
+            id="book-edit-subtitle"
+            name="subtitle"
             type="text"
             value={formSubtitle}
             onChange={(e) => setFormSubtitle(e.target.value)}
@@ -508,10 +516,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">
-            Author(s) <span className="text-stone-600">(comma-separated)</span>
+          <label htmlFor="book-edit-author" className="mb-1 block text-xs text-stone-400">
+            Author(s) <span className="text-stone-400">(comma-separated)</span>
           </label>
           <ClearableInput
+            id="book-edit-author"
+            name="author"
             type="text"
             value={formAuthor}
             onChange={(e) => setFormAuthor(e.target.value)}
@@ -521,10 +531,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">
-            Narrator(s) <span className="text-stone-600">(comma-separated)</span>
+          <label htmlFor="book-edit-narrator" className="mb-1 block text-xs text-stone-400">
+            Narrator(s) <span className="text-stone-400">(comma-separated)</span>
           </label>
           <ClearableInput
+            id="book-edit-narrator"
+            name="narrator"
             type="text"
             value={formNarrator}
             onChange={(e) => setFormNarrator(e.target.value)}
@@ -534,8 +546,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">Publisher</label>
+          <label htmlFor="book-edit-publisher" className="mb-1 block text-xs text-stone-400">
+            Publisher
+          </label>
           <ClearableInput
+            id="book-edit-publisher"
+            name="publisher"
             type="text"
             value={formPublisher}
             onChange={(e) => setFormPublisher(e.target.value)}
@@ -546,8 +562,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">Language</label>
+          <label htmlFor="book-edit-language" className="mb-1 block text-xs text-stone-400">
+            Language
+          </label>
           <ClearableInput
+            id="book-edit-language"
+            name="language"
             type="text"
             value={formLanguage}
             onChange={(e) => setFormLanguage(e.target.value)}
@@ -559,7 +579,7 @@ export function BookMetadataEditor({
         </div>
         <div>
           <label htmlFor="book-published-date" className="mb-1 block text-xs text-stone-400">
-            Published Date <span className="text-stone-600">(YYYY-MM-DD)</span>
+            Published Date <span className="text-stone-400">(YYYY-MM-DD)</span>
           </label>
           <DateInput
             id="book-published-date"
@@ -575,8 +595,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">Published Year</label>
+          <label htmlFor="book-edit-year" className="mb-1 block text-xs text-stone-400">
+            Published Year
+          </label>
           <ClearableInput
+            id="book-edit-year"
+            name="publishedYear"
             type="number"
             min={1000}
             max={2999}
@@ -588,10 +612,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">
-            Genres <span className="text-stone-600">(; or , separated)</span>
+          <label htmlFor="book-edit-genres" className="mb-1 block text-xs text-stone-400">
+            Genres <span className="text-stone-400">(; or , separated)</span>
           </label>
           <ClearableInput
+            id="book-edit-genres"
+            name="genres"
             type="text"
             value={formGenres}
             onChange={(e) => setFormGenres(e.target.value)}
@@ -602,10 +628,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">
-            Tags <span className="text-stone-600">(; or , separated)</span>
+          <label htmlFor="book-edit-tags" className="mb-1 block text-xs text-stone-400">
+            Tags <span className="text-stone-400">(; or , separated)</span>
           </label>
           <ClearableInput
+            id="book-edit-tags"
+            name="tags"
             type="text"
             value={formTags}
             onChange={(e) => setFormTags(e.target.value)}
@@ -616,8 +644,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">ASIN</label>
+          <label htmlFor="book-edit-asin" className="mb-1 block text-xs text-stone-400">
+            ASIN
+          </label>
           <ClearableInput
+            id="book-edit-asin"
+            name="asin"
             type="text"
             value={formAsin}
             onChange={(e) => setFormAsin(e.target.value)}
@@ -628,8 +660,12 @@ export function BookMetadataEditor({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-stone-400">ISBN</label>
+          <label htmlFor="book-edit-isbn" className="mb-1 block text-xs text-stone-400">
+            ISBN
+          </label>
           <ClearableInput
+            id="book-edit-isbn"
+            name="isbn"
             type="text"
             value={formIsbn}
             onChange={(e) => setFormIsbn(e.target.value)}
@@ -685,6 +721,9 @@ export function BookMetadataEditor({
             {formSeriesRows.map((row, idx) => (
               <div key={idx} className="flex items-center gap-2">
                 <ClearableInput
+                  id={`book-edit-series-name-${idx}`}
+                  name={`seriesName-${idx}`}
+                  aria-label={`Series ${idx + 1} name`}
                   type="text"
                   clearSize="sm"
                   wrapperClassName="flex-1"
@@ -704,6 +743,9 @@ export function BookMetadataEditor({
                   className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-sm text-stone-100 outline-none focus:border-amber-500"
                 />
                 <ClearableInput
+                  id={`book-edit-series-seq-${idx}`}
+                  name={`seriesSequence-${idx}`}
+                  aria-label={`Series ${idx + 1} number`}
                   type="text"
                   clearSize="sm"
                   wrapperClassName="w-24"

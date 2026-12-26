@@ -27,9 +27,9 @@ export function ListeningPulseCard({ stats, statsLoading }: ListeningPulseCardPr
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <BarChart3 className="h-4 w-4 text-amber-400" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-300">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-300">
             Listening Pulse
-          </h3>
+          </h2>
         </div>
         <span className="inline-flex items-center gap-1 text-xs font-medium text-stone-400 transition group-hover:text-amber-300">
           Stats
@@ -50,7 +50,7 @@ export function ListeningPulseCard({ stats, statsLoading }: ListeningPulseCardPr
         <>
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
                 7 Days
               </p>
               <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
@@ -59,7 +59,7 @@ export function ListeningPulseCard({ stats, statsLoading }: ListeningPulseCardPr
             </div>
 
             <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
                 Streak
               </p>
               <p className="mt-0.5 inline-flex items-center gap-1 text-sm font-bold tabular-nums text-stone-100">
@@ -73,7 +73,7 @@ export function ListeningPulseCard({ stats, statsLoading }: ListeningPulseCardPr
             </div>
 
             <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
                 Finished
               </p>
               <p

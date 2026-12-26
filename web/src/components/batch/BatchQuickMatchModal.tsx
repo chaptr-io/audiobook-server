@@ -130,6 +130,7 @@ export function BatchQuickMatchModal({
     <Modal
       onClose={onClose}
       disableClose={starting}
+      ariaLabel={`Quick Match (${books.length} ${books.length === 1 ? 'book' : 'books'})`}
       panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-5 py-4">
@@ -166,6 +167,7 @@ export function BatchQuickMatchModal({
           type="button"
           disabled={starting}
           onClick={onClose}
+          aria-label="Close modal"
           className="shrink-0 rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
         >
           <X className="h-5 w-5" />

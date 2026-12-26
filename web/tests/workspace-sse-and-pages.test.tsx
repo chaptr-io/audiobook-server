@@ -1428,7 +1428,7 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
     expect(getByLabelText('Select all books in series Mistborn')).toBeTruthy();
 
     // Switch to Folder grouping
-    fireEvent.click(getByLabelText('Inbox grouping mode'));
+    fireEvent.click(getByLabelText(/^Inbox grouping mode/));
     fireEvent.click(getByRole('option', { name: 'Group: Folder' }));
     await findByText('Fantasy/Mistborn');
     expect(localStorage.getItem('audiobook_inbox_group_mode')).toBe('folder');

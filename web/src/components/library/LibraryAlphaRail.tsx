@@ -53,7 +53,7 @@ export function LibraryAlphaRail({
   return (
     <nav
       aria-label="Jump to letter"
-      className="sticky top-[calc(var(--app-header-height,65px)+1.5rem)] hidden shrink-0 flex-col items-center rounded-xl border border-stone-800/70 bg-stone-900/60 px-1 py-1.5 backdrop-blur md:flex"
+      className="sticky top-[calc(var(--app-header-height,65px)+1.5rem)] hidden max-h-[calc(100vh-var(--app-header-height,65px)-3rem)] shrink-0 flex-col items-center overflow-y-auto rounded-xl border border-stone-800/70 bg-stone-900/60 px-1 py-1.5 backdrop-blur md:flex"
     >
       {orderedAlphaKeys.map((letter) => {
         const hasItems = availableAlphaLetters.has(letter);
@@ -65,12 +65,12 @@ export function LibraryAlphaRail({
             disabled={!hasItems}
             onClick={() => onJumpToLetter(letter)}
             title={hasItems ? `Jump to ${letter}` : undefined}
-            className={`flex h-5 w-5 items-center justify-center rounded text-[10px] font-semibold transition ${
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-[11px] font-semibold transition ${
               isActive
                 ? 'bg-amber-500 text-stone-950'
                 : hasItems
                   ? 'text-stone-300 hover:bg-stone-800 hover:text-amber-300'
-                  : 'cursor-default text-stone-700'
+                  : 'cursor-default text-stone-600'
             }`}
           >
             {letter}

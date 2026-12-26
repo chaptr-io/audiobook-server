@@ -364,6 +364,27 @@ function getToneNotes(event: ToneEvent, preset: AnyTonePreset): ToneNoteSpec[] {
 }
 
 let sharedAudioCtx: AudioContext | null = null;
+let idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearIdleSuspendTimer(): void {
+  if (idleSuspendTimer !== null) {
+    clearTimeout(idleSuspendTimer);
+    idleSuspendTimer = null;
+  }
+}
+
+function scheduleIdleSuspend(ctx: AudioContext, delayMs: number): void {
+  clearIdleSuspendTimer();
+  idleSuspendTimer = setTimeout(
+    () => {
+      idleSuspendTimer = null;
+      if (sharedAudioCtx === ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+        void ctx.suspend().catch(() => {});
+      }
+    },
+    Math.max(500, delayMs)
+  );
+}
 
 function getWebAudioContext(): AudioContext | null {
   const Ctor = getAudioContextConstructor();
@@ -399,7 +420,8 @@ export function playTone(
     if (masterGain <= 0) return;
 
     const notes = getToneNotes(event, preset);
-    let offsetSec = ctx.currentTime + 0.015;
+    const startTime = ctx.currentTime + 0.015;
+    let offsetSec = startTime;
 
     for (const note of notes) {
       const noteStart = offsetSec;
@@ -423,6 +445,14 @@ export function playTone(
       osc1.type = 'sine';
       osc1.frequency.setValueAtTime(note.freqHz, noteStart);
       osc1.connect(gainNode);
+      osc1.onended = () => {
+        try {
+          osc1.disconnect();
+          gainNode.disconnect();
+        } catch {
+          // ignore already-disconnected nodes
+        }
+      };
       osc1.start(noteStart);
       osc1.stop(noteEnd + 0.01);
 
@@ -435,14 +465,26 @@ export function playTone(
         osc2.type = 'sine';
         osc2.frequency.setValueAtTime(note.freqHz * 2, noteStart);
         osc2.connect(h2Gain);
+        osc2.onended = () => {
+          try {
+            osc2.disconnect();
+            h2Gain.disconnect();
+          } catch {
+            // ignore already-disconnected nodes
+          }
+        };
         osc2.start(noteStart);
         osc2.stop(noteEnd + 0.01);
       }
 
       offsetSec = noteEnd + note.gapAfterSec;
     }
+
+    const totalDurationMs = Math.ceil((offsetSec - ctx.currentTime) * 1000);
+    scheduleIdleSuspend(ctx, totalDurationMs + 1500);
   };
 
+  clearIdleSuspendTimer();
   if (ctx.state === 'suspended') {
     void ctx
       .resume()

@@ -609,7 +609,7 @@ export function HistoryPage() {
                 onClose={() => setShowPruneModal(false)}
                 disableClose={isPruning}
                 ariaLabel="Prune History"
-                panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-900 shadow-xl"
+                panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"
               >
                 <div className="space-y-4 overflow-y-auto p-5">
                   <div className="flex items-center justify-between">
@@ -618,6 +618,7 @@ export function HistoryPage() {
                       type="button"
                       disabled={isPruning}
                       onClick={() => setShowPruneModal(false)}
+                      aria-label="Close modal"
                       className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
                     >
                       <X className="h-4 w-4" />

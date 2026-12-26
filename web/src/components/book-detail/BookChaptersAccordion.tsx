@@ -68,8 +68,17 @@ const ChaptersRowsList = memo(function ChaptersRowsList({
         return (
           <tr
             key={ch.id}
+            role="button"
+            tabIndex={0}
+            aria-label={`Play chapter ${ch.chapterIndex}: ${ch.title}`}
             onClick={() => onSelectChapter(ch)}
-            className={`cursor-pointer border-b border-stone-800/40 transition last:border-b-0 ${
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSelectChapter(ch);
+              }
+            }}
+            className={`cursor-pointer border-b border-stone-800/40 transition last:border-b-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70 ${
               isActive
                 ? 'bg-amber-500/15 text-amber-200 hover:bg-amber-500/20'
                 : idx % 2 === 0

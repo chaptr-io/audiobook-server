@@ -187,10 +187,14 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   );
 
   const stopPreviewAudio = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.onloadedmetadata = null;
-      audioRef.current.pause();
-      audioRef.current.src = '';
+    const audio = audioRef.current;
+    if (audio) {
+      audio.onloadedmetadata = null;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
     }
     setPlayingMode(null);
   }, []);
@@ -221,10 +225,15 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
       }
-      if (audioRef.current) {
-        audioRef.current.onloadedmetadata = null;
-        audioRef.current.pause();
-        audioRef.current.src = '';
+      const audio = audioRef.current;
+      if (audio) {
+        audio.onloadedmetadata = null;
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+        audioRef.current = null;
       }
     };
   }, []);

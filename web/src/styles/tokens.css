@@ -542,3 +542,8 @@ dialog > .shadow-2xl,
 .theme-toolbar-shadow {
   box-shadow: var(--theme-toolbar-shadow);
 }
+
+/* Preserve WCAG AA contrast on solid primary CTA buttons in light themes (matching Android theme.onAccent) */
+html.light .bg-amber-500.text-stone-950 {
+  color: var(--theme-on-accent, #ffffff);
+}

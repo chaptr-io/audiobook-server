@@ -279,6 +279,7 @@ export function useWebAudioPipeline({
       const ctx = boostAudioCtxRef.current;
       boostAudioCtxRef.current = null;
       boostSourceRef.current = null;
+      highPassFilterRef.current = null;
       eqFiltersRef.current = [];
       compressorRef.current = null;
       boostGainRef.current = null;

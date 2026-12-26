@@ -160,11 +160,13 @@ function readStickyHeaderOffset(): number {
  */
 function useScrollMargin(
   containerRef: RefObject<HTMLElement | null>,
-  depsKey?: string | number
+  depsKey?: string | number,
+  enabled = true
 ): number {
   const [scrollMargin, setScrollMargin] = useState(0);
 
   useLayoutEffect(() => {
+    if (!enabled) return;
     let active = true;
     const measure = () => {
       if (!active || typeof window === 'undefined') return;
@@ -193,7 +195,7 @@ function useScrollMargin(
       ro?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [containerRef, depsKey]);
+  }, [containerRef, depsKey, enabled]);
 
   return scrollMargin;
 }
@@ -231,13 +233,23 @@ function createObserveElementRectSafe(fallbackHeight: number) {
   };
 }
 
+function readElementBlockSize(element: Element, entry?: ResizeObserverEntry): number {
+  const borderBoxSize = entry?.borderBoxSize;
+  if (borderBoxSize && borderBoxSize.length > 0) {
+    const blockSize = borderBoxSize[0]?.blockSize ?? 0;
+    if (blockSize > 0) return blockSize;
+  }
+  return element.getBoundingClientRect().height;
+}
+
 function measureElementHeightSafe(
   element: Element,
   fallbackSize: number,
-  extraBottomPx?: number
+  extraBottomPx?: number,
+  entry?: ResizeObserverEntry
 ): number {
-  const rect = element.getBoundingClientRect();
-  if (rect.height <= 0) {
+  const height = readElementBlockSize(element, entry);
+  if (height <= 0) {
     return fallbackSize;
   }
   const marginBottom =
@@ -246,7 +258,7 @@ function measureElementHeightSafe(
       : element.tagName === 'TR'
         ? 0
         : Number.parseFloat(getComputedStyle(element).marginBottom) || 0;
-  return rect.height + marginBottom;
+  return height + marginBottom;
 }
 
 export interface UseWindowVirtualizerOptions {
@@ -276,7 +288,8 @@ export function useWindowVirtualizer({
   rowGapPx,
 }: UseWindowVirtualizerOptions): UseWindowVirtualizerResult {
   const effectiveCount = count > 0 && rowHeight > 0 ? count : 0;
-  const scrollMargin = useScrollMargin(containerRef, resetKey);
+  const scrollMargin = useScrollMargin(containerRef, resetKey, effectiveCount > 0);
+  const measuredNodesRef = useRef<WeakMap<HTMLElement, string>>(new WeakMap());
 
   // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is intentionally isolated behind this wrapper hook.
   const virtualizer = useTanStackWindowVirtualizer({
@@ -286,7 +299,8 @@ export function useWindowVirtualizer({
     scrollMargin,
     initialRect: { width: 1024, height: 900 },
     observeElementRect: observeWindowRectSafe,
-    measureElement: (el) => measureElementHeightSafe(el, Math.max(1, rowHeight), rowGapPx),
+    measureElement: (el, entry) =>
+      measureElementHeightSafe(el, Math.max(1, rowHeight), rowGapPx, entry),
   });
 
   const lastResetSigRef = useRef<string>(`${rowHeight}:${resetKey ?? ''}:${rowGapPx ?? ''}`);
@@ -294,6 +308,7 @@ export function useWindowVirtualizer({
     const sig = `${rowHeight}:${resetKey ?? ''}:${rowGapPx ?? ''}`;
     if (lastResetSigRef.current !== sig) {
       lastResetSigRef.current = sig;
+      measuredNodesRef.current = new WeakMap();
       virtualizer.measure();
     }
   }, [resetKey, rowGapPx, rowHeight, virtualizer]);
@@ -313,12 +328,16 @@ export function useWindowVirtualizer({
   const startIndex = virtualItems.length > 0 ? virtualItems[0]!.index : 0;
   const endIndex = virtualItems.length > 0 ? virtualItems[virtualItems.length - 1]!.index : -1;
 
-  // Measure actual rendered non-spacer child rows so variable-height rows never jump.
+  // Measure newly rendered or re-indexed non-spacer child rows without re-measuring unchanged rows.
   useLayoutEffect(() => {
-    if (effectiveCount <= 0 || endIndex < startIndex) return;
+    if (effectiveCount <= 0 || endIndex < startIndex) {
+      virtualizer.measureElement(null);
+      return;
+    }
     const el = containerRef.current;
     if (!el) return;
 
+    const toMeasure: HTMLElement[] = [];
     let k = 0;
     for (let i = 0; i < el.children.length; i++) {
       const child = el.children[i];
@@ -328,9 +347,21 @@ export function useWindowVirtualizer({
       const rowIdx = startIndex + k;
       k += 1;
       if (rowIdx > endIndex || rowIdx >= effectiveCount) break;
-      child.dataset.index = String(rowIdx);
+      const idxStr = String(rowIdx);
+      if (child.dataset.index !== idxStr) {
+        child.dataset.index = idxStr;
+      }
+      if (measuredNodesRef.current.get(child) !== idxStr) {
+        measuredNodesRef.current.set(child, idxStr);
+        toMeasure.push(child);
+      }
+    }
+    for (const child of toMeasure) {
       virtualizer.measureElement(child);
     }
+    return () => {
+      virtualizer.measureElement(null);
+    };
   }, [containerRef, effectiveCount, endIndex, startIndex, virtualizer]);
 
   const scrollToIndex = useCallback(
@@ -410,7 +441,7 @@ export function useVariableWindowVirtualizer({
   getItemKey,
   resetKey,
 }: UseVariableWindowVirtualizerOptions): UseVariableWindowVirtualizerResult {
-  const scrollMargin = useScrollMargin(containerRef, resetKey);
+  const scrollMargin = useScrollMargin(containerRef, resetKey, count > 0);
 
   // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is intentionally isolated behind this wrapper hook.
   const virtualizer = useTanStackWindowVirtualizer({
@@ -422,11 +453,11 @@ export function useVariableWindowVirtualizer({
     getItemKey,
     initialRect: { width: 1024, height: 900 },
     observeElementRect: observeWindowRectSafe,
-    measureElement: (el) => {
+    measureElement: (el, entry) => {
       const idx = Number(el.getAttribute('data-index'));
       const fallback = Number.isFinite(idx) && idx >= 0 ? estimateSize(idx) : 80;
-      const rect = el.getBoundingClientRect();
-      return rect.height > 0 ? rect.height : fallback;
+      const height = readElementBlockSize(el, entry);
+      return height > 0 ? height : fallback;
     },
   });
 
@@ -530,11 +561,11 @@ export function useScrollVirtualizer({
     enabled,
     initialRect: { width: 800, height: fallbackViewportHeight },
     observeElementRect: observeRect,
-    measureElement: (el) => {
+    measureElement: (el, entry) => {
       const idx = Number(el.getAttribute('data-index'));
       const fallback = Number.isFinite(idx) && idx >= 0 ? estimateSize(idx) : 48;
-      const rect = el.getBoundingClientRect();
-      return rect.height > 0 ? rect.height : fallback;
+      const height = readElementBlockSize(el, entry);
+      return height > 0 ? height : fallback;
     },
   });
 

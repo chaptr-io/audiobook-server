@@ -161,7 +161,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {collections.map((col) => (
+          {collections.map((col, colIdx) => (
             <div
               key={col.id}
               className="group relative flex flex-col overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/50 transition hover:border-stone-700 hover:bg-stone-900/80"
@@ -177,7 +177,8 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                       src={col.previewCoverUrls[0]}
                       alt={col.name}
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                      loading="lazy"
+                      loading={colIdx < 4 ? 'eager' : 'lazy'}
+                      fetchPriority={colIdx === 0 ? 'high' : undefined}
                       decoding="async"
                     />
                   ) : (
@@ -189,7 +190,8 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                             src={col.previewCoverUrls[idx]}
                             alt=""
                             className="h-full w-full object-cover"
-                            loading="lazy"
+                            loading={colIdx < 4 ? 'eager' : 'lazy'}
+                            fetchPriority={colIdx === 0 && idx === 0 ? 'high' : undefined}
                             decoding="async"
                           />
                         ) : (
@@ -202,7 +204,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
 
                 <div className="p-4">
                   <div className="flex items-center gap-2">
-                    <h3 className="truncate text-sm font-semibold text-stone-100">{col.name}</h3>
+                    <h2 className="truncate text-sm font-semibold text-stone-100">{col.name}</h2>
                     {col.isShared && (
                       <span className="theme-accent-2-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium">
                         <Globe className="h-2.5 w-2.5" />
@@ -213,7 +215,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                   {col.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-stone-400">{col.description}</p>
                   )}
-                  <p className="mt-2 text-[11px] font-medium text-stone-500">
+                  <p className="mt-2 text-[11px] font-medium text-stone-400">
                     {col.bookCount} {col.bookCount === 1 ? 'book' : 'books'}
                     {col.isShared && col.ownerUsername ? ` • by ${col.ownerUsername}` : ''}
                   </p>

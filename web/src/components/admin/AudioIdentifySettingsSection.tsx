@@ -428,27 +428,32 @@ export function AudioIdentifySettingsSection() {
                 <div className="relative flex-1">
                   <input
                     id="audio-identify-api-key"
+                    name="audioIdentifyApiKey"
                     type={showKey ? 'text' : 'password'}
                     value={apiKeyDraft}
                     placeholder={
                       state.hasApiKey
-                        ? '•••••••• (stored encrypted — enter new key to replace)'
+                        ? 'Saved — paste new key to replace'
                         : state.provider === 'gemini'
                           ? 'AIza...'
-                          : 'sk-... (leave blank for local Whisper)'
+                          : 'sk-... (optional for local)'
                     }
                     disabled={loading || saving}
                     onChange={(e) => setApiKeyDraft(e.target.value)}
-                    className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 pr-9 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
+                    className={`w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50 ${
+                      apiKeyDraft ? 'pr-9' : ''
+                    }`}
                   />
-                  <button
-                    type="button"
-                    aria-label={showKey ? 'Hide API key' : 'Show API key'}
-                    onClick={() => setShowKey((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200"
-                  >
-                    {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                  {apiKeyDraft && (
+                    <button
+                      type="button"
+                      aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                      onClick={() => setShowKey((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200"
+                    >
+                      {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  )}
                 </div>
                 {state.hasApiKey && (
                   <button
@@ -472,6 +477,8 @@ export function AudioIdentifySettingsSection() {
                 <span className="font-mono text-amber-300">{state.introSeconds}s</span>
               </div>
               <LockableSlider
+                id="audio-identify-intro-seconds"
+                name="introSeconds"
                 aria-label="Intro clip length in seconds"
                 lockLabel="intro clip length"
                 min={15}
@@ -491,6 +498,8 @@ export function AudioIdentifySettingsSection() {
                 <span className="font-mono text-amber-300">{state.outroSeconds}s</span>
               </div>
               <LockableSlider
+                id="audio-identify-outro-seconds"
+                name="outroSeconds"
                 aria-label="Outro clip length in seconds"
                 lockLabel="outro clip length"
                 min={0}

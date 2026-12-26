@@ -46,6 +46,9 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
     <Modal
       onClose={onClose}
       disableClose={deleting}
+      ariaLabel={
+        title ?? `Delete ${books.length} ${books.length === 1 ? 'Audiobook' : 'Audiobooks'}?`
+      }
       panelClassName={`max-w-lg rounded-2xl border bg-stone-900 shadow-2xl ${
         isPermanent ? 'border-rose-500/40' : 'border-amber-500/30'
       }`}
@@ -67,6 +70,7 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
           type="button"
           disabled={deleting}
           onClick={onClose}
+          aria-label="Close modal"
           className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
         >
           <X className="h-5 w-5" />

@@ -864,7 +864,7 @@ export function HomePage({
             selectionMode={selectionMode}
             isSelected={selectedIds.has(b.id)}
             onToggleSelect={handleBookCardToggleSelect}
-            priority={index < 4}
+            priority={index < 6}
           />
         </div>
       );
@@ -960,7 +960,7 @@ export function HomePage({
                 selectionMode={selectionMode}
                 isSelected={selectedIds.has(book.id)}
                 onToggleSelect={handleBookCardToggleSelect}
-                priority={index < 4}
+                priority={index < 6}
               />
             </div>
           ))}
@@ -1009,7 +1009,7 @@ export function HomePage({
                 selectionMode={selectionMode}
                 isSelected={selectedIds.has(item.book.id)}
                 onToggleSelect={handleBookCardToggleSelect}
-                priority={index < 4}
+                priority={index < 6}
               />
             </div>
           ))}
@@ -1054,7 +1054,7 @@ export function HomePage({
               selectionMode={selectionMode}
               isSelected={selectedIds.has(book.id)}
               onToggleSelect={handleBookCardToggleSelect}
-              priority={index < 4}
+              priority={index < 6}
             />
           </div>
         ))}

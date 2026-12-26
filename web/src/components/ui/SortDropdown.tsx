@@ -1,6 +1,6 @@
 import { useInteractions, useListNavigation, useMergeRefs } from '@floating-ui/react';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useId, useRef, useState } from 'react';
 import type { SortDirection } from '../../lib/sort';
 import { useFloatingPopover } from '../../lib/useFloatingPopover';
 
@@ -79,6 +79,16 @@ export function SortDropdown<T extends string>({
   ]);
 
   const mergedTriggerRef = useMergeRefs([refs.setReference, triggerRef]);
+  const listboxId = useId();
+  const activeOptionId =
+    open && activeIndex !== null && activeIndex >= 0
+      ? `${listboxId}-opt-${activeIndex}`
+      : undefined;
+  const visibleSortLabel = activeOption?.label ?? value;
+  const resolvedTriggerAriaLabel =
+    visibleSortLabel && !ariaLabel.toLowerCase().includes(visibleSortLabel.toLowerCase())
+      ? `${ariaLabel}: ${visibleSortLabel}`
+      : ariaLabel;
 
   const handleSelect = (option: SortDropdownOption<T>) => {
     if (option.value === value) {
@@ -107,9 +117,12 @@ export function SortDropdown<T extends string>({
       <button
         ref={mergedTriggerRef}
         type="button"
-        aria-label={ariaLabel}
+        role="combobox"
+        aria-label={resolvedTriggerAriaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={activeOptionId}
         {...getReferenceProps({
           onClick: () => handleOpenChange(!open),
           onKeyDown: handleKeyDown,
@@ -137,6 +150,7 @@ export function SortDropdown<T extends string>({
 
       {open && (
         <div
+          id={listboxId}
           ref={refs.setFloating}
           popover="manual"
           role="listbox"
@@ -151,6 +165,7 @@ export function SortDropdown<T extends string>({
             return (
               <button
                 key={opt.value}
+                id={`${listboxId}-opt-${idx}`}
                 ref={(el) => {
                   optionRefs.current[idx] = el;
                 }}

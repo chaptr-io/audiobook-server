@@ -256,7 +256,7 @@ export function FileInfoModal({ book, currentTrack, onClose }: FileInfoModalProp
       onClose={onClose}
       ariaLabel="File Info"
       backdropClassName="max-md:!p-0 max-md:bg-stone-950"
-      panelClassName="h-full bg-stone-950 pt-[var(--safe-inset-top)] pb-[calc(var(--safe-inset-bottom)+var(--native-bottom-chrome-height,0px))] md:h-auto md:max-w-lg md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
+      panelClassName="h-full bg-stone-950 pt-[var(--safe-inset-top)] pb-[max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px))] md:h-auto md:max-w-lg md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
         <div className="min-w-0">
@@ -276,7 +276,7 @@ export function FileInfoModal({ book, currentTrack, onClose }: FileInfoModalProp
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <FileInfoContent book={book} currentTrack={currentTrack} />
       </div>
     </Modal>

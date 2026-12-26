@@ -306,6 +306,7 @@ export function ClientFolderSetupPanel({
             <button
               type="button"
               onClick={() => setSaveError(null)}
+              aria-label="Dismiss error"
               className="shrink-0 text-rose-300 hover:text-rose-100"
             >
               <X className="h-3.5 w-3.5" />
@@ -379,6 +380,9 @@ export function ClientFolderSetupPanel({
                           </div>
 
                           <ClearableInput
+                            id={`client-folder-path-${folder.id}`}
+                            name={`clientFolderPath-${folder.id}`}
+                            aria-label={`Client path for ${folder.fullPath}`}
                             type="text"
                             disabled={saving}
                             value={draftRaw}

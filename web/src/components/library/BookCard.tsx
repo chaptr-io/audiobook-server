@@ -57,6 +57,7 @@ interface BookCardProps {
   onToggleSelect?: (event: MouseEvent, book: BookSummary) => void;
   priority?: boolean;
   showRating?: boolean;
+  headingLevel?: 'h2' | 'h3';
 }
 
 export const BookCard = memo(function BookCard({
@@ -73,6 +74,7 @@ export const BookCard = memo(function BookCard({
   onToggleSelect,
   priority = false,
   showRating = false,
+  headingLevel = 'h3',
 }: BookCardProps) {
   const resolvedSequence =
     sequenceBadge !== undefined ? sequenceBadge : getBookSeriesSequence(book);
@@ -251,13 +253,23 @@ export const BookCard = memo(function BookCard({
         onFocus={handleImmediatePrefetch}
         className="flex flex-1 flex-col pt-2"
       >
-        <h3
-          className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
-            compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
-          }`}
-        >
-          {book.title}
-        </h3>
+        {headingLevel === 'h2' ? (
+          <h2
+            className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
+              compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+            }`}
+          >
+            {book.title}
+          </h2>
+        ) : (
+          <h3
+            className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
+              compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+            }`}
+          >
+            {book.title}
+          </h3>
+        )}
         {resolvedSubtitle && (
           <p
             className={`mt-0.5 line-clamp-1 text-stone-400 ${
@@ -289,7 +301,7 @@ export const BookCard = memo(function BookCard({
           >
             <span>★</span>
             <span className="tabular-nums">{book.userRating.toFixed(1)}</span>
-            <span className="text-muted-foreground/80">Mine</span>
+            <span className="text-stone-400">Mine</span>
           </div>
         )}
       </Link>

@@ -94,6 +94,7 @@ export function BatchMatchAuthorsModal({
           type="button"
           disabled={starting}
           onClick={onClose}
+          aria-label="Close modal"
           className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
         >
           <X className="h-5 w-5" />

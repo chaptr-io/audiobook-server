@@ -258,6 +258,7 @@ export const SeriesCard = memo(function SeriesCard({
   someSelected = false,
   onToggleSelect,
   priority = false,
+  headingLevel = 'h3',
 }: {
   series: SeriesSummary;
   libraryId?: string | null;
@@ -276,6 +277,7 @@ export const SeriesCard = memo(function SeriesCard({
   someSelected?: boolean;
   onToggleSelect?: (series: SeriesSummary) => void;
   priority?: boolean;
+  headingLevel?: 'h2' | 'h3';
 }) {
   const paths = libraryPaths(libraryId);
   const isTrackedEmpty = Boolean(series.tracked && series.bookCount === 0);
@@ -352,6 +354,8 @@ export const SeriesCard = memo(function SeriesCard({
         <Link
           to={paths.seriesDetail(series.id)}
           onClick={handleLinkClick}
+          tabIndex={-1}
+          aria-hidden="true"
           className="block h-full w-full"
         >
           <SeriesCoverGrid books={coverTiles} coverVersions={coverVersions} priority={priority} />
@@ -441,13 +445,23 @@ export const SeriesCard = memo(function SeriesCard({
         onClick={handleLinkClick}
         className="flex flex-1 flex-col pt-2"
       >
-        <h3
-          className={`line-clamp-2 font-medium leading-snug text-stone-100 transition group-hover:text-amber-300 ${
-            compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
-          }`}
-        >
-          {series.name}
-        </h3>
+        {headingLevel === 'h2' ? (
+          <h2
+            className={`line-clamp-2 font-medium leading-snug text-stone-100 transition group-hover:text-amber-300 ${
+              compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+            }`}
+          >
+            {series.name}
+          </h2>
+        ) : (
+          <h3
+            className={`line-clamp-2 font-medium leading-snug text-stone-100 transition group-hover:text-amber-300 ${
+              compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+            }`}
+          >
+            {series.name}
+          </h3>
+        )}
         {resolvedAuthorLabel && (
           <p
             className={`mt-0.5 line-clamp-1 text-stone-400 ${

@@ -217,6 +217,18 @@ export function BatchJobToast({
   }, [hasAnyRunning]);
 
   const toggleExpandCallbacksRef = useRef<Map<string, () => void>>(new Map());
+  useEffect(() => {
+    const activeKeys = new Set<string>(['__downloads__', '__uploads__']);
+    for (const e of embeds) activeKeys.add(`embed:${e.jobId}`);
+    for (const s of scans) activeKeys.add(`scan:${s.runId}`);
+    for (const j of jobs) activeKeys.add(j.jobId);
+    for (const key of toggleExpandCallbacksRef.current.keys()) {
+      if (!activeKeys.has(key)) {
+        toggleExpandCallbacksRef.current.delete(key);
+      }
+    }
+  }, [embeds, scans, jobs]);
+
   const getToggleExpand = useCallback((key: string) => {
     let cb = toggleExpandCallbacksRef.current.get(key);
     if (!cb) {

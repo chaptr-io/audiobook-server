@@ -205,6 +205,7 @@ export function BookVersionsSection({
                         type="button"
                         disabled={isBusy}
                         onClick={() => onConvertFromVersion(v.id)}
+                        aria-label="Convert from this version"
                         title="Convert from this version"
                         className="inline-flex items-center gap-1 rounded-lg border border-stone-700 px-2 py-1.5 text-xs text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
                       >
@@ -248,6 +249,7 @@ export function BookVersionsSection({
                             );
                           })
                         }
+                        aria-label="Move version to Recycle Bin"
                         title="Move version to Recycle Bin"
                         className="inline-flex items-center rounded-lg border border-stone-700 p-1.5 text-stone-400 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-300 disabled:opacity-50"
                       >
