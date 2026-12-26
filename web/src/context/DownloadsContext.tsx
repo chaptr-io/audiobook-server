@@ -375,7 +375,14 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       return;
     }
     const onSwMessage = (event: MessageEvent) => {
-      if ((event.data as { type?: string } | null)?.type === 'OFFLINE_SYNC_COMPLETE') {
+      const data = event.data as { type?: string; bookIds?: unknown } | null;
+      if (data?.type === 'OFFLINE_SYNC_COMPLETE') {
+        if (Array.isArray(data.bookIds) && data.bookIds.length > 0) {
+          const validIds = data.bookIds.filter((id): id is string => typeof id === 'string');
+          if (validIds.length > 0) {
+            invalidateProgressQueries(validIds);
+          }
+        }
         void refreshWebState();
       }
     };
@@ -594,25 +601,32 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
             retryableFailedIdsRef.current.add(bookId);
           }
           const message = err instanceof Error ? err.message : 'Download failed';
-          setItemsMap((prev) => ({
-            ...prev,
-            [bookId]: {
-              ...(prev[bookId] ?? {
-                bookId,
-                title: meta?.title ?? 'Download failed',
-                author: meta?.author ?? null,
-                coverUrl: meta?.coverUrl ?? null,
-                durationSec: meta?.durationSec ?? 0,
-                bytesDownloaded: 0,
-                totalBytes: meta?.sizeBytes ?? 0,
-                downloadedAt: null,
-                progress: null,
-              }),
-              bytesPerSec: null,
-              status: 'failed',
-              error: message,
-            },
-          }));
+          const intactExisting = await loadOfflineDb()
+            .then(({ getOfflineBook }) => getOfflineBook(bookId))
+            .catch(() => null);
+          if (intactExisting && intactExisting.detail.tracks.length > 0 && mountedRef.current) {
+            await refreshWebState();
+          } else if (mountedRef.current) {
+            setItemsMap((prev) => ({
+              ...prev,
+              [bookId]: {
+                ...(prev[bookId] ?? {
+                  bookId,
+                  title: meta?.title ?? 'Download failed',
+                  author: meta?.author ?? null,
+                  coverUrl: meta?.coverUrl ?? null,
+                  durationSec: meta?.durationSec ?? 0,
+                  bytesDownloaded: 0,
+                  totalBytes: meta?.sizeBytes ?? 0,
+                  downloadedAt: null,
+                  progress: null,
+                }),
+                bytesPerSec: null,
+                status: 'failed',
+                error: message,
+              },
+            }));
+          }
         }
       } finally {
         if (abortControllersRef.current.get(bookId) === controller) {

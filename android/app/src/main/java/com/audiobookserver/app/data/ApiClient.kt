@@ -433,6 +433,7 @@ class ApiClient(
         path: String,
         buildRequest: (url: String, accessToken: String) -> Request,
     ): String = withContext(Dispatchers.IO) {
+        val expectedServerId = resolvedServerId()
         val base = baseUrl() ?: throw IOException("Server URL not configured")
         val token = authTokenStore.accessToken ?: throw AuthExpiredException("Not authenticated")
         val url = "$base$path"
@@ -444,6 +445,9 @@ class ApiClient(
                     TokenRefreshResult.OK -> Unit
                     TokenRefreshResult.UNAUTHORIZED -> throw AuthExpiredException("Authentication expired")
                     TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
+                }
+                if (resolvedServerId() != expectedServerId || !isSameOriginAsServer(url)) {
+                    throw IOException("Active server changed during request")
                 }
                 val newToken = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
                 httpClient.newCall(buildRequest(url, newToken)).execute().use { retryRes ->
@@ -509,6 +513,7 @@ class ApiClient(
         onProgress: ((bytesRead: Long, totalBytes: Long) -> Unit)? = null,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            val expectedServerId = resolvedServerId()
             val base = baseUrl() ?: throw IOException("Server URL not configured")
             val apkUrl = "$base/api/mobile/android/apk"
             targetFile.parentFile?.mkdirs()
@@ -556,6 +561,9 @@ class ApiClient(
                 if (code == 401) {
                     when (refreshTokensDetailed(force = false, failedAccessToken = initialToken)) {
                         TokenRefreshResult.OK -> {
+                            if (resolvedServerId() != expectedServerId || !isSameOriginAsServer(apkUrl)) {
+                                throw IOException("Active server changed during APK download")
+                            }
                             code = executeAttempt(authTokenStore.accessToken)
                             if (code == 401) {
                                 throw AuthExpiredException("Authentication expired")
@@ -650,6 +658,7 @@ class ApiClient(
         }.getOrNull()
 
     suspend fun fetchCoverBytes(bookId: String, width: Int = 512): ByteArray? = withContext(Dispatchers.IO) {
+        val expectedServerId = resolvedServerId()
         val base = baseUrl() ?: return@withContext null
         val token = authTokenStore.accessToken ?: return@withContext null
         val sizeParam = when {
@@ -668,6 +677,9 @@ class ApiClient(
 
         val (code, bytes) = runCatching { callWithToken(token) }.getOrElse { return@withContext null }
         if (code == 401 && refreshTokens(force = false, failedAccessToken = token)) {
+            if (resolvedServerId() != expectedServerId || !isSameOriginAsServer(url)) {
+                return@withContext null
+            }
             val newToken = authTokenStore.accessToken ?: return@withContext null
             return@withContext runCatching { callWithToken(newToken).second }.getOrNull()
         }
@@ -824,6 +836,7 @@ class ApiClient(
         expectedSizeBytes: Long = 0L,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): Long = withContext(Dispatchers.IO) {
+        val expectedServerId = resolvedServerId()
         val base = baseUrl() ?: throw IOException("Server URL not configured")
         val url = "$base/api/tracks/$trackId/download"
         destFile.parentFile?.mkdirs()
@@ -880,6 +893,9 @@ class ApiClient(
                 TokenRefreshResult.OK -> Unit
                 TokenRefreshResult.UNAUTHORIZED -> throw AuthExpiredException("Authentication expired")
                 TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
+            }
+            if (resolvedServerId() != expectedServerId || !isSameOriginAsServer(url)) {
+                throw IOException("Active server changed during track download")
             }
             token = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
             activeCallAndRes = buildCall(token, existingBytes, existingEtag)

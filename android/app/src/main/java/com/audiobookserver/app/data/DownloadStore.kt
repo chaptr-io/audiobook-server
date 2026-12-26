@@ -85,6 +85,8 @@ object DownloadSyncHelper {
         val preservedProgress = current.progress ?: fresh.progress
         if (current.tracks.isNotEmpty() && !tracksMatch(current.tracks, fresh.tracks)) {
             return fresh.copy(
+                activeVersionId = current.activeVersionId,
+                loudness = current.loudness,
                 tracks = current.tracks,
                 chapters = current.chapters,
                 durationSec = current.durationSec,
@@ -294,7 +296,11 @@ class DownloadStore(
         )
     }
 
-    fun updateLocalBookMetadata(bookId: String, freshBook: BookDetailDto): Boolean {
+    fun updateLocalBookMetadata(
+        bookId: String,
+        freshBook: BookDetailDto,
+        preserveExistingBookmarks: Boolean = false,
+    ): Boolean {
         synchronized(lock) {
             val existing = getDownloadedBook(bookId) ?: return false
             if (!DownloadSyncHelper.tracksMatch(existing.book.tracks, freshBook.tracks)) {
@@ -302,6 +308,7 @@ class DownloadStore(
             }
             val merged = freshBook.copy(
                 progress = selectNewerProgress(existing.book.progress, freshBook.progress),
+                bookmarks = if (preserveExistingBookmarks) existing.book.bookmarks else freshBook.bookmarks,
             )
             saveDownloadedBook(existing.copy(book = merged))
             return true

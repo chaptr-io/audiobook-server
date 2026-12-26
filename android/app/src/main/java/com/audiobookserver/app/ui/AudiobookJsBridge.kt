@@ -51,6 +51,7 @@ class AudiobookJsBridge(
     private val onStartSsoLogin: (String) -> Unit = {},
     private val onDownloadAndInstallApk: () -> Unit = {},
     private val onAuthTokensSaved: () -> Unit = {},
+    private val onBeforeCrossUserTokenSave: (String) -> Unit = {},
     private val onCrossUserSignIn: (String) -> Unit = {},
     private val onAuthCleared: () -> Unit = {},
     private val onSyncNavState: (String) -> Unit = {},
@@ -190,12 +191,13 @@ class AudiobookJsBridge(
                 fallbackPreviousUsername = priorAuthUsername,
             ) == true
             if (userChanged) {
-                // Wipe queued offline mutations & per-book audio overrides synchronously BEFORE
-                // saving the new user's tokens so background sync cannot flush the prior user's
-                // queue under the new user's credentials.
+                // Wipe queued offline mutations, downloads, caches, & per-book audio overrides
+                // synchronously BEFORE saving the new user's tokens so neither background sync
+                // nor immediate post-login snapshots can leak or wipe the new user's data.
                 offlineSyncStore.deleteForServer(targetServerId)
                 store.clearBookAudioOverridesForServer(targetServerId)
                 store.clearPlaybackStateForServer(targetServerId)
+                onBeforeCrossUserTokenSave(targetServerId)
             }
             authTokenStore.saveTokens(
                 accessToken = payload.accessToken,

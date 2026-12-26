@@ -138,6 +138,10 @@ function enqueuePendingPlaybackEvent(payload: PlaybackEventPayload): void {
   writePendingPlaybackEvents(existing);
 }
 
+export function clearPendingPlaybackEvents(): void {
+  writePendingPlaybackEvents([]);
+}
+
 let flushingPlaybackEvents = false;
 
 export async function flushPendingPlaybackEvents(): Promise<void> {

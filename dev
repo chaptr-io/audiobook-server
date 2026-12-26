@@ -333,7 +333,27 @@ cmd_build() {
     android-release)
       log_step "Building Android release APK (R8/ProGuard + baseline profile)"
       if [[ -n "${ANDROID_RELEASE_KEYSTORE_PATH:-}" ]]; then
-        run_in android ./gradlew assembleRelease
+        if ! run_in android test -f "$ANDROID_RELEASE_KEYSTORE_PATH"; then
+          log_err "ANDROID_RELEASE_KEYSTORE_PATH='$ANDROID_RELEASE_KEYSTORE_PATH' does not exist inside the android container."
+          log_err "Mount the keystore into the android container (or unset ANDROID_RELEASE_KEYSTORE_PATH to use debug signing)."
+          exit 1
+        fi
+        if is_running android; then
+          docker compose exec -T \
+            -e ANDROID_RELEASE_KEYSTORE_PATH \
+            -e ANDROID_RELEASE_KEYSTORE_PASSWORD \
+            -e ANDROID_RELEASE_KEY_ALIAS \
+            -e ANDROID_RELEASE_KEY_PASSWORD \
+            android ./gradlew assembleRelease
+        else
+          docker compose --profile android up -d android >/dev/null
+          docker compose exec -T \
+            -e ANDROID_RELEASE_KEYSTORE_PATH \
+            -e ANDROID_RELEASE_KEYSTORE_PASSWORD \
+            -e ANDROID_RELEASE_KEY_ALIAS \
+            -e ANDROID_RELEASE_KEY_PASSWORD \
+            android ./gradlew assembleRelease
+        fi
       else
         run_in android ./gradlew assembleRelease -PallowDebugSigningForRelease
       fi
@@ -695,9 +715,9 @@ cmd_check() {
     pid_server=$!
     (
       if [[ $run_build -eq 1 && $run_tests -eq 1 ]]; then
-        run_in web bun run check && run_in web bun run knip && run_in web bun run test && run_in web bun run build
+        run_in web bun run check && run_in web bun run knip && run_in web bun run typecheck && run_in web bun run test && run_in web bun run build
       elif [[ $run_build -eq 1 ]]; then
-        run_in web bun run check && run_in web bun run knip && run_in web bun run build
+        run_in web bun run check && run_in web bun run knip && run_in web bun run typecheck && run_in web bun run build
       elif [[ $run_tests -eq 1 ]]; then
         run_in web bun run check && run_in web bun run knip && run_in web bun run typecheck && run_in web bun run test
       else
@@ -743,6 +763,7 @@ cmd_check() {
       cmd_lint web || fail=1
       cmd_knip web || fail=1
       if [[ $run_build -eq 1 ]]; then
+        cmd_typecheck web || fail=1
         if [[ $run_tests -eq 1 ]]; then
           cmd_test web || fail=1
         fi
@@ -853,6 +874,10 @@ cmd_ci() {
     run_in web bun audit --audit-level=high
   fi
 
+  if [[ $check_web -eq 1 && $check_docker -eq 0 ]]; then
+    cmd_build web
+  fi
+
   if [[ $check_android -eq 1 ]]; then
     log_step "Compiling Android instrumentation tests"
     run_in android ./gradlew compileDebugAndroidTestKotlin
@@ -894,6 +919,7 @@ cmd_up() {
         ;;
     esac
   done
+  mkdir -p "$ROOT_DIR/web/dist"
   if [[ ${#profiles[@]} -gt 0 ]]; then
     log_step "Starting containers with profiles (${profiles[*]})"
     docker compose "${profiles[@]}" up -d

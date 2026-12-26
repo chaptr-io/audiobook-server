@@ -464,7 +464,7 @@ export async function rescanSingleBook(
       db: ctx.db,
       group,
       trackPayloads,
-      probeTrack: (absPath) => probeAudioFile(absPath),
+      probeTrack: (absPath) => probeAudioFile(absPath, signal),
     });
 
   // Look up library path fallback setting
@@ -508,9 +508,11 @@ export async function rescanSingleBook(
       if (primaryTrackPayload.prep.probe.hasEmbeddedCover) {
         try {
           embeddedCoverBytes = await extractEmbeddedCoverBytes(
-            primaryTrackPayload.prep.file.absPath
+            primaryTrackPayload.prep.file.absPath,
+            signal
           );
-        } catch {
+        } catch (err) {
+          if (isAbortError(err) || signal?.aborted) throw err;
           embeddedCoverBytes = null;
         }
       }

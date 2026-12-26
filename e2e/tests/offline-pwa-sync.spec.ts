@@ -140,7 +140,22 @@ test.describe('Offline PWA Download & Queued Progress Sync E2E', () => {
             ),
           { timeout: 15_000, intervals: [400] }
         )
-        .toMatchObject({ hasBm: true });
+        .toEqual(expect.objectContaining({ hasBm: true }));
+
+      const syncedProgress = await page.evaluate(
+        async ({ bookId }) => {
+          const bookRes = await fetch(`/api/books/${encodeURIComponent(bookId)}`, {
+            credentials: 'include',
+          });
+          if (!bookRes.ok) return 0;
+          const detail = (await bookRes.json()) as {
+            progress?: { positionSec?: number } | null;
+          };
+          return detail.progress?.positionSec ?? 0;
+        },
+        { bookId: book!.id }
+      );
+      expect(syncedProgress).toBeGreaterThanOrEqual(2);
 
       // Clean up test bookmark so later specs see clean state
       await page.evaluate(

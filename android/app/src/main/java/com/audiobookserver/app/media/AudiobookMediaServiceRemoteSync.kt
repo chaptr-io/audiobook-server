@@ -41,7 +41,7 @@ internal suspend fun AudiobookMediaService.fetchAndReconcileServerProgress(book:
             Log.w(AudiobookMediaService.TAG, "Offline sync flush failed during resume", e)
         }
         val fresh = try {
-            app.apiClient.getBook(book.id).also {
+            app.apiClient.getBook(book.id, versionId = book.activeVersionId).also {
                 lastServerUnreachableMs = 0L
             }
         } catch (e: ApiHttpException) {

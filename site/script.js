@@ -37,16 +37,21 @@
 
       var text = codeEl.textContent || '';
       var showCopied = function () {
-        var original = btn.textContent;
+        if (!btn.dataset.originalLabel) {
+          btn.dataset.originalLabel = btn.textContent || 'Copy';
+        }
+        var existingTimer = btn._copyResetTimer;
+        if (existingTimer) {
+          clearTimeout(existingTimer);
+        }
         btn.textContent = 'Copied!';
-        setTimeout(function () {
-          btn.textContent = original;
+        btn._copyResetTimer = setTimeout(function () {
+          btn.textContent = btn.dataset.originalLabel || 'Copy';
+          btn._copyResetTimer = null;
         }, 1600);
       };
 
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(showCopied).catch(function () {});
-      } else {
+      var fallbackCopy = function () {
         var area = document.createElement('textarea');
         area.value = text;
         area.style.position = 'fixed';
@@ -58,6 +63,12 @@
           showCopied();
         } catch (e) {}
         document.body.removeChild(area);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(showCopied).catch(fallbackCopy);
+      } else {
+        fallbackCopy();
       }
     });
   });

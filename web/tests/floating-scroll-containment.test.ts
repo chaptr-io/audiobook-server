@@ -389,4 +389,56 @@ describe('installFloatingPopupScrollContainment', () => {
       document.removeEventListener = removeSpy;
     }
   });
+
+  it('prevents wheel scrolling through non-overflowing popups and overflow-hidden popup chrome while allowing scrollable inner lists', () => {
+    cleanupContainment = installFloatingPopupScrollContainment(document);
+
+    const popup = document.createElement('div');
+    popup.className = 'animate-popover-in';
+    popup.style.overflow = 'hidden';
+    const scroller = document.createElement('div');
+    scroller.style.overflowY = 'auto';
+    Object.defineProperty(scroller, 'clientHeight', { value: 100 });
+    Object.defineProperty(scroller, 'scrollHeight', { value: 300 });
+    Object.defineProperty(scroller, 'scrollTop', { value: 50, writable: true });
+    popup.appendChild(scroller);
+    document.body.appendChild(popup);
+
+    popup.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+    const blockedOnHeader = new window.WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 40,
+    });
+    popup.dispatchEvent(blockedOnHeader);
+    expect(blockedOnHeader.defaultPrevented).toBe(true);
+
+    const allowedInScroller = new window.WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 40,
+    });
+    scroller.dispatchEvent(allowedInScroller);
+    expect(allowedInScroller.defaultPrevented).toBe(false);
+
+    scroller.scrollTop = 0;
+    const blockedAtTop = new window.WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaY: -40,
+    });
+    scroller.dispatchEvent(blockedAtTop);
+    expect(blockedAtTop.defaultPrevented).toBe(true);
+
+    popup.dispatchEvent(
+      new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })
+    );
+    const outsideWheel = new window.WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 40,
+    });
+    document.body.dispatchEvent(outsideWheel);
+    expect(outsideWheel.defaultPrevented).toBe(false);
+  });
 });

@@ -17,7 +17,7 @@ fi
 # When using local Spanner Omni, skip silently if the container is not listening
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/spannercg/config.json"
 if [[ -f "$CONFIG_FILE" ]] && grep -q '"backend"[[:space:]]*:[[:space:]]*"omni"' "$CONFIG_FILE"; then
-  ENDPOINT="$(grep -oE '"endpoint"[[:space:]]*:[[:space:]]*"[^"]+"' "$CONFIG_FILE" | head -n1 | sed -E 's/.*"([^"]+)"$/\1/')"
+  ENDPOINT="$(grep -oE '"endpoint"[[:space:]]*:[[:space:]]*"[^"]+"' "$CONFIG_FILE" | head -n1 | sed -E 's/.*"([^"]+)"$/\1/' || true)"
   HOST="${ENDPOINT%:*}"
   PORT="${ENDPOINT##*:}"
   HOST="${HOST:-127.0.0.1}"
@@ -63,11 +63,17 @@ fi
     }
     trap cleanup EXIT
 
-    # TypeScript SCIP (server / web)
-    if (( $# > 0 )) && command -v scip-typescript >/dev/null 2>&1; then
+    # TypeScript SCIP (server / web) — only run on host when node_modules is populated
+    HOST_TS_PROJECTS=()
+    for proj in "$@"; do
+      if [[ -d "$proj/node_modules" ]] && [[ -n "$(ls -A "$proj/node_modules" 2>/dev/null)" ]]; then
+        HOST_TS_PROJECTS+=("$proj")
+      fi
+    done
+    if (( ${#HOST_TS_PROJECTS[@]} > 0 )) && command -v scip-typescript >/dev/null 2>&1; then
       TS_SCIP="$(mktemp "${TMPDIR:-/tmp}/audiobook-server-ts-XXXXXX.scip")"
       TMP_FILES+=("$TS_SCIP")
-      if scip-typescript index --no-progress-bar --output "$TS_SCIP" "$@" >/dev/null 2>&1; then
+      if scip-typescript index --no-progress-bar --output "$TS_SCIP" "${HOST_TS_PROJECTS[@]}" >/dev/null 2>&1; then
         SCIP_ARGS+=(--scip "$TS_SCIP")
       fi
     fi

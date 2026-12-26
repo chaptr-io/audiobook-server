@@ -229,7 +229,7 @@ export function registerAbsAuthRoutes(
   );
 
   router.post('/login', async (c: Context<AbsEnv>) => {
-    const clientIp = getClientIp(c, deps.config.TRUST_PROXY);
+    const clientIp = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
     const rl = loginLimiter.check(`login:${clientIp}`);
     if (!rl.allowed) {
       c.header('Retry-After', String(rl.retryAfterSec));
@@ -359,7 +359,7 @@ export function registerAbsAuthRoutes(
   });
 
   router.post('/auth/refresh', async (c: Context<AbsEnv>) => {
-    const clientIp = getClientIp(c, deps.config.TRUST_PROXY);
+    const clientIp = getClientIp(c, deps.config.trustProxyPolicy ?? deps.config.TRUST_PROXY);
     const rl = refreshLimiter.check(`abs-refresh:${clientIp}`);
     if (!rl.allowed) {
       c.header('Retry-After', String(rl.retryAfterSec));

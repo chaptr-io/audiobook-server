@@ -18,6 +18,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { api } from '../lib/api';
+import { ensureFreshSession, refreshAuthCookieDetailed } from '../lib/api/client';
 import {
   type ConvertOriginalHandling,
   type ConvertSourceInfo,
@@ -61,7 +62,15 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
   const parsedScope = useMemo(() => parseConvertSearchParams(searchParams), [searchParams]);
 
-  // Resolve target books from workspace book list
+  // Load full detail (and versions) for single-book scope — also serves cross-library books
+  // that are absent from the active library's `books` summary list.
+  const singleBookDetailQuery = useAppQuery<BookDetail>({
+    queryKey: queryKeys.books.detail(parsedScope.mode === 'book' ? parsedScope.bookId : ''),
+    queryFn: () => api.getBook(parsedScope.mode === 'book' ? parsedScope.bookId : ''),
+    enabled: parsedScope.mode === 'book' && Boolean(parsedScope.bookId),
+  });
+
+  // Resolve target books from workspace book list, falling back to singleBookDetailQuery
   const targetBooks = useMemo<BookSummary[]>(() => {
     if (parsedScope.mode === 'series') {
       const matched = books.filter((b) => b.seriesList?.some((s) => s.id === parsedScope.seriesId));
@@ -83,13 +92,14 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     }
     if (parsedScope.mode === 'book') {
       const found = books.find((b) => b.id === parsedScope.bookId);
-      return found ? [found] : [];
+      if (found) return [found];
+      return singleBookDetailQuery.data ? [singleBookDetailQuery.data] : [];
     }
     const byId = new Map(books.map((b) => [b.id, b]));
     return parsedScope.bookIds
       .map((id) => byId.get(id))
       .filter((b): b is BookSummary => Boolean(b));
-  }, [books, parsedScope]);
+  }, [books, parsedScope, singleBookDetailQuery.data]);
 
   const seriesName = useMemo(() => {
     if (parsedScope.mode !== 'series') return null;
@@ -130,13 +140,6 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   const [sourceVersionId, setSourceVersionId] = useState<string>(
     parsedScope.mode === 'book' ? (parsedScope.sourceVersionId ?? '') : ''
   );
-
-  // Load versions for single-book scope
-  const singleBookDetailQuery = useAppQuery<BookDetail>({
-    queryKey: queryKeys.books.detail(parsedScope.mode === 'book' ? parsedScope.bookId : ''),
-    queryFn: () => api.getBook(parsedScope.mode === 'book' ? parsedScope.bookId : ''),
-    enabled: parsedScope.mode === 'book' && Boolean(parsedScope.bookId),
-  });
 
   const singleBookVersions: BookVersion[] = useMemo(() => {
     if (parsedScope.mode !== 'book') return [];
@@ -418,18 +421,27 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
       try {
         const enc = resolveBookEncoding(book.id);
-        const res = await fetch(`/api/books/${encodeURIComponent(book.id)}/convert-preview`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          signal: controller.signal,
-          body: JSON.stringify({
-            format,
-            bitrate: enc.bitrate,
-            mono: enc.mono,
-            sourceVersionId: isSingleBookMode && sourceVersionId ? sourceVersionId : undefined,
-          }),
-        });
+        await ensureFreshSession();
+        const fetchPreviewOnce = () =>
+          fetch(`/api/books/${encodeURIComponent(book.id)}/convert-preview`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            signal: controller.signal,
+            body: JSON.stringify({
+              format,
+              bitrate: enc.bitrate,
+              mono: enc.mono,
+              sourceVersionId: isSingleBookMode && sourceVersionId ? sourceVersionId : undefined,
+            }),
+          });
+        let res = await fetchPreviewOnce();
+        if (res.status === 401 && !controller.signal.aborted) {
+          const refreshed = await refreshAuthCookieDetailed();
+          if (refreshed === 'ok' && !controller.signal.aborted) {
+            res = await fetchPreviewOnce();
+          }
+        }
         if (!res.ok) {
           const data = (await res.json().catch(() => null)) as { error?: string } | null;
           throw new Error(data?.error || `Preview failed (${res.status})`);
@@ -616,22 +628,31 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
         )}
 
         {targetBooks.length === 0 ? (
-          <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-8 text-center">
-            <FileAudio className="mx-auto mb-3 h-10 w-10 text-stone-600" />
-            <p className="text-base font-medium text-stone-200">No books selected for conversion</p>
-            <p className="mt-1 text-sm text-stone-400">
-              Select one or more books from a library or series page, then open Merge / Convert
-              Audio.
-            </p>
-            <button
-              type="button"
-              onClick={handleBack}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-800 px-3.5 py-1.5 text-sm font-medium text-stone-200 hover:bg-stone-700"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Go Back
-            </button>
-          </div>
+          parsedScope.mode === 'book' && singleBookDetailQuery.isPending ? (
+            <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/60 p-8 text-sm text-stone-300">
+              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+              <span>Loading audiobook…</span>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-8 text-center">
+              <FileAudio className="mx-auto mb-3 h-10 w-10 text-stone-600" />
+              <p className="text-base font-medium text-stone-200">
+                No books selected for conversion
+              </p>
+              <p className="mt-1 text-sm text-stone-400">
+                Select one or more books from a library or series page, then open Merge / Convert
+                Audio.
+              </p>
+              <button
+                type="button"
+                onClick={handleBack}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-800 px-3.5 py-1.5 text-sm font-medium text-stone-200 hover:bg-stone-700"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Go Back
+              </button>
+            </div>
+          )
         ) : (
           <div className="grid gap-5 lg:grid-cols-[minmax(320px,380px)_1fr]">
             {/* Left column: Conversion Settings */}

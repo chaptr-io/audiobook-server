@@ -195,6 +195,7 @@ internal fun AudiobookMediaService.persistLastPlayedSnapshot(
             playbackState = if (isResuming) Player.STATE_BUFFERING else player.playbackState,
         ),
         coverVersion = CoverContentProvider.extractCoverVersionToken(book.coverUrl),
+        activeVersionId = book.activeVersionId,
     )
 }
 
@@ -218,10 +219,18 @@ internal fun AudiobookMediaService.refreshBookMetadata(bookId: String, coverChan
             }
         }
 
-        val fresh = suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull() ?: return@launch
+        val targetVersionId = activeBook?.takeIf { it.id == bookId }?.activeVersionId
+        val fresh = suspendRunCatching {
+            app.apiClient.getBook(bookId, versionId = targetVersionId)
+        }.getOrNull() ?: return@launch
 
         val updatedLocal = withContext(Dispatchers.IO) {
-            app.downloadStore.updateLocalBookMetadata(bookId, fresh)
+            val preserveBookmarks = app.offlineSyncStore.hasPendingBookmarksForBook(bookId)
+            app.downloadStore.updateLocalBookMetadata(
+                bookId = bookId,
+                freshBook = fresh,
+                preserveExistingBookmarks = preserveBookmarks,
+            )
         }
         if (updatedLocal) {
             app.downloadManager.refreshSnapshot()
@@ -315,6 +324,7 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
     val cachedPrefs = getCachedServicePrefs()
     val snap = NativePlayerStateSnapshot(
         bookId = book?.id,
+        activeVersionId = book?.activeVersionId,
         trackIndex = trackIdx,
         trackId = track?.id,
         currentTime = posSec,

@@ -506,11 +506,13 @@ data class LastPlayedSnapshot(
     val overallDurationSec: Double = 0.0,
     val isPlaying: Boolean = false,
     val coverVersion: String? = null,
+    val activeVersionId: String? = null,
 )
 
 @Serializable
 data class NativePlayerStateSnapshot(
     val bookId: String? = null,
+    val activeVersionId: String? = null,
     val trackIndex: Int = 0,
     val trackId: String? = null,
     val currentTime: Double = 0.0,

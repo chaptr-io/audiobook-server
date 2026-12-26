@@ -381,4 +381,113 @@ describe('Project scan regressions (web)', () => {
     expect(calls.some((c) => c.id === 'book-b' && c.versionId === undefined)).toBe(true);
     queryClient.clear();
   });
+
+  it('BookDetailPage falls back to getNativeOfflineBookDetail on Android and skips download reconciliation on alternate versions', async () => {
+    const queryClient = createAppQueryClient();
+    const offlineBook = makeBookDetail('book-offline', 'Offline Native Book', 'ver-primary');
+    (window as unknown as Record<string, unknown>).AudiobookNative = {
+      isAndroid: () => true,
+      getDownloadedBookJson: (id: string) =>
+        id === 'book-offline' ? JSON.stringify(offlineBook) : null,
+      getDownloadsJson: () => JSON.stringify({ items: [], pendingSyncCount: 0 }),
+      requestStateSync: () => {},
+    };
+    spies.push(
+      spyOn(api, 'getBook').mockRejectedValue(new Error('Network offline')),
+      spyOn(api, 'getEmbedStatus').mockResolvedValue({ job: null } as never),
+      spyOn(api, 'getBookHistory').mockResolvedValue({ entries: [], total: 0 } as never)
+    );
+
+    const { findByRole, unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <PlayerProvider>
+            <DownloadsProvider>
+              <MemoryRouter initialEntries={['/books/book-offline']}>
+                <Routes>
+                  <Route
+                    path="/books/:id"
+                    element={
+                      <BookDetailPage
+                        activeLibraryId="lib-1"
+                        libraries={[]}
+                        coverVersions={{}}
+                        refreshKey={0}
+                        embedJobs={{}}
+                        onEmbedJobUpdate={() => {}}
+                        onProgressChanged={() => {}}
+                        onBookUpdated={() => {}}
+                      />
+                    }
+                  />
+                </Routes>
+              </MemoryRouter>
+            </DownloadsProvider>
+          </PlayerProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+
+    await findByRole('heading', { name: 'Offline Native Book' });
+    unmount();
+    queryClient.clear();
+
+    // Alternate version selection must not invoke reconcileWithBookDetail
+    const queryClient2 = createAppQueryClient();
+    for (const s of spies.splice(0)) s.mockRestore();
+    delete (window as unknown as Record<string, unknown>).AudiobookNative;
+    spies.push(
+      spyOn(authApi, 'me').mockResolvedValue({ user: ADMIN_USER, sessionId: 'sess-admin-1' }),
+      spyOn(api, 'getUnmonitoredMissingBooks').mockResolvedValue({ items: [], keys: [] }),
+      spyOn(api, 'getPreferences').mockResolvedValue({} as never),
+      spyOn(api, 'getBook').mockImplementation(async (id: string, versionId?: string) =>
+        makeBookDetail(id, 'Versioned Book', versionId ?? 'ver-primary')
+      ),
+      spyOn(api, 'getEmbedStatus').mockResolvedValue({ job: null } as never),
+      spyOn(api, 'getBookHistory').mockResolvedValue({ entries: [], total: 0 } as never)
+    );
+    const { useDownloadsStore } = await import('../src/stores/downloads-store');
+    const reconcileSpy = spyOn(useDownloadsStore.getState(), 'reconcileWithBookDetail');
+    spies.push(reconcileSpy);
+
+    const view2 = render(
+      <QueryClientProvider client={queryClient2}>
+        <AuthProvider>
+          <PlayerProvider>
+            <DownloadsProvider>
+              <MemoryRouter initialEntries={['/books/book-v']}>
+                <Routes>
+                  <Route
+                    path="/books/:id"
+                    element={
+                      <BookDetailPage
+                        activeLibraryId="lib-1"
+                        libraries={[]}
+                        coverVersions={{}}
+                        refreshKey={0}
+                        embedJobs={{}}
+                        onEmbedJobUpdate={() => {}}
+                        onProgressChanged={() => {}}
+                        onBookUpdated={() => {}}
+                      />
+                    }
+                  />
+                </Routes>
+              </MemoryRouter>
+            </DownloadsProvider>
+          </PlayerProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+
+    await view2.findByRole('heading', { name: 'Versioned Book' });
+    const countAfterInitial = reconcileSpy.mock.calls.length;
+    fireEvent.click(view2.getByRole('button', { name: /audio versions/i }));
+    fireEvent.click(view2.getByRole('button', { name: /alternate mp3/i }));
+    await waitFor(() => {
+      expect(view2.queryByRole('button', { name: /alternate mp3/i })).toBeTruthy();
+    });
+    expect(reconcileSpy.mock.calls.length).toBe(countAfterInitial);
+    queryClient2.clear();
+  });
 });

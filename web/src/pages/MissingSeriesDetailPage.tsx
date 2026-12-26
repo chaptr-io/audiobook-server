@@ -20,7 +20,15 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
+import { usePlayerShallow } from '../context/PlayerContext';
 import { api } from '../lib/api';
+import {
+  AUDIBLE_REGION_TLD,
+  buildAudibleBookUrl,
+  buildCustomSearchUrl,
+  cleanSeriesSearchName,
+  cleanShortBookTitle,
+} from '../lib/external-links';
 import { libraryPaths } from '../lib/library-routes';
 import { missingSeriesDetailQueryOptions } from '../lib/queries/detail-queries';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
@@ -71,6 +79,9 @@ export function MissingSeriesDetailPage({
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const { customSearchLinks } = usePlayerShallow((s) => ({
+    customSearchLinks: s.customSearchLinks,
+  }));
 
   const seriesName = rawSeriesName ?? '';
   const authorParam = searchParams.get('author')?.trim() || null;
@@ -234,7 +245,14 @@ export function MissingSeriesDetailPage({
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              onClick={() => navigate(-1)}
+              onClick={() => {
+                const idx = (window.history.state as { idx?: number } | null)?.idx;
+                if (window.history.length > 1 && idx !== 0) {
+                  void navigate(-1);
+                } else {
+                  void navigate(paths.series);
+                }
+              }}
               aria-label="Go back"
               title="Back"
               className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
@@ -522,6 +540,31 @@ export function MissingSeriesDetailPage({
                   );
                 }
 
+                const effectiveRegion: AudibleRegion = detail.region ?? regionParam ?? 'us';
+                const audibleTld = AUDIBLE_REGION_TLD[effectiveRegion];
+                const audibleUrl =
+                  book.audibleUrl?.trim() ||
+                  buildAudibleBookUrl(
+                    {
+                      title: book.title,
+                      author: book.authors[0] ?? null,
+                      asin: book.asin,
+                    },
+                    effectiveRegion
+                  ).href;
+                const shortTitle = cleanShortBookTitle(book.title);
+                const cleanedSeries = cleanSeriesSearchName(detail.name);
+                const resolvedCustomLinks = customSearchLinks.map((custom) => ({
+                  id: custom.id,
+                  label: custom.label,
+                  href: buildCustomSearchUrl(custom.urlTemplate, {
+                    title: shortTitle,
+                    author: book.authors[0] ?? '',
+                    series: cleanedSeries,
+                    sequence: book.sequence ?? '',
+                  }),
+                }));
+
                 return (
                   <MissingSeriesBookCard
                     key={book.asin ?? `${book.title}-${idx}`}
@@ -541,9 +584,9 @@ export function MissingSeriesDetailPage({
                       durationSec: null,
                       rating: null,
                       ratingCount: null,
-                      audibleUrl: book.audibleUrl ?? '',
-                      audibleTld: 'com',
-                      customSearchLinks: [],
+                      audibleUrl,
+                      audibleTld,
+                      customSearchLinks: resolvedCustomLinks,
                       source: 'audible',
                       isUpcoming: book.isUpcoming,
                       isUnmonitored: book.isUnmonitored,

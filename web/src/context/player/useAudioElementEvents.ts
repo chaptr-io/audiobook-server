@@ -43,6 +43,8 @@ export interface UseAudioElementEventsOptions {
   audioUnlockedRef: MutableRefObject<boolean>;
   suppressNextPlayHistoryRef: MutableRefObject<boolean>;
   suppressNextPauseHistoryRef: MutableRefObject<boolean>;
+  suppressInternalPauseRef: MutableRefObject<boolean>;
+  finishedBookIdRef: MutableRefObject<string | null>;
   pendingPlayReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
   pendingPauseReasonRef: MutableRefObject<PlaybackActivityPauseReason | null>;
   isPreviewOnlyRef: MutableRefObject<boolean>;
@@ -114,6 +116,8 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     audioUnlockedRef,
     suppressNextPlayHistoryRef,
     suppressNextPauseHistoryRef,
+    suppressInternalPauseRef,
+    finishedBookIdRef,
     pendingPlayReasonRef,
     pendingPauseReasonRef,
     isPreviewOnlyRef,
@@ -260,6 +264,8 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
 
     const onPlay = () => {
       if (!hasLoadedAudioSource(audio)) return;
+      suppressInternalPauseRef.current = false;
+      finishedBookIdRef.current = null;
       audioUnlockedRef.current = true;
       resumeAudioContextIfCreated();
       clearStallTimer();
@@ -290,6 +296,12 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     };
 
     const onPause = () => {
+      if (suppressInternalPauseRef.current) {
+        suppressInternalPauseRef.current = false;
+        suppressNextPauseHistoryRef.current = false;
+        pendingPauseReasonRef.current = null;
+        return;
+      }
       if (!hasLoadedAudioSource(audio)) return;
       bufferingControllerRef.current!.clear();
       setIsPlaying(false);
@@ -462,6 +474,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
           void syncProgressNow({ overrideTrackId: nextTrackItem.id, overridePosition: 0 });
         }
       } else {
+        finishedBookIdRef.current = activeBook.id;
         setIsPlaying(false);
         void flushListeningSession({ force: true, clearAfter: true });
         void syncProgressNow({
@@ -541,6 +554,8 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     streamRecoveryRef,
     suppressNextPauseHistoryRef,
     suppressNextPlayHistoryRef,
+    suppressInternalPauseRef,
+    finishedBookIdRef,
     syncProgressNow,
     onBookFinished,
     volumeRef,

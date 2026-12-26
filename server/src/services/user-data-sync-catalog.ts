@@ -1,7 +1,7 @@
 // NOTE: `scheduled_tasks` and `scheduled_task_runs` are intentionally host-local
 // (cron timing, backup targets, and scan schedules are specific to each server instance)
 // and are excluded from server-to-server data sync.
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import {
   appSettings,
   archivedBookBookmarks,
@@ -369,13 +369,18 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
     const srcArchivedCols = snapshot.archivedUserData.bookCollections ?? [];
     if (srcArchivedCols.length > 0) {
       const targetUserCols = deps.db
-        .select({ id: collections.id, name: collections.name })
+        .select({ id: collections.id, name: collections.name, userId: collections.userId })
         .from(collections)
-        .where(eq(collections.userId, userId))
+        .where(or(eq(collections.userId, userId), eq(collections.isShared, true)))
         .all();
-      const targetColIdByNameLower = new Map(
-        targetUserCols.map((c) => [c.name.trim().toLowerCase(), c.id])
-      );
+      const targetColIdByNameLower = new Map<string, string>();
+      // Prefer user-owned collections over shared collections when names collide
+      for (const c of targetUserCols) {
+        const key = c.name.trim().toLowerCase();
+        if (!targetColIdByNameLower.has(key) || c.userId === userId) {
+          targetColIdByNameLower.set(key, c.id);
+        }
+      }
       const existingArchCols = deps.db
         .select()
         .from(archivedBookCollections)
@@ -2048,7 +2053,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         openaiBaseUrl: srcAudioId.openaiBaseUrl,
         openaiModel: srcAudioId.openaiModel,
         introSeconds: srcAudioId.introSeconds,
-        outroSeconds: srcAudioId.outroSeconds,
+        outroSeconds:
+          srcAudioId.outroSeconds <= 0 ? 0 : Math.max(10, Math.min(300, srcAudioId.outroSeconds)),
         autoFallbackInInbox: srcAudioId.autoFallbackInInbox,
       };
       const nextJson = JSON.stringify(mergedAudioId);

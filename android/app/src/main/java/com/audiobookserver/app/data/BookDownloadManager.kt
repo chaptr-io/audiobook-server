@@ -128,7 +128,9 @@ class BookDownloadManager(
     fun refreshDownloadedMetadata(bookId: String) {
         scope.launch {
             val existing = downloadStore.getDownloadedBook(bookId) ?: return@launch
-            val fresh = runCatching { apiClient.getBook(bookId) }.getOrNull() ?: return@launch
+            val fresh = runCatching {
+                apiClient.getBook(bookId, versionId = existing.book.activeVersionId)
+            }.getOrNull() ?: return@launch
             if (!DownloadSyncHelper.tracksMatch(existing.book.tracks, fresh.tracks)) {
                 return@launch
             }
@@ -137,11 +139,17 @@ class BookDownloadManager(
                     val coverBytes = apiClient.fetchCoverBytes(bookId, 512)
                     if (coverBytes != null && coverBytes.isNotEmpty()) {
                         val coverFile = downloadStore.coverFileFor(bookId)
-                        FileAtomics.writeBytesAtomically(coverFile, coverBytes)
+                        FileAtomics.writeBytesAtomically(coverFile, bytes = coverBytes)
+                        CoverContentProvider.invalidateCacheForBook(
+                            context.cacheDir,
+                            bookId,
+                            serverId = activeServerIdProvider(),
+                        )
                     }
                 }
             }
-            if (downloadStore.updateLocalBookMetadata(bookId, fresh)) {
+            val preserveBookmarks = offlineSyncStore.hasPendingBookmarksForBook(bookId)
+            if (downloadStore.updateLocalBookMetadata(bookId, fresh, preserveExistingBookmarks = preserveBookmarks)) {
                 reloadDownloadedCache()
                 emitSnapshot()
             }

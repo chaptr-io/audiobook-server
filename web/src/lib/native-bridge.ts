@@ -4,6 +4,7 @@ import type { TrackDigest } from './download-sync';
 
 export interface NativePlayerStateSnapshot {
   bookId: string | null;
+  activeVersionId?: string | null;
   trackIndex: number;
   trackId: string | null;
   currentTime: number;

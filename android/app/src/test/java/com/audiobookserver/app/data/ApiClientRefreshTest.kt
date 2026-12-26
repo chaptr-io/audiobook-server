@@ -324,4 +324,88 @@ class ApiClientRefreshTest {
         assertEquals(null, tokenStore.accessToken)
         assertEquals(null, tokenStore.refreshToken)
     }
+
+    @Test
+    fun `executeAuthorized aborts 401 retry if active server switches during refresh`() = runTest {
+        val prefs = mockk<android.content.SharedPreferences>(relaxed = true)
+        every { prefs.getString("saved_servers", null) } returns
+            """[{"id":"srv-a","url":"https://a.example.com"},{"id":"srv-b","url":"https://b.example.com"}]"""
+        every { prefs.getString("active_server_id", null) } returns "srv-a"
+        val editor = mockk<android.content.SharedPreferences.Editor>(relaxed = true)
+        every { prefs.edit() } returns editor
+        every { editor.putString(any(), any()) } returns editor
+        val ctx = mockk<Context>(relaxed = true)
+        every { ctx.getSharedPreferences(any(), any()) } returns prefs
+
+        val serverConfig = ServerConfigStore(ctx)
+        val tokenStore = object : TokenStorage {
+            override var accessToken: String? = "token-a"
+            override var refreshToken: String? = "refresh-a"
+            override var sessionId: String? = "sess-a"
+            override var username: String? = "alice"
+            override fun saveTokens(
+                accessToken: String,
+                refreshToken: String,
+                sessionId: String?,
+                username: String?,
+                role: String?,
+                serverId: String?,
+            ) {
+                this.accessToken = accessToken
+                this.refreshToken = refreshToken
+            }
+            override fun clear() {}
+        }
+
+        val retryLeakedToServerA = java.util.concurrent.atomic.AtomicBoolean(false)
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                if (url.startsWith("https://a.example.com/api/books/")) {
+                    if (req.header("Authorization") == "Bearer token-b") {
+                        retryLeakedToServerA.set(true)
+                    }
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(401)
+                        .message("Unauthorized")
+                        .body("{}".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    // Simulate server switching from srv-a to srv-b while refresh completes
+                    serverConfig.setActiveServer("srv-b")
+                    tokenStore.accessToken = "token-b"
+                    val body = """
+                        {
+                          "accessToken": "token-b",
+                          "refreshToken": "refresh-b",
+                          "expiresIn": 900,
+                          "sessionId": "sess-b",
+                          "user": { "id": "u1", "username": "alice", "role": "admin", "createdAt": "2026-01-01T00:00:00Z" }
+                        }
+                    """.trimIndent()
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(body.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+
+        val apiClient = ApiClient(
+            serverConfigStore = serverConfig,
+            authTokenStore = tokenStore,
+            cookieSyncer = CookieSyncer { _, _, _ -> },
+            httpClient = client,
+        )
+
+        val result = runCatching { apiClient.getBook("book-1") }
+        assertTrue(result.isFailure)
+        assertEquals(false, retryLeakedToServerA.get())
+    }
 }

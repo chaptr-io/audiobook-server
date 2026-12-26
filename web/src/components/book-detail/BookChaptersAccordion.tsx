@@ -115,17 +115,24 @@ function ActiveBookChaptersRows({
   chapterBookStartById: Map<string, number>;
   totalDurationSec: number;
 }) {
+  const activeTimelineChapter = usePlayerTimeSelector((s) => s.activeTimelineChapter);
   const activeChapter = usePlayerTimeSelector((s) => s.activeChapter);
   const handleSelectChapter = useCallback((ch: BookDetail['chapters'][number]) => {
     void usePlayerStore.getState().selectChapter(ch);
   }, []);
+  const activeChapterId =
+    activeTimelineChapter?.source === 'chapter'
+      ? activeTimelineChapter.id
+      : activeTimelineChapter
+        ? null
+        : (activeChapter?.id ?? null);
 
   return (
     <ChaptersRowsList
       chapters={chapters}
       chapterBookStartById={chapterBookStartById}
       totalDurationSec={totalDurationSec}
-      activeChapterId={activeChapter?.id ?? null}
+      activeChapterId={activeChapterId}
       onSelectChapter={handleSelectChapter}
     />
   );

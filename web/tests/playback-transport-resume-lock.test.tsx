@@ -153,6 +153,7 @@ describe('usePlaybackTransport resumeInFlightRef deadlock regression', () => {
         hasUnsyncedLocalChangeRef: { current: false },
         lastLocalProgressMsRef: { current: 0 },
         lastPausedAtMsRef: { current: null },
+        finishedBookIdRef: { current: null },
         manualSeekSincePauseRef: { current: false },
         audioLoadGenRef: { current: 1 },
         activeObjectUrlRef: { current: null },

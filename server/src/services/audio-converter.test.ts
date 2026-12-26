@@ -954,4 +954,128 @@ describe('audio-converter helpers', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('convertBookAudio clamps single out-of-range chapter startSec and endSec to totalDurationSec', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audiobook-convert-clamp-'));
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      const bookDir = join(dir, 'ClampBook');
+      mkdirSync(bookDir, { recursive: true });
+      const srcPath = join(bookDir, 'book.m4b');
+      const res = Bun.spawnSync([
+        'ffmpeg',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=2',
+        '-ac',
+        '1',
+        '-ar',
+        '44100',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '64k',
+        '-f',
+        'mp4',
+        srcPath,
+      ]);
+      expect(res.exitCode).toBe(0);
+
+      const now = new Date().toISOString();
+      conn.db
+        .insert(libraries)
+        .values({ id: 'lib-1', name: 'Main', createdAt: now, updatedAt: now })
+        .run();
+      conn.db
+        .insert(libraryFolders)
+        .values({ id: 'folder-1', libraryId: 'lib-1', fullPath: dir, createdAt: now })
+        .run();
+      conn.db
+        .insert(books)
+        .values({
+          id: 'book-1',
+          libraryId: 'lib-1',
+          folderId: 'folder-1',
+          title: 'Clamp Test',
+          relativePath: 'ClampBook',
+          durationSec: 2,
+          isSingleFile: true,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(bookVersions)
+        .values({
+          id: 'ver-1',
+          bookId: 'book-1',
+          label: 'AAC',
+          format: 'm4b',
+          isPrimary: true,
+          durationSec: 2,
+          trackCount: 1,
+          totalSizeBytes: statSync(srcPath).size,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(tracks)
+        .values({
+          id: 'track-1',
+          bookId: 'book-1',
+          versionId: 'ver-1',
+          trackIndex: 0,
+          filename: 'book.m4b',
+          relativePath: 'ClampBook/book.m4b',
+          durationSec: 2,
+          sizeBytes: statSync(srcPath).size,
+          mtimeMs: Math.trunc(statSync(srcPath).mtimeMs),
+          fingerprint: 'fp-1',
+          mimeType: 'audio/mp4',
+          codec: 'aac',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(chapters)
+        .values({
+          id: 'ch-over',
+          bookId: 'book-1',
+          trackId: 'track-1',
+          chapterIndex: 0,
+          title: 'Overlong Chapter',
+          startSec: 99,
+          endSec: 150,
+        })
+        .run();
+
+      const result = await convertBookAudio(conn.db, 'book-1', {
+        format: 'opus',
+        bitrate: '32k',
+        mono: true,
+        originalHandling: 'recycle',
+      });
+      const newTracks = conn.db
+        .select()
+        .from(tracks)
+        .where(eq(tracks.versionId, result.versionId))
+        .all();
+      const newChapters = conn.db
+        .select()
+        .from(chapters)
+        .where(eq(chapters.trackId, newTracks[0]!.id))
+        .all();
+      expect(newChapters).toHaveLength(1);
+      expect(newChapters[0]!.startSec).toBeLessThanOrEqual(2.05);
+      expect(newChapters[0]!.endSec).toBeLessThanOrEqual(2.05);
+    } finally {
+      conn.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

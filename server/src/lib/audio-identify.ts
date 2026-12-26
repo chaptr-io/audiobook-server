@@ -62,7 +62,80 @@ const FFMPEG_TIMEOUT_MS = 25_000;
 const API_REQUEST_TIMEOUT_MS = 60_000;
 const MAX_API_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
 export const MAX_AUDIO_TRANSCRIPT_CHARS = 32_000;
+const SPEACHES_DOWNLOAD_TIMEOUT_MS = 300_000;
 const audioIdentifyLimiter = createConcurrencyLimiter(2);
+const inFlightSpeachesDownloads = new Map<string, Promise<void>>();
+
+function encodeModelPath(model: string): string {
+  return model
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+async function ensureSpeachesModelInstalled(params: {
+  modelsUrl: string;
+  model: string;
+  headers: Record<string, string>;
+  fetchFn?: FetchLike;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const key = `${params.modelsUrl}::${params.model}`;
+  let downloadPromise = inFlightSpeachesDownloads.get(key);
+  if (!downloadPromise) {
+    const downloadUrl = `${params.modelsUrl}/${encodeModelPath(params.model)}`;
+    downloadPromise = (async () => {
+      const { signal, cleanup } = buildCombinedSignal(undefined, SPEACHES_DOWNLOAD_TIMEOUT_MS);
+      try {
+        const res = await fetchOpenAICompatibleSafe(
+          downloadUrl,
+          {
+            method: 'POST',
+            headers: params.headers,
+            signal,
+          },
+          params.fetchFn
+        );
+        if (!res.ok && res.status !== 201) {
+          const errText = await readBoundedText(res, 64 * 1024).catch(() => '');
+          throw new AudioIdentifyError(
+            `Failed to download Whisper model '${params.model}' (HTTP ${res.status})${errText ? `: ${errText.slice(0, 200)}` : ''}`
+          );
+        }
+      } finally {
+        cleanup();
+      }
+    })();
+    inFlightSpeachesDownloads.set(key, downloadPromise);
+    void downloadPromise.finally(() => {
+      if (inFlightSpeachesDownloads.get(key) === downloadPromise) {
+        inFlightSpeachesDownloads.delete(key);
+      }
+    });
+  }
+
+  if (!params.signal) {
+    await downloadPromise;
+    return;
+  }
+  if (params.signal.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    params.signal!.addEventListener('abort', onAbort, { once: true });
+    downloadPromise!.then(
+      () => {
+        params.signal!.removeEventListener('abort', onAbort);
+        resolve();
+      },
+      (err) => {
+        params.signal!.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
 
 /**
  * Synchronous syntactic + literal-IP SSRF guard for OpenAI-compatible base URLs.
@@ -759,53 +832,76 @@ export async function identifyWithOpenAICompatible(params: {
   const model = params.model.trim() || 'whisper-1';
 
   const transcripts: string[] = [];
+  const modelsUrl = endpoint.replace(/\/audio\/transcriptions$/, '/models');
   for (const sample of params.samples) {
-    const form = new FormData();
-    const copy = new Uint8Array(sample.bytes.byteLength);
-    copy.set(sample.bytes);
-    const blob = new Blob([copy.buffer], { type: sample.mimeType });
-    form.append('file', blob, `${sample.role}.mp3`);
-    form.append('model', model);
-    form.append('response_format', 'json');
+    const buildForm = () => {
+      const form = new FormData();
+      const copy = new Uint8Array(sample.bytes.byteLength);
+      copy.set(sample.bytes);
+      const blob = new Blob([copy.buffer], { type: sample.mimeType });
+      form.append('file', blob, `${sample.role}.mp3`);
+      form.append('model', model);
+      form.append('response_format', 'json');
+      return form;
+    };
 
     const headers: Record<string, string> = {};
     if (params.apiKey?.trim()) {
       headers.Authorization = `Bearer ${params.apiKey.trim()}`;
     }
 
-    const { signal, cleanup } = buildCombinedSignal(params.signal);
-    try {
-      const res = await fetchOpenAICompatibleSafe(
-        endpoint,
-        {
-          method: 'POST',
-          headers,
-          body: form,
-          signal,
-        },
-        params.fetchFn
-      );
-
-      if (!res.ok) {
-        const errText = await readBoundedText(res, 64 * 1024).catch(() => '');
-        throw new AudioIdentifyError(
-          `Transcription endpoint failed (HTTP ${res.status})${errText ? `: ${errText.slice(0, 200)}` : ''}`
+    let retriedAfterModelDownload = false;
+    while (true) {
+      const { signal, cleanup } = buildCombinedSignal(params.signal);
+      try {
+        const res = await fetchOpenAICompatibleSafe(
+          endpoint,
+          {
+            method: 'POST',
+            headers,
+            body: buildForm(),
+            signal,
+          },
+          params.fetchFn
         );
-      }
 
-      const contentType = res.headers.get('content-type') ?? '';
-      let text = '';
-      if (contentType.includes('application/json')) {
-        const data = await readBoundedJson<{ text?: string }>(res);
-        text = typeof data.text === 'string' ? data.text.trim() : '';
-      } else {
-        text = (await readBoundedText(res)).trim();
+        if (!res.ok) {
+          const errText = await readBoundedText(res, 64 * 1024).catch(() => '');
+          if (
+            res.status === 404 &&
+            !retriedAfterModelDownload &&
+            /not installed locally|POST\s+\/v1\/models/i.test(errText)
+          ) {
+            retriedAfterModelDownload = true;
+            await ensureSpeachesModelInstalled({
+              modelsUrl,
+              model,
+              headers,
+              fetchFn: params.fetchFn,
+              signal: params.signal,
+            });
+            continue;
+          }
+          throw new AudioIdentifyError(
+            `Transcription endpoint failed (HTTP ${res.status})${errText ? `: ${errText.slice(0, 200)}` : ''}`
+          );
+        }
+
+        const contentType = res.headers.get('content-type') ?? '';
+        let text = '';
+        if (contentType.includes('application/json')) {
+          const data = await readBoundedJson<{ text?: string }>(res);
+          text = typeof data.text === 'string' ? data.text.trim() : '';
+        } else {
+          text = (await readBoundedText(res)).trim();
+        }
+        if (text) {
+          transcripts.push(text);
+        }
+        break;
+      } finally {
+        cleanup();
       }
-      if (text) {
-        transcripts.push(text);
-      }
-    } finally {
-      cleanup();
     }
   }
 
@@ -926,7 +1022,55 @@ export async function testAudioIdentifyConnection(params: {
       params.fetchFn
     );
     if (res.ok) {
-      return { ok: true, message: `Connected to ${base} (${params.openaiModel || 'whisper-1'}).` };
+      const configuredModel = params.openaiModel.trim() || 'whisper-1';
+      let installedIds: string[] | null = null;
+      try {
+        const parsed = await readBoundedJson<{ data?: Array<{ id?: unknown }> }>(res);
+        if (Array.isArray(parsed?.data)) {
+          installedIds = parsed.data
+            .map((m) => (typeof m?.id === 'string' ? m.id : null))
+            .filter((id): id is string => id !== null);
+        }
+      } catch {
+        installedIds = null;
+      }
+
+      if (installedIds !== null && installedIds.includes(configuredModel)) {
+        return { ok: true, message: `Connected to ${base} (${configuredModel}).` };
+      }
+
+      if (installedIds !== null) {
+        const registryUrl = `${modelsUrl.replace(/\/models$/, '/registry')}?task=automatic-speech-recognition`;
+        try {
+          const regRes = await fetchOpenAICompatibleSafe(
+            registryUrl,
+            { method: 'GET', headers, signal },
+            params.fetchFn
+          );
+          if (regRes.ok) {
+            const regParsed = await readBoundedJson<{ data?: Array<{ id?: unknown }> }>(regRes);
+            if (Array.isArray(regParsed?.data)) {
+              const registryIds = regParsed.data
+                .map((m) => (typeof m?.id === 'string' ? m.id : null))
+                .filter((id): id is string => id !== null);
+              if (configuredModel === 'whisper-1' || registryIds.includes(configuredModel)) {
+                return {
+                  ok: true,
+                  message: `Connected to ${base} (${configuredModel} is available and will download automatically on first use).`,
+                };
+              }
+              return {
+                ok: false,
+                message: `Connected to ${base}, but model '${configuredModel}' is not available in the server registry.`,
+              };
+            }
+          }
+        } catch {
+          // Non-Speaches server or unreachable /registry: fall through to connected response
+        }
+      }
+
+      return { ok: true, message: `Connected to ${base} (${configuredModel}).` };
     }
     if (res.status === 404 || res.status === 405) {
       // Some minimal whisper.cpp servers only expose /inference or /v1/audio/transcriptions without /models

@@ -3,10 +3,8 @@ import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BookChaptersAccordion } from '../src/components/book-detail/BookChaptersAccordion';
 import { BookMetadataGrid } from '../src/components/book-detail/BookMetadataGrid';
-import {
-  clearHardcoverEnabledCache,
-  HardcoverBookRow,
-} from '../src/components/books/HardcoverBookRow';
+import { clearHardcoverEnabledCache } from '../src/components/books/hardcover-row-utils';
+import { HardcoverBookRow } from '../src/components/books/HardcoverBookRow';
 import { api } from '../src/lib/api';
 import { libraryPaths } from '../src/lib/library-routes';
 import type { BookDetail, HardcoverBookMapping } from '../src/types/api';

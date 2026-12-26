@@ -459,6 +459,7 @@ async function flushOfflineQueueInSwUnlocked() {
     });
   };
 
+  const syncedBookIds = new Set();
   try {
     // 1. Pending progress
     const pendingProgress = await getAllFrom('pendingProgress');
@@ -471,15 +472,22 @@ async function flushOfflineQueueInSwUnlocked() {
           body: buildProgressSyncBody(entry),
         });
         if (res.ok) {
+          let payloadProgress = null;
           try {
             const payload = await res.json();
             if (payload && payload.progress) {
-              await updateOfflineBookProgressInSw(entry.bookId, payload.progress);
+              payloadProgress = payload.progress;
             }
           } catch {
             // Response body may be empty in minimal mocks or 204 responses
           }
-          await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+          const deleted = await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+          if (deleted !== false) {
+            syncedBookIds.add(entry.bookId);
+            if (payloadProgress) {
+              await updateOfflineBookProgressInSw(entry.bookId, payloadProgress);
+            }
+          }
         } else if (res.status === 400 && entry.trackId !== null) {
           const retryRes = await swFetchWithAuthRefresh(progressUrl, {
             method: 'PUT',
@@ -487,15 +495,22 @@ async function flushOfflineQueueInSwUnlocked() {
             body: buildProgressSyncBody(entry, null),
           });
           if (retryRes.ok) {
+            let payloadProgress = null;
             try {
               const payload = await retryRes.json();
               if (payload && payload.progress) {
-                await updateOfflineBookProgressInSw(entry.bookId, payload.progress);
+                payloadProgress = payload.progress;
               }
             } catch {
               // ignore non-JSON body
             }
-            await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+            const deleted = await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+            if (deleted !== false) {
+              syncedBookIds.add(entry.bookId);
+              if (payloadProgress) {
+                await updateOfflineBookProgressInSw(entry.bookId, payloadProgress);
+              }
+            }
           } else if (PERMANENT_SYNC_STATUSES.has(retryRes.status)) {
             await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
           } else {
@@ -651,7 +666,10 @@ async function flushOfflineQueueInSwUnlocked() {
 
   const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of windowClients) {
-    client.postMessage({ type: 'OFFLINE_SYNC_COMPLETE' });
+    client.postMessage({
+      type: 'OFFLINE_SYNC_COMPLETE',
+      bookIds: Array.from(syncedBookIds),
+    });
   }
 
   if (hadTransientFailure) {

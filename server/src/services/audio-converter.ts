@@ -1290,14 +1290,20 @@ export async function convertBookAudio(
 
     for (let idx = 0; idx < filteredMerged.length; idx++) {
       const ch = filteredMerged[idx]!;
-      const nextStart =
+      const clampedStart =
+        totalDurationSec > 0 ? Math.max(0, Math.min(totalDurationSec, ch.startSec)) : ch.startSec;
+      const rawNextStart =
         idx + 1 < filteredMerged.length
           ? filteredMerged[idx + 1]!.startSec
-          : Math.max(ch.endSec, totalDurationSec);
+          : totalDurationSec > 0
+            ? totalDurationSec
+            : Math.max(clampedStart, ch.endSec);
+      const clampedEnd =
+        totalDurationSec > 0 ? Math.min(totalDurationSec, rawNextStart) : rawNextStart;
       mergedChapters.push({
         title: ch.title,
-        startSec: ch.startSec,
-        endSec: Math.max(ch.startSec, nextStart),
+        startSec: clampedStart,
+        endSec: Math.max(clampedStart, clampedEnd),
       });
     }
   } else if (bookTracks.length > 1) {

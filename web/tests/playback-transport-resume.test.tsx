@@ -117,6 +117,7 @@ function TransportHarness({
     pendingSeekRef: { current: null },
     hasUnsyncedLocalChangeRef: { current: false },
     lastLocalProgressMsRef: { current: null },
+    finishedBookIdRef: { current: null },
     recordPositionHistoryRef: { current: () => {} },
     bookmarkActionsRef: {
       current: {

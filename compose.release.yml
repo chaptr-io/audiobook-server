@@ -70,7 +70,7 @@ services:
 
   # Optional local Whisper transcription container for Audio Intro Identification.
   # Enable with: docker compose -f compose.release.yml --profile whisper up -d
-  # Then set Provider = OpenAI-compatible, Base URL = http://whisper:8000/v1 in Admin -> Integrations.
+  # Then select Provider = Local Whisper (Built-in Docker) in Admin -> Integrations.
   whisper:
     profiles: ["whisper"]
     image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8

@@ -1,4 +1,4 @@
-import { basename, extname } from 'node:path';
+import { basename, extname, resolve } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { type Book, chapters } from '../../db/schema';
@@ -66,7 +66,6 @@ export function areChapterListsEqual(
     const a = existing[i]!;
     const b = next[i]!;
     if (
-      a.chapterIndex !== b.index ||
       a.title !== b.title ||
       Math.abs(a.startSec - b.startSec) >= 0.01 ||
       Math.abs(a.endSec - b.endSec) >= 0.01
@@ -106,10 +105,15 @@ export async function resolveEffectiveChaptersForBook(params: {
     const sidecarPath = preloadedSidecar
       ? null
       : resolveSidecarMetadataPath(group.folderFullPath, group.bookRelPath);
+    const actualSidecarPath = sidecarPath
+      ? group.sidecarPathByLower
+        ? (group.sidecarPathByLower.get(resolve(sidecarPath).toLowerCase()) ?? null)
+        : sidecarPath
+      : null;
     const sidecar = preloadedSidecar
       ? preloadedSidecar.sidecar
-      : sidecarPath
-        ? await readSidecarMetadataAsync(sidecarPath)
+      : actualSidecarPath
+        ? await readSidecarMetadataAsync(actualSidecarPath)
         : null;
     if (sidecar?.chapters !== undefined) {
       if (sidecar.chapters.length > 0) {

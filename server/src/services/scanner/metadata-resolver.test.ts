@@ -250,4 +250,172 @@ describe('resolveEffectiveChaptersForBook', () => {
       conn.close();
     }
   });
+
+  test('ignores chapterIndex origin differences (0-based or book-wide 1-based) when chapter content matches', async () => {
+    const conn = createDatabase(':memory:');
+    try {
+      seedBookWithTrack(conn, 1000);
+      conn.db
+        .insert(chapters)
+        .values([
+          {
+            id: 'ch-0',
+            bookId: 'book-1',
+            trackId: 'track-1',
+            chapterIndex: 0,
+            title: 'Ch 1',
+            startSec: 0,
+            endSec: 500,
+          },
+          {
+            id: 'ch-1',
+            bookId: 'book-1',
+            trackId: 'track-1',
+            chapterIndex: 1,
+            title: 'Ch 2',
+            startSec: 500,
+            endSec: 1000,
+          },
+        ])
+        .run();
+
+      const resZeroBased = await resolveEffectiveChaptersForBook({
+        db: conn.db,
+        group: makeBookGroup(),
+        trackPayloads: [
+          {
+            id: 'track-1',
+            durationSec: 1000,
+            prep: makePrep('book.m4b', null),
+          },
+        ],
+        probeTrack: async () => makeProbeResult(1000, []),
+        preloadedSidecar: {
+          skippedUnchanged: false,
+          sidecar: {
+            chapters: [
+              { title: 'Ch 1', startSec: 0, endSec: 500 },
+              { title: 'Ch 2', startSec: 500, endSec: 1000 },
+            ],
+          },
+        },
+      });
+      expect(resZeroBased.chaptersChangedFromSidecar).toBe(false);
+      expect(resZeroBased.chaptersToWriteByTrackId.size).toBe(0);
+
+      // Multi-track: track-2 has book-wide chapterIndex 3, 4 vs track-local 1, 2
+      conn.db
+        .insert(tracks)
+        .values({
+          id: 'track-2',
+          bookId: 'book-1',
+          trackIndex: 1,
+          filename: 'part2.m4b',
+          relativePath: 'Author/Series/Book 1/part2.m4b',
+          durationSec: 1000,
+          sizeBytes: 1000,
+          mtimeMs: 1000,
+          fingerprint: 'fp-2',
+          mimeType: 'audio/mp4',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        })
+        .run();
+      conn.db
+        .insert(chapters)
+        .values([
+          {
+            id: 'ch-3',
+            bookId: 'book-1',
+            trackId: 'track-2',
+            chapterIndex: 3,
+            title: 'Ch 3',
+            startSec: 0,
+            endSec: 500,
+          },
+          {
+            id: 'ch-4',
+            bookId: 'book-1',
+            trackId: 'track-2',
+            chapterIndex: 4,
+            title: 'Ch 4',
+            startSec: 500,
+            endSec: 1000,
+          },
+        ])
+        .run();
+
+      const resBookWide = await resolveEffectiveChaptersForBook({
+        db: conn.db,
+        group: makeBookGroup(),
+        trackPayloads: [
+          { id: 'track-1', durationSec: 1000, prep: makePrep('book.m4b', null) },
+          { id: 'track-2', durationSec: 1000, prep: makePrep('part2.m4b', null) },
+        ],
+        probeTrack: async () => makeProbeResult(1000, []),
+        preloadedSidecar: {
+          skippedUnchanged: false,
+          sidecar: {
+            chapters: [
+              { title: 'Ch 1', startSec: 0, endSec: 500 },
+              { title: 'Ch 2', startSec: 500, endSec: 1000 },
+              { title: 'Ch 3', startSec: 1000, endSec: 1500 },
+              { title: 'Ch 4', startSec: 1500, endSec: 2000 },
+            ],
+          },
+        },
+      });
+      expect(resBookWide.chaptersChangedFromSidecar).toBe(false);
+      expect(resBookWide.chaptersToWriteByTrackId.size).toBe(0);
+    } finally {
+      conn.close();
+    }
+  });
+
+  test('resolves case-variant Metadata.json chapters via sidecarPathByLower', async () => {
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join, resolve } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'meta-resolver-case-'));
+    const conn = createDatabase(':memory:');
+    try {
+      seedBookWithTrack(conn, 1000);
+      const bookDir = join(dir, 'Author/Series/Book 1');
+      mkdirSync(bookDir, { recursive: true });
+      const actualSidecar = join(bookDir, 'Metadata.json');
+      writeFileSync(
+        actualSidecar,
+        JSON.stringify({
+          chapters: [{ title: 'Case Variant Ch 1', startSec: 0, endSec: 1000 }],
+        }),
+        'utf8'
+      );
+
+      const group = makeBookGroup();
+      group.folderFullPath = dir;
+      group.sidecarPathByLower = new Map([
+        [resolve(bookDir, 'metadata.json').toLowerCase(), actualSidecar],
+      ]);
+
+      const res = await resolveEffectiveChaptersForBook({
+        db: conn.db,
+        group,
+        trackPayloads: [
+          {
+            id: 'track-1',
+            durationSec: 1000,
+            prep: makePrep('book.m4b', null),
+          },
+        ],
+        probeTrack: async () => makeProbeResult(1000, []),
+      });
+      expect(res.chaptersChangedFromSidecar).toBe(true);
+      expect(res.chaptersToWriteByTrackId.get('track-1')).toEqual([
+        { index: 1, title: 'Case Variant Ch 1', startSec: 0, endSec: 1000 },
+      ]);
+    } finally {
+      conn.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

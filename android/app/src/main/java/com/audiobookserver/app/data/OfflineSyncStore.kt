@@ -296,6 +296,9 @@ class OfflineSyncStore(
         return if (bookId == null) all else all.filter { it.bookId == bookId }
     }
 
+    fun hasPendingBookmarksForBook(bookId: String): Boolean =
+        readSnapshot().pendingBookmarks.any { it.bookId == bookId }
+
     private fun removePendingBookmarkOp(opId: String, serverId: String?, rewriteTempId: Pair<String, String>? = null) {
         synchronized(fileLock) {
             val cur = readSnapshot(serverId)

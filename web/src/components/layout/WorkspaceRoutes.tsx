@@ -110,6 +110,7 @@ export interface WorkspaceRoutesProps {
   activeLibraryId: string | null;
   activeLibrary: LibrarySummary | null;
   libraries: LibrarySummary[];
+  librariesLoaded?: boolean;
   books: BookSummary[];
   catalogBooks?: BookSummary[];
   seriesList: SeriesSummary[];
@@ -219,6 +220,7 @@ export function WorkspaceRoutes({
   activeLibraryId,
   activeLibrary,
   libraries,
+  librariesLoaded = true,
   books,
   catalogBooks,
   seriesList,
@@ -931,7 +933,11 @@ export function WorkspaceRoutes({
         path="/libraries/new"
         element={
           isAdmin ? (
-            <LibraryFormPage libraries={libraries} onSaved={onLibrarySaved} />
+            <LibraryFormPage
+              libraries={libraries}
+              librariesLoaded={librariesLoaded}
+              onSaved={onLibrarySaved}
+            />
           ) : (
             <Navigate to={paths.home} replace />
           )
@@ -942,7 +948,11 @@ export function WorkspaceRoutes({
         path="/libraries/:libraryId/edit"
         element={
           isAdmin ? (
-            <LibraryFormPage libraries={libraries} onSaved={onLibrarySaved} />
+            <LibraryFormPage
+              libraries={libraries}
+              librariesLoaded={librariesLoaded}
+              onSaved={onLibrarySaved}
+            />
           ) : (
             <Navigate to={paths.home} replace />
           )

@@ -5,10 +5,9 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { bundleAnalyzerPlugin } from 'rolldown/experimental';
+import { minify } from 'rolldown/utils';
 import { visualizer } from 'rollup-plugin-visualizer';
-import { defineConfig, type Plugin, type PluginOption, transformWithOxc } from 'vite';
-import { ANDROID_CHANGELOG } from './src/data/android-changelog.ts';
-import { WEB_CHANGELOG } from './src/data/web-changelog.ts';
+import { defineConfig, type Plugin, type PluginOption } from 'vite';
 
 const apiTarget = process.env.VITE_API_PROXY_TARGET ?? 'http://api:3000';
 const analyzeBundle = process.env.ANALYZE === '1' || process.env.ANALYZE === 'true';
@@ -175,7 +174,11 @@ function serveChangelogJson(): Plugin {
         })();
       });
     },
-    generateBundle() {
+    async generateBundle() {
+      const [{ WEB_CHANGELOG }, { ANDROID_CHANGELOG }] = await Promise.all([
+        import('./src/data/web-changelog.ts'),
+        import('./src/data/android-changelog.ts'),
+      ]);
       this.emitFile({
         type: 'asset',
         fileName: 'changelog.json',
@@ -319,11 +322,8 @@ function emitPrecacheManifest(): Plugin {
       if (existsSync(themeInitDistPath)) {
         try {
           const raw = readFileSync(themeInitDistPath, 'utf8');
-          const result = await transformWithOxc(raw, 'theme-init.js', {
-            lang: 'js',
-            minify: true,
-          } as Parameters<typeof transformWithOxc>[2]);
-          if (result.code && result.code.length < raw.length) {
+          const result = await minify('theme-init.js', raw);
+          if (result.errors.length === 0 && result.code && result.code.length < raw.length) {
             writeFileSync(themeInitDistPath, result.code, 'utf8');
           }
         } catch {
@@ -400,6 +400,9 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
+    watch: {
+      ignored: ['**/.bundle-stats/**'],
+    },
     proxy: {
       '/api': {
         target: apiTarget,

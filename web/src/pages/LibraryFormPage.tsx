@@ -48,10 +48,15 @@ interface EditableFolder {
 
 export interface LibraryFormPageProps {
   libraries: LibrarySummary[];
+  librariesLoaded?: boolean;
   onSaved: (saved: LibrarySummary, isNew: boolean) => void;
 }
 
-export function LibraryFormPage({ libraries, onSaved }: LibraryFormPageProps) {
+export function LibraryFormPage({
+  libraries,
+  librariesLoaded = true,
+  onSaved,
+}: LibraryFormPageProps) {
   const navigate = useNavigate();
   const { libraryId } = useParams<{ libraryId?: string }>();
   const [searchParams] = useSearchParams();
@@ -72,6 +77,16 @@ export function LibraryFormPage({ libraries, onSaved }: LibraryFormPageProps) {
   }, [navigate]);
 
   if (isEditRoute && !library) {
+    if (!librariesLoaded) {
+      return (
+        <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+          <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-sm text-stone-300">
+            <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+            <span>Loading library…</span>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
         <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-center">

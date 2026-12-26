@@ -36,12 +36,107 @@ export function installFloatingPopupScrollContainment(doc: Document = document):
 
   const win = doc.defaultView ?? window;
   let activeSurface: HTMLElement | null = null;
+  let hoveredSurface: HTMLElement | null = null;
   let startTarget: EventTarget | null = null;
   let startX = 0;
   let startY = 0;
   let lastX = 0;
   let lastY = 0;
   let touchMoveAttached = false;
+  let wheelAttached = false;
+
+  const canAncestorScroll = (
+    surface: HTMLElement,
+    target: EventTarget | null,
+    axis: 'x' | 'y',
+    delta: number
+  ): boolean => {
+    const rawStart = resolveElement(target);
+    let node: Element | null = rawStart && surface.contains(rawStart) ? rawStart : surface;
+    const view = doc.defaultView ?? window;
+    while (node) {
+      if (node instanceof HTMLElement) {
+        const style = view.getComputedStyle(node);
+        if (axis === 'y' && node.scrollHeight > node.clientHeight + SCROLL_EPSILON_PX) {
+          if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+            if (delta < 0 && node.scrollTop > 0) return true;
+            if (
+              delta > 0 &&
+              node.scrollTop + node.clientHeight < node.scrollHeight - SCROLL_EPSILON_PX
+            ) {
+              return true;
+            }
+          }
+        } else if (axis === 'x' && node.scrollWidth > node.clientWidth + SCROLL_EPSILON_PX) {
+          if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+            if (delta < 0 && node.scrollLeft > 0) return true;
+            if (
+              delta > 0 &&
+              node.scrollLeft + node.clientWidth < node.scrollWidth - SCROLL_EPSILON_PX
+            ) {
+              return true;
+            }
+          }
+        }
+      }
+      if (node === surface) break;
+      node = node.parentElement;
+    }
+    return false;
+  };
+
+  const detachWheel = () => {
+    hoveredSurface = null;
+    if (!wheelAttached) return;
+    wheelAttached = false;
+    doc.removeEventListener('wheel', handleWheel);
+  };
+
+  const handleWheel = (e: WheelEvent) => {
+    if (!hoveredSurface || !hoveredSurface.isConnected) {
+      detachWheel();
+      return;
+    }
+    const surface = findFloatingPopupSurface(e.target);
+    if (!surface || surface !== hoveredSurface) {
+      return;
+    }
+    if (e.defaultPrevented || !e.cancelable || e.ctrlKey) {
+      return;
+    }
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+    if (absX === 0 && absY === 0) return;
+
+    if (absY >= absX) {
+      if (!canAncestorScroll(surface, e.target, 'y', e.deltaY)) {
+        e.preventDefault();
+      }
+    } else if (!canAncestorScroll(surface, e.target, 'x', e.deltaX)) {
+      e.preventDefault();
+    }
+  };
+
+  const handleMouseOver = (e: MouseEvent) => {
+    const surface = findFloatingPopupSurface(e.target);
+    if (!surface) {
+      detachWheel();
+      return;
+    }
+    hoveredSurface = surface;
+    if (!wheelAttached) {
+      wheelAttached = true;
+      doc.addEventListener('wheel', handleWheel, { passive: false });
+    }
+  };
+
+  const handleMouseOut = (e: MouseEvent) => {
+    if (!hoveredSurface) return;
+    const relatedSurface = findFloatingPopupSurface(e.relatedTarget);
+    if (relatedSurface !== hoveredSurface) {
+      detachWheel();
+    }
+  };
 
   const detachTouchMove = () => {
     activeSurface = null;
@@ -171,18 +266,24 @@ export function installFloatingPopupScrollContainment(doc: Document = document):
 
   const handleBlur = () => {
     detachTouchMove();
+    detachWheel();
   };
 
   doc.addEventListener('touchstart', handleTouchStart, { passive: true });
   doc.addEventListener('touchend', handleTouchEndOrCancel, { passive: true });
   doc.addEventListener('touchcancel', handleTouchEndOrCancel, { passive: true });
+  doc.addEventListener('mouseover', handleMouseOver, { passive: true });
+  doc.addEventListener('mouseout', handleMouseOut, { passive: true });
   win.addEventListener('blur', handleBlur);
 
   return () => {
     detachTouchMove();
+    detachWheel();
     doc.removeEventListener('touchstart', handleTouchStart);
     doc.removeEventListener('touchend', handleTouchEndOrCancel);
     doc.removeEventListener('touchcancel', handleTouchEndOrCancel);
+    doc.removeEventListener('mouseover', handleMouseOver);
+    doc.removeEventListener('mouseout', handleMouseOut);
     win.removeEventListener('blur', handleBlur);
   };
 }

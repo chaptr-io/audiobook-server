@@ -1250,16 +1250,20 @@ class AudiobookMediaService : MediaLibraryService() {
         bookId: String,
         fallbackTrackId: String? = null,
         fallbackPositionSec: Double? = null,
+        versionId: String? = null,
     ): LoadedBookPlaybackPlan? {
         val base = app.apiClient.baseUrl()
         val localRecord = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId) }
-        val hasLocalTracks = localRecord != null && localRecord.book.tracks.isNotEmpty()
-        val fetchedBook = if (hasLocalTracks) {
+        val matchingLocalBook = DownloadSyncHelper.selectLocalBookForVersionPlayback(
+            localBook = localRecord?.book,
+            versionId = versionId,
+        )
+        val fetchedBook = if (matchingLocalBook != null) {
             null
         } else {
-            suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull()
+            suspendRunCatching { app.apiClient.getBook(bookId, versionId = versionId) }.getOrNull()
         }
-        val (rawBook, _) = DownloadSyncHelper.resolvePlaybackBook(fetchedBook, localRecord?.book)
+        val (rawBook, _) = DownloadSyncHelper.resolvePlaybackBook(fetchedBook, matchingLocalBook)
         if (rawBook == null || rawBook.tracks.isEmpty()) return null
 
         val (pendingProg, mediaItems) = withContext(Dispatchers.IO) {
@@ -1518,7 +1522,8 @@ class AudiobookMediaService : MediaLibraryService() {
                                         }
                                     }
                                 }
-                                if (app.downloadStore.updateLocalBookMetadata(bookId, fresh)) {
+                                val preserveBookmarks = app.offlineSyncStore.hasPendingBookmarksForBook(bookId)
+                                if (app.downloadStore.updateLocalBookMetadata(bookId, fresh, preserveExistingBookmarks = preserveBookmarks)) {
                                     app.downloadManager.refreshSnapshot()
                                 }
                             }

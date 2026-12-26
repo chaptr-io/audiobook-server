@@ -54,6 +54,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,6 +148,7 @@ class MainActivity : ComponentActivity() {
     internal var wasStoppedBeforeResume = false
     internal var deferredInsetSyncRunnable: Runnable? = null
     internal val reloadDiagnosticLock = Any()
+    internal val serverProfileMutex = kotlinx.coroutines.sync.Mutex()
     internal var pendingReloadDiagnostic: ReloadDiagnosticDto? = null
     internal var snapshotCaptureInFlight = false
     internal var pendingSnapshotToken = 0L
@@ -295,8 +297,38 @@ class MainActivity : ComponentActivity() {
         val themeId by app.serverConfigStore.visualThemeIdFlow.collectAsState()
         val customThemeJson by app.serverConfigStore.customVisualThemeJsonFlow.collectAsState()
         val themeStyleJson by app.serverConfigStore.visualThemeStyleJsonFlow.collectAsState()
-        val theme = remember(themeId, customThemeJson, themeStyleJson) {
+        val baseTheme = remember(themeId, customThemeJson, themeStyleJson) {
             VisualThemes.resolve(themeId, customThemeJson, themeStyleJson)
+        }
+        val activeBookId = nativeChromeState.playerSnapshot.bookId?.takeIf { it.isNotBlank() }
+        val activeCoverBitmap = nativeChromeState.activeCoverBitmap
+        val activeCoverPalette by produceState<CoverAmbientPalette?>(
+            initialValue = activeBookId?.takeIf { baseTheme.style.chameleonMode != "off" }
+                ?.let { CoverPaletteExtractor.getCached(it) },
+            key1 = activeBookId,
+            key2 = activeCoverBitmap,
+            key3 = baseTheme.style.chameleonMode,
+        ) {
+            if (activeBookId == null || baseTheme.style.chameleonMode == "off") {
+                value = null
+            } else {
+                val cached = CoverPaletteExtractor.getCached(activeBookId)
+                if (cached != null) {
+                    value = cached
+                } else if (activeCoverBitmap != null) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        CoverPaletteExtractor.extractAndCache(activeBookId, activeCoverBitmap)
+                    }
+                } else {
+                    value = null
+                }
+            }
+        }
+        val theme = remember(baseTheme, activeCoverPalette) {
+            VisualThemes.applyChameleonTint(baseTheme, activeCoverPalette)
+        }
+        LaunchedEffect(theme) {
+            applySystemBarTheme(theme)
         }
         val colorScheme = remember(theme) {
             theme.toMaterialColorScheme()
@@ -398,8 +430,11 @@ class MainActivity : ComponentActivity() {
             onAuthTokensSaved = {
                 returnToServerIdOnBack = null
             },
+            onBeforeCrossUserTokenSave = { serverId ->
+                wipeOfflineStorageForUserSwitchSync(serverId, savedServerUrl)
+            },
             onCrossUserSignIn = { serverId ->
-                wipeOfflineDataForUserSwitch(serverId, savedServerUrl)
+                resetLiveUiForUserSwitch(serverId)
             },
             onAuthCleared = {
                 handleExplicitLogout()
@@ -1345,6 +1380,8 @@ class MainActivity : ComponentActivity() {
         val shouldRecreate = forceRecreate || forceRecreateWebView || current == null
         if (shouldRecreate) {
             forceRecreateWebView = false
+            pendingWebBackCheck = false
+            pendingWebForwardCheck = false
             webViewHost.removeAllViews()
             if (current != null) {
                 current.destroy()
@@ -1981,7 +2018,19 @@ class MainActivity : ComponentActivity() {
             )
             if (reloadIfChanged && result.replacedPrevious) {
                 mainHandler.post {
-                    if (!isFinishing && !isDestroyed && savedServerUrl == serverUrl) {
+                    if (
+                        !isFinishing &&
+                        !isDestroyed &&
+                        shouldApplyServerScopedResult(
+                            expectedServerId = expectedServerId,
+                            currentServerId = app.serverConfigStore.activeServerId,
+                            expectedUrl = serverUrl,
+                            currentUrl = savedServerUrl,
+                        ) &&
+                        !showOfflineLibrary &&
+                        !showServerSetup &&
+                        webErrorMessage == null
+                    ) {
                         recordPendingReloadDiagnostic(
                             cause = "Shell cache updated",
                             detail = "Fresh index.html detected in background",

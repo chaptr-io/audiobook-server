@@ -76,6 +76,7 @@ jobs:
           set -euo pipefail
           bun install --frozen-lockfile
           bun run check
+          bun run knip
           bun run typecheck
           bun test
           bun audit --audit-level=high
@@ -121,9 +122,16 @@ jobs:
           set -euo pipefail
           bun install --frozen-lockfile
           bun run check
+          bun run knip
           bun run typecheck
           bun test
           bun audit --audit-level=high
+
+      - name: Verify web API types match server OpenAPI spec
+        run: |
+          set -euo pipefail
+          (cd server && bun install --frozen-lockfile && bun run openapi:export > /tmp/openapi.json)
+          (cd web && bun run gen:api-types --check < /tmp/openapi.json)
 
   android-apk:
     name: Build Android APK

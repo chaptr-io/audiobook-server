@@ -54,6 +54,7 @@ export interface UsePlaybackTransportParams {
   pendingSeekRef: MutableRefObject<number | null>;
   hasUnsyncedLocalChangeRef: MutableRefObject<boolean>;
   lastLocalProgressMsRef: MutableRefObject<number | null>;
+  finishedBookIdRef: MutableRefObject<string | null>;
   recordPositionHistoryRef: MutableRefObject<(reason: PlaybackPositionHistoryReason) => void>;
   bookmarkActionsRef: MutableRefObject<{
     getCurrentOverallPos: () => number;
@@ -129,6 +130,7 @@ export function usePlaybackTransport({
   pendingSeekRef,
   hasUnsyncedLocalChangeRef,
   lastLocalProgressMsRef,
+  finishedBookIdRef,
   recordPositionHistoryRef,
   bookmarkActionsRef,
   setCurrentTime,
@@ -406,6 +408,7 @@ export function usePlaybackTransport({
       const audio = audioRef.current;
       const activeBook = bookRef.current;
       if (!audio) return;
+      finishedBookIdRef.current = null;
       const maxDur = Number.isFinite(audio.duration) ? audio.duration : durationRef.current;
       const clamped = Math.max(0, Math.min(seconds, maxDur || seconds));
       if (audio.readyState < 1 || audio.error) {
@@ -469,6 +472,7 @@ export function usePlaybackTransport({
       }
       const activeBook = bookRef.current;
       if (!activeBook || trackIndex < 0 || trackIndex >= activeBook.tracks.length) return;
+      finishedBookIdRef.current = null;
       cancelStreamRecovery();
       const loadGenBefore = audioLoadGenRef.current;
       await loadTrackIntoAudio(activeBook, trackIndex, startSec, autoplay, {
@@ -570,6 +574,7 @@ export function usePlaybackTransport({
     async (chapter: Chapter) => {
       const activeBook = bookRef.current;
       if (!activeBook) return;
+      finishedBookIdRef.current = null;
       if (isStandbyBookRef.current) {
         const idx = activeBook.tracks.findIndex((t) => t.id === chapter.trackId);
         if (idx === -1) return;

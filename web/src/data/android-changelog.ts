@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.16.16',
+    date: '2026-12-26',
+    title: 'Offline, Multi-Server & Theme Fixes',
+    changes: [
+      'Fix cross-user offline wipe ordering, multi-server switch serialization, and stale 401 refresh guards',
+      'Preserve active version, loudness, and pending bookmarks across offline playback and metadata refreshes',
+      'Fix live Chameleon artwork tinting and stale shell revalidation race conditions',
+    ],
+  },
+  {
     version: '1.16.15',
     date: '2026-12-26',
     title: 'Playback, Theme & Multi-Server Reliability',

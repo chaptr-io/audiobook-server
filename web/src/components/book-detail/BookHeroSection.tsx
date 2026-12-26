@@ -37,6 +37,7 @@ interface BookHeroSectionProps {
   isAdmin: boolean;
   canDownload: boolean;
   isCurrentBook: boolean;
+  selectedVersionId?: string | null;
   isFinished: boolean;
   isInProgress: boolean;
   coverVersion: number;
@@ -59,6 +60,7 @@ export function BookHeroSection({
   isAdmin,
   canDownload,
   isCurrentBook,
+  selectedVersionId = null,
   isFinished,
   isInProgress,
   coverVersion,
@@ -191,7 +193,10 @@ export function BookHeroSection({
                   if (isCurrentBook) {
                     void player.togglePlay();
                   } else {
-                    void player.playBook(displayBook.id);
+                    void player.playBook(
+                      displayBook.id,
+                      selectedVersionId ? { versionId: selectedVersionId } : undefined
+                    );
                   }
                 }}
                 className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 disabled:cursor-not-allowed disabled:opacity-40 sm:h-12"

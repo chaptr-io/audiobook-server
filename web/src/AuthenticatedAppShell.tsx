@@ -1392,6 +1392,7 @@ function LibraryWorkspace() {
                         activeLibraryId={activeLibraryId}
                         activeLibrary={activeLibrary}
                         libraries={libraries}
+                        librariesLoaded={librariesLoaded}
                         books={books}
                         catalogBooks={catalogBooks}
                         seriesList={seriesList}
@@ -1662,7 +1663,7 @@ function LibraryWorkspace() {
                 upsertBatchJob(job);
                 const activeDetailMatch = location.pathname.match(/^\/books\/([^/]+)/);
                 if (activeDetailMatch?.[1] && targetIds.has(activeDetailMatch[1])) {
-                  void navigate('/library', { replace: true });
+                  void navigate(paths.books, { replace: true });
                 }
               }}
               quickMatchTarget={quickMatchTarget}

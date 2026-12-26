@@ -53,7 +53,7 @@ Both [`compose.release.yml`](../compose.release.yml) and [`docker-compose.prod.y
 docker compose --profile whisper up -d
 ```
 
-Then in the web UI, open **Admin → Integrations → Audio Intro Identification**, choose **OpenAI-compatible**, and set Base URL to `http://whisper:8000/v1`. Model weights are cached in the `whisper_cache` volume (~4 GB RAM recommended for the Whisper service).
+Then in the web UI, open **Admin → Integrations → Audio Intro Identification**, choose **Local Whisper (Built-in Docker)**, and pick a Whisper model (e.g., `Systran/faster-whisper-small`). On first run, the server automatically downloads the selected model weights into the `whisper_cache` volume (~4 GB RAM recommended for the Whisper service).
 
 ## Reverse Proxy & HTTPS
 

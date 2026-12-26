@@ -170,6 +170,80 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
     });
     expect(localRes.ok).toBe(true);
   });
+
+  it('auto-downloads missing Speaches models on 404 transcription and checks /registry', async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    let transcribeAttempts = 0;
+
+    const speachesFetch = async (url: string | URL | Request, init?: RequestInit) => {
+      const urlStr = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      calls.push({ url: urlStr, method });
+
+      if (urlStr.endsWith('/v1/models') && method === 'GET') {
+        return jsonResponse({ data: [], object: 'list' });
+      }
+      if (urlStr.includes('/v1/registry')) {
+        return jsonResponse({
+          data: [{ id: 'Systran/faster-whisper-small' }],
+          object: 'list',
+        });
+      }
+      if (urlStr.endsWith('/v1/models/Systran/faster-whisper-small') && method === 'POST') {
+        return new Response('Model downloaded', { status: 200 });
+      }
+      if (urlStr.endsWith('/v1/audio/transcriptions') && method === 'POST') {
+        transcribeAttempts += 1;
+        if (transcribeAttempts === 1) {
+          return jsonResponse(
+            {
+              detail:
+                "Model 'Systran/faster-whisper-small' is not installed locally. You can download the model using POST /v1/models",
+            },
+            404
+          );
+        }
+        return jsonResponse({ text: 'Dune by Frank Herbert, narrated by Scott Brick.' });
+      }
+      return jsonResponse({}, 404);
+    };
+
+    const connAvailable = await testAudioIdentifyConnection({
+      provider: 'openai_compatible',
+      geminiModel: 'gemini-2.5-flash',
+      openaiBaseUrl: 'http://whisper:8000/v1',
+      openaiModel: 'Systran/faster-whisper-small',
+      apiKey: null,
+      fetchFn: speachesFetch,
+    });
+    expect(connAvailable.ok).toBe(true);
+    expect(connAvailable.message).toContain('will download automatically on first use');
+
+    const connMissing = await testAudioIdentifyConnection({
+      provider: 'openai_compatible',
+      geminiModel: 'gemini-2.5-flash',
+      openaiBaseUrl: 'http://whisper:8000/v1',
+      openaiModel: 'Systran/nonexistent-model',
+      apiKey: null,
+      fetchFn: speachesFetch,
+    });
+    expect(connMissing.ok).toBe(false);
+    expect(connMissing.message).toContain('not available in the server registry');
+
+    const result = await identifyWithOpenAICompatible({
+      samples: [{ role: 'intro', mimeType: 'audio/mpeg', bytes: new Uint8Array([1, 2, 3]) }],
+      baseUrl: 'http://whisper:8000/v1',
+      model: 'Systran/faster-whisper-small',
+      fetchFn: speachesFetch,
+    });
+    expect(result.title).toBe('Dune');
+    expect(transcribeAttempts).toBe(2);
+    expect(
+      calls.some(
+        (c) => c.method === 'POST' && c.url.endsWith('/v1/models/Systran/faster-whisper-small')
+      )
+    ).toBe(true);
+  });
 });
 
 describe('AudioIdentifySettings persistence & encryption', () => {

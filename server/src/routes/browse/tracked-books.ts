@@ -469,6 +469,7 @@ export function registerTrackedBookBrowseRoutes(
         isbn: row.isbn,
         title: row.title,
         primaryAuthor: authorsList[0] ?? null,
+        seriesSequence: row.seriesSequence,
       });
       if (ownedId) continue;
       items.push(serializeTrackedBook(row, seriesIdByLower, todayIso));

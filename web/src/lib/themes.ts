@@ -1134,8 +1134,8 @@ export function applyVisualTheme(
     writeStoredThemeStyle(themeStyle, storage);
   }
   syncNativeVisualTheme(
-    activeCustomPalette ? 'custom' : def.id,
-    activeCustomPalette ? JSON.stringify(activeCustomPalette) : undefined,
+    isCustom ? 'custom' : def.id,
+    isCustom && resolvedCustom ? JSON.stringify(resolvedCustom) : undefined,
     JSON.stringify(effectiveStyle)
   );
 

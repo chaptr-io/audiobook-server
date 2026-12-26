@@ -346,7 +346,11 @@ export function LibrariesPage({
                             <div className="relative">
                               <Menu.Root
                                 open={isMenuOpen}
-                                onOpenChange={(nextOpen) => setOpenMenuId(nextOpen ? lib.id : null)}
+                                onOpenChange={(nextOpen) =>
+                                  setOpenMenuId((prev) =>
+                                    nextOpen ? lib.id : prev === lib.id ? null : prev
+                                  )
+                                }
                                 modal={false}
                               >
                                 <Menu.Trigger

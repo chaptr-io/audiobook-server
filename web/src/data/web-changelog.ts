@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.71.10',
+    date: '2026-12-26',
+    title: 'Stability, Offline & Sync Fixes',
+    changes: [
+      'Fix playback completion, track-switch pause races, alternate-version playback, and offline download recovery',
+      'Harden chapter/rescan safety, local Whisper auto-install, sync settings, and ABS proxy IP handling',
+      'Fix floating search/popover clipping, PWA maskable icons, and Vite bundle/config ergonomics',
+    ],
+  },
+  {
     version: '1.71.9',
     date: '2026-12-26',
     title: 'Prevent Background Scroll Over Menus',

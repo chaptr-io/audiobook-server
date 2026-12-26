@@ -226,6 +226,7 @@ function createHarness(opts: HarnessOptions) {
       pendingSeekRef,
       hasUnsyncedLocalChangeRef: { current: false },
       lastLocalProgressMsRef: { current: null },
+      finishedBookIdRef: { current: null },
       recordPositionHistoryRef: { current: () => {} },
       bookmarkActionsRef: {
         current: {

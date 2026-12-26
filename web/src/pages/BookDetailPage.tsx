@@ -63,6 +63,7 @@ import {
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../lib/external-links';
 import { formatClock, formatRelativeTime } from '../lib/format';
 import { libraryPaths } from '../lib/library-routes';
+import { getNativeOfflineBookDetail, isNativeAndroid } from '../lib/native-bridge';
 import { getOfflineBook } from '../lib/offline-db';
 import { canUserDownload } from '../lib/permissions';
 import { getBookOverallPositionSec, isBookInProgress } from '../lib/progress';
@@ -189,6 +190,7 @@ export function BookDetailPage({
   const queryClient = useAppQueryClient();
   const player = usePlayerShallow((s) => ({
     bookId: s.book?.id ?? null,
+    activeVersionId: s.book?.activeVersionId ?? null,
     currentTrack: s.currentTrack,
     customSearchLinks: s.customSearchLinks,
     searchLinksLayout: s.searchLinksLayout,
@@ -241,12 +243,14 @@ export function BookDetailPage({
       } catch (err) {
         if (signal.aborted) throw err;
         if (!versionId) {
-          const offline = await getOfflineBook(targetId);
-          if (offline) {
+          const offlineDetail = isNativeAndroid()
+            ? getNativeOfflineBookDetail(targetId)
+            : ((await getOfflineBook(targetId))?.detail ?? null);
+          if (offlineDetail) {
             if (!signal.aborted) {
-              writeSessionDetail(bookSessionKey(targetId), offline.detail);
+              writeSessionDetail(bookSessionKey(targetId), offlineDetail);
             }
-            return offline.detail;
+            return offlineDetail;
           }
         }
         if (err instanceof ApiError && err.status === 404) {
@@ -543,14 +547,17 @@ export function BookDetailPage({
     if (existing) return;
 
     let active = true;
-    void getOfflineBook(bookId).then((offline) => {
-      if (!active || !offline) return;
+    const offlinePromise = isNativeAndroid()
+      ? Promise.resolve(getNativeOfflineBookDetail(bookId))
+      : getOfflineBook(bookId).then((offline) => offline?.detail ?? null);
+    void offlinePromise.then((offlineDetail) => {
+      if (!active || !offlineDetail) return;
       queryClient.setQueryData<BookDetail>(queryKeys.books.detail(bookId), (prev) => {
         if (prev) return prev;
-        writeSessionDetail(bookSessionKey(bookId), offline.detail);
-        return offline.detail;
+        writeSessionDetail(bookSessionKey(bookId), offlineDetail);
+        return offlineDetail;
       });
-      onBookLoaded?.(offline.detail);
+      onBookLoaded?.(offlineDetail);
     });
     return () => {
       active = false;
@@ -570,9 +577,11 @@ export function BookDetailPage({
   useEffect(() => {
     if (!detail || trackedBookMode || lastReconciledDetailRef.current === detail) return;
     lastReconciledDetailRef.current = detail;
-    useDownloadsStore.getState().reconcileWithBookDetail(detail);
+    if (!selectedVersionId) {
+      useDownloadsStore.getState().reconcileWithBookDetail(detail);
+    }
     onBookLoaded?.(detail);
-  }, [detail, onBookLoaded, trackedBookMode]);
+  }, [detail, onBookLoaded, selectedVersionId, trackedBookMode]);
 
   useAppRefresh(
     async () => {
@@ -581,7 +590,9 @@ export function BookDetailPage({
       try {
         const result = await bookQuery.refetch();
         if (activeBookIdRef.current !== targetId || !result.data) return;
-        useDownloadsStore.getState().reconcileWithBookDetail(result.data);
+        if (!selectedVersionId) {
+          useDownloadsStore.getState().reconcileWithBookDetail(result.data);
+        }
         onBookLoaded?.(result.data);
       } catch {
         // Keep existing detail visible on transient refresh error
@@ -624,6 +635,9 @@ export function BookDetailPage({
   }, [detailTimeline]);
 
   const isCurrentBook = player.bookId === displayBook?.id;
+  const isViewingLoadedVersion =
+    isCurrentBook &&
+    (!selectedVersionId || !player.activeVersionId || player.activeVersionId === selectedVersionId);
   const isFinished = displayBook?.progress?.isFinished ?? false;
   const isInProgress = displayBook
     ? isBookInProgress(displayBook) || (isCurrentBook && !isFinished)
@@ -1089,7 +1103,8 @@ export function BookDetailPage({
         hasFullDetail={hasFullDetail}
         isAdmin={isAdmin}
         canDownload={canDownload}
-        isCurrentBook={isCurrentBook}
+        isCurrentBook={isViewingLoadedVersion}
+        selectedVersionId={selectedVersionId}
         isFinished={isFinished}
         isInProgress={isInProgress}
         coverVersion={coverVersion}
@@ -1414,12 +1429,13 @@ export function BookDetailPage({
           chapterCount={displayBook.chapterCount}
           open={chaptersOpen}
           onToggle={() => setChaptersOpen((v) => !v)}
-          isCurrentBook={isCurrentBook}
+          isCurrentBook={isViewingLoadedVersion}
           chapterBookStartById={chapterBookStartById}
           canEdit={isAdmin}
           onEditChapters={() => setChapterEditorOpen(true)}
           onPlayChapter={(targetBookId, trackId, startSec) => {
             void player.playBook(targetBookId, {
+              ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
               trackId: trackId ?? undefined,
               positionSec: startSec,
               autoplay: true,
@@ -1540,7 +1556,7 @@ export function BookDetailPage({
           detail={detail}
           open={fileInfoOpen}
           onToggle={() => setFileInfoOpen((v) => !v)}
-          currentTrack={isCurrentBook ? player.currentTrack : null}
+          currentTrack={isViewingLoadedVersion ? player.currentTrack : null}
         />
 
         <BookAudioTracksAccordion
@@ -1548,7 +1564,7 @@ export function BookDetailPage({
           open={tracksOpen}
           onToggle={() => setTracksOpen((v) => !v)}
           audioTrackRows={audioTrackRows}
-          isCurrentBook={isCurrentBook}
+          isCurrentBook={isViewingLoadedVersion}
           activeTrackId={player.currentTrack?.id ?? null}
           canDownload={canDownload}
           openMenuKey={openMenuKey}
@@ -1556,10 +1572,11 @@ export function BookDetailPage({
           onToggleTrackDir={toggleTrackDir}
           onPlayTrackFromStart={(trackId, idx) => {
             if (!detail) return;
-            if (isCurrentBook) {
+            if (isViewingLoadedVersion) {
               void player.selectTrack(idx, 0, true);
             } else {
               void player.playBook(detail.id, {
+                ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
                 trackId,
                 positionSec: 0,
                 autoplay: true,

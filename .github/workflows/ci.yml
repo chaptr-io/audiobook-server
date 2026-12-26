@@ -78,7 +78,7 @@ jobs:
             exit 0
           fi
 
-          CHANGED="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          CHANGED="$(git diff --name-only "$BASE_SHA"..."$HEAD_SHA" 2>/dev/null || git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
           echo "Changed files:"
           echo "$CHANGED"
 

@@ -14,6 +14,7 @@ import com.audiobookserver.app.data.WebViewCookieSyncer
 import com.audiobookserver.app.media.AudiobookMediaService
 import com.audiobookserver.app.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
@@ -83,6 +84,38 @@ internal fun clearWebCachesForRemovedServer(
     }
 }
 
+internal fun MainActivity.wipeOfflineStorageForUserSwitchSync(
+    serverId: String,
+    serverUrl: String? = null,
+) {
+    val resolvedUrl = serverUrl?.takeIf { it.isNotBlank() }
+        ?: app.serverConfigStore.savedServers.firstOrNull { it.id == serverId }?.url
+        ?: savedServerUrl
+    app.offlineSyncStore.deleteForServer(serverId)
+    app.serverConfigStore.clearBookAudioOverridesForServer(serverId)
+    app.serverConfigStore.clearPlaybackStateForServer(serverId)
+    app.downloadStore.deleteAllForServer(serverId)
+    app.playbackHistoryStore.clearForServer(serverId)
+    CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+    if (!resolvedUrl.isNullOrBlank()) {
+        webCoverCache.clear(resolvedUrl, serverId = serverId)
+    }
+}
+
+internal fun MainActivity.resetLiveUiForUserSwitch(serverId: String) {
+    val activity = this
+    val activeId = app.serverConfigStore.activeServerId
+        ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
+    if (activeId == serverId) {
+        app.downloadManager.cancelAllActiveDownloads()
+        pendingNativeExpandPlayer = false
+        offlinePlayerExpanded = false
+        jsBridge.closePlayerNative(skipSync = true)
+    }
+    app.downloadManager.onActiveServerChanged()
+    WidgetUpdater.requestUpdate(activity)
+}
+
 internal fun MainActivity.wipeOfflineDataForUserSwitch(
     serverId: String,
     serverUrl: String? = null,
@@ -103,13 +136,7 @@ internal fun MainActivity.wipeOfflineDataForUserSwitch(
     app.serverConfigStore.clearPlaybackStateForServer(serverId)
     lifecycleScope.launch {
         withContext(Dispatchers.IO) {
-            app.offlineSyncStore.deleteForServer(serverId)
-            app.downloadStore.deleteAllForServer(serverId)
-            app.playbackHistoryStore.clearForServer(serverId)
-            CoverContentProvider.clearCacheForServer(cacheDir, serverId)
-            if (!resolvedUrl.isNullOrBlank()) {
-                webCoverCache.clear(resolvedUrl, serverId = serverId)
-            }
+            wipeOfflineStorageForUserSwitchSync(serverId, resolvedUrl)
         }
         app.downloadManager.onActiveServerChanged()
         WidgetUpdater.requestUpdate(activity)
@@ -151,27 +178,44 @@ internal fun MainActivity.switchToServer(target: SavedServer) {
     val activity = this
     returnToServerIdOnBack = null
     lifecycleScope.launch {
-        val previousId = app.serverConfigStore.activeServerId
-        val previousUrl = savedServerUrl
-        val profileChanged = previousId != target.id || previousUrl != target.url
-        if (target.id != previousId) {
-            prepareForServerSwitch()
-            app.serverConfigStore.setActiveServer(target.id)
-            pruneAbandonedEmptyProfiles(keepServerId = target.id)
-            app.downloadManager.onActiveServerChanged()
-            WidgetUpdater.requestUpdate(activity)
-            if (app.serverConfigStore.miniPlayerOpen && AudiobookMediaService.sharedStateFlow.value.bookId == null) {
-                mediaController?.sendCustomCommand(
-                    SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY),
-                    Bundle.EMPTY,
+        serverProfileMutex.withLock {
+            val currentTarget = app.serverConfigStore.savedServers.firstOrNull { it.id == target.id }
+                ?: run {
+                    syncUiState()
+                    return@withLock
+                }
+            val previousId = app.serverConfigStore.activeServerId
+            val previousUrl = savedServerUrl
+            val profileChanged = previousId != currentTarget.id || previousUrl != currentTarget.url
+            if (currentTarget.id != previousId) {
+                prepareForServerSwitch()
+                val activated = app.serverConfigStore.setActiveServer(currentTarget.id)
+                if (activated == null) {
+                    syncUiState()
+                    return@withLock
+                }
+                pruneAbandonedEmptyProfiles(keepServerId = activated.id)
+                app.downloadManager.onActiveServerChanged()
+                WidgetUpdater.requestUpdate(activity)
+                if (app.serverConfigStore.miniPlayerOpen && AudiobookMediaService.sharedStateFlow.value.bookId == null) {
+                    mediaController?.sendCustomCommand(
+                        SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY),
+                        Bundle.EMPTY,
+                    )
+                }
+                activateServerAndReload(
+                    targetUrl = activated.url,
+                    profileChanged = profileChanged,
+                    keepServerSetupOpen = false,
+                )
+            } else {
+                activateServerAndReload(
+                    targetUrl = currentTarget.url,
+                    profileChanged = profileChanged,
+                    keepServerSetupOpen = false,
                 )
             }
         }
-        activateServerAndReload(
-            targetUrl = target.url,
-            profileChanged = profileChanged,
-            keepServerSetupOpen = false,
-        )
     }
 }
 
@@ -179,75 +223,79 @@ internal fun MainActivity.addAndConnectServer(normalizedUrl: String, label: Stri
     val activity = this
     returnToServerIdOnBack = null
     lifecycleScope.launch {
-        val previousId = app.serverConfigStore.activeServerId
-        if (previousId != null) {
-            prepareForServerSwitch()
-        }
-        val saved = app.serverConfigStore.addOrUpdateServer(
-            rawUrl = normalizedUrl,
-            label = label,
-            activate = true,
-            allowDuplicateUrl = true,
-        )
-        if (saved.id != previousId) {
-            app.downloadManager.onActiveServerChanged()
-            WidgetUpdater.requestUpdate(activity)
-            if (app.serverConfigStore.miniPlayerOpen && AudiobookMediaService.sharedStateFlow.value.bookId == null) {
-                mediaController?.sendCustomCommand(
-                    SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY),
-                    Bundle.EMPTY,
-                )
+        serverProfileMutex.withLock {
+            val previousId = app.serverConfigStore.activeServerId
+            if (previousId != null) {
+                prepareForServerSwitch()
             }
+            val saved = app.serverConfigStore.addOrUpdateServer(
+                rawUrl = normalizedUrl,
+                label = label,
+                activate = true,
+                allowDuplicateUrl = true,
+            )
+            if (saved.id != previousId) {
+                app.downloadManager.onActiveServerChanged()
+                WidgetUpdater.requestUpdate(activity)
+                if (app.serverConfigStore.miniPlayerOpen && AudiobookMediaService.sharedStateFlow.value.bookId == null) {
+                    mediaController?.sendCustomCommand(
+                        SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY),
+                        Bundle.EMPTY,
+                    )
+                }
+            }
+            activateServerAndReload(
+                targetUrl = saved.url,
+                profileChanged = true,
+                keepServerSetupOpen = false,
+            )
         }
-        activateServerAndReload(
-            targetUrl = saved.url,
-            profileChanged = true,
-            keepServerSetupOpen = false,
-        )
     }
 }
 
 internal fun MainActivity.addAccountOnServer(server: SavedServer) {
     val activity = this
     lifecycleScope.launch {
-        val previousId = app.serverConfigStore.activeServerId
-        val targetKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(server.url)
-        val existingEmpty = app.serverConfigStore.savedServers.firstOrNull {
-            com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == targetKey &&
-                isEmptyProfile(it.id)
-        }
-        if (existingEmpty != null && existingEmpty.id == previousId) {
+        serverProfileMutex.withLock {
+            val previousId = app.serverConfigStore.activeServerId
+            val targetKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(server.url)
+            val existingEmpty = app.serverConfigStore.savedServers.firstOrNull {
+                com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == targetKey &&
+                    isEmptyProfile(it.id)
+            }
+            if (existingEmpty != null && existingEmpty.id == previousId) {
+                activateServerAndReload(
+                    targetUrl = existingEmpty.url,
+                    profileChanged = false,
+                    keepServerSetupOpen = false,
+                )
+                return@withLock
+            }
+            if (previousId != null) {
+                prepareForServerSwitch()
+            }
+            val target = if (existingEmpty != null) {
+                app.serverConfigStore.setActiveServer(existingEmpty.id) ?: existingEmpty
+            } else {
+                app.serverConfigStore.addOrUpdateServer(
+                    rawUrl = server.url,
+                    label = server.label,
+                    activate = true,
+                    allowDuplicateUrl = true,
+                )
+            }
+            pruneAbandonedEmptyProfiles(keepServerId = target.id)
+            returnToServerIdOnBack = previousId?.takeIf {
+                it != target.id && app.authTokenStore.hasTokensForServer(it)
+            }
+            app.downloadManager.onActiveServerChanged()
+            WidgetUpdater.requestUpdate(activity)
             activateServerAndReload(
-                targetUrl = existingEmpty.url,
-                profileChanged = false,
+                targetUrl = target.url,
+                profileChanged = true,
                 keepServerSetupOpen = false,
             )
-            return@launch
         }
-        if (previousId != null) {
-            prepareForServerSwitch()
-        }
-        val target = if (existingEmpty != null) {
-            app.serverConfigStore.setActiveServer(existingEmpty.id) ?: existingEmpty
-        } else {
-            app.serverConfigStore.addOrUpdateServer(
-                rawUrl = server.url,
-                label = server.label,
-                activate = true,
-                allowDuplicateUrl = true,
-            )
-        }
-        pruneAbandonedEmptyProfiles(keepServerId = target.id)
-        returnToServerIdOnBack = previousId?.takeIf {
-            it != target.id && app.authTokenStore.hasTokensForServer(it)
-        }
-        app.downloadManager.onActiveServerChanged()
-        WidgetUpdater.requestUpdate(activity)
-        activateServerAndReload(
-            targetUrl = target.url,
-            profileChanged = true,
-            keepServerSetupOpen = false,
-        )
     }
 }
 
@@ -291,59 +339,63 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
         returnToServerIdOnBack = null
     }
     lifecycleScope.launch {
-        val target = app.serverConfigStore.savedServers.firstOrNull { it.id == serverId } ?: return@launch
-        val wasActive = app.serverConfigStore.activeServerId == serverId
-        if (wasActive) {
-            prepareForServerSwitch()
-        }
-        app.authTokenStore.clearForServer(serverId)
-        val nextActive = app.serverConfigStore.removeServer(serverId)
-        val targetKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(target.url)
-        val otherProfileSharesOrigin = app.serverConfigStore.savedServers.any {
-            com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == targetKey
-        }
-        withContext(Dispatchers.IO) {
-            app.downloadStore.deleteAllForServer(serverId)
-            app.offlineSyncStore.deleteForServer(serverId)
-            app.playbackHistoryStore.clearForServer(serverId)
-            CoverContentProvider.clearCacheForServer(cacheDir, serverId)
-            clearWebCachesForRemovedServer(
-                serverUrl = target.url,
-                serverId = serverId,
-                otherProfileSharesOrigin = otherProfileSharesOrigin,
-                webShellCache = webShellCache,
-                webAssetCache = webAssetCache,
-                webCoverCache = webCoverCache,
-            )
-        }
-
-        app.downloadManager.onActiveServerChanged()
-        WidgetUpdater.requestUpdate(activity)
-
-        if (wasActive) {
-            if (nextActive != null) {
-                activateServerAndReload(
-                    targetUrl = nextActive.url,
-                    profileChanged = true,
-                    keepServerSetupOpen = true,
+        serverProfileMutex.withLock {
+            val target = app.serverConfigStore.savedServers.firstOrNull { it.id == serverId } ?: return@withLock
+            val wasActive = app.serverConfigStore.activeServerId == serverId
+            if (wasActive) {
+                prepareForServerSwitch()
+            }
+            app.authTokenStore.clearForServer(serverId)
+            val nextActive = app.serverConfigStore.removeServer(serverId)
+            val targetKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(target.url)
+            val otherProfileSharesOrigin = app.serverConfigStore.savedServers.any {
+                com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == targetKey
+            }
+            withContext(Dispatchers.IO) {
+                app.downloadStore.deleteAllForServer(serverId)
+                app.offlineSyncStore.deleteForServer(serverId)
+                app.playbackHistoryStore.clearForServer(serverId)
+                CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+                clearWebCachesForRemovedServer(
+                    serverUrl = target.url,
+                    serverId = serverId,
+                    otherProfileSharesOrigin = otherProfileSharesOrigin,
+                    webShellCache = webShellCache,
+                    webAssetCache = webAssetCache,
+                    webCoverCache = webCoverCache,
                 )
+            }
+
+            app.downloadManager.onActiveServerChanged()
+            WidgetUpdater.requestUpdate(activity)
+
+            if (wasActive) {
+                if (nextActive != null) {
+                    activateServerAndReload(
+                        targetUrl = nextActive.url,
+                        profileChanged = true,
+                        keepServerSetupOpen = true,
+                    )
+                } else {
+                    savedServerUrl = null
+                    webErrorMessage = null
+                    offlineReconnectError = null
+                    showOfflineLibrary = false
+                    webContentReady = false
+                    pendingRestoreUrl = null
+                    lastWebUrl = null
+                    pendingWebBackCheck = false
+                    pendingWebForwardCheck = false
+                    webViewLoadTracker = WebViewLoadTracker()
+                    webViewHost.removeAllViews()
+                    webView?.destroy()
+                    webView = null
+                    showServerSetup = true
+                    syncUiState()
+                }
             } else {
-                savedServerUrl = null
-                webErrorMessage = null
-                offlineReconnectError = null
-                showOfflineLibrary = false
-                webContentReady = false
-                pendingRestoreUrl = null
-                lastWebUrl = null
-                webViewLoadTracker = WebViewLoadTracker()
-                webViewHost.removeAllViews()
-                webView?.destroy()
-                webView = null
-                showServerSetup = true
                 syncUiState()
             }
-        } else {
-            syncUiState()
         }
     }
 }

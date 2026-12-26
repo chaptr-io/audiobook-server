@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { books, chapters, tracks } from '../db/schema';
 import { AUDIBLE_REGIONS, type AudibleRegion, fetchAudibleChapters } from '../lib/audible';
 import {
@@ -352,11 +352,13 @@ export function registerBookChapterRoutes(
     );
 
     const altMapped: MappedTrackChapter[] = [];
+    const activeAltTrackIds: string[] = [];
     if (primaryVersion) {
       for (const ver of activeVersions) {
         if (ver.id === primaryVersion.id) continue;
         const verTracks = allBookTracks.filter((t) => t.versionId === ver.id);
         if (verTracks.length === 0) continue;
+        activeAltTrackIds.push(...verTracks.map((t) => t.id));
         const { mapped } = mapBookChaptersToTracks(
           body.chapters,
           verTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
@@ -364,6 +366,9 @@ export function registerBookChapterRoutes(
         altMapped.push(...mapped);
       }
     }
+    const replaceTrackIds = Array.from(
+      new Set([...primaryTracks.map((t) => t.id), ...activeAltTrackIds])
+    );
 
     const insertedRows: Array<{
       id: string;
@@ -375,7 +380,11 @@ export function registerBookChapterRoutes(
     }> = [];
 
     deps.db.transaction((tx) => {
-      tx.delete(chapters).where(eq(chapters.bookId, id)).run();
+      if (replaceTrackIds.length > 0) {
+        tx.delete(chapters)
+          .where(and(eq(chapters.bookId, id), inArray(chapters.trackId, replaceTrackIds)))
+          .run();
+      }
       for (const ch of primaryMapped) {
         const chId = generateId();
         tx.insert(chapters)
@@ -621,9 +630,56 @@ export function registerBookChapterRoutes(
     // CUE format
     const cueFiles = parseCueSheet(content);
     const flatTracks: Array<{ title: string; startSec: number }> = [];
-    for (const f of cueFiles) {
-      for (const t of f.tracks) {
-        flatTracks.push({ title: t.title, startSec: t.startSec });
+    if (cueFiles.length > 1) {
+      const allBookTracks = deps.db
+        .select()
+        .from(tracks)
+        .where(and(eq(tracks.bookId, id), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all();
+      const activeVersions = listBookVersions(deps.db, id, { includeTrashed: false });
+      const primaryVersion = pickBookVersion(activeVersions, {});
+      const primaryVersionTracks = primaryVersion
+        ? allBookTracks.filter((t) => t.versionId === primaryVersion.id)
+        : [];
+      const primaryTracks = primaryVersionTracks.length > 0 ? primaryVersionTracks : allBookTracks;
+
+      const tracksWithOffset: Array<{
+        filename: string;
+        stemLower: string;
+        baseLower: string;
+        offsetSec: number;
+      }> = [];
+      let runningOffset = 0;
+      for (const t of primaryTracks) {
+        const fname = t.filename || '';
+        const baseLower = fname.replace(/\\/g, '/').split('/').pop()!.toLowerCase();
+        const dotIdx = baseLower.lastIndexOf('.');
+        const stemLower = dotIdx > 0 ? baseLower.slice(0, dotIdx) : baseLower;
+        tracksWithOffset.push({ filename: fname, stemLower, baseLower, offsetSec: runningOffset });
+        runningOffset += Math.max(0, t.durationSec || 0);
+      }
+
+      for (let fIdx = 0; fIdx < cueFiles.length; fIdx++) {
+        const f = cueFiles[fIdx]!;
+        const refBaseLower = f.filename.replace(/\\/g, '/').split('/').pop()!.toLowerCase();
+        const refDotIdx = refBaseLower.lastIndexOf('.');
+        const refStemLower = refDotIdx > 0 ? refBaseLower.slice(0, refDotIdx) : refBaseLower;
+        const matched =
+          tracksWithOffset.find((t) => t.baseLower === refBaseLower) ??
+          tracksWithOffset.find((t) => t.stemLower === refStemLower) ??
+          tracksWithOffset[fIdx] ??
+          null;
+        const offsetSec = matched?.offsetSec ?? 0;
+        for (const t of f.tracks) {
+          flatTracks.push({ title: t.title, startSec: Math.max(0, offsetSec + t.startSec) });
+        }
+      }
+    } else {
+      for (const f of cueFiles) {
+        for (const t of f.tracks) {
+          flatTracks.push({ title: t.title, startSec: t.startSec });
+        }
       }
     }
     if (flatTracks.length === 0) {

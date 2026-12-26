@@ -105,6 +105,7 @@ function LifecycleHarness({ onReady }: { onReady: (controls: HarnessControls) =>
     pendingSeekRef: { current: null },
     hasUnsyncedLocalChangeRef: { current: false },
     lastLocalProgressMsRef: { current: null },
+    finishedBookIdRef: { current: null },
     loadedStreamUrlRef: { current: null },
     metadataRefreshReqIdRef: { current: 0 },
     nativeHadActiveBookRef: { current: false },
@@ -420,20 +421,26 @@ describe('useNativeAndroidSync preview isolation', () => {
               isPlayingState = typeof next === 'function' ? next(isPlayingState) : next;
             },
             setIsBuffering: () => {},
+            setPlaybackSource: () => {},
+            setPlaybackError: () => {},
             setCurrentTime: () => {},
             setDuration: () => {},
             setSleepTimer: () => {},
             setSleepRemainingSec: () => {},
             setUserClosed: () => {},
             setCurrentTrackIndex: () => {},
+            setDefaultPlaybackRateState: () => {},
             setPlaybackRateState: () => {},
             setHasBookRateOverride: () => {},
+            setDefaultVolumeBoostDbState: () => {},
             setVolumeBoostDbState: () => {},
             setHasBookBoostOverride: () => {},
             setAutoNormalizeEnabledState: () => {},
             setHasBookAutoNormalizeOverride: () => {},
             setDrcEnabledState: () => {},
             setHasBookDrcOverride: () => {},
+            setDefaultEqPresetState: () => {},
+            setDefaultEqBandsState: () => {},
             setEqPresetState: () => {},
             setEqBandsState: () => {},
             setHasBookEqOverride: () => {},
@@ -488,6 +495,142 @@ describe('useNativeAndroidSync preview isolation', () => {
       expect(isPreviewOnlyRef.current).toBe(false);
       expect(bookRef.current?.id).toBe('book-lib');
       expect(isPlayingState).toBe(true);
+    } finally {
+      cleanup();
+      dom.cleanup();
+    }
+  });
+
+  it('syncs native defaults, isPlayingLocal, playbackError, and activeVersionId without writing bogus per-book overrides', async () => {
+    const dom = setupDomEnvironment();
+    try {
+      window.localStorage.clear();
+      const altBook = { ...makeBook('book-alt', 'Alt Version Book'), activeVersionId: 'ver-alt' };
+      const getBookSpy = spyOn(booksApi, 'getBook').mockResolvedValue(altBook);
+      spies.push(getBookSpy);
+
+      (window as unknown as { AudiobookNative: Record<string, unknown> }).AudiobookNative = {
+        isAndroid: () => true,
+        requestStateSync: () => {},
+        getDownloadedBookJson: () => null,
+      };
+
+      const bookRef = { current: altBook as BookDetail | null };
+      let playbackSource = 'stream' as PlaybackSource;
+      let playbackError: string | null = null;
+      let defaultRate = 1;
+      let hasRateOverride = true;
+      const defaultPlaybackRateRef = { current: 1 };
+
+      render(
+        <NativeSyncProbe
+          params={{
+            bookRef,
+            isPreviewOnlyRef: { current: false },
+            previewNativePausePendingRef: { current: null },
+            isStandbyBookRef: { current: false },
+            isCachedStandbyRef: { current: false },
+            nativeHadActiveBookRef: { current: true },
+            pendingNativeBookRef: { current: null },
+            prefsRef: {
+              current: {
+                sleepTimerDefaultMinutes: 15,
+                sleepTimerMode: 'off',
+                autoNormalizeEnabled: true,
+                drcEnabled: false,
+              } as never,
+            },
+            timeGateRef: {
+              current: {
+                clearPending: () => {},
+                pushTime: () => {},
+                pushSleepRemaining: () => {},
+              } as unknown as TimeUpdateGate,
+            },
+            trackIndexRef: { current: 0 },
+            currentTimeRef: { current: 0 },
+            defaultPlaybackRateRef,
+            defaultVolumeBoostDbRef: { current: 0 },
+            lastNativeAudioRef: {
+              current: {
+                bookId: 'book-alt',
+                playbackRate: 1,
+                volumeBoostDb: 0,
+                autoNormalizeEnabled: true,
+                drcEnabled: false,
+              },
+            },
+            lastNativeEqRef: { current: null },
+            eqDiffersFromDefaultRef: { current: () => false },
+            bookmarkReturnPositionRef: { current: null },
+            setBook: (next) => {
+              bookRef.current = typeof next === 'function' ? next(bookRef.current) : next;
+            },
+            setIsPlaying: () => {},
+            setIsBuffering: () => {},
+            setPlaybackSource: (next) => {
+              playbackSource = typeof next === 'function' ? next(playbackSource) : next;
+            },
+            setPlaybackError: (next) => {
+              playbackError = typeof next === 'function' ? next(playbackError) : next;
+            },
+            setCurrentTime: () => {},
+            setDuration: () => {},
+            setSleepTimer: () => {},
+            setSleepRemainingSec: () => {},
+            setUserClosed: () => {},
+            setCurrentTrackIndex: () => {},
+            setDefaultPlaybackRateState: (next) => {
+              defaultRate = typeof next === 'function' ? next(defaultRate) : next;
+            },
+            setPlaybackRateState: () => {},
+            setHasBookRateOverride: (next) => {
+              hasRateOverride = typeof next === 'function' ? next(hasRateOverride) : next;
+            },
+            setDefaultVolumeBoostDbState: () => {},
+            setVolumeBoostDbState: () => {},
+            setHasBookBoostOverride: () => {},
+            setAutoNormalizeEnabledState: () => {},
+            setHasBookAutoNormalizeOverride: () => {},
+            setDrcEnabledState: () => {},
+            setHasBookDrcOverride: () => {},
+            setDefaultEqPresetState: () => {},
+            setDefaultEqBandsState: () => {},
+            setEqPresetState: () => {},
+            setEqBandsState: () => {},
+            setHasBookEqOverride: () => {},
+            setBookmarkReturnPosition: () => {},
+            stopPreviewAudio: () => {},
+            notifyProgressListeners: () => {},
+            syncBookmarksForBook: () => {},
+          }}
+        />
+      );
+
+      await act(async () => {
+        window.dispatchEvent(
+          new window.CustomEvent<NativePlayerStateSnapshot>(NATIVE_STATE_EVENT, {
+            detail: makeNativeSnapshot({
+              bookId: 'book-alt',
+              activeVersionId: 'ver-alt',
+              playbackRate: 1.5,
+              defaultPlaybackRate: 1.5,
+              isPlayingLocal: true,
+              playbackError: 'Stream dropped',
+            }),
+          })
+        );
+        await Promise.resolve();
+      });
+
+      expect(defaultRate).toBe(1.5);
+      expect(defaultPlaybackRateRef.current).toBe(1.5);
+      expect(hasRateOverride).toBe(false);
+      expect(playbackSource as PlaybackSource).toBe('local');
+      expect(playbackError as string | null).toBe('Stream dropped');
+      expect(
+        JSON.parse(window.localStorage.getItem('audiobook_per_book_playback_overrides_v1') ?? '{}')
+      ).toEqual({});
     } finally {
       cleanup();
       dom.cleanup();

@@ -95,13 +95,16 @@ internal fun AudiobookMediaService.switchActiveBookToLocal(bookId: String) {
     val wasPlaying = player.isPlaying || player.playWhenReady
 
     serviceScope.launch {
-        val freshLocal = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId)?.book }
+        val rawLocal = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId)?.book }
         if (activeBook?.id != bookId || app.serverConfigStore.activeServerId != expectedServerId) return@launch
+        val freshLocal = DownloadSyncHelper.selectLocalBookForVersionPlayback(
+            localBook = rawLocal,
+            versionId = book.activeVersionId,
+        ) ?: return@launch
         val targetBook: BookDetailDto
         val targetIdx: Int
         val targetPosMs: Long
         if (
-            freshLocal != null &&
             freshLocal.tracks.isNotEmpty() &&
             !DownloadSyncHelper.tracksMatch(book.tracks, freshLocal.tracks)
         ) {

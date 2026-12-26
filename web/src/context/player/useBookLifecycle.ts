@@ -89,6 +89,7 @@ export interface UseBookLifecycleParams {
   pendingSeekRef: MutableRefObject<number | null>;
   hasUnsyncedLocalChangeRef: MutableRefObject<boolean>;
   lastLocalProgressMsRef: MutableRefObject<number | null>;
+  finishedBookIdRef: MutableRefObject<string | null>;
   loadedStreamUrlRef: MutableRefObject<string | null>;
   metadataRefreshReqIdRef: MutableRefObject<number>;
   nativeHadActiveBookRef: MutableRefObject<boolean>;
@@ -147,6 +148,7 @@ export function useBookLifecycle({
   pendingSeekRef,
   hasUnsyncedLocalChangeRef,
   lastLocalProgressMsRef,
+  finishedBookIdRef,
   loadedStreamUrlRef,
   metadataRefreshReqIdRef,
   nativeHadActiveBookRef,
@@ -267,16 +269,8 @@ export function useBookLifecycle({
         if (playGen !== playBookGenRef.current) return;
 
         if (!freshBook || freshBook.tracks.length === 0) {
-          const isLocallyDownloaded = Boolean(
-            offlineBook ||
-            getNativeDownloadsSnapshot()?.items.some(
-              (item) => item.bookId === bookId && item.status === 'downloaded'
-            )
-          );
-          if (!freshBook || isLocallyDownloaded) {
-            if (offlineBook) {
-              applyNativeBookSelection(offlineBook, 'local');
-            }
+          if (canUseOfflineBook && offlineBook) {
+            applyNativeBookSelection(offlineBook, 'local');
             pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
             nativePlayBook(
               bookId,
@@ -285,6 +279,28 @@ export function useBookLifecycle({
               options.autoplay ?? true,
               options.versionId
             );
+            return;
+          }
+          const isLocallyDownloaded =
+            !options.versionId &&
+            Boolean(
+              getNativeDownloadsSnapshot()?.items.some(
+                (item) => item.bookId === bookId && item.status === 'downloaded'
+              )
+            );
+          if (!freshBook && isLocallyDownloaded) {
+            pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
+            nativePlayBook(
+              bookId,
+              options.trackId ?? '',
+              options.positionSec ?? 0,
+              options.autoplay ?? true,
+              options.versionId
+            );
+            return;
+          }
+          if (options.versionId && !freshBook) {
+            setPlaybackError('This audio version is not downloaded for offline playback.');
             return;
           }
           setPlaybackError('No playable audio files found for this book.');
@@ -598,6 +614,7 @@ export function useBookLifecycle({
             void syncProgressNow({ requireActiveOrDirty: true });
           }
         }
+        finishedBookIdRef.current = null;
         bookRef.current = null;
         pendingSeekRef.current = null;
         hasUnsyncedLocalChangeRef.current = false;

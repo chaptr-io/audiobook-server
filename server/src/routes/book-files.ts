@@ -1,7 +1,7 @@
 import { rm, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   books,
   bookmarks,
@@ -320,23 +320,46 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       let afterChaptersForSidecar: ReturnType<typeof snapshotBookChapters> = [];
 
       if (matchingTrack) {
+        const beforePrimaryVersion = deps.db
+          .select({ id: bookVersions.id })
+          .from(bookVersions)
+          .where(
+            and(
+              eq(bookVersions.bookId, book.id),
+              eq(bookVersions.isPrimary, true),
+              isNull(bookVersions.trashedAt)
+            )
+          )
+          .get();
         const beforeTracks = deps.db
           .select({ id: tracks.id, durationSec: tracks.durationSec })
           .from(tracks)
-          .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+          .where(
+            beforePrimaryVersion
+              ? and(
+                  eq(tracks.bookId, book.id),
+                  eq(tracks.versionId, beforePrimaryVersion.id),
+                  isNull(tracks.missingAt)
+                )
+              : and(eq(tracks.bookId, book.id), isNull(tracks.missingAt))
+          )
           .orderBy(asc(tracks.trackIndex))
           .all();
-        const beforeChaptersRows = deps.db
-          .select({
-            trackId: chapters.trackId,
-            chapterIndex: chapters.chapterIndex,
-            title: chapters.title,
-            startSec: chapters.startSec,
-            endSec: chapters.endSec,
-          })
-          .from(chapters)
-          .where(eq(chapters.bookId, book.id))
-          .all();
+        const beforeTrackIds = beforeTracks.map((t) => t.id);
+        const beforeChaptersRows =
+          beforeTrackIds.length > 0
+            ? deps.db
+                .select({
+                  trackId: chapters.trackId,
+                  chapterIndex: chapters.chapterIndex,
+                  title: chapters.title,
+                  startSec: chapters.startSec,
+                  endSec: chapters.endSec,
+                })
+                .from(chapters)
+                .where(and(eq(chapters.bookId, book.id), inArray(chapters.trackId, beforeTrackIds)))
+                .all()
+            : [];
         const beforeChapters = snapshotBookChapters(beforeTracks, beforeChaptersRows);
 
         const now = new Date().toISOString();
@@ -478,17 +501,23 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
           return nextTracks;
         });
 
-        const afterChaptersRows = deps.db
-          .select({
-            trackId: chapters.trackId,
-            chapterIndex: chapters.chapterIndex,
-            title: chapters.title,
-            startSec: chapters.startSec,
-            endSec: chapters.endSec,
-          })
-          .from(chapters)
-          .where(eq(chapters.bookId, book.id))
-          .all();
+        const remainingTrackIds = remainingTracks.map((t) => t.id);
+        const afterChaptersRows =
+          remainingTrackIds.length > 0
+            ? deps.db
+                .select({
+                  trackId: chapters.trackId,
+                  chapterIndex: chapters.chapterIndex,
+                  title: chapters.title,
+                  startSec: chapters.startSec,
+                  endSec: chapters.endSec,
+                })
+                .from(chapters)
+                .where(
+                  and(eq(chapters.bookId, book.id), inArray(chapters.trackId, remainingTrackIds))
+                )
+                .all()
+            : [];
         const afterChapters = snapshotBookChapters(remainingTracks, afterChaptersRows);
         if (!chaptersSnapshotsEqual(beforeChapters, afterChapters)) {
           chaptersChanged = true;

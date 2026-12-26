@@ -27,6 +27,7 @@ import {
 import { clampVolumeBoostDb } from '../../lib/volume-boost';
 import type { BookDetail, Bookmark, Progress } from '../../types/api';
 import { type StoredPlayerPreferences, sleepTimerModeFromPrefs } from './preferences';
+import type { PlaybackSource } from './types';
 
 export interface NativeAudioSnapshotRef {
   bookId: string;
@@ -63,20 +64,26 @@ export interface UseNativeAndroidSyncParams {
   setBook: Dispatch<SetStateAction<BookDetail | null>>;
   setIsPlaying: Dispatch<SetStateAction<boolean>>;
   setIsBuffering: Dispatch<SetStateAction<boolean>>;
+  setPlaybackSource: Dispatch<SetStateAction<PlaybackSource>>;
+  setPlaybackError: Dispatch<SetStateAction<string | null>>;
   setCurrentTime: Dispatch<SetStateAction<number>>;
   setDuration: Dispatch<SetStateAction<number>>;
   setSleepTimer: Dispatch<SetStateAction<SleepTimerMode>>;
   setSleepRemainingSec: Dispatch<SetStateAction<number | null>>;
   setUserClosed: (closed: boolean) => void;
   setCurrentTrackIndex: Dispatch<SetStateAction<number>>;
+  setDefaultPlaybackRateState: Dispatch<SetStateAction<number>>;
   setPlaybackRateState: Dispatch<SetStateAction<number>>;
   setHasBookRateOverride: Dispatch<SetStateAction<boolean>>;
+  setDefaultVolumeBoostDbState: Dispatch<SetStateAction<number>>;
   setVolumeBoostDbState: Dispatch<SetStateAction<number>>;
   setHasBookBoostOverride: Dispatch<SetStateAction<boolean>>;
   setAutoNormalizeEnabledState: Dispatch<SetStateAction<boolean>>;
   setHasBookAutoNormalizeOverride: Dispatch<SetStateAction<boolean>>;
   setDrcEnabledState: Dispatch<SetStateAction<boolean>>;
   setHasBookDrcOverride: Dispatch<SetStateAction<boolean>>;
+  setDefaultEqPresetState: Dispatch<SetStateAction<EqPresetId>>;
+  setDefaultEqBandsState: Dispatch<SetStateAction<EqBands>>;
   setEqPresetState: Dispatch<SetStateAction<EqPresetId>>;
   setEqBandsState: Dispatch<SetStateAction<EqBands>>;
   setHasBookEqOverride: Dispatch<SetStateAction<boolean>>;
@@ -108,20 +115,26 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     setBook,
     setIsPlaying,
     setIsBuffering,
+    setPlaybackSource,
+    setPlaybackError,
     setCurrentTime,
     setDuration,
     setSleepTimer,
     setSleepRemainingSec,
     setUserClosed,
     setCurrentTrackIndex,
+    setDefaultPlaybackRateState,
     setPlaybackRateState,
     setHasBookRateOverride,
+    setDefaultVolumeBoostDbState,
     setVolumeBoostDbState,
     setHasBookBoostOverride,
     setAutoNormalizeEnabledState,
     setHasBookAutoNormalizeOverride,
     setDrcEnabledState,
     setHasBookDrcOverride,
+    setDefaultEqPresetState,
+    setDefaultEqBandsState,
     setEqPresetState,
     setEqBandsState,
     setHasBookEqOverride,
@@ -178,6 +191,8 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
         setBook(null);
         setIsPlaying(false);
         setIsBuffering(false);
+        setPlaybackSource(null);
+        setPlaybackError(null);
         setCurrentTime(0);
         setDuration(0);
         setSleepTimer(armed);
@@ -199,26 +214,46 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
       isStandbyBookRef.current = false;
       setUserClosed(false);
 
-      const needsBookFetch = bookRef.current?.id !== snap.bookId || isCachedStandbyRef.current;
-      if (needsBookFetch && fetchingBookId !== snap.bookId) {
+      // COMPAT(android < 1.16.16): older APKs omit activeVersionId from NativePlayerStateSnapshot.
+      const snapVersionId =
+        typeof snap.activeVersionId === 'string' && snap.activeVersionId.trim().length > 0
+          ? snap.activeVersionId.trim()
+          : null;
+      const loadedVersionMismatch = Boolean(
+        snapVersionId &&
+        bookRef.current?.id === snap.bookId &&
+        bookRef.current?.activeVersionId &&
+        bookRef.current.activeVersionId !== snapVersionId
+      );
+      const needsBookFetch =
+        bookRef.current?.id !== snap.bookId || isCachedStandbyRef.current || loadedVersionMismatch;
+      const fetchKey = `${snap.bookId}:${snapVersionId ?? ''}`;
+      if (needsBookFetch && fetchingBookId !== fetchKey) {
+        const canUseOffline = (candidate: BookDetail | null) =>
+          Boolean(
+            candidate &&
+            snap.isPlayingLocal !== false &&
+            (!snapVersionId || candidate.activeVersionId === snapVersionId)
+          );
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           const offlineBook = getNativeOfflineBookDetail(snap.bookId);
-          if (offlineBook) {
+          if (offlineBook && canUseOffline(offlineBook)) {
             isCachedStandbyRef.current = false;
             bookRef.current = offlineBook;
             setBook(offlineBook);
             syncBookmarksForBook(offlineBook.id, offlineBook.bookmarks);
           }
         } else {
-          fetchingBookId = snap.bookId;
+          fetchingBookId = fetchKey;
           void booksApi
-            .getBook(snap.bookId)
+            .getBook(snap.bookId, snapVersionId ?? undefined)
             .then((fresh) => {
-              if (fetchingBookId === snap.bookId) {
+              if (fetchingBookId === fetchKey) {
                 const offlineBook = getNativeOfflineBookDetail(snap.bookId!);
-                const resolvedBook = offlineBook
-                  ? (resolvePlaybackBookDetail(fresh, offlineBook).detail ?? fresh)
-                  : fresh;
+                const resolvedBook =
+                  offlineBook && canUseOffline(offlineBook)
+                    ? (resolvePlaybackBookDetail(fresh, offlineBook).detail ?? fresh)
+                    : fresh;
                 isCachedStandbyRef.current = false;
                 bookRef.current = resolvedBook;
                 setBook(resolvedBook);
@@ -227,7 +262,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
             })
             .catch(() => {
               const offlineBook = getNativeOfflineBookDetail(snap.bookId!);
-              if (offlineBook && fetchingBookId === snap.bookId) {
+              if (offlineBook && canUseOffline(offlineBook) && fetchingBookId === fetchKey) {
                 isCachedStandbyRef.current = false;
                 bookRef.current = offlineBook;
                 setBook(offlineBook);
@@ -235,7 +270,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
               }
             })
             .finally(() => {
-              if (fetchingBookId === snap.bookId) fetchingBookId = null;
+              if (fetchingBookId === fetchKey) fetchingBookId = null;
             });
         }
       }
@@ -259,6 +294,50 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
       setDuration(nextDuration);
       setIsPlaying(Boolean(snap.isPlaying));
       setIsBuffering(Boolean(snap.isBuffering));
+      if (typeof snap.isPlayingLocal === 'boolean') {
+        setPlaybackSource(snap.isPlayingLocal ? 'local' : 'stream');
+      }
+      if ('playbackError' in snap) {
+        setPlaybackError(snap.playbackError ?? null);
+      }
+
+      // Sync global defaults from native snapshots before evaluating per-book overrides so
+      // changing a global default from Native Player Settings never pins a bogus override.
+      const nextDefaultRate =
+        typeof snap.defaultPlaybackRate === 'number' &&
+        Number.isFinite(snap.defaultPlaybackRate) &&
+        snap.defaultPlaybackRate > 0
+          ? Math.max(0.5, Math.min(3, Math.round(snap.defaultPlaybackRate * 40) / 40))
+          : null;
+      if (nextDefaultRate !== null) {
+        defaultPlaybackRateRef.current = nextDefaultRate;
+        setDefaultPlaybackRateState(nextDefaultRate);
+      }
+      const nextDefaultBoost =
+        typeof snap.defaultVolumeBoostDb === 'number' && Number.isFinite(snap.defaultVolumeBoostDb)
+          ? clampVolumeBoostDb(snap.defaultVolumeBoostDb)
+          : null;
+      if (nextDefaultBoost !== null) {
+        defaultVolumeBoostDbRef.current = nextDefaultBoost;
+        setDefaultVolumeBoostDbState(nextDefaultBoost);
+      }
+      const nextDefaultAutoNorm =
+        typeof snap.defaultAutoNormalizeEnabled === 'boolean'
+          ? snap.defaultAutoNormalizeEnabled
+          : null;
+      if (nextDefaultAutoNorm !== null) {
+        prefsRef.current = { ...prefsRef.current, autoNormalizeEnabled: nextDefaultAutoNorm };
+      }
+      const nextDefaultDrc =
+        typeof snap.defaultDrcEnabled === 'boolean' ? snap.defaultDrcEnabled : null;
+      if (nextDefaultDrc !== null) {
+        prefsRef.current = { ...prefsRef.current, drcEnabled: nextDefaultDrc };
+      }
+      const effectiveDefaultRate = nextDefaultRate ?? defaultPlaybackRateRef.current;
+      const effectiveDefaultBoost = nextDefaultBoost ?? defaultVolumeBoostDbRef.current;
+      const effectiveDefaultAutoNorm = nextDefaultAutoNorm ?? prefsRef.current.autoNormalizeEnabled;
+      const effectiveDefaultDrc = nextDefaultDrc ?? prefsRef.current.drcEnabled;
+
       const activeAudioBookId = bookRef.current?.id;
       const prevNativeAudio = lastNativeAudioRef.current;
       const isSameNativeAudioBook =
@@ -273,12 +352,17 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
           : null;
       if (nextNativeRate !== null) {
         setPlaybackRateState(nextNativeRate);
-        if (
-          isSameNativeAudioBook &&
-          Math.abs(prevNativeAudio!.playbackRate - nextNativeRate) > 0.001
-        ) {
-          setBookPlaybackOverride(activeAudioBookId!, { playbackRate: nextNativeRate });
-          setHasBookRateOverride(Math.abs(nextNativeRate - defaultPlaybackRateRef.current) > 0.001);
+        if (activeAudioBookId && snap.bookId === activeAudioBookId) {
+          const differs = Math.abs(nextNativeRate - effectiveDefaultRate) > 0.001;
+          setHasBookRateOverride(differs);
+          if (
+            isSameNativeAudioBook &&
+            Math.abs(prevNativeAudio!.playbackRate - nextNativeRate) > 0.001
+          ) {
+            setBookPlaybackOverride(activeAudioBookId, {
+              playbackRate: differs ? nextNativeRate : null,
+            });
+          }
         }
       }
       const nextNativeBoost =
@@ -287,9 +371,14 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
           : null;
       if (nextNativeBoost !== null) {
         setVolumeBoostDbState(nextNativeBoost);
-        if (isSameNativeAudioBook && prevNativeAudio!.volumeBoostDb !== nextNativeBoost) {
-          setBookPlaybackOverride(activeAudioBookId!, { volumeBoostDb: nextNativeBoost });
-          setHasBookBoostOverride(nextNativeBoost !== defaultVolumeBoostDbRef.current);
+        if (activeAudioBookId && snap.bookId === activeAudioBookId) {
+          const differs = nextNativeBoost !== effectiveDefaultBoost;
+          setHasBookBoostOverride(differs);
+          if (isSameNativeAudioBook && prevNativeAudio!.volumeBoostDb !== nextNativeBoost) {
+            setBookPlaybackOverride(activeAudioBookId, {
+              volumeBoostDb: differs ? nextNativeBoost : null,
+            });
+          }
         }
       }
       const nextNativeAutoNorm =
@@ -297,15 +386,14 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
       if (nextNativeAutoNorm !== null) {
         setAutoNormalizeEnabledState(nextNativeAutoNorm);
         if (activeAudioBookId && snap.bookId === activeAudioBookId) {
-          setHasBookAutoNormalizeOverride(
-            nextNativeAutoNorm !== prefsRef.current.autoNormalizeEnabled
-          );
+          const differs = nextNativeAutoNorm !== effectiveDefaultAutoNorm;
+          setHasBookAutoNormalizeOverride(differs);
           if (
             isSameNativeAudioBook &&
             prevNativeAudio!.autoNormalizeEnabled !== nextNativeAutoNorm
           ) {
             setBookPlaybackOverride(activeAudioBookId, {
-              autoNormalizeEnabled: nextNativeAutoNorm,
+              autoNormalizeEnabled: differs ? nextNativeAutoNorm : null,
             });
           }
         }
@@ -314,9 +402,12 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
       if (nextNativeDrc !== null) {
         setDrcEnabledState(nextNativeDrc);
         if (activeAudioBookId && snap.bookId === activeAudioBookId) {
-          setHasBookDrcOverride(nextNativeDrc !== prefsRef.current.drcEnabled);
+          const differs = nextNativeDrc !== effectiveDefaultDrc;
+          setHasBookDrcOverride(differs);
           if (isSameNativeAudioBook && prevNativeAudio!.drcEnabled !== nextNativeDrc) {
-            setBookPlaybackOverride(activeAudioBookId, { drcEnabled: nextNativeDrc });
+            setBookPlaybackOverride(activeAudioBookId, {
+              drcEnabled: differs ? nextNativeDrc : null,
+            });
           }
         }
       }
@@ -333,6 +424,21 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
             prefsRef.current.autoNormalizeEnabled,
           drcEnabled: nextNativeDrc ?? prevNativeAudio?.drcEnabled ?? prefsRef.current.drcEnabled,
         };
+      }
+      if (typeof snap.defaultEqPreset === 'string' || Array.isArray(snap.defaultEqBands)) {
+        const nextDefPreset =
+          typeof snap.defaultEqPreset === 'string' ? normalizeEqPreset(snap.defaultEqPreset) : null;
+        if (nextDefPreset !== null) {
+          setDefaultEqPresetState(nextDefPreset);
+        }
+        if (Array.isArray(snap.defaultEqBands)) {
+          const nextDefBands = normalizeEqBands(snap.defaultEqBands);
+          setDefaultEqBandsState((prev) =>
+            prev.length === nextDefBands.length && prev.every((v, i) => v === nextDefBands[i])
+              ? prev
+              : nextDefBands
+          );
+        }
       }
       if (typeof snap.eqPreset === 'string' || Array.isArray(snap.eqBands)) {
         const nextPreset =
@@ -370,12 +476,32 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
             eqBands: effectiveBands,
           };
 
+          const hasDefaultEqInSnap =
+            typeof snap.defaultEqPreset === 'string' || Array.isArray(snap.defaultEqBands);
+          const differsFromDefault = hasDefaultEqInSnap
+            ? (() => {
+                const defPreset =
+                  typeof snap.defaultEqPreset === 'string'
+                    ? normalizeEqPreset(snap.defaultEqPreset)
+                    : 'off';
+                const defBands = Array.isArray(snap.defaultEqBands)
+                  ? getPresetBands(defPreset, normalizeEqBands(snap.defaultEqBands))
+                  : getPresetBands(defPreset, DEFAULT_EQ_BANDS);
+                return (
+                  nextPreset !== defPreset ||
+                  effectiveBands.some((v, i) => Math.abs(v - (defBands[i] ?? 0)) > 0.01)
+                );
+              })()
+            : eqDiffersFromDefaultRef.current(nextPreset, effectiveBands);
+
+          setHasBookEqOverride(differsFromDefault);
           if (changedFromPrevious) {
-            setHasBookEqOverride(eqDiffersFromDefaultRef.current(nextPreset, effectiveBands));
-            setBookPlaybackOverride(activeBookId, {
-              eqPreset: nextPreset,
-              eqBands: effectiveBands,
-            });
+            setBookPlaybackOverride(
+              activeBookId,
+              differsFromDefault
+                ? { eqPreset: nextPreset, eqBands: effectiveBands }
+                : { eqPreset: null, eqBands: null }
+            );
           }
         }
       }
@@ -448,6 +574,12 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     setHasBookRateOverride,
     setIsBuffering,
     setIsPlaying,
+    setPlaybackError,
+    setPlaybackSource,
+    setDefaultPlaybackRateState,
+    setDefaultVolumeBoostDbState,
+    setDefaultEqPresetState,
+    setDefaultEqBandsState,
     setPlaybackRateState,
     setSleepRemainingSec,
     setSleepTimer,

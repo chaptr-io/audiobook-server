@@ -1,5 +1,6 @@
 import type { BookDetail, Progress } from '../types/api';
 import { api } from './api';
+import { ApiError } from './api/client';
 import { buildCoverUrl } from './cover-url';
 import {
   compareTracksForUpdate,
@@ -148,7 +149,7 @@ export async function downloadBookToWeb(
 
   try {
     const MAX_PENDING_STREAM_SAVES = 2;
-    const canDirectStream = canStreamToAudioCache() && (!previous || detail.tracks.length === 1);
+    let directStreamEnabled = canStreamToAudioCache() && (!previous || detail.tracks.length === 1);
     const stagedTracks: Array<{
       trackId: string;
       blob: Blob;
@@ -249,7 +250,7 @@ export async function downloadBookToWeb(
       const { response: res, cleanupAbort } = await fetchTrackWithRetry();
       if (!res.ok) {
         cleanupAbort();
-        throw new Error(`Failed to download track (${res.status})`);
+        throw new ApiError(res.status, `Failed to download track (${res.status})`);
       }
 
       const headerLen = Number(res.headers.get('Content-Length') ?? 0);
@@ -260,7 +261,7 @@ export async function downloadBookToWeb(
       const expectedContentLength =
         headerLen > 0 ? headerLen : track.sizeBytes > 0 ? track.sizeBytes : undefined;
 
-      if (canDirectStream && res.body && typeof res.body.getReader === 'function') {
+      if (directStreamEnabled && res.body && typeof res.body.getReader === 'function') {
         while (pendingStreamSaves.length >= MAX_PENDING_STREAM_SAVES) {
           await pendingStreamSaves.shift()!;
         }
@@ -276,22 +277,81 @@ export async function downloadBookToWeb(
           },
           () => resolveStreamEnded()
         );
+        let streamFailedErr: unknown = null;
         const savePromise = saveTrackAudioStream(
           detail.id,
           track.id,
           progressStream,
           track.mimeType || 'audio/mpeg',
           expectedContentLength
-        ).then(() => {
-          downloadedTrackIds.push(track.id);
-        });
+        )
+          .then(() => {
+            downloadedTrackIds.push(track.id);
+          })
+          .catch((err) => {
+            streamFailedErr = err;
+            throw err;
+          });
         savePromise.catch(() => {});
-        pendingStreamSaves.push(savePromise);
+        let racedStreamFail = false;
         try {
           await Promise.race([streamEnded, savePromise]);
+        } catch (err) {
+          if ((err as Error)?.name === 'AbortError' || options.signal?.aborted) {
+            throw err;
+          }
+          racedStreamFail = true;
+          streamFailedErr = err;
         } finally {
           cleanupAbort();
         }
+        if (racedStreamFail && streamFailedErr) {
+          // Cache API open/put rejected at runtime: disable direct streaming and fall back to Blob + IDB
+          directStreamEnabled = false;
+          const retry = await fetchTrackWithRetry();
+          if (!retry.response.ok) {
+            retry.cleanupAbort();
+            throw new ApiError(
+              retry.response.status,
+              `Failed to download track (${retry.response.status})`
+            );
+          }
+          let fallbackBlob: Blob;
+          try {
+            if (retry.response.body && typeof retry.response.body.getReader === 'function') {
+              const reader = retry.response.body.getReader();
+              const chunks: BlobPart[] = [];
+              while (true) {
+                const { done, value } = await readChunkWithTimeout(reader);
+                if (done) break;
+                if (value) {
+                  chunks.push(value);
+                  bytesDownloaded += value.byteLength;
+                  emitProgress();
+                }
+              }
+              fallbackBlob = new Blob(chunks, { type: track.mimeType || 'audio/mpeg' });
+            } else {
+              const buf = await retry.response.arrayBuffer();
+              bytesDownloaded += buf.byteLength;
+              emitProgress();
+              fallbackBlob = new Blob([buf], { type: track.mimeType || 'audio/mpeg' });
+            }
+          } finally {
+            retry.cleanupAbort();
+          }
+          await saveTrackAudio(detail.id, track.id, fallbackBlob, track.mimeType || 'audio/mpeg');
+          downloadedTrackIds.push(track.id);
+          if (isLastTrack) {
+            phase = 'saving';
+            emitProgress(true);
+          }
+          if (options.signal?.aborted) {
+            throw new DOMException('Download cancelled', 'AbortError');
+          }
+          continue;
+        }
+        pendingStreamSaves.push(savePromise);
         if (isLastTrack) {
           phase = 'saving';
           emitProgress(true);
@@ -370,7 +430,7 @@ export async function downloadBookToWeb(
       }
     }
 
-    if (previous && !canDirectStream && stagedTracks.length > 0) {
+    if (previous && !directStreamEnabled && stagedTracks.length > 0) {
       for (const item of stagedTracks) {
         const backend = await saveTrackAudio(detail.id, item.trackId, item.blob, item.mimeType);
         if (backend === 'idb') {
@@ -380,7 +440,7 @@ export async function downloadBookToWeb(
       }
     }
 
-    if (canDirectStream) {
+    if (directStreamEnabled) {
       phase = 'saving';
       emitProgress(true);
       if (pendingStreamSaves.length > 0) {

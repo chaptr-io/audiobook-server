@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="maskable-glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#2c1f0e" />
+      <stop offset="100%" stop-color="#0c0a09" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#maskable-glow)" />
+  <g transform="translate(128 128) scale(10.6667)" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
+  </g>
+</svg>

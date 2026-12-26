@@ -121,7 +121,7 @@ export const ChaptersModal = memo(function ChaptersModal({
                       {formatClock(ch.bookStartSec)}
                     </div>
                   </div>
-                  {ch.durationSec > 0 && (
+                  {ch.durationSec >= 1 && (
                     <span className="shrink-0 font-mono text-[11px] tabular-nums text-stone-400">
                       {formatChapterDuration(ch.durationSec)}
                     </span>

@@ -512,6 +512,7 @@ export function registerBookHistoryRoutes(
     let beforeChapters: BookChapterSnapshot[] | null = null;
     let revertedNormalizedChapters: BookChapterSnapshot[] | null = null;
     let mappedChaptersToInsert: ReturnType<typeof mapBookChaptersToTracks>['mapped'] | null = null;
+    let replaceChapterTrackIds: string[] = [];
 
     if (chaptersRevertTarget !== null) {
       const allBookTracks = deps.db
@@ -537,11 +538,13 @@ export function registerBookHistoryRoutes(
         primaryTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
       );
       const allMapped: MappedTrackChapter[] = [...result.mapped];
+      const activeAltTrackIds: string[] = [];
       if (primaryVersion) {
         for (const ver of activeVersions) {
           if (ver.id === primaryVersion.id) continue;
           const verTracks = allBookTracks.filter((t) => t.versionId === ver.id);
           if (verTracks.length === 0) continue;
+          activeAltTrackIds.push(...verTracks.map((t) => t.id));
           const altResult = mapBookChaptersToTracks(
             chaptersRevertTarget,
             verTracks.map((t) => ({ id: t.id, durationSec: t.durationSec }))
@@ -549,6 +552,9 @@ export function registerBookHistoryRoutes(
           allMapped.push(...altResult.mapped);
         }
       }
+      replaceChapterTrackIds = Array.from(
+        new Set([...primaryTracks.map((t) => t.id), ...activeAltTrackIds])
+      );
       mappedChaptersToInsert = allMapped;
       revertedNormalizedChapters = result.normalizedBookChapters;
     }
@@ -633,7 +639,12 @@ export function registerBookHistoryRoutes(
       }
 
       if (mappedChaptersToInsert !== null) {
-        deps.db.delete(chapters).where(eq(chapters.bookId, id)).run();
+        if (replaceChapterTrackIds.length > 0) {
+          deps.db
+            .delete(chapters)
+            .where(and(eq(chapters.bookId, id), inArray(chapters.trackId, replaceChapterTrackIds)))
+            .run();
+        }
         for (const ch of mappedChaptersToInsert) {
           deps.db
             .insert(chapters)

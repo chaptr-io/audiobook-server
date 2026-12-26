@@ -773,7 +773,10 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
                 : 60,
             outroSeconds:
               typeof parsed.outroSeconds === 'number' && Number.isFinite(parsed.outroSeconds)
-                ? Math.max(10, Math.min(300, Math.round(parsed.outroSeconds)))
+                ? (() => {
+                    const rounded = Math.round(parsed.outroSeconds);
+                    return rounded <= 0 ? 0 : Math.max(10, Math.min(300, rounded));
+                  })()
                 : 45,
             autoFallbackInInbox: Boolean(parsed.autoFallbackInInbox),
             updatedAt: row.updatedAt,

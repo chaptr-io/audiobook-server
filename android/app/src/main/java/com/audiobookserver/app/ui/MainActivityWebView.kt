@@ -36,6 +36,9 @@ internal fun MainActivity.createConfiguredWebView(
     reloadKey: Int,
 ): WebView {
     val activity = this
+    // Read live savedServerUrl so HTTP->HTTPS auto-upgrades never leave WebViewClient/DownloadListener
+    // bound to a stale http:// closure.
+    fun activeServerUrl(): String = activity.savedServerUrl?.takeIf { it.isNotBlank() } ?: serverUrl
     return WebView(ctx).apply {
         setBackgroundColor(activity.currentThemeBackgroundColor())
         setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
@@ -64,7 +67,7 @@ internal fun MainActivity.createConfiguredWebView(
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             if (url.isNullOrBlank()) return@setDownloadListener
             val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return@setDownloadListener
-            if (isSameOriginHttpDownload(url, serverUrl)) {
+            if (isSameOriginHttpDownload(url, activeServerUrl())) {
                 val handled = runCatching {
                     val filename = resolveDownloadFilename(
                         url = url,
@@ -163,18 +166,19 @@ internal fun MainActivity.createConfiguredWebView(
             ): WebResourceResponse? {
                 if (request != null && request.method.equals("GET", ignoreCase = true)) {
                     val reqUrl = request.url?.toString()
-                    if (request.isForMainFrame && WebShellCache.isSpaNavigationUrl(reqUrl, serverUrl)) {
+                    val currentServerUrl = activeServerUrl()
+                    if (request.isForMainFrame && WebShellCache.isSpaNavigationUrl(reqUrl, currentServerUrl)) {
                         val isReload = WebShellCache.isReloadRequest(request.requestHeaders)
                         if (bypassShellCacheOnce || isReload || !hasActiveNetwork()) {
                             bypassShellCacheOnce = false
                             servedFromShellCacheThisLoad = false
                             return null
                         }
-                        val cached = webShellCache.readCachedHtml(serverUrl)
-                        if (reqUrl != null && cached != null && webAssetCache.hasAllShellAssets(serverUrl, cached)) {
+                        val cached = webShellCache.readCachedHtml(currentServerUrl)
+                        if (reqUrl != null && cached != null && webAssetCache.hasAllShellAssets(currentServerUrl, cached)) {
                             servedFromShellCacheThisLoad = true
                             revalidateShellCacheInBackground(
-                                serverUrl = serverUrl,
+                                serverUrl = currentServerUrl,
                                 targetUrl = reqUrl,
                                 reloadIfChanged = true,
                             )
@@ -188,8 +192,8 @@ internal fun MainActivity.createConfiguredWebView(
                             )
                         }
                         servedFromShellCacheThisLoad = false
-                    } else if (!request.isForMainFrame && reqUrl != null && WebAssetCache.isCacheableAssetUrl(reqUrl, serverUrl)) {
-                        val cachedAsset = webAssetCache.readCachedAsset(serverUrl, reqUrl)
+                    } else if (!request.isForMainFrame && reqUrl != null && WebAssetCache.isCacheableAssetUrl(reqUrl, currentServerUrl)) {
+                        val cachedAsset = webAssetCache.readCachedAsset(currentServerUrl, reqUrl)
                         if (cachedAsset != null) {
                             val mime = WebAssetCache.mimeTypeFor(reqUrl)
                             val encoding = if (mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json")) {
@@ -207,12 +211,12 @@ internal fun MainActivity.createConfiguredWebView(
                             )
                         }
                     } else if (!request.isForMainFrame) {
-                        val coverBookId = WebCoverCache.extractSameOriginCoverBookId(reqUrl, serverUrl)
+                        val coverBookId = WebCoverCache.extractSameOriginCoverBookId(reqUrl, currentServerUrl)
                         if (coverBookId != null && reqUrl != null) {
                             val activeServerId = app.serverConfigStore.activeServerId
-                            val cacheable = WebCoverCache.isCacheableCoverUrl(reqUrl, serverUrl)
+                            val cacheable = WebCoverCache.isCacheableCoverUrl(reqUrl, currentServerUrl)
                             if (cacheable) {
-                                val cachedCover = webCoverCache.readCachedCover(serverUrl, reqUrl, serverId = activeServerId)
+                                val cachedCover = webCoverCache.readCachedCover(currentServerUrl, reqUrl, serverId = activeServerId)
                                 if (cachedCover != null) {
                                     return WebResourceResponse(
                                         WebCoverCache.detectImageMimeType(cachedCover),
@@ -230,7 +234,7 @@ internal fun MainActivity.createConfiguredWebView(
                                 if (fetchedCover != null) {
                                     if (cacheable) {
                                         runCatching {
-                                            webCoverCache.writeCachedCover(serverUrl, reqUrl, fetchedCover, serverId = activeServerId)
+                                            webCoverCache.writeCachedCover(currentServerUrl, reqUrl, fetchedCover, serverId = activeServerId)
                                         }
                                     }
                                     val cacheControl = if (cacheable) {
@@ -276,10 +280,11 @@ internal fun MainActivity.createConfiguredWebView(
                 if (scheme != "http" && scheme != "https") {
                     return true
                 }
-                if (!request.isForMainFrame && !isTrustedServerOrigin(uri.toString(), serverUrl)) {
+                val currentServerUrl = activeServerUrl()
+                if (!request.isForMainFrame && !isTrustedServerOrigin(uri.toString(), currentServerUrl)) {
                     return true
                 }
-                if (shouldOpenInExternalBrowser(uri.toString(), serverUrl, request.isForMainFrame)) {
+                if (shouldOpenInExternalBrowser(uri.toString(), currentServerUrl, request.isForMainFrame)) {
                     openExternalUrl(uri)
                     return true
                 }
@@ -349,9 +354,10 @@ internal fun MainActivity.createConfiguredWebView(
                 if (hasPending) {
                     jsBridge.pushOpenExpandedPlayer(pendingBookId)
                 }
-                if (!servedFromShellCacheThisLoad && url != null && WebShellCache.isSpaNavigationUrl(url, serverUrl)) {
+                val currentServerUrl = activeServerUrl()
+                if (!servedFromShellCacheThisLoad && url != null && WebShellCache.isSpaNavigationUrl(url, currentServerUrl)) {
                     revalidateShellCacheInBackground(
-                        serverUrl = serverUrl,
+                        serverUrl = currentServerUrl,
                         targetUrl = url,
                         reloadIfChanged = false,
                     )
@@ -365,8 +371,9 @@ internal fun MainActivity.createConfiguredWebView(
                 error: WebResourceError?,
             ) {
                 if (request?.isForMainFrame == true) {
+                    val currentServerUrl = activeServerUrl()
                     handleMainFrameLoadFailure(
-                        error?.description?.toString() ?: "Unable to reach $serverUrl",
+                        error?.description?.toString() ?: "Unable to reach $currentServerUrl",
                     )
                 }
             }
@@ -378,7 +385,7 @@ internal fun MainActivity.createConfiguredWebView(
             ) {
                 val statusCode = errorResponse?.statusCode ?: return
                 if (shouldShowConnectionErrorForHttpStatus(request?.isForMainFrame == true, statusCode)) {
-                    handleMainFrameLoadFailure("Server returned HTTP $statusCode for $serverUrl")
+                    handleMainFrameLoadFailure("Server returned HTTP $statusCode for ${activeServerUrl()}")
                 }
             }
 
@@ -389,11 +396,12 @@ internal fun MainActivity.createConfiguredWebView(
             ) {
                 handler?.cancel()
                 val failedUrl = error?.url
+                val currentServerUrl = activeServerUrl()
                 val isPrimaryFailure = !webContentReady ||
                     failedUrl.isNullOrBlank() ||
-                    WebShellCache.isSpaNavigationUrl(failedUrl, serverUrl)
+                    WebShellCache.isSpaNavigationUrl(failedUrl, currentServerUrl)
                 if (isPrimaryFailure) {
-                    handleMainFrameLoadFailure("SSL certificate error for $serverUrl")
+                    handleMainFrameLoadFailure("SSL certificate error for $currentServerUrl")
                 }
             }
 

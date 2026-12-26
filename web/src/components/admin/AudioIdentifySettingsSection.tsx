@@ -150,11 +150,18 @@ export function AudioIdentifySettingsSection() {
     setTesting(true);
     setStatusMessage(null);
     try {
+      const effectiveOpenaiModel =
+        state.provider === 'openai_compatible' &&
+        state.openaiBaseUrl.trim().replace(/\/+$/, '') === LOCAL_WHISPER_BASE_URL
+          ? LOCAL_WHISPER_MODELS.some((m) => m.value === state.openaiModel)
+            ? state.openaiModel
+            : DEFAULT_LOCAL_WHISPER_MODEL
+          : state.openaiModel;
       const res = await api.testAudioIdentifySettings({
         provider: state.provider,
         geminiModel: state.geminiModel,
         openaiBaseUrl: state.openaiBaseUrl,
-        openaiModel: state.openaiModel,
+        openaiModel: effectiveOpenaiModel,
         ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}),
       });
       setStatusMessage({
@@ -177,12 +184,17 @@ export function AudioIdentifySettingsSection() {
       : state.openaiBaseUrl.trim().replace(/\/+$/, '') === LOCAL_WHISPER_BASE_URL
         ? 'local_whisper'
         : 'openai_compatible';
+  const effectiveDisplayModel =
+    uiProviderChoice === 'local_whisper' &&
+    !LOCAL_WHISPER_MODELS.some((m) => m.value === state.openaiModel)
+      ? DEFAULT_LOCAL_WHISPER_MODEL
+      : state.openaiModel;
 
   const summary = state.enabled
     ? uiProviderChoice === 'gemini'
       ? `Enabled · Gemini (${state.geminiModel})`
       : uiProviderChoice === 'local_whisper'
-        ? `Enabled · Local Whisper (${state.openaiModel})`
+        ? `Enabled · Local Whisper (${effectiveDisplayModel})`
         : `Enabled · OpenAI-compatible (${state.openaiModel})`
     : 'Disabled (listen to intro/outro credits on demand)';
 
@@ -395,7 +407,18 @@ export function AudioIdentifySettingsSection() {
                 value={state.openaiBaseUrl}
                 placeholder="https://api.openai.com/v1 or http://whisper:8000/v1"
                 disabled={loading || saving}
-                onChange={(e) => setState((prev) => ({ ...prev, openaiBaseUrl: e.target.value }))}
+                onChange={(e) => {
+                  const nextUrl = e.target.value;
+                  setState((prev) => ({
+                    ...prev,
+                    openaiBaseUrl: nextUrl,
+                    openaiModel:
+                      nextUrl.trim().replace(/\/+$/, '') === LOCAL_WHISPER_BASE_URL &&
+                      prev.openaiModel === 'whisper-1'
+                        ? DEFAULT_LOCAL_WHISPER_MODEL
+                        : prev.openaiModel,
+                  }));
+                }}
                 onClear={() =>
                   setState((prev) => ({ ...prev, openaiBaseUrl: 'https://api.openai.com/v1' }))
                 }

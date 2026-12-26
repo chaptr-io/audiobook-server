@@ -504,7 +504,7 @@ export const PortableAudioIdentifySettingsSchema = z.object({
   openaiBaseUrl: z.string().min(1).max(300).optional().default('https://api.openai.com/v1'),
   openaiModel: z.string().min(1).max(120).optional().default('whisper-1'),
   introSeconds: z.number().int().min(10).max(300).optional().default(60),
-  outroSeconds: z.number().int().min(10).max(300).optional().default(45),
+  outroSeconds: z.number().int().min(0).max(300).optional().default(45),
   autoFallbackInInbox: z.boolean().optional().default(false),
   updatedAt: z.string().min(1),
 });

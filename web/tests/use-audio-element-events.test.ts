@@ -182,6 +182,8 @@ function Harness({
   const audioUnlockedRef = useRef(true);
   const suppressNextPlayHistoryRef = useRef(false);
   const suppressNextPauseHistoryRef = useRef(false);
+  const suppressInternalPauseRef = useRef(false);
+  const finishedBookIdRef = useRef<string | null>(null);
   const pendingPlayReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
   const pendingPauseReasonRef = useRef<PlaybackActivityPauseReason | null>(null);
   const isPreviewOnlyRef = useRef(false);
@@ -215,6 +217,8 @@ function Harness({
     audioUnlockedRef,
     suppressNextPlayHistoryRef,
     suppressNextPauseHistoryRef,
+    suppressInternalPauseRef,
+    finishedBookIdRef,
     pendingPlayReasonRef,
     pendingPauseReasonRef,
     isPreviewOnlyRef,

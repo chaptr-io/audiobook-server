@@ -275,9 +275,10 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         ? and(
             eq(bookAuthors.bookId, books.id),
             isNull(books.missingAt),
+            isNull(books.trashedAt),
             eq(books.libraryId, body.libraryId)
           )
-        : and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt));
+        : and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt));
       const rows = deps.db
         .select({ authorId: bookAuthors.authorId })
         .from(bookAuthors)
@@ -441,7 +442,10 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         const allOwnedRows = deps.db
           .select({ book: books })
           .from(bookAuthors)
-          .innerJoin(books, and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt)))
+          .innerJoin(
+            books,
+            and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
+          )
           .where(eq(bookAuthors.authorId, id))
           .all()
           .map((r) => r.book);

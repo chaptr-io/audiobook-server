@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { cleanup, render } from '@testing-library/react';
 import {
   clearHardcoverEnabledCache,
-  HardcoverBookRow,
   shouldShowHardcoverBookRow,
-} from '../src/components/books/HardcoverBookRow';
+} from '../src/components/books/hardcover-row-utils';
+import { HardcoverBookRow } from '../src/components/books/HardcoverBookRow';
 import type { HardcoverBookMapping } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 

@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -28,7 +29,7 @@ export interface BookLibraryFilesAccordionProps {
   isAdmin: boolean;
   deletingFilePath: string | null;
   openMenuKey: string | null;
-  onSetOpenMenuKey: (key: string | null) => void;
+  onSetOpenMenuKey: Dispatch<SetStateAction<string | null>>;
   onRetryLoadFiles: () => void;
   onToggleLibraryDir: (relativePath: string) => void;
   onToggleSiblingDir: (relativePath: string) => void;
@@ -314,7 +315,9 @@ export function BookLibraryFilesAccordion({
                               open={menuOpen}
                               disabled={isDeleting}
                               onOpenChange={(nextOpen) =>
-                                onSetOpenMenuKey(nextOpen ? menuKey : null)
+                                onSetOpenMenuKey((prev) =>
+                                  nextOpen ? menuKey : prev === menuKey ? null : prev
+                                )
                               }
                               modal={false}
                             >

@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react';
 import {
   AudioLines,
   ChevronDown,
@@ -29,7 +30,7 @@ export interface BookAudioTracksAccordionProps {
   activeTrackId: string | null;
   canDownload: boolean;
   openMenuKey: string | null;
-  onSetOpenMenuKey: (key: string | null) => void;
+  onSetOpenMenuKey: Dispatch<SetStateAction<string | null>>;
   onToggleTrackDir: (relativePath: string) => void;
   onPlayTrackFromStart: (trackId: string, trackIndex: number) => void;
 }
@@ -219,7 +220,11 @@ export function BookAudioTracksAccordion({
                         <div className="relative inline-block">
                           <Menu.Root
                             open={menuOpen}
-                            onOpenChange={(nextOpen) => onSetOpenMenuKey(nextOpen ? menuKey : null)}
+                            onOpenChange={(nextOpen) =>
+                              onSetOpenMenuKey((prev) =>
+                                nextOpen ? menuKey : prev === menuKey ? null : prev
+                              )
+                            }
                             modal={false}
                           >
                             <Menu.Trigger

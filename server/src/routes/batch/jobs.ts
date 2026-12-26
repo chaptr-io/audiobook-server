@@ -155,7 +155,10 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
           or(
             isNotNull(books.matchedSource),
             isNotNull(books.matchedAt),
-            isNotNull(books.loudnessI)
+            isNotNull(books.loudnessI),
+            isNotNull(books.metadataUpdatedAt),
+            isNotNull(books.chaptersUpdatedAt),
+            isNotNull(books.audioTranscript)
           )!
         );
       }

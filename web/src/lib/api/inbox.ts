@@ -5,7 +5,7 @@ import type {
   InboxStagedItem,
   QuickMatchProvider,
 } from '../../types/api';
-import { ApiError } from './client';
+import { ApiError, ensureFreshSession, refreshAuthCookieDetailed } from './client';
 import { type ApiResponse, typedRequest } from './typed-client';
 
 export const inboxApi = {
@@ -126,80 +126,95 @@ export const inboxApi = {
       ...(signal ? { signal } : {}),
       timeoutMs: 120_000,
     }),
-  uploadInboxFile: (
+  uploadInboxFile: async (
     file: File,
     relativePath: string,
     options?: {
       onProgress?: (loaded: number, total: number) => void;
       signal?: AbortSignal;
     }
-  ): Promise<ApiResponse<'/api/inbox/upload', 'post'>> =>
-    new Promise((resolve, reject) => {
-      const qs = new URLSearchParams({ relativePath });
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `/api/inbox/upload?${qs.toString()}`);
-      xhr.withCredentials = true;
-      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+  ): Promise<ApiResponse<'/api/inbox/upload', 'post'>> => {
+    await ensureFreshSession();
+    const sendOnce = () =>
+      new Promise<ApiResponse<'/api/inbox/upload', 'post'>>((resolve, reject) => {
+        const qs = new URLSearchParams({ relativePath });
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/inbox/upload?${qs.toString()}`);
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
-      const onAbort = () => {
-        xhr.abort();
-      };
-      if (options?.signal) {
-        if (options.signal.aborted) {
+        const onAbort = () => {
+          xhr.abort();
+        };
+        if (options?.signal) {
+          if (options.signal.aborted) {
+            reject(new DOMException('Upload aborted', 'AbortError'));
+            return;
+          }
+          options.signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        const cleanup = () => {
+          options?.signal?.removeEventListener('abort', onAbort);
+        };
+
+        xhr.upload.onprogress = (event) => {
+          const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+          options?.onProgress?.(event.loaded, total);
+        };
+
+        xhr.onload = () => {
+          cleanup();
+          let data: {
+            error?: string;
+            relativePath?: string;
+            filename?: string;
+            sizeBytes?: number;
+          } | null = null;
+          try {
+            data = JSON.parse(xhr.responseText);
+          } catch {
+            data = null;
+          }
+          if (xhr.status >= 200 && xhr.status < 300 && data?.relativePath) {
+            resolve({
+              relativePath: data.relativePath,
+              filename: data.filename ?? file.name,
+              sizeBytes: data.sizeBytes ?? file.size,
+            });
+          } else {
+            reject(
+              new ApiError(
+                xhr.status || 500,
+                data?.error || `Upload failed (HTTP ${xhr.status || 500})`
+              )
+            );
+          }
+        };
+
+        xhr.onerror = () => {
+          cleanup();
+          reject(new ApiError(0, 'Network error while uploading file'));
+        };
+
+        xhr.onabort = () => {
+          cleanup();
           reject(new DOMException('Upload aborted', 'AbortError'));
-          return;
+        };
+
+        xhr.send(file);
+      });
+
+    try {
+      return await sendOnce();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && !options?.signal?.aborted) {
+        const refreshed = await refreshAuthCookieDetailed();
+        if (refreshed === 'ok' && !options?.signal?.aborted) {
+          return await sendOnce();
         }
-        options.signal.addEventListener('abort', onAbort, { once: true });
       }
-
-      const cleanup = () => {
-        options?.signal?.removeEventListener('abort', onAbort);
-      };
-
-      xhr.upload.onprogress = (event) => {
-        const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
-        options?.onProgress?.(event.loaded, total);
-      };
-
-      xhr.onload = () => {
-        cleanup();
-        let data: {
-          error?: string;
-          relativePath?: string;
-          filename?: string;
-          sizeBytes?: number;
-        } | null = null;
-        try {
-          data = JSON.parse(xhr.responseText);
-        } catch {
-          data = null;
-        }
-        if (xhr.status >= 200 && xhr.status < 300 && data?.relativePath) {
-          resolve({
-            relativePath: data.relativePath,
-            filename: data.filename ?? file.name,
-            sizeBytes: data.sizeBytes ?? file.size,
-          });
-        } else {
-          reject(
-            new ApiError(
-              xhr.status || 500,
-              data?.error || `Upload failed (HTTP ${xhr.status || 500})`
-            )
-          );
-        }
-      };
-
-      xhr.onerror = () => {
-        cleanup();
-        reject(new ApiError(0, 'Network error while uploading file'));
-      };
-
-      xhr.onabort = () => {
-        cleanup();
-        reject(new DOMException('Upload aborted', 'AbortError'));
-      };
-
-      xhr.send(file);
-    }),
+      throw err;
+    }
+  },
 };

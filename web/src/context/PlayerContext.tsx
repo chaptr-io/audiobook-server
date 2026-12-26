@@ -364,6 +364,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const pendingNativeBookRef = useRef<{ bookId: string; untilMs: number } | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const hasUnsyncedLocalChangeRef = useRef(false);
+  const finishedBookIdRef = useRef<string | null>(null);
+  const suppressInternalPauseRef = useRef(false);
   const initialProgressMs = initialStandby?.book.progress
     ? Date.parse(
         initialStandby.book.progress.clientUpdatedAt || initialStandby.book.progress.serverUpdatedAt
@@ -693,6 +695,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         requireActiveOrDirty: opts?.requireActiveOrDirty,
       });
       if (pos === null || !activeBook || !audio) return;
+      if (opts?.isFinished === undefined && finishedBookIdRef.current === activeBook.id) {
+        return;
+      }
 
       const track = activeBook.tracks[trackIndexRef.current];
       const trackId = opts?.overrideTrackId ?? track?.id ?? null;
@@ -836,6 +841,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       ) {
         setBookmarkReturnPosition(null);
       }
+
+      const sameStreamSource =
+        !localBlob &&
+        loadedStreamUrlRef.current === track.streamUrl &&
+        activeObjectUrlRef.current === null &&
+        audio.readyState >= 1 &&
+        !audio.error;
+
+      // Pause the previous <audio> source BEFORE updating bookRef/trackIndexRef/currentTimeRef
+      // so any synchronous or queued pause event cannot be attributed to the new book.
+      if ((localBlob || !sameStreamSource) && !audio.paused) {
+        suppressInternalPauseRef.current = true;
+        suppressNextPauseHistoryRef.current = true;
+        audio.pause();
+      }
+
+      finishedBookIdRef.current = null;
       setBook(targetBook);
       bookRef.current = targetBook;
       setCurrentTrackIndex(trackIndex);
@@ -850,10 +872,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
 
       if (localBlob) {
-        if (!audio.paused) {
-          suppressNextPauseHistoryRef.current = true;
-          audio.pause();
-        }
         const objectUrl = URL.createObjectURL(localBlob);
         const prevObjectUrl = activeObjectUrlRef.current;
         loadedStreamUrlRef.current = null;
@@ -868,18 +886,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           URL.revokeObjectURL(prevObjectUrl);
         }
       } else {
-        const sameSource =
-          loadedStreamUrlRef.current === track.streamUrl &&
-          activeObjectUrlRef.current === null &&
-          audio.readyState >= 1 &&
-          !audio.error;
-
         setPlaybackSource('stream');
-        if (!sameSource) {
-          if (!audio.paused) {
-            suppressNextPauseHistoryRef.current = true;
-            audio.pause();
-          }
+        if (!sameStreamSource) {
           const prevObjectUrl = activeObjectUrlRef.current;
           activeObjectUrlRef.current = null;
           loadedStreamUrlRef.current = track.streamUrl;
@@ -1064,6 +1072,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     pendingSeekRef,
     hasUnsyncedLocalChangeRef,
     lastLocalProgressMsRef,
+    finishedBookIdRef,
     loadedStreamUrlRef,
     metadataRefreshReqIdRef,
     nativeHadActiveBookRef,
@@ -1128,6 +1137,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     pendingSeekRef,
     hasUnsyncedLocalChangeRef,
     lastLocalProgressMsRef,
+    finishedBookIdRef,
     recordPositionHistoryRef,
     bookmarkActionsRef,
     setCurrentTime,
@@ -1377,6 +1387,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audioUnlockedRef,
     suppressNextPlayHistoryRef,
     suppressNextPauseHistoryRef,
+    suppressInternalPauseRef,
+    finishedBookIdRef,
     pendingPlayReasonRef,
     pendingPauseReasonRef,
     isPreviewOnlyRef,
@@ -1659,13 +1671,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         let offlineBook: BookDetail | null = null;
         if (isNativeAndroid()) {
           offlineBook = getNativeOfflineBookDetail(freshBook.id);
-        } else {
-          const { getOfflineBook } = await loadOfflineDb();
-          const offline = await getOfflineBook(freshBook.id);
-          offlineBook = offline?.detail ?? null;
+          const { detail: resolved } = resolvePlaybackBookDetail(freshBook, offlineBook);
+          return resolved ?? freshBook;
         }
+        const { getOfflineBook, getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
+        const [offline, pendingProg] = await Promise.all([
+          getOfflineBook(freshBook.id),
+          getPendingProgress(freshBook.id),
+        ]);
+        offlineBook = offline?.detail ?? null;
         const { detail: resolved } = resolvePlaybackBookDetail(freshBook, offlineBook);
-        return resolved ?? freshBook;
+        const base = resolved ?? freshBook;
+        if (!pendingProg) return base;
+        const reconciled = reconcileBookProgress(base.progress, pendingProg);
+        return reconciled && reconciled !== base.progress
+          ? { ...base, progress: reconciled }
+          : base;
       } catch {
         return freshBook;
       }
@@ -1785,20 +1806,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setBook,
     setIsPlaying,
     setIsBuffering,
+    setPlaybackSource,
+    setPlaybackError,
     setCurrentTime,
     setDuration,
     setSleepTimer,
     setSleepRemainingSec,
     setUserClosed,
     setCurrentTrackIndex,
+    setDefaultPlaybackRateState,
     setPlaybackRateState,
     setHasBookRateOverride,
+    setDefaultVolumeBoostDbState,
     setVolumeBoostDbState,
     setHasBookBoostOverride,
     setAutoNormalizeEnabledState,
     setHasBookAutoNormalizeOverride,
     setDrcEnabledState,
     setHasBookDrcOverride,
+    setDefaultEqPresetState,
+    setDefaultEqBandsState,
     setEqPresetState,
     setEqBandsState,
     setHasBookEqOverride,

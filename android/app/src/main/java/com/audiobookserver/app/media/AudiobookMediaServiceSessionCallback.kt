@@ -43,6 +43,7 @@ internal fun AudiobookMediaService.handleMediaKeyEvent(keyEvent: KeyEvent): Bool
                     autoplay = true,
                     fallbackTrackId = last.trackId,
                     fallbackPositionSec = last.positionSec,
+                    versionId = last.activeVersionId,
                 )
             }
             return true
@@ -443,6 +444,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                                 fallbackTrackId = last.trackId,
                                 fallbackPositionSec = last.positionSec,
                                 onlyIfIdle = true,
+                                versionId = last.activeVersionId,
                             )
                         }
                     }
@@ -494,6 +496,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                                 autoplay = true,
                                 fallbackTrackId = last.trackId,
                                 fallbackPositionSec = last.positionSec,
+                                versionId = last.activeVersionId,
                             )
                             SessionResult(SessionResult.RESULT_SUCCESS)
                         }
@@ -697,12 +700,14 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                     fallbackTrackId = last.trackId,
                     fallbackPositionSec = last.positionSec,
                     applyToPlayer = false,
+                    versionId = last.activeVersionId,
                 )
             } else {
                 buildResumptionPreviewPlan(
                     bookId = last.bookId,
                     fallbackTrackId = last.trackId,
                     fallbackPositionSec = last.positionSec,
+                    versionId = last.activeVersionId,
                 )
             } ?: throw IllegalStateException("Unable to resume audiobook ${last.bookId}")
             grantCoverPermissions(controller, plan.mediaItems)

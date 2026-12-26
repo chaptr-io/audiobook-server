@@ -1076,7 +1076,9 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(calls[1]?.credentials).toBe('include');
     expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({ setCookies: true });
     expect(harness.idb.stores.get('pendingProgress')?.rows.size).toBe(0);
-    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE' }]);
+    expect(harness.postedMessages).toEqual([
+      { type: 'OFFLINE_SYNC_COMPLETE', bookIds: ['book-auth'] },
+    ]);
 
     // When /api/auth/refresh itself fails (401), do NOT retry PUT and keep pending item queued
     const failCalls: string[] = [];
@@ -1158,7 +1160,9 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
       | undefined;
     expect(storedBook?.detail?.progress).toEqual(newerServerProgress);
     expect(harness.idb.stores.get('pendingProgress')?.rows.has('book-bug6')).toBe(false);
-    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE' }]);
+    expect(harness.postedMessages).toEqual([
+      { type: 'OFFLINE_SYNC_COMPLETE', bookIds: ['book-bug6'] },
+    ]);
   });
 
   test('remaps local-bm-* inside IDB books[bookId].detail.bookmarks and posts OFFLINE_SYNC_COMPLETE to window clients', async () => {
@@ -1231,7 +1235,7 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
       'existing-server-bm',
     ]);
     expect(harness.idb.stores.get('pendingBookmarks')?.rows.size).toBe(0);
-    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE' }]);
+    expect(harness.postedMessages).toEqual([{ type: 'OFFLINE_SYNC_COMPLETE', bookIds: [] }]);
   });
 
   test('coordinates concurrent offline sync flushes via navigator.locks mutual exclusion', async () => {
