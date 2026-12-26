@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
@@ -13,6 +13,7 @@ import {
   type ListeningSessionState,
   useListeningSession,
 } from '../src/context/player/useListeningSession';
+import { playerApi } from '../src/lib/api/player';
 import type { BookDetail } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
@@ -83,21 +84,28 @@ describe('PlayerProvider & player hooks (DOM behavioral tests)', () => {
   });
 
   it('mounts PlayerProvider, exposes state/actions/time contexts, and updates preferences', () => {
-    const { getByTestId, getByRole } = render(
-      <PlayerProvider>
-        <PlayerProbe />
-      </PlayerProvider>
+    const updatePrefsSpy = spyOn(playerApi, 'updatePreferences').mockRejectedValue(
+      new Error('offline')
     );
+    try {
+      const { getByTestId, getByRole } = render(
+        <PlayerProvider>
+          <PlayerProbe />
+        </PlayerProvider>
+      );
 
-    expect(getByTestId('playing').textContent).toBe('false');
-    expect(getByTestId('has-actions').textContent).toBe('true');
-    expect(getByTestId('current-time').textContent).toBe('0');
+      expect(getByTestId('playing').textContent).toBe('false');
+      expect(getByTestId('has-actions').textContent).toBe('true');
+      expect(getByTestId('current-time').textContent).toBe('0');
 
-    act(() => {
-      getByRole('button', { name: 'set-rewind' }).click();
-    });
+      act(() => {
+        getByRole('button', { name: 'set-rewind' }).click();
+      });
 
-    expect(getByTestId('rewind').textContent).toBe('45');
+      expect(getByTestId('rewind').textContent).toBe('45');
+    } finally {
+      updatePrefsSpy.mockRestore();
+    }
   });
 
   it('useListeningSession safely no-ops when no book is active', async () => {

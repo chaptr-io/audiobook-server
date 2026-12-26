@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DownloadsProvider } from '../src/context/DownloadsContext';
 import { PlayerProvider } from '../src/context/PlayerContext';
+import { browseApi } from '../src/lib/api/browse';
+import { clearUnmonitoredMissingBooksCache } from '../src/lib/useUnmonitoredMissingBooks';
 import { LibraryPage } from '../src/pages/LibraryPage';
 import type { BookSummary, SeriesSummary, TrackedBookSummary } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
@@ -229,10 +231,16 @@ async function renderLibrary(
 
 describe('LibraryPage missing books and 0-book tracked series', () => {
   let dom: DomTestEnvironment;
+  let unmonitoredSpy: ReturnType<typeof spyOn<typeof browseApi, 'getUnmonitoredMissingBooks'>>;
 
   beforeEach(() => {
     dom = setupDomEnvironment();
     localStorage.clear();
+    clearUnmonitoredMissingBooksCache();
+    unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockResolvedValue({
+      items: [],
+      keys: [],
+    });
   });
 
   afterEach(async () => {
@@ -240,6 +248,8 @@ describe('LibraryPage missing books and 0-book tracked series', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     cleanup();
+    unmonitoredSpy.mockRestore();
+    clearUnmonitoredMissingBooksCache();
     dom.cleanup();
   });
 

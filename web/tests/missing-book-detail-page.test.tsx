@@ -5,6 +5,7 @@ import { AuthProvider } from '../src/context/AuthContext';
 import { DownloadsProvider } from '../src/context/DownloadsContext';
 import { PlayerProvider } from '../src/context/PlayerContext';
 import { api } from '../src/lib/api';
+import { authApi } from '../src/lib/api/auth';
 import { clearDetailCache } from '../src/lib/detail-cache';
 import { getActiveNavKey, isLibraryDetailRoute } from '../src/lib/library-routes';
 import { buildMissingBookDetailHref } from '../src/lib/series-missing';
@@ -77,6 +78,15 @@ describe('MissingBookDetailPage', () => {
 
   it('renders Audible missing book metadata, description, links, and toggles unmonitor', async () => {
     const dom = setupDomEnvironment();
+    const meSpy = spyOn(authApi, 'me').mockResolvedValue({
+      user: {
+        id: 'user-admin',
+        username: 'admin',
+        role: 'admin',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      sessionId: 'sess-1',
+    });
     const getDetailSpy = spyOn(api, 'getMissingAudibleBookDetail').mockResolvedValue(makeDetail());
     const unmonitorSpy = spyOn(api, 'unmonitorMissingBook').mockResolvedValue({
       key: 'asin:B01DXD8S72',
@@ -149,6 +159,7 @@ describe('MissingBookDetailPage', () => {
       expect(getDetailSpy).toHaveBeenCalled();
     } finally {
       cleanup();
+      meSpy.mockRestore();
       getDetailSpy.mockRestore();
       unmonitorSpy.mockRestore();
       dom.cleanup();

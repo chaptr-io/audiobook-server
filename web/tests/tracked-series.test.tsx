@@ -9,7 +9,11 @@ import { AuthProvider } from '../src/context/AuthContext';
 import { DownloadsProvider } from '../src/context/DownloadsContext';
 import { PlayerProvider } from '../src/context/PlayerContext';
 import { api } from '../src/lib/api';
+import { authApi } from '../src/lib/api/auth';
+import { browseApi } from '../src/lib/api/browse';
+import { searchApi } from '../src/lib/api/search';
 import { clearDetailCache, getCachedDetail, setCachedDetail } from '../src/lib/detail-cache';
+import { clearUnmonitoredMissingBooksCache } from '../src/lib/useUnmonitoredMissingBooks';
 import { groupAndSortMissingBooksBySeries } from '../src/lib/library-display';
 import { libraryPaths } from '../src/lib/library-routes';
 import { summarizeSeriesBookStatus } from '../src/lib/series-metadata';
@@ -165,6 +169,7 @@ describe('Tracked Series Web UI', () => {
   afterEach(() => {
     cleanup();
     clearDetailCache();
+    clearUnmonitoredMissingBooksCache();
   });
 
   it('builds addBook and addSeries paths with and without a libraryId', () => {
@@ -232,6 +237,26 @@ describe('Tracked Series Web UI', () => {
     };
 
     const dom = setupDomEnvironment();
+    const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockResolvedValue({
+      items: [],
+      keys: [],
+    });
+    const searchSpy = spyOn(searchApi, 'search').mockResolvedValue({
+      query: 'Stormlight',
+      books: [],
+      totalBooks: 0,
+      upcomingBooks: [],
+      totalUpcomingBooks: 0,
+      missingBooks: [],
+      totalMissingBooks: 0,
+      series: [],
+      totalSeries: 0,
+      authors: [],
+      totalAuthors: 0,
+      narrators: [],
+      totalNarrators: 0,
+      totalCount: 0,
+    });
     try {
       const adminEmpty = render(
         <MemoryRouter initialEntries={['/library/lib-1/search?q=Stormlight']}>
@@ -304,6 +329,9 @@ describe('Tracked Series Web UI', () => {
       expect(userWithResults.container.textContent).not.toContain('Add new');
     } finally {
       cleanup();
+      unmonitoredSpy.mockRestore();
+      searchSpy.mockRestore();
+      clearUnmonitoredMissingBooksCache();
       dom.cleanup();
     }
   });
@@ -475,7 +503,11 @@ describe('Tracked Series Web UI', () => {
     const initialDetail = makeSeriesDetail({ trackedLibraryId: 'lib-1' });
     const updatedDetail = makeSeriesDetail({ trackedLibraryId: 'lib-2' });
 
-    const meSpy = spyOn(api, 'me').mockResolvedValue({ user: adminUser, sessionId: 'sess-1' });
+    const meSpy = spyOn(authApi, 'me').mockResolvedValue({ user: adminUser, sessionId: 'sess-1' });
+    const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockResolvedValue({
+      items: [],
+      keys: [],
+    });
     const getSeriesSpy = spyOn(api, 'getSeries').mockImplementation(async (_id, libId) =>
       libId === 'lib-2' ? updatedDetail : initialDetail
     );
@@ -548,11 +580,13 @@ describe('Tracked Series Web UI', () => {
         expect(container.querySelector('a[href="/library/lib-2/books"]')).not.toBeNull();
       });
     } finally {
+      cleanup();
       meSpy.mockRestore();
+      unmonitoredSpy.mockRestore();
       getSeriesSpy.mockRestore();
       updateSeriesSpy.mockRestore();
-      cleanup();
       clearDetailCache();
+      clearUnmonitoredMissingBooksCache();
       dom.cleanup();
     }
   });

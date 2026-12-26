@@ -26,9 +26,9 @@ describe('NotesPage (DOM behavioral tests)', () => {
   });
 
   afterEach(() => {
+    cleanup();
     globalThis.fetch = origFetch;
     setOnlineStatus(true);
-    cleanup();
     dom.cleanup();
   });
 

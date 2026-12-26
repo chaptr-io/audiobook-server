@@ -7,9 +7,11 @@ import { MissingSeriesBookCard } from '../src/components/library/MissingSeriesBo
 import { DownloadsProvider } from '../src/context/DownloadsContext';
 import { PlayerProvider } from '../src/context/PlayerContext';
 import { api } from '../src/lib/api';
+import { browseApi } from '../src/lib/api/browse';
 import { searchLibraryEntities } from '../src/lib/global-search';
 import { buildReleaseWindowEntries } from '../src/lib/release-window';
 import { buildTrackedBookMissingItem } from '../src/lib/series-missing';
+import { clearUnmonitoredMissingBooksCache } from '../src/lib/useUnmonitoredMissingBooks';
 import { SearchResultsPage } from '../src/pages/SearchResultsPage';
 import type { LibrarySummary, SeriesSummary, TrackedBookSummary } from '../src/types/api';
 import { setupDomEnvironment } from './helpers/dom-setup';
@@ -238,6 +240,10 @@ describe('Tracked Standalone & Single Series Books Web UI', () => {
       ...book,
       libraryId: 'lib-2',
     });
+    const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockResolvedValue({
+      items: [],
+      keys: [],
+    });
     const onUpdated = mock(() => {});
 
     try {
@@ -281,11 +287,13 @@ describe('Tracked Standalone & Single Series Books Web UI', () => {
       expect(updateSpy.mock.calls[0]?.[0]).toBe('tb-unscoped');
       expect(updateSpy.mock.calls[0]?.[1]?.libraryId).toBe('lib-2');
     } finally {
-      updateSpy.mockRestore();
       await act(async () => {
         cleanup();
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
+      updateSpy.mockRestore();
+      unmonitoredSpy.mockRestore();
+      clearUnmonitoredMissingBooksCache();
       dom.cleanup();
     }
   });
