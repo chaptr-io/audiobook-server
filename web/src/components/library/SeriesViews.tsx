@@ -21,11 +21,14 @@ import {
   writeStoredCardSize,
 } from '../../lib/card-size';
 import { buildCoverUrl } from '../../lib/cover-url';
-import { clearDetailCache, getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
+import { removeSessionDetail, writeSessionDetail } from '../../lib/detail-session-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
 import { canUserDownload } from '../../lib/permissions';
 import { isBookInProgress } from '../../lib/progress';
+import { seriesDetailQueryOptions, seriesSessionKey } from '../../lib/queries/detail-queries';
+import { invalidateCatalogQueries, useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { summarizeSeriesBookStatus } from '../../lib/series-metadata';
 import {
@@ -318,13 +321,42 @@ export function SeriesDetailView({
   const navigate = useNavigate();
   const { user } = useAuth();
   const downloads = useDownloads();
+  const queryClient = useAppQueryClient();
   const isAdmin = user?.role === 'admin';
   const canDownload = canUserDownload(user);
-  const seriesCacheKey = seriesId ? `series:${libraryId ?? 'all'}:${seriesId}` : null;
-  const initialCachedSeries = seriesCacheKey
-    ? (getCachedDetail<SeriesDetail>(seriesCacheKey) ?? null)
-    : null;
-  const [detail, setDetail] = useState<SeriesDetail | null>(initialCachedSeries);
+  const seriesQuery = useAppQuery({
+    ...seriesDetailQueryOptions(seriesId ?? '', libraryId),
+    enabled: Boolean(seriesId),
+  });
+  const [seriesMoved, setSeriesMoved] = useState(false);
+  const detail =
+    !seriesMoved && seriesId && seriesQuery.data?.id === seriesId ? seriesQuery.data : null;
+
+  const setDetail = useCallback(
+    (updater: SeriesDetail | null | ((prev: SeriesDetail | null) => SeriesDetail | null)) => {
+      if (!seriesId) return;
+      const key = queryKeys.series.detail(seriesId, libraryId);
+      const next = queryClient.setQueryData<SeriesDetail | undefined>(key, (prev) => {
+        const current = prev ?? null;
+        const resolved = typeof updater === 'function' ? updater(current) : updater;
+        return resolved ?? undefined;
+      });
+      if (!next) {
+        removeSessionDetail(seriesSessionKey(seriesId, libraryId));
+        return;
+      }
+      const belongsToOtherTrackedLibrary = Boolean(
+        next.bookCount === 0 &&
+        next.trackedLibraryId &&
+        libraryId &&
+        next.trackedLibraryId !== libraryId
+      );
+      if (next.id === seriesId && !belongsToOtherTrackedLibrary) {
+        writeSessionDetail(seriesSessionKey(seriesId, libraryId), next);
+      }
+    },
+    [libraryId, queryClient, seriesId]
+  );
 
   const ambientCover = useMemo(() => {
     const books = detail?.books ?? [];
@@ -350,24 +382,26 @@ export function SeriesDetailView({
     (trackedLibId?: string | null) => trackedLibId ?? libraryId ?? libraries[0]?.id ?? '',
     [libraryId, libraries]
   );
-  const [loading, setLoading] = useState(!initialCachedSeries);
+  const loading = Boolean(seriesId) && seriesQuery.isLoading && !detail && !seriesMoved;
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(initialCachedSeries?.name ?? '');
-  const [trackedAuthorHint, setTrackedAuthorHint] = useState(
-    initialCachedSeries?.trackedAuthorHint ?? ''
-  );
+  const [name, setName] = useState(detail?.name ?? '');
+  const [trackedAuthorHint, setTrackedAuthorHint] = useState(detail?.trackedAuthorHint ?? '');
   const [trackedLibraryId, setTrackedLibraryId] = useState(() =>
-    resolveTrackedLibraryId(initialCachedSeries?.trackedLibraryId)
+    resolveTrackedLibraryId(detail?.trackedLibraryId)
   );
   const [saving, setSaving] = useState(false);
   const [bookFilter, setBookFilter] = useState<SeriesBookFilter>('all');
-  const [error, setError] = useState<string | null>(null);
-  const [seriesMoved, setSeriesMoved] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const setError = setActionError;
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const loadedSeriesIdRef = useRef<string | null>(null);
+  const loadedSeriesIdRef = useRef<string | null>(detail?.id ?? null);
+  const pendingRemovedSeriesKeyRef = useRef<ReturnType<typeof queryKeys.series.detail> | null>(
+    null
+  );
+  const prevRefreshKeyRef = useRef(refreshKey);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const [audibleRegion, setAudibleRegion] = useState<AudibleRegion>(() =>
@@ -477,64 +511,72 @@ export function SeriesDetailView({
     [detail, downloads]
   );
 
+  const error =
+    actionError ??
+    (seriesQuery.isError
+      ? seriesQuery.error instanceof ApiError && seriesQuery.error.status === 404
+        ? seriesMoved
+          ? 'This series no longer exists. Its books may have been moved to another series after updating metadata.'
+          : 'Series not found'
+        : seriesQuery.error instanceof ApiError
+          ? seriesQuery.error.message
+          : 'Failed to load series'
+      : null);
+
+  useEffect(() => {
+    const oldKey = pendingRemovedSeriesKeyRef.current;
+    if (!oldKey) return;
+    if (oldKey[2] === seriesId && oldKey[3] === (libraryId ?? 'all')) return;
+    pendingRemovedSeriesKeyRef.current = null;
+    queryClient.removeQueries({ queryKey: oldKey });
+    invalidateCatalogQueries();
+  }, [libraryId, queryClient, seriesId]);
+
   useEffect(() => {
     if (!seriesId) return;
-    let active = true;
-    const isSeriesSwitch = loadedSeriesIdRef.current !== seriesId;
-    const cached = seriesCacheKey ? getCachedDetail<SeriesDetail>(seriesCacheKey) : undefined;
-    if (isSeriesSwitch) {
-      if (cached) {
-        loadedSeriesIdRef.current = seriesId;
-        setDetail(cached);
-        setName(cached.name);
-        setTrackedAuthorHint(cached.trackedAuthorHint ?? '');
-        setTrackedLibraryId(resolveTrackedLibraryId(cached.trackedLibraryId));
-        setLoading(false);
-      } else {
-        setLoading(true);
-        setDetail(null);
-      }
+    if (loadedSeriesIdRef.current !== seriesId) {
       setEditing(false);
       setSeriesMoved(false);
+      setActionError(null);
     }
-    setError(null);
-    api
-      .getSeries(seriesId, libraryId)
-      .then((res) => {
-        if (!active) return;
-        loadedSeriesIdRef.current = seriesId;
-        if (seriesCacheKey) setCachedDetail(seriesCacheKey, res);
-        setSeriesMoved(false);
-        setDetail(res);
-        if (!editingRef.current || isSeriesSwitch) {
-          setName(res.name);
-          setTrackedAuthorHint(res.trackedAuthorHint ?? '');
-          setTrackedLibraryId(resolveTrackedLibraryId(res.trackedLibraryId));
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        if (err instanceof ApiError && err.status === 404) {
-          const wasLoaded = loadedSeriesIdRef.current === seriesId;
-          setDetail(null);
-          setEditing(false);
-          setSeriesMoved(wasLoaded);
-          setError(
-            wasLoaded
-              ? 'This series no longer exists. Its books may have been moved to another series after updating metadata.'
-              : 'Series not found'
-          );
-        } else {
-          setError(err instanceof ApiError ? err.message : 'Failed to load series');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [libraryId, seriesId, refreshKey]);
+  }, [seriesId]);
+
+  useEffect(() => {
+    if (!seriesQuery.data || seriesQuery.data.id !== seriesId) return;
+    const isSeriesSwitch = loadedSeriesIdRef.current !== seriesId;
+    loadedSeriesIdRef.current = seriesId ?? null;
+    setSeriesMoved(false);
+    if (!editingRef.current || isSeriesSwitch) {
+      setName(seriesQuery.data.name);
+      setTrackedAuthorHint(seriesQuery.data.trackedAuthorHint ?? '');
+      setTrackedLibraryId(resolveTrackedLibraryId(seriesQuery.data.trackedLibraryId));
+    }
+  }, [resolveTrackedLibraryId, seriesId, seriesQuery.data]);
+
+  useEffect(() => {
+    if (
+      seriesQuery.isError &&
+      seriesQuery.error instanceof ApiError &&
+      seriesQuery.error.status === 404
+    ) {
+      const wasLoaded = loadedSeriesIdRef.current === seriesId;
+      setEditing(false);
+      setSeriesMoved(wasLoaded);
+      if (seriesId) {
+        queryClient.removeQueries({ queryKey: queryKeys.series.detail(seriesId, libraryId) });
+        removeSessionDetail(seriesSessionKey(seriesId, libraryId));
+      }
+    }
+  }, [libraryId, queryClient, seriesId, seriesQuery.error, seriesQuery.isError]);
+
+  useEffect(() => {
+    if (prevRefreshKeyRef.current !== refreshKey) {
+      prevRefreshKeyRef.current = refreshKey;
+      if (seriesId) {
+        void seriesQuery.refetch();
+      }
+    }
+  }, [refreshKey, seriesId, seriesQuery]);
 
   const seriesAuthors = useMemo(() => (detail ? extractSeriesAuthors(detail.books) : []), [detail]);
   const seriesBookStatus = useMemo(
@@ -701,22 +743,6 @@ export function SeriesDetailView({
         }
       }
       const updated = await api.updateSeries(detail.id, payload);
-      clearDetailCache();
-      setDetail((prev) =>
-        prev
-          ? {
-              ...prev,
-              name: updated.name,
-              tracked: updated.tracked,
-              trackedAuthorHint: updated.trackedAuthorHint,
-              trackedLibraryId: updated.trackedLibraryId,
-            }
-          : prev
-      );
-      setName(updated.name);
-      setTrackedAuthorHint(updated.trackedAuthorHint ?? '');
-      setTrackedLibraryId(resolveTrackedLibraryId(updated.trackedLibraryId));
-      setEditing(false);
       const nextTrackedLibraryId = updated.trackedLibraryId;
       const shouldNavigateToTrackedLibrary = Boolean(
         detail.bookCount === 0 &&
@@ -724,6 +750,27 @@ export function SeriesDetailView({
         nextTrackedLibraryId !== libraryId &&
         libraries.some((lib) => lib.id === nextTrackedLibraryId)
       );
+      if (shouldNavigateToTrackedLibrary && nextTrackedLibraryId) {
+        pendingRemovedSeriesKeyRef.current = queryKeys.series.detail(detail.id, libraryId);
+        removeSessionDetail(seriesSessionKey(detail.id, libraryId));
+      } else {
+        invalidateCatalogQueries();
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                name: updated.name,
+                tracked: updated.tracked,
+                trackedAuthorHint: updated.trackedAuthorHint,
+                trackedLibraryId: updated.trackedLibraryId,
+              }
+            : prev
+        );
+      }
+      setName(updated.name);
+      setTrackedAuthorHint(updated.trackedAuthorHint ?? '');
+      setTrackedLibraryId(resolveTrackedLibraryId(updated.trackedLibraryId));
+      setEditing(false);
       if (shouldNavigateToTrackedLibrary && nextTrackedLibraryId) {
         void navigate(libraryPaths(nextTrackedLibraryId).seriesDetail(detail.id), {
           replace: true,
@@ -755,19 +802,6 @@ export function SeriesDetailView({
       setDeleting(false);
     }
   };
-
-  useEffect(() => {
-    const belongsToOtherTrackedLibrary = Boolean(
-      detail &&
-      detail.bookCount === 0 &&
-      detail.trackedLibraryId &&
-      libraryId &&
-      detail.trackedLibraryId !== libraryId
-    );
-    if (seriesCacheKey && detail && detail.id === seriesId && !belongsToOtherTrackedLibrary) {
-      setCachedDetail(seriesCacheKey, detail);
-    }
-  }, [seriesCacheKey, detail, seriesId, libraryId]);
 
   const isQuickMatching = Boolean(detail && runningQuickMatchSeriesIds?.has(detail.id));
   const isCancellingQuickMatch = Boolean(detail && cancellingQuickMatchSeriesIds?.has(detail.id));

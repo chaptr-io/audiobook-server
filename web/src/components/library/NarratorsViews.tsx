@@ -13,10 +13,13 @@ import {
   writeStoredCardSize,
 } from '../../lib/card-size';
 import { buildCoverUrl } from '../../lib/cover-url';
-import { getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
+import { writeSessionDetail } from '../../lib/detail-session-cache';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
 import { canUserDownload } from '../../lib/permissions';
+import { narratorDetailQueryOptions, narratorSessionKey } from '../../lib/queries/detail-queries';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { compareNarrators, type NarratorSortField, type SortDirection } from '../../lib/sort';
 import {
@@ -722,12 +725,29 @@ export function NarratorDetailView({
 }) {
   const { id: narratorId } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const queryClient = useAppQueryClient();
   const isAdmin = user?.role === 'admin';
-  const narratorCacheKey = narratorId ? `narrator:${libraryId ?? 'all'}:${narratorId}` : null;
-  const initialCachedNarrator = narratorCacheKey
-    ? (getCachedDetail<NarratorDetail>(narratorCacheKey) ?? null)
-    : null;
-  const [detail, setDetail] = useState<NarratorDetail | null>(initialCachedNarrator);
+  const narratorQuery = useAppQuery({
+    ...narratorDetailQueryOptions(narratorId ?? '', libraryId),
+    enabled: Boolean(narratorId),
+  });
+  const detail = narratorId && narratorQuery.data?.id === narratorId ? narratorQuery.data : null;
+
+  const setDetail = useCallback(
+    (updater: NarratorDetail | null | ((prev: NarratorDetail | null) => NarratorDetail | null)) => {
+      if (!narratorId) return;
+      const key = queryKeys.narrators.detail(narratorId, libraryId);
+      const next = queryClient.setQueryData<NarratorDetail | undefined>(key, (prev) => {
+        const current = prev ?? null;
+        const resolved = typeof updater === 'function' ? updater(current) : updater;
+        return resolved ?? undefined;
+      });
+      if (next && next.id === narratorId) {
+        writeSessionDetail(narratorSessionKey(narratorId, libraryId), next);
+      }
+    },
+    [libraryId, narratorId, queryClient]
+  );
 
   const ambientCover = useMemo(() => {
     const firstWithCover = detail?.books.find((b) => Boolean(b.coverUrl)) ?? null;
@@ -742,52 +762,46 @@ export function NarratorDetailView({
   }, [detail?.books, coverVersions]);
   usePageAmbientCover(ambientCover.src, ambientCover.palette);
   useHeaderBackAction({ to: libraryPaths(libraryId).narrators, label: 'Back to Narrators' });
-  const [loading, setLoading] = useState(!initialCachedNarrator);
+  const loading = Boolean(narratorId) && narratorQuery.isLoading && !detail;
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(initialCachedNarrator?.name ?? '');
+  const [name, setName] = useState(detail?.name ?? '');
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const loadedNarratorIdRef = useRef<string | null>(
-    initialCachedNarrator ? (narratorId ?? null) : null
-  );
+  const [actionError, setActionError] = useState<string | null>(null);
+  const setError = setActionError;
+  const error =
+    actionError ??
+    (narratorQuery.isError && !detail
+      ? narratorQuery.error instanceof ApiError
+        ? narratorQuery.error.message
+        : 'Failed to load narrator'
+      : null);
+  const loadedNarratorIdRef = useRef<string | null>(detail?.id ?? null);
+  const prevRefreshKeyRef = useRef(refreshKey);
 
   useEffect(() => {
     if (!narratorId) return;
-    let active = true;
-    const isNarratorSwitch = loadedNarratorIdRef.current !== narratorId;
-    const cached = narratorCacheKey ? getCachedDetail<NarratorDetail>(narratorCacheKey) : undefined;
-    if (isNarratorSwitch) {
-      if (cached) {
-        loadedNarratorIdRef.current = narratorId;
-        setDetail(cached);
-        setName(cached.name);
-        setLoading(false);
-      } else {
-        setLoading(true);
-        setDetail(null);
-      }
+    if (loadedNarratorIdRef.current !== narratorId) {
+      loadedNarratorIdRef.current = detail?.id ?? narratorId;
       setEditing(false);
+      setActionError(null);
     }
-    setError(null);
-    api
-      .getNarrator(narratorId, libraryId)
-      .then((res) => {
-        if (!active) return;
-        loadedNarratorIdRef.current = narratorId;
-        if (narratorCacheKey) setCachedDetail(narratorCacheKey, res);
-        setDetail(res);
-        setName(res.name);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiError ? err.message : 'Failed to load narrator');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [libraryId, narratorId, refreshKey]);
+  }, [detail?.id, narratorId]);
+
+  useEffect(() => {
+    if (detail) {
+      loadedNarratorIdRef.current = detail.id;
+      setName(detail.name);
+    }
+  }, [detail]);
+
+  useEffect(() => {
+    if (prevRefreshKeyRef.current !== refreshKey) {
+      prevRefreshKeyRef.current = refreshKey;
+      if (narratorId) {
+        void narratorQuery.refetch();
+      }
+    }
+  }, [narratorId, narratorQuery, refreshKey]);
 
   const downloads = useDownloads();
   const canDownload = canUserDownload(user);
@@ -819,12 +833,6 @@ export function NarratorDetailView({
       setSaving(false);
     }
   };
-
-  useEffect(() => {
-    if (narratorCacheKey && detail && detail.id === narratorId) {
-      setCachedDetail(narratorCacheKey, detail);
-    }
-  }, [narratorCacheKey, detail, narratorId]);
 
   if (loading && !detail) {
     return <PageLoadingPlaceholder active={true} variant="detail" />;

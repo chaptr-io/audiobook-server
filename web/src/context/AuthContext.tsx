@@ -18,14 +18,13 @@ import {
   waitForInFlightAuthRefresh,
 } from '../lib/api/client';
 import { clearBookPlaybackOverrides } from '../lib/book-playback-overrides';
-import { clearDetailCache } from '../lib/detail-cache';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import { detectDeviceName } from '../lib/format';
 import { clearHomeCaches } from '../lib/home-cache';
-import { clearInboxViewCache } from '../lib/inbox-view-cache';
 import { clearCachedLibraries } from '../lib/library-cache';
 import { clearAllLocalPlaybackHistory } from '../lib/playback-history';
 import { clearCachedPlayerStandby } from '../lib/player-standby-cache';
+import { clearAppQueryCache } from '../lib/query-client';
 import { clearUnmonitoredMissingBooksCache } from '../lib/useUnmonitoredMissingBooks';
 import {
   clearNativeAuth,
@@ -83,13 +82,12 @@ function clearOfflineOwnerUserId(): void {
 }
 
 export async function clearCrossUserOfflineCaches(): Promise<void> {
-  clearDetailCache();
+  clearAppQueryCache();
   clearCachedLibraries();
   clearHomeCaches();
   clearCachedPlayerStandby();
   clearAllLocalPlaybackHistory();
   clearBookPlaybackOverrides();
-  clearInboxViewCache();
   clearUnmonitoredMissingBooksCache();
   await Promise.all([
     import('../lib/offline-db')
@@ -234,6 +232,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleAuthExpired = () => {
       authGenRef.current += 1;
+      clearAppQueryCache();
       clearNativeAuth();
       clearCachedAuth({ preserveOwner: true });
       // Preserve offline downloads & pending progress queues across session expiry

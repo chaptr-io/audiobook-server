@@ -1,5 +1,13 @@
 import { ImagePlus, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ChangeEvent,
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useParams } from 'react-router-dom';
 import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
@@ -16,10 +24,13 @@ import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerPreferences } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { buildCoverUrl } from '../lib/cover-url';
-import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
+import { writeSessionDetail } from '../lib/detail-session-cache';
 import { libraryPaths } from '../lib/library-routes';
 import { canUserDownload } from '../lib/permissions';
 import { isBookFinished } from '../lib/progress';
+import { authorDetailQueryOptions, authorSessionKey } from '../lib/queries/detail-queries';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import { summarizeSeriesDownloads } from '../lib/series-downloads';
 import { buildAuthorMissingBookItems, isUpcomingRelease } from '../lib/series-missing';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
@@ -78,16 +89,36 @@ export function AuthorDetailPage({
   const { customSearchLinks } = usePlayerPreferences();
   const isAdmin = isAdminProp || user?.role === 'admin';
   const paths = libraryPaths(libraryId);
+  const queryClient = useAppQueryClient();
   const [showDownloadModal, setShowDownloadModal] = useState(false);
 
-  const cacheKey = authorId ? `author:${libraryId ?? 'all'}:${authorId}` : null;
-  const initialCachedDetail = cacheKey ? (getCachedDetail<AuthorDetail>(cacheKey) ?? null) : null;
-  const [detail, setDetail] = useState<AuthorDetail | null>(initialCachedDetail);
-  const [loading, setLoading] = useState(!initialCachedDetail);
+  const authorQuery = useAppQuery({
+    ...authorDetailQueryOptions(authorId ?? '', libraryId),
+    enabled: Boolean(authorId),
+  });
+  const detail = authorId && authorQuery.data?.id === authorId ? authorQuery.data : null;
+  const loading = Boolean(authorId) && authorQuery.isLoading && !detail;
+
+  const setDetail = useCallback(
+    (updater: AuthorDetail | null | ((prev: AuthorDetail | null) => AuthorDetail | null)) => {
+      if (!authorId) return;
+      const key = queryKeys.authors.detail(authorId, libraryId);
+      const next = queryClient.setQueryData<AuthorDetail | undefined>(key, (prev) => {
+        const current = prev ?? null;
+        const resolved = typeof updater === 'function' ? updater(current) : updater;
+        return resolved ?? undefined;
+      });
+      if (next && next.id === authorId) {
+        writeSessionDetail(authorSessionKey(authorId, libraryId), next);
+      }
+    },
+    [authorId, libraryId, queryClient]
+  );
+
   const [editing, setEditing] = useState(false);
   const [matching, setMatching] = useState(false);
-  const [name, setName] = useState(initialCachedDetail?.name ?? '');
-  const [bio, setBio] = useState(initialCachedDetail?.bio ?? '');
+  const [name, setName] = useState(detail?.name ?? '');
+  const [bio, setBio] = useState(detail?.bio ?? '');
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -109,56 +140,50 @@ export function AuthorDetailPage({
     }
   }, [showMissing]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const setError = setActionError;
+  const error =
+    actionError ??
+    (authorQuery.isError && !detail
+      ? authorQuery.error instanceof ApiError
+        ? authorQuery.error.message
+        : 'Failed to load author'
+      : null);
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
-  const loadedAuthorIdRef = useRef<string | null>(null);
+  const loadedAuthorIdRef = useRef<string | null>(detail?.id ?? null);
+  const prevRefreshKeyRef = useRef(refreshKey);
   const editingRef = useRef(editing);
   editingRef.current = editing;
 
   useEffect(() => {
     if (!authorId) return;
-    let active = true;
-    const isAuthorSwitch = loadedAuthorIdRef.current !== authorId;
-    const cached = cacheKey ? getCachedDetail<AuthorDetail>(cacheKey) : undefined;
-    if (isAuthorSwitch) {
-      if (cached) {
-        loadedAuthorIdRef.current = authorId;
-        setDetail(cached);
-        setName(cached.name);
-        setBio(cached.bio ?? '');
-        setLoading(false);
-      } else {
-        setLoading(true);
-        setDetail(null);
-      }
+    if (loadedAuthorIdRef.current !== authorId) {
+      loadedAuthorIdRef.current = detail?.id ?? authorId;
       setEditing(false);
       setMatching(false);
       setCheckingAudible(false);
+      setActionError(null);
+      setStatusMsg(null);
     }
-    setError(null);
-    setStatusMsg(null);
-    api
-      .getAuthor(authorId, libraryId ?? undefined)
-      .then((res) => {
-        if (!active) return;
-        loadedAuthorIdRef.current = authorId;
-        if (cacheKey) setCachedDetail(cacheKey, res);
-        setDetail(res);
-        if (isAuthorSwitch || !editingRef.current) {
-          setName(res.name);
-          setBio(res.bio ?? '');
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiError ? err.message : 'Failed to load author');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [authorId, libraryId, refreshKey]);
+  }, [authorId, detail?.id]);
+
+  useEffect(() => {
+    if (!detail) return;
+    loadedAuthorIdRef.current = detail.id;
+    if (!editingRef.current) {
+      setName(detail.name);
+      setBio(detail.bio ?? '');
+    }
+  }, [detail]);
+
+  useEffect(() => {
+    if (prevRefreshKeyRef.current !== refreshKey) {
+      prevRefreshKeyRef.current = refreshKey;
+      if (authorId) {
+        void authorQuery.refetch();
+      }
+    }
+  }, [authorId, authorQuery, refreshKey]);
 
   const hydratedBooks = useMemo(() => {
     if (!detail) return [];
@@ -214,7 +239,6 @@ export function AuthorDetailPage({
   const handleCheckAudibleMissing = async () => {
     if (!detail || checkingAudible) return;
     const targetAuthorId = detail.id;
-    const targetCacheKey = cacheKey;
     setCheckingAudible(true);
     setError(null);
     setStatusMsg(null);
@@ -229,15 +253,13 @@ export function AuthorDetailPage({
       if (loadedAuthorIdRef.current !== targetAuthorId) return;
       setDetail((prev) => {
         if (!prev || prev.id !== targetAuthorId) return prev;
-        const next: AuthorDetail = {
+        return {
           ...prev,
           audibleMissingCount: res.missingCount,
           audibleCheckedAt: res.checkedAt,
           audibleCheckedRegion: res.region,
           audibleMissingBooks: res.items,
         };
-        if (targetCacheKey) setCachedDetail(targetCacheKey, next);
-        return next;
       });
       setShowMissing(true);
       const upcomingOnCheck = res.items.filter(
@@ -362,12 +384,6 @@ export function AuthorDetailPage({
       setDeletingImage(false);
     }
   };
-
-  useEffect(() => {
-    if (cacheKey && detail && detail.id === authorId) {
-      setCachedDetail(cacheKey, detail);
-    }
-  }, [cacheKey, detail, authorId]);
 
   const ambientCover = useMemo(() => {
     if (detail?.imageUrl) {

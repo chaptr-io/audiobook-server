@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { AuthProvider, OFFLINE_OWNER_USER_ID_KEY, useAuth } from '../src/context/AuthContext';
-import { getCachedDetail, setCachedDetail } from '../src/lib/detail-cache';
 import { readCachedHomeCollections, writeCachedHomeCollections } from '../src/lib/home-cache';
 import { readCachedLibraries, writeCachedLibraries } from '../src/lib/library-cache';
 import { readCachedPlayerStandby, writeCachedPlayerStandby } from '../src/lib/player-standby-cache';
+import { appQueryClient } from '../src/lib/query-client';
+import { queryKeys } from '../src/lib/query-keys';
 import type { BookDetail, User } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
@@ -120,7 +121,7 @@ function AuthProbe({ onReady }: { onReady?: (auth: ReturnType<typeof useAuth>) =
 }
 
 function seedUserCaches() {
-  setCachedDetail('book:book-1', SAMPLE_BOOK_DETAIL);
+  appQueryClient.setQueryData(queryKeys.books.detail('book-1'), SAMPLE_BOOK_DETAIL);
   writeCachedLibraries([
     {
       id: 'lib-1',
@@ -257,7 +258,7 @@ describe('AuthProvider (DOM behavioral tests)', () => {
     });
     expect(getByTestId('user').textContent).toBe('alice');
     expect(localStorage.getItem(OFFLINE_OWNER_USER_ID_KEY)).toBe(USER_A.id);
-    expect(getCachedDetail('book:book-1')).toBeDefined();
+    expect(appQueryClient.getQueryData(queryKeys.books.detail('book-1'))).toBeDefined();
     expect(readCachedLibraries()).toHaveLength(1);
     expect(readCachedHomeCollections()).toHaveLength(1);
     expect(readCachedPlayerStandby()?.book.id).toBe('book-1');
@@ -270,7 +271,7 @@ describe('AuthProvider (DOM behavioral tests)', () => {
     });
     expect(getByTestId('user').textContent).toBe('bob');
     expect(localStorage.getItem(OFFLINE_OWNER_USER_ID_KEY)).toBe(USER_B.id);
-    expect(getCachedDetail('book:book-1')).toBeUndefined();
+    expect(appQueryClient.getQueryData(queryKeys.books.detail('book-1'))).toBeUndefined();
     expect(readCachedLibraries()).toHaveLength(0);
     expect(readCachedHomeCollections()).toHaveLength(0);
     expect(readCachedPlayerStandby()).toBeNull();

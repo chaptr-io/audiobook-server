@@ -6,12 +6,14 @@ import {
   getBookPlaybackOverride,
   setBookPlaybackOverride,
 } from '../src/lib/book-playback-overrides';
-import { getCachedInboxViewState, setCachedInboxViewState } from '../src/lib/inbox-view-cache';
 import { appendLocalPlaybackHistory, readLocalPlaybackHistory } from '../src/lib/playback-history';
+import { appQueryClient } from '../src/lib/query-client';
+import { queryKeys } from '../src/lib/query-keys';
 import {
   clearUnmonitoredMissingBooksCache,
   useUnmonitoredMissingBooks,
 } from '../src/lib/useUnmonitoredMissingBooks';
+import { getCachedInboxViewState, setCachedInboxViewState } from '../src/pages/InboxPage';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 function UnmonitoredProbe({ onKeys }: { onKeys: (keys: string[]) => void }) {
@@ -53,13 +55,15 @@ describe('clearCrossUserOfflineCaches (Finding S12)', () => {
     setBookPlaybackOverride('book-1', { playbackRate: 1.5, volumeBoostDb: 3 });
     expect(getBookPlaybackOverride('book-1').playbackRate).toBe(1.5);
 
-    // 3. Seed in-memory inbox view cache
+    // 3. Seed in-memory inbox view cache & TanStack Query book detail cache
     setCachedInboxViewState({
       items: [],
       scannedAt: '2026-01-01T00:00:00.000Z',
       config: null,
     });
+    appQueryClient.setQueryData(queryKeys.books.detail('book-1'), { id: 'book-1' });
     expect(getCachedInboxViewState()).not.toBeNull();
+    expect(appQueryClient.getQueryData(queryKeys.books.detail('book-1'))).toBeDefined();
 
     // 4. Prime unmonitored missing books in-memory cache
     let callCount = 0;
@@ -93,6 +97,7 @@ describe('clearCrossUserOfflineCaches (Finding S12)', () => {
       eqBands: null,
     });
     expect(getCachedInboxViewState()).toBeNull();
+    expect(appQueryClient.getQueryData(queryKeys.books.detail('book-1'))).toBeUndefined();
 
     // Subsequent mount must re-fetch rather than serving User A's cached unmonitored keys
     observedKeys = [];

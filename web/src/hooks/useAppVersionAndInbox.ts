@@ -3,6 +3,8 @@ import { apiRequest } from '../lib/api/client';
 import { scansApi } from '../lib/api/scans';
 import { compareAppVersions, WEB_APP_VERSION } from '../lib/app-version';
 import { getNativeAppVersion } from '../lib/native-bridge';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import type { AndroidApkInfo, User } from '../types/api';
 
 interface UseAppVersionAndInboxOptions {
@@ -10,6 +12,10 @@ interface UseAppVersionAndInboxOptions {
   isAdmin: boolean;
   startupReady: boolean;
 }
+
+const WEB_VERSION_STALE_MS = 15_000;
+const ANDROID_APK_STALE_MS = 5_000;
+const INBOX_COUNT_STALE_MS = 10_000;
 
 function scheduleIdleCallback(cb: () => void, timeoutMs = 1500): () => void {
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
@@ -20,22 +26,72 @@ function scheduleIdleCallback(cb: () => void, timeoutMs = 1500): () => void {
   return () => globalThis.clearTimeout(timer);
 }
 
+async function fetchLatestWebVersion(): Promise<string | null> {
+  const res = await fetch('/api/changelog?platform=web&page=1&limit=1', { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Changelog request failed (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    latestWebVersion?: unknown;
+    items?: Array<{ version?: unknown }>;
+  } | null;
+  const latest =
+    typeof data?.latestWebVersion === 'string' ? data.latestWebVersion : data?.items?.[0]?.version;
+  return typeof latest === 'string' && latest.trim() ? latest.trim() : null;
+}
+
+async function fetchInboxCount(signal?: AbortSignal): Promise<number> {
+  const res = await apiRequest<{ count: number }>('/api/inbox/count', signal ? { signal } : {});
+  return Math.max(0, res.count);
+}
+
 export function useAppVersionAndInbox({
   user,
   isAdmin,
   startupReady,
 }: UseAppVersionAndInboxOptions) {
-  const [androidApk, setAndroidApk] = useState<AndroidApkInfo | null>(null);
-  const androidApkRequestIdRef = useRef(0);
-  const lastAndroidApkFetchAtRef = useRef(0);
-  const [latestWebVersion, setLatestWebVersion] = useState<string | null>(null);
-  const webVersionRequestIdRef = useRef(0);
-  const lastWebVersionFetchAtRef = useRef(0);
-  const [inboxCount, setInboxCount] = useState(0);
-  const inboxCountRequestIdRef = useRef(0);
-  const inboxCountAbortRef = useRef<AbortController | null>(null);
-  const inboxCountLastFetchAtRef = useRef(0);
+  const queryClient = useAppQueryClient();
+  const [idleReady, setIdleReady] = useState(false);
   const refreshInboxCountRef = useRef<(options?: { force?: boolean }) => void>(() => {});
+
+  useEffect(() => {
+    if (!startupReady) {
+      setIdleReady(false);
+      return;
+    }
+    return scheduleIdleCallback(() => setIdleReady(true));
+  }, [startupReady]);
+
+  const webVersionQuery = useAppQuery({
+    queryKey: queryKeys.appMeta.webVersion(),
+    queryFn: fetchLatestWebVersion,
+    enabled: idleReady,
+    staleTime: WEB_VERSION_STALE_MS,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+
+  const androidApkQuery = useAppQuery({
+    queryKey: queryKeys.appMeta.androidApk(),
+    queryFn: () => scansApi.androidApkInfo(),
+    enabled: Boolean(user) && idleReady,
+    staleTime: ANDROID_APK_STALE_MS,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+
+  const inboxCountQuery = useAppQuery({
+    queryKey: queryKeys.inbox.count(),
+    queryFn: ({ signal }) => fetchInboxCount(signal),
+    enabled: isAdmin && idleReady,
+    staleTime: INBOX_COUNT_STALE_MS,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+
+  const androidApk = user ? (androidApkQuery.data ?? null) : null;
+  const latestWebVersion = webVersionQuery.data ?? null;
+  const inboxCount = isAdmin ? (inboxCountQuery.data ?? 0) : 0;
 
   const nativeAppVersion = getNativeAppVersion();
   const hasAndroidUpdate = Boolean(
@@ -49,75 +105,46 @@ export function useAppVersionAndInbox({
   );
   const hasAnyAppUpdate = hasAndroidUpdate || hasWebUpdate;
 
-  const refreshWebVersion = useCallback((options?: { force?: boolean }) => {
-    const now = Date.now();
-    if (!options?.force && now - lastWebVersionFetchAtRef.current < 15_000) {
-      return;
-    }
-    lastWebVersionFetchAtRef.current = now;
-    const requestId = ++webVersionRequestIdRef.current;
-    fetch('/api/changelog?platform=web&page=1&limit=1', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            latestWebVersion?: unknown;
-            items?: Array<{ version?: unknown }>;
-          } | null
-        ) => {
-          if (webVersionRequestIdRef.current !== requestId) return;
-          const latest =
-            typeof data?.latestWebVersion === 'string'
-              ? data.latestWebVersion
-              : data?.items?.[0]?.version;
-          if (typeof latest === 'string' && latest.trim()) {
-            setLatestWebVersion(latest.trim());
-          }
-        }
-      )
-      .catch(() => {
-        if (webVersionRequestIdRef.current === requestId) {
-          lastWebVersionFetchAtRef.current = 0;
-        }
-      });
-  }, []);
+  const refreshWebVersion = useCallback(
+    (options?: { force?: boolean }) => {
+      void queryClient
+        .fetchQuery({
+          queryKey: queryKeys.appMeta.webVersion(),
+          queryFn: fetchLatestWebVersion,
+          staleTime: options?.force ? 0 : WEB_VERSION_STALE_MS,
+        })
+        .catch(() => {
+          // Keep previous known version on transient failure
+        });
+    },
+    [queryClient]
+  );
 
   const refreshAndroidApk = useCallback(
     (options?: { force?: boolean }) => {
       if (!user) {
-        androidApkRequestIdRef.current += 1;
-        lastAndroidApkFetchAtRef.current = 0;
-        setAndroidApk(null);
+        queryClient.removeQueries({ queryKey: queryKeys.appMeta.androidApk() });
         return;
       }
-      const now = Date.now();
-      if (!options?.force && now - lastAndroidApkFetchAtRef.current < 5000) {
-        return;
-      }
-      lastAndroidApkFetchAtRef.current = now;
-      const requestId = ++androidApkRequestIdRef.current;
-      scansApi
-        .androidApkInfo()
-        .then((info) => {
-          if (androidApkRequestIdRef.current === requestId) {
-            setAndroidApk(info);
-          }
+      void queryClient
+        .fetchQuery({
+          queryKey: queryKeys.appMeta.androidApk(),
+          queryFn: () => scansApi.androidApkInfo(),
+          staleTime: options?.force ? 0 : ANDROID_APK_STALE_MS,
         })
         .catch(() => {
-          // Keep the previous known APK metadata on transient failures and allow retry.
-          if (androidApkRequestIdRef.current === requestId) {
-            lastAndroidApkFetchAtRef.current = 0;
-          }
+          // Keep previous known APK metadata on transient failure
         });
     },
-    [user]
+    [queryClient, user]
   );
 
-  const applyAndroidApkUpdate = useCallback((info: AndroidApkInfo) => {
-    androidApkRequestIdRef.current += 1;
-    lastAndroidApkFetchAtRef.current = Date.now();
-    setAndroidApk(info);
-  }, []);
+  const applyAndroidApkUpdate = useCallback(
+    (info: AndroidApkInfo) => {
+      queryClient.setQueryData(queryKeys.appMeta.androidApk(), info);
+    },
+    [queryClient]
+  );
 
   const forceRefreshAndroidApk = useCallback(() => {
     refreshAndroidApk({ force: true });
@@ -126,42 +153,20 @@ export function useAppVersionAndInbox({
   const refreshInboxCount = useCallback(
     (options?: { force?: boolean }) => {
       if (!isAdmin) {
-        inboxCountRequestIdRef.current += 1;
-        inboxCountAbortRef.current?.abort();
-        inboxCountAbortRef.current = null;
-        inboxCountLastFetchAtRef.current = 0;
-        setInboxCount(0);
+        queryClient.removeQueries({ queryKey: queryKeys.inbox.count() });
         return;
       }
-      const now = Date.now();
-      if (!options?.force && now - inboxCountLastFetchAtRef.current < 10_000) {
-        return;
-      }
-      inboxCountLastFetchAtRef.current = now;
-      inboxCountAbortRef.current?.abort();
-      const controller = new AbortController();
-      inboxCountAbortRef.current = controller;
-      const requestId = ++inboxCountRequestIdRef.current;
-
-      apiRequest<{ count: number }>('/api/inbox/count', { signal: controller.signal })
-        .then((res) => {
-          if (inboxCountRequestIdRef.current === requestId && !controller.signal.aborted) {
-            setInboxCount(Math.max(0, res.count));
-          }
+      void queryClient
+        .fetchQuery({
+          queryKey: queryKeys.inbox.count(),
+          queryFn: ({ signal }) => fetchInboxCount(signal),
+          staleTime: options?.force ? 0 : INBOX_COUNT_STALE_MS,
         })
         .catch(() => {
-          // Preserve last known inbox count when offline or on transient errors, and allow retry.
-          if (inboxCountRequestIdRef.current === requestId && !controller.signal.aborted) {
-            inboxCountLastFetchAtRef.current = 0;
-          }
-        })
-        .finally(() => {
-          if (inboxCountAbortRef.current === controller) {
-            inboxCountAbortRef.current = null;
-          }
+          // Preserve last known inbox count when offline or on transient errors
         });
     },
-    [isAdmin]
+    [isAdmin, queryClient]
   );
 
   refreshInboxCountRef.current = refreshInboxCount;
@@ -170,99 +175,13 @@ export function useAppVersionAndInbox({
     (nextCount?: number) => {
       if (!isAdmin) return;
       if (typeof nextCount === 'number' && Number.isFinite(nextCount)) {
-        inboxCountRequestIdRef.current += 1;
-        inboxCountAbortRef.current?.abort();
-        inboxCountAbortRef.current = null;
-        inboxCountLastFetchAtRef.current = Date.now();
-        setInboxCount(Math.max(0, Math.trunc(nextCount)));
+        queryClient.setQueryData(queryKeys.inbox.count(), Math.max(0, Math.trunc(nextCount)));
         return;
       }
       refreshInboxCount({ force: true });
     },
-    [isAdmin, refreshInboxCount]
+    [isAdmin, queryClient, refreshInboxCount]
   );
-
-  useEffect(() => {
-    if (!isAdmin) {
-      refreshInboxCount({ force: true });
-      return;
-    }
-    let cancelIdle: (() => void) | undefined;
-    if (startupReady) {
-      cancelIdle = scheduleIdleCallback(() => refreshInboxCount());
-    }
-    return () => {
-      cancelIdle?.();
-      inboxCountAbortRef.current?.abort();
-    };
-  }, [isAdmin, refreshInboxCount, startupReady]);
-
-  useEffect(() => {
-    if (!isAdmin || !startupReady) return;
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        refreshInboxCount();
-      }
-    };
-    const handleOnline = () => {
-      refreshInboxCount();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('online', handleOnline);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [isAdmin, refreshInboxCount, startupReady]);
-
-  useEffect(() => {
-    if (!startupReady) return;
-    return scheduleIdleCallback(() => refreshWebVersion());
-  }, [refreshWebVersion, startupReady]);
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        refreshWebVersion();
-      }
-    };
-    const handleOnline = () => {
-      refreshWebVersion();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('online', handleOnline);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [refreshWebVersion]);
-
-  useEffect(() => {
-    if (!user) {
-      refreshAndroidApk({ force: true });
-      return;
-    }
-    if (!startupReady) return;
-    return scheduleIdleCallback(() => refreshAndroidApk());
-  }, [refreshAndroidApk, startupReady, user]);
-
-  useEffect(() => {
-    if (!user) return;
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        refreshAndroidApk();
-      }
-    };
-    const handleOnline = () => {
-      refreshAndroidApk();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('online', handleOnline);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [refreshAndroidApk, user]);
 
   return {
     androidApk,

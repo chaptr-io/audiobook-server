@@ -30,6 +30,7 @@ import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-h
 import { ApiError, api } from '../lib/api';
 import { parseOrganizeSearchParams } from '../lib/organize-route';
 import { DEFAULT_ORGANIZATION_CONFIG } from '../lib/organizer-preview';
+import { useAppQueryClient } from '../lib/query-client';
 import type {
   BatchJob,
   LibrarySummary,
@@ -41,18 +42,7 @@ import type {
 
 const ORGANIZE_PAGE_SIZE_STORAGE_KEY = 'audiobook-organize-page-size';
 const VALID_ORGANIZE_PAGE_SIZES = new Set<OrganizePageSize>([10, 25, 50, 100]);
-const MAX_PREVIEW_CACHE_ENTRIES = 12;
-const organizePreviewCache = new Map<string, OrganizePlan>();
-
-function setCachedOrganizePreview(key: string, plan: OrganizePlan) {
-  if (organizePreviewCache.has(key)) {
-    organizePreviewCache.delete(key);
-  } else if (organizePreviewCache.size >= MAX_PREVIEW_CACHE_ENTRIES) {
-    const oldestKey = organizePreviewCache.keys().next().value;
-    if (oldestKey !== undefined) organizePreviewCache.delete(oldestKey);
-  }
-  organizePreviewCache.set(key, plan);
-}
+const ORGANIZE_PREVIEW_STALE_MS = 60_000;
 
 function readStoredOrganizePageSize(): OrganizePageSize {
   try {
@@ -83,6 +73,7 @@ export function OrganizeFilesPage({
 }: OrganizeFilesPageProps) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const queryClient = useAppQueryClient();
   const { book: activePlayerBook } = usePlayerState();
   const { closePlayer } = usePlayerActions();
   const player = useMemo(
@@ -351,7 +342,8 @@ export function OrganizeFilesPage({
       }
       const payload = buildRequestPayload();
       const cacheKey = JSON.stringify({ payload, orgConfigKey });
-      const cached = options?.force ? undefined : organizePreviewCache.get(cacheKey);
+      const queryKey = ['organize', 'preview', cacheKey] as const;
+      const cached = options?.force ? undefined : queryClient.getQueryData<OrganizePlan>(queryKey);
       const controller = new AbortController();
       previewAbortRef.current = controller;
       setRefreshing(true);
@@ -363,11 +355,15 @@ export function OrganizeFilesPage({
       }
       setError(null);
       try {
-        const result = await api.previewOrganize(payload, {
-          signal: controller.signal,
+        const result = await queryClient.fetchQuery({
+          queryKey,
+          queryFn: () =>
+            api.previewOrganize(payload, {
+              signal: controller.signal,
+            }),
+          staleTime: options?.force ? 0 : ORGANIZE_PREVIEW_STALE_MS,
         });
         if (controller.signal.aborted) return;
-        setCachedOrganizePreview(cacheKey, result);
         applyPreviewResult(result);
       } catch (err) {
         if (

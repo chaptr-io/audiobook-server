@@ -96,13 +96,32 @@ function readStoredInboxGroupMode(): InboxGroupMode {
   return 'author_series';
 }
 
-import {
-  clearInboxViewCache,
-  getCachedInboxViewState,
-  setCachedInboxViewState,
-} from '../lib/inbox-view-cache';
+import { appQueryClient, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 
-export { clearInboxViewCache };
+export interface CachedInboxViewState {
+  items: InboxStagedItem[];
+  scannedAt: string | null;
+  config: InboxConfigResponse | null;
+}
+
+const INBOX_VIEW_CACHE_KEY = [...queryKeys.inbox.all, 'view-state'] as const;
+
+export function getCachedInboxViewState(): CachedInboxViewState | null {
+  return appQueryClient.getQueryData<CachedInboxViewState>(INBOX_VIEW_CACHE_KEY) ?? null;
+}
+
+export function setCachedInboxViewState(next: CachedInboxViewState | null): void {
+  if (next === null) {
+    appQueryClient.removeQueries({ queryKey: INBOX_VIEW_CACHE_KEY });
+  } else {
+    appQueryClient.setQueryData(INBOX_VIEW_CACHE_KEY, next);
+  }
+}
+
+export function clearInboxViewCache(): void {
+  appQueryClient.removeQueries({ queryKey: queryKeys.inbox.all });
+}
 
 interface InboxPageProps {
   libraries: LibrarySummary[];
@@ -135,6 +154,7 @@ export function InboxPage({
     isPlaying: isMainPlayerPlaying,
     togglePlay: toggleMainPlayerPlay,
   } = usePlayerState();
+  const queryClient = useAppQueryClient();
   const [linksRegionOverride, setLinksRegionOverride] = useState<AudibleRegion | null>(null);
   const handleLinksRegionChange = useCallback((nextRegion: AudibleRegion) => {
     setLinksRegionOverride(nextRegion);
@@ -437,7 +457,11 @@ export function InboxPage({
     }
     setConfigError(null);
     try {
-      const res = await inboxApi.getInboxConfig();
+      const res = await queryClient.fetchQuery({
+        queryKey: queryKeys.inbox.config(),
+        queryFn: () => inboxApi.getInboxConfig(),
+        staleTime: 0,
+      });
       setConfig(res);
       setInboxPathInput(res.inboxPath ?? '');
       setDefaultLibraryIdInput(res.defaultLibraryId ?? '');
@@ -1046,8 +1070,12 @@ export function InboxPage({
     setMatchConfidences({});
     setMatchHasSearched(false);
     setMatchSearchError(null);
-    void adminApi
-      .getAutoMatchSettings()
+    void queryClient
+      .fetchQuery({
+        queryKey: queryKeys.inbox.autoMatchSettings(),
+        queryFn: () => adminApi.getAutoMatchSettings(),
+        staleTime: 60_000,
+      })
       .then((res) => {
         setMatchProviderOptions(buildQuickMatchProviderOptions(res.providers));
       })

@@ -1,10 +1,15 @@
+import type { QueryClient } from '@tanstack/react-query';
 import type { BookDetail } from '../types/api';
 import { booksApi } from './api/books';
-import { getCachedDetail, setCachedDetail } from './detail-cache';
-import { loadBookDetailPage } from './route-preload';
-
-const PREFETCH_FRESH_TTL_MS = 15_000;
-const MAX_TRACKED_TIMESTAMPS = 200;
+import { writeSessionDetail } from './detail-session-cache';
+import {
+  BOOK_DETAIL_PREFETCH_STALE_MS,
+  bookSessionKey,
+  seriesDetailQueryOptions,
+} from './queries/detail-queries';
+import { appQueryClient } from './query-client';
+import { queryKeys } from './query-keys';
+import { loadBookDetailPage, loadBrowseViews } from './route-preload';
 
 export function shouldSkipBookPrefetch(): boolean {
   if (typeof window === 'undefined') return true;
@@ -22,50 +27,22 @@ export function shouldSkipBookPrefetch(): boolean {
 }
 
 export interface BookPrefetcherDeps {
+  queryClient?: QueryClient;
   fetchBook: (bookId: string) => Promise<BookDetail>;
   preloadRoute: () => Promise<unknown>;
-  getCached: (key: string) => BookDetail | undefined;
-  setCached: (key: string, value: BookDetail) => void;
   shouldSkip?: () => boolean;
-  now?: () => number;
   freshTtlMs?: number;
 }
 
 export function createBookPrefetcher(deps: BookPrefetcherDeps) {
-  const inFlight = new Map<string, Promise<BookDetail>>();
-  const lastFetchedAt = new Map<string, number>();
-  const freshTtlMs = deps.freshTtlMs ?? PREFETCH_FRESH_TTL_MS;
-  const now = deps.now ?? Date.now;
+  const queryClient = deps.queryClient ?? appQueryClient;
+  const freshTtlMs = deps.freshTtlMs ?? BOOK_DETAIL_PREFETCH_STALE_MS;
   const shouldSkip = deps.shouldSkip ?? shouldSkipBookPrefetch;
 
-  const recordFetchedAt = (bookId: string, ts: number) => {
-    if (lastFetchedAt.has(bookId)) {
-      lastFetchedAt.delete(bookId);
-    }
-    lastFetchedAt.set(bookId, ts);
-    while (lastFetchedAt.size > MAX_TRACKED_TIMESTAMPS) {
-      const oldest = lastFetchedAt.keys().next().value;
-      if (oldest === undefined) break;
-      lastFetchedAt.delete(oldest);
-    }
-  };
-
-  const startFetch = (bookId: string): Promise<BookDetail> => {
-    const promise = deps
-      .fetchBook(bookId)
-      .then((data) => {
-        deps.setCached(`book:${bookId}`, data);
-        recordFetchedAt(bookId, now());
-        return data;
-      })
-      .finally(() => {
-        if (inFlight.get(bookId) === promise) {
-          inFlight.delete(bookId);
-        }
-      });
-
-    inFlight.set(bookId, promise);
-    return promise;
+  const queryFnFor = (bookId: string) => async () => {
+    const data = await deps.fetchBook(bookId);
+    writeSessionDetail(bookSessionKey(bookId), data);
+    return data;
   };
 
   const prefetchBookDetail = (bookId: string | null | undefined): void => {
@@ -75,28 +52,26 @@ export function createBookPrefetcher(deps: BookPrefetcherDeps) {
       // Ignore transient chunk preload failures during speculative hover
     });
 
-    if (inFlight.has(bookId)) return;
-
-    const cached = deps.getCached(`book:${bookId}`);
-    const fetchedAt = lastFetchedAt.get(bookId);
-    if (cached && fetchedAt !== undefined && now() - fetchedAt < freshTtlMs) {
-      return;
-    }
-
-    void startFetch(bookId).catch(() => {
-      // Ignore network errors during speculative prefetch
-    });
+    void queryClient
+      .prefetchQuery({
+        queryKey: queryKeys.books.detail(bookId),
+        queryFn: queryFnFor(bookId),
+        staleTime: freshTtlMs,
+      })
+      .catch(() => {
+        // Ignore network errors during speculative prefetch
+      });
   };
 
   const getOrFetchBookDetail = (
     bookId: string,
     options?: { force?: boolean }
   ): Promise<BookDetail> => {
-    if (!options?.force) {
-      const existing = inFlight.get(bookId);
-      if (existing) return existing;
-    }
-    return startFetch(bookId);
+    return queryClient.fetchQuery({
+      queryKey: queryKeys.books.detail(bookId),
+      queryFn: queryFnFor(bookId),
+      staleTime: options?.force ? 0 : freshTtlMs,
+    });
   };
 
   const scheduleBookDetailPrefetch = (
@@ -113,8 +88,7 @@ export function createBookPrefetcher(deps: BookPrefetcherDeps) {
   };
 
   const clear = (): void => {
-    inFlight.clear();
-    lastFetchedAt.clear();
+    queryClient.removeQueries({ queryKey: ['books', 'detail'] });
   };
 
   return {
@@ -126,12 +100,19 @@ export function createBookPrefetcher(deps: BookPrefetcherDeps) {
 }
 
 const defaultPrefetcher = createBookPrefetcher({
+  queryClient: appQueryClient,
   fetchBook: (bookId) => booksApi.getBook(bookId),
   preloadRoute: loadBookDetailPage,
-  getCached: (key) => getCachedDetail<BookDetail>(key),
-  setCached: (key, value) => setCachedDetail(key, value),
 });
 
 export const prefetchBookDetail = defaultPrefetcher.prefetchBookDetail;
 export const getOrFetchBookDetail = defaultPrefetcher.getOrFetchBookDetail;
 export const scheduleBookDetailPrefetch = defaultPrefetcher.scheduleBookDetailPrefetch;
+
+export function prefetchSeriesDetail(seriesId: string, libraryId?: string | null): void {
+  if (!seriesId || shouldSkipBookPrefetch()) return;
+  void loadBrowseViews();
+  void appQueryClient.prefetchQuery(seriesDetailQueryOptions(seriesId, libraryId)).catch(() => {
+    // Ignore transient prefetch errors; SeriesDetailView will fetch normally on navigation
+  });
+}

@@ -16,6 +16,8 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { downloadBlobFile } from '../../lib/download-blob';
+import { useAppQuery } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -109,7 +111,7 @@ export function ServerLogViewer() {
   }, [levelFilter, scopeFilter, searchQuery]);
 
   const pollIncremental = useCallback(async () => {
-    if (initialFetchInFlightRef.current) return;
+    if (initialFetchInFlightRef.current) return null;
     const epoch = filterEpochRef.current;
     try {
       const res = await api.getServerLogs({
@@ -119,7 +121,7 @@ export function ServerLogViewer() {
         afterSeq: latestSeqRef.current,
         limit: 500,
       });
-      if (filterEpochRef.current !== epoch) return;
+      if (filterEpochRef.current !== epoch) return null;
       setScopes(res.scopes);
       setTotalBuffered(res.totalBuffered);
       if (res.latestSeq < latestSeqRef.current) {
@@ -134,8 +136,10 @@ export function ServerLogViewer() {
         });
       }
       setError(null);
+      return res.latestSeq;
     } catch {
       // Non-fatal during background poll
+      return null;
     }
   }, [levelFilter, scopeFilter, searchQuery]);
 
@@ -147,15 +151,22 @@ export function ServerLogViewer() {
     };
   }, [fetchInitial]);
 
-  useEffect(() => {
-    if (!live) return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void pollIncremental();
-      }
-    }, 2000);
-    return () => window.clearInterval(id);
-  }, [live, pollIncremental]);
+  useAppQuery({
+    queryKey: [
+      ...queryKeys.admin.logs({
+        level: levelFilter || undefined,
+        search: `${scopeFilter}:${searchQuery.trim()}`,
+        limit: 500,
+      }),
+      'live-poll',
+    ] as const,
+    queryFn: pollIncremental,
+    enabled: live && !loading,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: live ? 2000 : false,
+    refetchIntervalInBackground: false,
+  });
 
   const { virtualizer, virtualItems, totalSize, measureElement, scrollToIndex } =
     useScrollVirtualizer({

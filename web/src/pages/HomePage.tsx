@@ -83,6 +83,8 @@ import {
   saveReleaseViewSettings,
   type UpcomingReleaseWindowDays,
 } from '../lib/release-window';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import { getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { getBookLastPlayedKey } from '../lib/sort';
 import { computeUpNextInSeries, type UpNextSeriesBook } from '../lib/up-next';
@@ -252,6 +254,7 @@ export function HomePage({
 }: HomePageProps) {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
+  const queryClient = useAppQueryClient();
   const { homeLayout, customSearchLinks, updatePreferences } = usePlayerPreferences();
   const { subscribeProgress } = usePlayerActions();
   const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
@@ -278,33 +281,12 @@ export function HomePage({
     }
   }, []);
 
-  const [stats, setStats] = useState<UserStatsResponse | null>(() =>
-    readCachedHomeStats(activeLibraryId)
-  );
-  const [statsLoading, setStatsLoading] = useState(false);
-  const [collections, setCollections] = useState<CollectionSummary[]>(() =>
-    readCachedHomeCollections()
-  );
-  const [allLibrariesInProgressBooks, setAllLibrariesInProgressBooks] = useState<
-    BookSummary[] | undefined
-  >(() => readCachedHomeAllInProgress());
-  const [allLibrariesUpNext, setAllLibrariesUpNext] = useState<UpNextSeriesBook[] | undefined>(() =>
-    readCachedHomeAllUpNext()
-  );
-  const [allLibrariesRecentlyAdded, setAllLibrariesRecentlyAdded] = useState<
-    BookSummary[] | undefined
-  >(() => readCachedHomeAllRecentlyAdded());
   const [releasePastDays, setReleasePastDays] = useState<ReleaseWindowDays>(
     () => loadReleaseViewSettings().pastDays
   );
   const [releaseFutureDays, setReleaseFutureDays] = useState<UpcomingReleaseWindowDays>(
     () => loadReleaseViewSettings().futureDays
   );
-  const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] =
-    useState<ReleaseWindowApiResponse | null>(() => {
-      const settings = loadReleaseViewSettings();
-      return readCachedHomeAllReleaseWindow(settings.pastDays, settings.futureDays);
-    });
   const allLibrariesUpNextCatalogRef = useRef<{
     books: BookSummary[];
     series: SeriesSummary[];
@@ -357,54 +339,103 @@ export function HomePage({
     [cardSizePx]
   );
 
-  useEffect(() => {
-    if (!activeLibraryId) {
-      setStats(null);
-      return;
-    }
-    setStats(readCachedHomeStats(activeLibraryId));
-    if (!startupReady) return;
-    let active = true;
-    setStatsLoading(true);
-    api
-      .getMyStats({ tz: timeZone, libraryId: activeLibraryId })
-      .then((res) => {
-        if (active) {
-          setStats(res);
-          writeCachedHomeStats(activeLibraryId, res);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setStats((prev) => prev ?? readCachedHomeStats(activeLibraryId));
-        }
-      })
-      .finally(() => {
-        if (active) setStatsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [activeLibraryId, timeZone, refreshKey, startupReady]);
+  const statsQuery = useAppQuery<UserStatsResponse>({
+    queryKey: queryKeys.home.stats(activeLibraryId, timeZone),
+    queryFn: async () => {
+      const res = await api.getMyStats({ tz: timeZone, libraryId: activeLibraryId! });
+      writeCachedHomeStats(activeLibraryId!, res);
+      return res;
+    },
+    enabled: Boolean(activeLibraryId) && startupReady,
+    initialData: () => readCachedHomeStats(activeLibraryId) ?? undefined,
+    initialDataUpdatedAt: 0,
+  });
+  const stats = activeLibraryId ? (statsQuery.data ?? readCachedHomeStats(activeLibraryId)) : null;
+  const statsLoading = Boolean(activeLibraryId) && statsQuery.isFetching && !stats;
 
-  useEffect(() => {
-    if (!startupReady) return;
-    let active = true;
-    api
-      .getCollections()
-      .then((res) => {
-        if (active) {
-          setCollections(res.items);
-          writeCachedHomeCollections(res.items);
-        }
-      })
-      .catch(() => {
-        // Keep previous collections on transient network errors
-      });
-    return () => {
-      active = false;
-    };
-  }, [refreshKey, startupReady]);
+  const collectionsQuery = useAppQuery<CollectionSummary[]>({
+    queryKey: queryKeys.home.collections(),
+    queryFn: async () => {
+      const res = await api.getCollections();
+      writeCachedHomeCollections(res.items);
+      return res.items;
+    },
+    enabled: startupReady,
+    initialData: () => {
+      const cached = readCachedHomeCollections();
+      return cached.length > 0 ? cached : undefined;
+    },
+    initialDataUpdatedAt: 0,
+  });
+  const collections = collectionsQuery.data ?? readCachedHomeCollections();
+
+  const allInProgressQuery = useAppQuery<BookSummary[]>({
+    queryKey: queryKeys.home.allInProgress(),
+    queryFn: async ({ signal }) => {
+      const res = await api.listBooks(
+        {
+          inProgress: true,
+          compact: true,
+          includeOrgStatus: false,
+          limit: 50,
+          noCache: true,
+        },
+        signal
+      );
+      writeCachedHomeAllInProgress(res.items);
+      return res.items;
+    },
+    enabled: false,
+    initialData: () => readCachedHomeAllInProgress(),
+    initialDataUpdatedAt: 0,
+  });
+
+  const allUpNextQuery = useAppQuery<UpNextSeriesBook[]>({
+    queryKey: queryKeys.home.allUpNext(),
+    queryFn: async ({ signal }) => {
+      const [booksRes, seriesRes] = await Promise.all([
+        api.listAllBooks({ includeOrgStatus: false }, signal),
+        api.listSeries(undefined, undefined, signal),
+      ]);
+      allLibrariesUpNextCatalogRef.current = {
+        books: booksRes.items,
+        series: seriesRes.items,
+      };
+      const byId = new Map<string, BookSummary>();
+      for (const b of booksRes.items) byId.set(b.id, b);
+      const computed = computeUpNextInSeries(seriesRes.items, byId);
+      writeCachedHomeAllUpNext(computed);
+      return computed;
+    },
+    enabled: false,
+    initialData: () => readCachedHomeAllUpNext(),
+    initialDataUpdatedAt: 0,
+  });
+
+  const allRecentlyAddedQuery = useAppQuery<BookSummary[]>({
+    queryKey: queryKeys.home.allRecentlyAdded(),
+    queryFn: async ({ signal }) => {
+      const res = await api.listBooks(
+        {
+          sort: 'recent',
+          compact: true,
+          includeOrgStatus: false,
+          limit: 24,
+          noCache: true,
+        },
+        signal
+      );
+      writeCachedHomeAllRecentlyAdded(res.items);
+      return res.items;
+    },
+    enabled: false,
+    initialData: () => readCachedHomeAllRecentlyAdded(),
+    initialDataUpdatedAt: 0,
+  });
+
+  const allLibrariesInProgressBooks = allInProgressQuery.data;
+  const allLibrariesUpNext = allUpNextQuery.data;
+  const allLibrariesRecentlyAdded = allRecentlyAddedQuery.data;
 
   const {
     resolvedLayout,
@@ -468,40 +499,15 @@ export function HomePage({
   useEffect(() => {
     if (!moreInProgressAllLibraries) return;
     return subscribeProgress((updated) => {
-      setAllLibrariesInProgressBooks((prev) =>
+      queryClient.setQueryData<BookSummary[]>(queryKeys.home.allInProgress(), (prev) =>
         prev ? prev.map((b) => (b.id === updated.bookId ? { ...b, progress: updated } : b)) : prev
       );
     });
-  }, [moreInProgressAllLibraries, subscribeProgress]);
+  }, [moreInProgressAllLibraries, queryClient, subscribeProgress]);
 
   useEffect(() => {
     if (!moreInProgressAllLibraries || !startupReady) return;
-    let active = true;
-    const controller = new AbortController();
-    api
-      .listBooks(
-        {
-          inProgress: true,
-          compact: true,
-          includeOrgStatus: false,
-          limit: 50,
-          noCache: true,
-        },
-        controller.signal
-      )
-      .then((res) => {
-        if (active) {
-          setAllLibrariesInProgressBooks(res.items);
-          writeCachedHomeAllInProgress(res.items);
-        }
-      })
-      .catch(() => {
-        // Keep previous cross-library in-progress list on transient network errors
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
+    void allInProgressQuery.refetch();
   }, [moreInProgressAllLibraries, refreshKey, startupReady, activeBookId]);
 
   useEffect(() => {
@@ -516,69 +522,29 @@ export function HomePage({
       const byId = new Map<string, BookSummary>();
       for (const b of nextBooks) byId.set(b.id, b);
       const computed = computeUpNextInSeries(catalog.series, byId);
-      setAllLibrariesUpNext(computed);
+      queryClient.setQueryData(queryKeys.home.allUpNext(), computed);
       writeCachedHomeAllUpNext(computed);
     });
-  }, [upNextAllLibraries, subscribeProgress]);
+  }, [queryClient, subscribeProgress, upNextAllLibraries]);
 
   useEffect(() => {
     if (!upNextAllLibraries || !startupReady) return;
-    let active = true;
-    const controller = new AbortController();
-    Promise.all([
-      api.listAllBooks({ includeOrgStatus: false }, controller.signal),
-      api.listSeries(undefined, undefined, controller.signal),
-    ])
-      .then(([booksRes, seriesRes]) => {
-        if (!active) return;
-        allLibrariesUpNextCatalogRef.current = {
-          books: booksRes.items,
-          series: seriesRes.items,
-        };
-        const byId = new Map<string, BookSummary>();
-        for (const b of booksRes.items) byId.set(b.id, b);
-        const computed = computeUpNextInSeries(seriesRes.items, byId);
-        setAllLibrariesUpNext(computed);
-        writeCachedHomeAllUpNext(computed);
-      })
-      .catch(() => {
-        // Keep previous cross-library Up Next list on transient network errors
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
+    void allUpNextQuery.refetch();
   }, [upNextAllLibraries, refreshKey, startupReady, activeBookId]);
 
   useEffect(() => {
     if (!recentlyAddedAllLibraries || !startupReady) return;
-    let active = true;
-    const controller = new AbortController();
-    api
-      .listBooks(
-        {
-          sort: 'recent',
-          compact: true,
-          includeOrgStatus: false,
-          limit: 24,
-          noCache: true,
-        },
-        controller.signal
-      )
-      .then((res) => {
-        if (active) {
-          setAllLibrariesRecentlyAdded(res.items);
-          writeCachedHomeAllRecentlyAdded(res.items);
-        }
-      })
-      .catch(() => {
-        // Keep previous cross-library recently added list on transient network errors
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
+    void allRecentlyAddedQuery.refetch();
   }, [recentlyAddedAllLibraries, refreshKey, startupReady]);
+
+  const prevHomeRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (prevHomeRefreshKeyRef.current === refreshKey) return;
+    prevHomeRefreshKeyRef.current = refreshKey;
+    if (!startupReady) return;
+    if (activeLibraryId) void statsQuery.refetch();
+    void collectionsQuery.refetch();
+  }, [activeLibraryId, collectionsQuery, refreshKey, startupReady, statsQuery]);
 
   useEffect(() => {
     const syncReleaseWindowSetting = () => {
@@ -601,30 +567,27 @@ export function HomePage({
     (recentlyReleasedVisible && recentlyReleasedAllLibraries) ||
     (upcomingReleasesVisible && upcomingReleasesAllLibraries);
 
-  useEffect(() => {
-    if (!needsAllLibrariesReleases || !startupReady) return;
-    const cached = readCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays);
-    if (cached) {
-      setAllLibrariesReleaseWindow((prev) => prev ?? cached);
-    }
-    const controller = new AbortController();
-    api
-      .getReleaseWindow(
+  const allReleaseWindowQuery = useAppQuery<ReleaseWindowApiResponse>({
+    queryKey: [
+      ...queryKeys.home.releaseWindow(null, releasePastDays, releaseFutureDays),
+      refreshKey,
+    ] as const,
+    queryFn: async ({ signal }) => {
+      const res = await api.getReleaseWindow(
         { pastDays: releasePastDays, futureDays: releaseFutureDays },
-        controller.signal
-      )
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        setAllLibrariesReleaseWindow(res);
-        writeCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays, res);
-      })
-      .catch(() => {
-        // Keep previous/cached all-libraries release window on transient network errors
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [needsAllLibrariesReleases, startupReady, releasePastDays, releaseFutureDays, refreshKey]);
+        signal
+      );
+      writeCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays, res);
+      return res;
+    },
+    enabled: needsAllLibrariesReleases && startupReady,
+    initialData: () =>
+      readCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays) ?? undefined,
+    initialDataUpdatedAt: 0,
+  });
+  const allLibrariesReleaseWindow =
+    allReleaseWindowQuery.data ??
+    readCachedHomeAllReleaseWindow(releasePastDays, releaseFutureDays);
 
   const currentLibraryReleaseEntries = useMemo(() => {
     if (!needsCurrentLibraryReleases) {

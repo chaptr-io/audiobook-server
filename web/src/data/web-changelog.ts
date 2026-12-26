@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.67.0',
+    date: '2026-12-25',
+    title: 'Migrate web server-state caching to TanStack Query',
+    changes: [
+      'Adopted @tanstack/react-query across hooks, detail views, prefetching, Home shelves, Collections, History, Changelog, Admin, Settings, Inbox, and library workspace fetches',
+      'Retired ad-hoc route-cache, detail-cache, and inbox-view-cache modules while preserving offline-db fallbacks, cold-start localStorage/IndexedDB snapshots, SSE brief-reconnect guards, and cross-user cache isolation',
+      'Added dedicated vendor-query Vite chunk splitting, dev-only React Query Devtools, and query cache regression tests',
+    ],
+  },
+  {
     version: '1.66.2',
     date: '2026-12-25',
     title: 'Accessibility, Performance & UI Polish',

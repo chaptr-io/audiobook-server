@@ -10,7 +10,7 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -36,6 +36,8 @@ import {
 import { buildCoverUrl } from '../lib/cover-url';
 import { formatDuration } from '../lib/format';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -53,11 +55,25 @@ interface CollectionDetailPageProps {
 export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps) {
   const { collectionId } = useParams<{ collectionId: string }>();
   const navigate = useNavigate();
+  const queryClient = useAppQueryClient();
   const { homeLayout, updatePreferences } = usePlayerPreferences();
 
-  const [collection, setCollection] = useState<CollectionDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const collectionQuery = useAppQuery<CollectionDetail>({
+    queryKey: queryKeys.collections.detail(collectionId ?? ''),
+    queryFn: async () => (await api.getCollection(collectionId!)).collection,
+    enabled: Boolean(collectionId),
+  });
+
+  const collection = collectionQuery.data ?? null;
+  const loading = Boolean(collectionId) && collectionQuery.isLoading && !collection;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (collectionQuery.isError && !collection
+      ? collectionQuery.error instanceof ApiError
+        ? collectionQuery.error.message
+        : 'Failed to load collection'
+      : null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
@@ -90,7 +106,6 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   const [removingBook, setRemovingBook] = useState(false);
   const [unpinOpen, setUnpinOpen] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
-  const requestIdRef = useRef(0);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -123,33 +138,10 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     rowGapPx: 0,
   });
 
-  const loadCollection = useCallback(async () => {
-    if (!collectionId) return;
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.getCollection(collectionId);
-      if (requestIdRef.current !== requestId) return;
-      setCollection(res.collection);
-    } catch (err) {
-      if (requestIdRef.current !== requestId) return;
-      setError(err instanceof ApiError ? err.message : 'Failed to load collection');
-    } finally {
-      if (requestIdRef.current === requestId) {
-        setLoading(false);
-      }
-    }
-  }, [collectionId]);
-
-  useEffect(() => {
-    void loadCollection();
-    return () => {
-      requestIdRef.current += 1;
-    };
-  }, [loadCollection]);
-
-  useAppRefresh(loadCollection, Boolean(collectionId));
+  useAppRefresh(async () => {
+    setActionError(null);
+    await collectionQuery.refetch();
+  }, Boolean(collectionId));
 
   const handleReorder = async (fromIndex: number, toIndex: number) => {
     if (!collection || !collection.canEdit) return;
@@ -163,15 +155,21 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
       return;
     }
     const nextBooks = arrayMove(collection.books, fromIndex, toIndex);
-    setCollection({ ...collection, books: nextBooks, bookIds: nextBooks.map((b) => b.id) });
+    queryClient.setQueryData<CollectionDetail>(queryKeys.collections.detail(collection.id), {
+      ...collection,
+      books: nextBooks,
+      bookIds: nextBooks.map((b) => b.id),
+    });
     try {
       await api.reorderCollectionBooks(
         collection.id,
         nextBooks.map((b) => b.id)
       );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.list() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to reorder collection');
-      await loadCollection();
+      setActionError(err instanceof ApiError ? err.message : 'Failed to reorder collection');
+      await collectionQuery.refetch();
     }
   };
 
@@ -186,17 +184,19 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     try {
       await api.removeBookFromCollection(collection.id, target.id);
       const nextBooks = collection.books.filter((b) => b.id !== target.id);
-      setCollection({
+      queryClient.setQueryData<CollectionDetail>(queryKeys.collections.detail(collection.id), {
         ...collection,
         books: nextBooks,
         bookIds: nextBooks.map((b) => b.id),
         bookCount: nextBooks.length,
       });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.list() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
       setBookToRemove(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to remove book');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to remove book');
       setBookToRemove(null);
-      await loadCollection();
+      await collectionQuery.refetch();
     } finally {
       setRemovingBook(false);
     }
@@ -207,9 +207,11 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     setDeleting(true);
     try {
       await api.deleteCollection(collection.id);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
       void navigate('/collections');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete collection');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to delete collection');
       setDeleteOpen(false);
     } finally {
       setDeleting(false);

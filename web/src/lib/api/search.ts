@@ -1,6 +1,5 @@
 import type { ServerSearchResponse } from '../../types/api';
 import { apiRequest } from './client';
-import { getCachedApiRequest } from './route-cache';
 
 export const searchApi = {
   search: (
@@ -18,10 +17,6 @@ export const searchApi = {
     if (params.bookLimit) qs.set('bookLimit', String(params.bookLimit));
     if (params.entityLimit) qs.set('entityLimit', String(params.entityLimit));
     const url = `/api/search?${qs.toString()}`;
-    return getCachedApiRequest(
-      url,
-      () => apiRequest<ServerSearchResponse>(url, signal ? { signal } : {}),
-      { signal }
-    );
+    return apiRequest<ServerSearchResponse>(url, signal ? { signal } : {});
   },
 };

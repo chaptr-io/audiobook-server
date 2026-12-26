@@ -1,5 +1,5 @@
 import { Folders, Globe, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -9,6 +9,8 @@ import { usePlayerPreferences } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import type { CollectionSummary } from '../types/api';
 
 interface CollectionsPageProps {
@@ -16,10 +18,24 @@ interface CollectionsPageProps {
 }
 
 export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
+  const queryClient = useAppQueryClient();
   const { homeLayout, updatePreferences } = usePlayerPreferences();
-  const [collections, setCollections] = useState<CollectionSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const collectionsQuery = useAppQuery({
+    queryKey: queryKeys.collections.list(),
+    queryFn: async () => (await api.getCollections()).items,
+  });
+
+  const collections = collectionsQuery.data ?? [];
+  const loading = collectionsQuery.isLoading && !collectionsQuery.data;
+  const error =
+    actionError ??
+    (collectionsQuery.isError
+      ? collectionsQuery.error instanceof ApiError
+        ? collectionsQuery.error.message
+        : 'Failed to load collections'
+      : null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -33,24 +49,10 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   const [deleting, setDeleting] = useState(false);
   const [unpinTarget, setUnpinTarget] = useState<CollectionSummary | null>(null);
 
-  const loadCollections = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.getCollections();
-      setCollections(res.items);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load collections');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadCollections();
-  }, [loadCollections]);
-
-  useAppRefresh(loadCollections);
+  useAppRefresh(async () => {
+    setActionError(null);
+    await collectionsQuery.refetch();
+  });
 
   const openCreateModal = () => {
     setEditing(null);
@@ -91,7 +93,10 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
         });
       }
       setModalOpen(false);
-      await loadCollections();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.collections.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() }),
+      ]);
     } catch (err) {
       setModalError(err instanceof ApiError ? err.message : 'Failed to save collection');
     } finally {
@@ -102,13 +107,16 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
-    setError(null);
+    setActionError(null);
     try {
       await api.deleteCollection(deleteTarget.id);
       setDeleteTarget(null);
-      await loadCollections();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.collections.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() }),
+      ]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete collection');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to delete collection');
       setDeleteTarget(null);
     } finally {
       setDeleting(false);

@@ -3,7 +3,7 @@ import { usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import type { BatchJob, BookSummary, Progress } from '../types/api';
 import { batchApi } from './api/batch';
-import { clearApiRouteCache } from './api/route-cache';
+import { invalidateProgressQueries } from './query-client';
 import type { SelectionProgressState } from './progress';
 
 export interface UseBatchActionsOptions {
@@ -121,7 +121,7 @@ export function useBatchActions({
     setBatchError(null);
     try {
       const res = await batchApi.batchProgress(ids, markFinished);
-      clearApiRouteCache();
+      invalidateProgressQueries(ids);
       dismissBooksWithoutSync(ids);
       for (const item of res.items) {
         applyProgressUpdate(item);

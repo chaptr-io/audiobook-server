@@ -38,6 +38,8 @@ import {
 } from '../lib/convert-estimation';
 import { parseConvertSearchParams } from '../lib/convert-route';
 import { formatBytes, formatDuration } from '../lib/format';
+import { useAppQuery } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import type { BatchJob, BookDetail, BookSummary, BookVersion } from '../types/api';
 
 interface ConvertAudioPageProps {
@@ -132,14 +134,71 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   const [originalHandling, setOriginalHandling] = useState<ConvertOriginalHandling>('recycle');
 
   // Single-book versions
-  const [singleBookVersions, setSingleBookVersions] = useState<BookVersion[]>([]);
   const [sourceVersionId, setSourceVersionId] = useState<string>(
     parsedScope.mode === 'book' ? (parsedScope.sourceVersionId ?? '') : ''
   );
 
-  // Source info map (bookId -> ConvertSourceInfo)
-  const [sourceInfoByBook, setSourceInfoByBook] = useState<Record<string, ConvertSourceInfo>>({});
-  const [loadingSourceInfo, setLoadingSourceInfo] = useState(false);
+  // Load versions for single-book scope
+  const singleBookDetailQuery = useAppQuery<BookDetail>({
+    queryKey: queryKeys.books.detail(parsedScope.mode === 'book' ? parsedScope.bookId : ''),
+    queryFn: () =>
+      apiRequest<BookDetail>(
+        `/api/books/${encodeURIComponent(parsedScope.mode === 'book' ? parsedScope.bookId : '')}`
+      ),
+    enabled: parsedScope.mode === 'book' && Boolean(parsedScope.bookId),
+  });
+
+  const singleBookVersions: BookVersion[] = useMemo(() => {
+    if (parsedScope.mode !== 'book') return [];
+    return (singleBookDetailQuery.data?.versions ?? []).filter((v) => !v.trashedAt);
+  }, [parsedScope.mode, singleBookDetailQuery.data]);
+
+  useEffect(() => {
+    const initialVersionId = parsedScope.mode === 'book' ? (parsedScope.sourceVersionId ?? '') : '';
+    setSourceVersionId(initialVersionId);
+  }, [parsedScope]);
+
+  useEffect(() => {
+    if (parsedScope.mode !== 'book' || sourceVersionId || singleBookVersions.length === 0) return;
+    const primary = singleBookVersions.find((v) => v.isPrimary) ?? singleBookVersions[0];
+    if (primary) setSourceVersionId(primary.id);
+  }, [parsedScope.mode, singleBookVersions, sourceVersionId]);
+
+  // Load source info (probed for single book, fast DB batch for multiple books)
+  const firstTargetBook = targetBooks.length === 1 ? targetBooks[0] : null;
+  const sourceInfoQuery = useAppQuery<Record<string, ConvertSourceInfo>>({
+    queryKey: firstTargetBook
+      ? queryKeys.books.convertInfo(firstTargetBook.id, sourceVersionId || null)
+      : queryKeys.books.batchConvertInfo(targetKey),
+    queryFn: async () => {
+      if (firstTargetBook) {
+        const bookId = firstTargetBook.id;
+        const qs = sourceVersionId ? `?versionId=${encodeURIComponent(sourceVersionId)}` : '';
+        const info = await apiRequest<ConvertSourceInfo>(
+          `/api/books/${encodeURIComponent(bookId)}/convert-info${qs}`
+        );
+        return { [bookId]: info };
+      }
+      const bookIds = targetBooks.map((b) => b.id);
+      const res = await apiRequest<{ items: Record<string, ConvertSourceInfo> }>(
+        '/api/books/batch/convert-info',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bookIds }),
+        }
+      );
+      return res.items ?? {};
+    },
+    enabled: targetBooks.length > 0,
+    staleTime: 0,
+  });
+
+  const sourceInfoByBook: Record<string, ConvertSourceInfo> = useMemo(
+    () => sourceInfoQuery.data ?? {},
+    [sourceInfoQuery.data]
+  );
+  const loadingSourceInfo = targetBooks.length > 0 && sourceInfoQuery.isFetching;
 
   // Preview state
   const [previewTargetBookId, setPreviewTargetBookId] = useState<string | null>(null);
@@ -242,80 +301,6 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   useEffect(() => {
     clearPreview();
   }, [format, m4bBitrate, opusBitrate, autoPerBook, mono, sourceVersionId, clearPreview]);
-
-  // Load versions for single-book scope
-  useEffect(() => {
-    const initialVersionId = parsedScope.mode === 'book' ? (parsedScope.sourceVersionId ?? '') : '';
-    setSourceVersionId(initialVersionId);
-    if (parsedScope.mode !== 'book') {
-      setSingleBookVersions([]);
-      return;
-    }
-    let cancelled = false;
-    apiRequest<BookDetail>(`/api/books/${encodeURIComponent(parsedScope.bookId)}`)
-      .then((detail) => {
-        if (cancelled) return;
-        const activeVersions = (detail.versions ?? []).filter((v) => !v.trashedAt);
-        setSingleBookVersions(activeVersions);
-        if (!initialVersionId && activeVersions.length > 0) {
-          const primary = activeVersions.find((v) => v.isPrimary) ?? activeVersions[0];
-          if (primary) setSourceVersionId(primary.id);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setSingleBookVersions([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [parsedScope]);
-
-  // Load source info (probed for single book, fast DB batch for multiple books)
-  useEffect(() => {
-    if (targetBooks.length === 0) return;
-    let cancelled = false;
-    setLoadingSourceInfo(true);
-
-    const firstBook = targetBooks[0];
-    if (targetBooks.length === 1 && firstBook) {
-      const bookId = firstBook.id;
-      const qs = sourceVersionId ? `?versionId=${encodeURIComponent(sourceVersionId)}` : '';
-      apiRequest<ConvertSourceInfo>(`/api/books/${encodeURIComponent(bookId)}/convert-info${qs}`)
-        .then((info) => {
-          if (!cancelled) {
-            setSourceInfoByBook({ [bookId]: info });
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setSourceInfoByBook({});
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingSourceInfo(false);
-        });
-    } else {
-      const bookIds = targetBooks.map((b) => b.id);
-      apiRequest<{ items: Record<string, ConvertSourceInfo> }>('/api/books/batch/convert-info', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookIds }),
-      })
-        .then((res) => {
-          if (!cancelled) {
-            setSourceInfoByBook(res.items ?? {});
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setSourceInfoByBook({});
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingSourceInfo(false);
-        });
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [targetBooks, sourceVersionId]);
 
   const handleBack = useCallback(() => {
     clearPreview();

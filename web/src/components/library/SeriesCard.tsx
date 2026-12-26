@@ -11,7 +11,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useIsOnline } from '../../context/DownloadsContext';
 import { buildSeriesCollageSrcSet, buildSeriesCollageUrl } from '../../lib/cover-url';
-import { prefetchSeriesDetail } from '../../lib/detail-cache';
+import { prefetchSeriesDetail } from '../../lib/book-prefetch';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
 import { useLongPress } from '../../lib/useLongPress';

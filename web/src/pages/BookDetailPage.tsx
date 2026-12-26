@@ -49,7 +49,6 @@ import { usePlayerState, usePlayerTime } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api, apiRequest } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
-import { getOrFetchBookDetail } from '../lib/book-prefetch';
 import { buildBookTimeline, resolveBookPosition } from '../lib/chapters';
 import {
   resolveClientTarget,
@@ -57,13 +56,20 @@ import {
   useClientFolderPreferences,
 } from '../lib/client-paths';
 import { buildCoverUrl } from '../lib/cover-url';
-import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
+import { readSessionDetail, writeSessionDetail } from '../lib/detail-session-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../lib/external-links';
 import { formatClock, formatRelativeTime } from '../lib/format';
 import { libraryPaths } from '../lib/library-routes';
 import { getOfflineBook } from '../lib/offline-db';
 import { canUserDownload } from '../lib/permissions';
 import { getBookOverallPositionSec, isBookInProgress } from '../lib/progress';
+import {
+  BOOK_DETAIL_PREFETCH_STALE_MS,
+  bookSessionKey,
+  trackedBookDetailQueryOptions,
+} from '../lib/queries/detail-queries';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import { useFloatingPopover } from '../lib/useFloatingPopover';
 import type {
   AudibleRegion,
@@ -168,31 +174,108 @@ export function BookDetailPage({
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const queryClient = useAppQueryClient();
   const player = usePlayerState();
   const downloads = useDownloads();
   const isAdmin = user?.role === 'admin';
   const canDownload = canUserDownload(user);
 
-  const initialCachedDetail = bookId
-    ? (getCachedDetail<BookDetail>(`book:${bookId}`) ?? null)
-    : null;
-  const [detailState, setDetail] = useState<BookDetail | null>(
-    trackedBookMode ? null : initialCachedDetail
-  );
-  const [trackedDetailState, setTrackedDetail] = useState<TrackedBookSummary | null>(null);
-  const [loading, setLoading] = useState(trackedBookMode ? true : !initialCachedDetail);
-  const [error, setError] = useState<string | null>(null);
+  const [trackedFallbackState, setTrackedFallbackState] = useState<TrackedBookSummary | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const setError = setActionError;
   const [startingLoudness, setStartingLoudness] = useState(false);
 
-  // Match detail to current bookId so direct book-to-book navigation never flashes the previous book
-  const detail =
-    !trackedBookMode && detailState && detailState.id === bookId
-      ? detailState
-      : trackedBookMode
-        ? null
-        : initialCachedDetail;
-  const trackedDetail =
-    trackedDetailState && trackedDetailState.id === bookId ? trackedDetailState : null;
+  const bookQuery = useAppQuery<BookDetail>({
+    queryKey: queryKeys.books.detail(bookId ?? ''),
+    queryFn: async () => {
+      const targetId = bookId!;
+      try {
+        const data = await api.getBook(targetId);
+        writeSessionDetail(bookSessionKey(targetId), data);
+        setTrackedFallbackState(null);
+        return data;
+      } catch (err) {
+        const offline = await getOfflineBook(targetId);
+        if (offline) {
+          writeSessionDetail(bookSessionKey(targetId), offline.detail);
+          return offline.detail;
+        }
+        if (err instanceof ApiError && err.status === 404) {
+          try {
+            const tb = await api.getTrackedBook(targetId);
+            setTrackedFallbackState(tb);
+          } catch {
+            // Fall through to standard not-found error
+          }
+        }
+        throw err;
+      }
+    },
+    enabled: Boolean(bookId) && !trackedBookMode,
+    staleTime: BOOK_DETAIL_PREFETCH_STALE_MS,
+    initialData: () => (bookId ? readSessionDetail<BookDetail>(bookSessionKey(bookId)) : undefined),
+    initialDataUpdatedAt: 0,
+  });
+
+  const trackedQuery = useAppQuery({
+    ...trackedBookDetailQueryOptions(bookId ?? ''),
+    enabled: Boolean(bookId) && trackedBookMode,
+  });
+
+  const detail: BookDetail | null =
+    !trackedBookMode && bookQuery.data && bookQuery.data.id === bookId ? bookQuery.data : null;
+  const trackedDetail: TrackedBookSummary | null = trackedBookMode
+    ? trackedQuery.data && trackedQuery.data.id === bookId
+      ? trackedQuery.data
+      : null
+    : trackedFallbackState && trackedFallbackState.id === bookId
+      ? trackedFallbackState
+      : null;
+
+  const setTrackedDetail = useCallback(
+    (updated: TrackedBookSummary) => {
+      if (trackedBookMode && bookId) {
+        queryClient.setQueryData(queryKeys.books.trackedDetail(bookId), updated);
+      } else {
+        setTrackedFallbackState(updated);
+      }
+    },
+    [bookId, queryClient, trackedBookMode]
+  );
+
+  const setDetail = useCallback(
+    (updater: BookDetail | null | ((prev: BookDetail | null) => BookDetail | null)) => {
+      if (!bookId) return;
+      const key = queryKeys.books.detail(bookId);
+      const next = queryClient.setQueryData<BookDetail | undefined>(key, (prev) => {
+        const current = prev ?? null;
+        const resolved = typeof updater === 'function' ? updater(current) : updater;
+        return resolved ?? undefined;
+      });
+      if (next && next.id === bookId) {
+        writeSessionDetail(bookSessionKey(bookId), next);
+      }
+    },
+    [bookId, queryClient]
+  );
+
+  const loading = trackedBookMode
+    ? Boolean(bookId) && trackedQuery.isLoading && !trackedDetail
+    : Boolean(bookId) && bookQuery.isLoading && !detail && !trackedDetail;
+
+  const error =
+    actionError ??
+    (trackedBookMode
+      ? trackedQuery.isError && !trackedDetail
+        ? trackedQuery.error instanceof ApiError
+          ? trackedQuery.error.message
+          : 'Tracked book not found'
+        : null
+      : bookQuery.isError && !detail && !trackedDetail
+        ? bookQuery.error instanceof ApiError
+          ? bookQuery.error.message
+          : 'Failed to load audiobook'
+        : null);
 
   const routeState = location.state as {
     bookSummary?: BookSummary;
@@ -356,27 +439,17 @@ export function BookDetailPage({
     };
   }, [bookId, isAdmin, hasFullDetail, embedJob, onEmbedJobUpdate]);
 
+  const prevRefreshKeyRef = useRef(refreshKey);
+
+  // Reset per-book UI state on bookId switch and eagerly seed from offline-db when uncached
   useEffect(() => {
     if (!bookId) return;
-    let active = true;
     const isNewBook = prevBookIdRef.current !== bookId;
     prevBookIdRef.current = bookId;
-    const cached = getCachedDetail<BookDetail>(`book:${bookId}`);
 
     if (isNewBook) {
-      if (trackedBookMode) {
-        setDetail(null);
-        setTrackedDetail(null);
-        setLoading(true);
-      } else if (cached) {
-        setDetail(cached);
-        setTrackedDetail(null);
-        setLoading(false);
-      } else {
-        setDetail(null);
-        setTrackedDetail(null);
-        setLoading(true);
-      }
+      setTrackedFallbackState(null);
+      setActionError(null);
       setEditing(isAdmin && shouldOpenEditMetadata);
       setMatchingAudible(false);
       setShowEmbedModal(false);
@@ -396,91 +469,65 @@ export function BookDetailPage({
       setBookmarkError(null);
       setOpenMenuKey(null);
     }
-    setError(null);
 
-    if (trackedBookMode) {
-      api
-        .getTrackedBook(bookId)
-        .then((tb) => {
-          if (!active) return;
-          setTrackedDetail(tb);
-        })
-        .catch((err) => {
-          if (!active) return;
-          setError(err instanceof ApiError ? err.message : 'Tracked book not found');
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-      return () => {
-        active = false;
-      };
-    }
+    if (trackedBookMode) return;
+    const existing = queryClient.getQueryData<BookDetail>(queryKeys.books.detail(bookId));
+    if (existing) return;
 
-    if (!cached) {
-      void getOfflineBook(bookId).then((offline) => {
-        if (!active || !offline) return;
-        setCachedDetail(`book:${bookId}`, offline.detail);
-        setDetail((prev) => prev ?? offline.detail);
-        setLoading(false);
-        onBookLoaded?.(offline.detail);
+    let active = true;
+    void getOfflineBook(bookId).then((offline) => {
+      if (!active || !offline) return;
+      queryClient.setQueryData<BookDetail>(queryKeys.books.detail(bookId), (prev) => {
+        if (prev) return prev;
+        writeSessionDetail(bookSessionKey(bookId), offline.detail);
+        return offline.detail;
       });
-    }
-
-    getOrFetchBookDetail(bookId, { force: !isNewBook })
-      .then((data) => {
-        if (!active) return;
-        setCachedDetail(`book:${bookId}`, data);
-        setDetail(data);
-        setTrackedDetail(null);
-        downloads.reconcileWithBookDetail(data);
-        onBookLoaded?.(data);
-      })
-      .catch(async (err) => {
-        if (!active) return;
-        const offline = await getOfflineBook(bookId);
-        if (!active) return;
-        if (offline) {
-          setCachedDetail(`book:${bookId}`, offline.detail);
-          setDetail(offline.detail);
-          onBookLoaded?.(offline.detail);
-          return;
-        }
-        if (cached) {
-          return;
-        }
-        if (err instanceof ApiError && err.status === 404) {
-          try {
-            const tb = await api.getTrackedBook(bookId);
-            if (!active) return;
-            setTrackedDetail(tb);
-            return;
-          } catch {
-            // Fall through to standard not-found error
-          }
-        }
-        setError(err instanceof ApiError ? err.message : 'Failed to load audiobook');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
+      onBookLoaded?.(offline.detail);
+    });
     return () => {
       active = false;
     };
-  }, [bookId, refreshKey, resetFilesState, trackedBookMode]);
+  }, [
+    bookId,
+    isAdmin,
+    onBookLoaded,
+    queryClient,
+    resetFilesState,
+    shouldOpenEditMetadata,
+    trackedBookMode,
+  ]);
+
+  // Reconcile downloads & notify parent whenever fresh book detail arrives from the query
+  const lastReconciledDetailRef = useRef<BookDetail | null>(null);
+  useEffect(() => {
+    if (!detail || trackedBookMode || lastReconciledDetailRef.current === detail) return;
+    lastReconciledDetailRef.current = detail;
+    downloads.reconcileWithBookDetail(detail);
+    onBookLoaded?.(detail);
+  }, [detail, downloads, onBookLoaded, trackedBookMode]);
+
+  // Trigger query refetch when workspace refreshKey bumps
+  useEffect(() => {
+    if (prevRefreshKeyRef.current !== refreshKey) {
+      prevRefreshKeyRef.current = refreshKey;
+      if (!bookId) return;
+      if (trackedBookMode) {
+        void trackedQuery.refetch();
+      } else {
+        void bookQuery.refetch();
+      }
+    }
+  }, [bookId, bookQuery, refreshKey, trackedBookMode, trackedQuery]);
 
   useAppRefresh(
     async () => {
       if (!bookId || trackedBookMode) return;
       const targetId = bookId;
       try {
-        const fresh = await getOrFetchBookDetail(targetId, { force: true });
-        setCachedDetail(`book:${targetId}`, fresh);
-        if (activeBookIdRef.current !== targetId) return;
-        setDetail(fresh);
-        downloads.reconcileWithBookDetail(fresh);
-        onBookLoaded?.(fresh);
+        const result = await bookQuery.refetch();
+        if (activeBookIdRef.current !== targetId || !result.data) return;
+        downloads.reconcileWithBookDetail(result.data);
+        onBookLoaded?.(result.data);
       } catch {
         // Keep existing detail visible on transient refresh error
       }
@@ -705,13 +752,6 @@ export function BookDetailPage({
       });
     }
   };
-
-  // Keep detail cache in sync across local mutations (metadata, cover, progress, bookmarks)
-  useEffect(() => {
-    if (detail) {
-      setCachedDetail(`book:${detail.id}`, detail);
-    }
-  }, [detail]);
 
   const ambientCoverSrc = useMemo(() => {
     if (!displayBook?.hasCover || !displayBook.coverUrl) return null;

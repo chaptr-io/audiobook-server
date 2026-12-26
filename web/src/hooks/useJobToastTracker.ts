@@ -5,9 +5,9 @@ import { batchApi } from '../lib/api/batch';
 import { booksApi } from '../lib/api/books';
 import { ApiError } from '../lib/api/client';
 import { scansApi } from '../lib/api/scans';
-import { clearDetailCache } from '../lib/detail-cache';
 import { buildDownloadToastSummary, syncTrackedDownloadIds } from '../lib/download-toast';
 import { requestServerEventsReconnect } from '../lib/events';
+import { invalidateCatalogQueries } from '../lib/query-client';
 import {
   extractPersistedToastState,
   loadPersistedToastState,
@@ -197,7 +197,7 @@ export function useJobToastTracker({
       }
 
       if (transitions.shouldRefreshLibrary) {
-        clearDetailCache();
+        invalidateCatalogQueries({ includeLibraries: true });
         void loadLibrariesRef.current();
         void loadAllRef.current();
         bumpRefreshKey();
@@ -319,7 +319,7 @@ export function useJobToastTracker({
           }
 
           if (transitions.shouldRefreshLibrary) {
-            clearDetailCache();
+            invalidateCatalogQueries({ includeLibraries: true });
             void loadLibrariesRef.current();
             void loadAllRef.current();
             bumpRefreshKey();
@@ -452,7 +452,7 @@ export function useJobToastTracker({
         });
 
         if (validUpdates.some((u) => u.patch.phase === 'completed')) {
-          clearDetailCache();
+          invalidateCatalogQueries({ includeLibraries: true });
           void loadLibrariesRef.current();
           void loadAllRef.current();
           bumpRefreshKey();
@@ -504,7 +504,7 @@ export function useJobToastTracker({
         });
       }
       if (transitionedToCompleted) {
-        clearDetailCache();
+        invalidateCatalogQueries({ bookId: incoming.bookId, includeLibraries: true });
         void loadLibrariesRef.current();
         void loadAllRef.current();
         bumpRefreshKey();

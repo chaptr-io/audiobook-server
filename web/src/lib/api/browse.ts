@@ -29,7 +29,6 @@ import type {
   UpdateTrackedBookPayload,
 } from '../../types/api';
 import { apiRequest } from './client';
-import { getCachedApiRequest } from './route-cache';
 
 export const browseApi = {
   listSeries: (search?: string, libraryId?: string, signal?: AbortSignal) => {
@@ -40,11 +39,7 @@ export const browseApi = {
     qs.set('includeTracked', 'true');
     const q = qs.toString();
     const url = `/api/series${q ? `?${q}` : ''}`;
-    return getCachedApiRequest(
-      url,
-      () => apiRequest<{ items: SeriesSummary[] }>(url, signal ? { signal } : {}),
-      { signal }
-    );
+    return apiRequest<{ items: SeriesSummary[] }>(url, signal ? { signal } : {});
   },
   discoverSeries: (options: {
     q: string;
@@ -145,11 +140,7 @@ export const browseApi = {
     if (libraryId) qs.set('libraryId', libraryId);
     const q = qs.toString();
     const url = `/api/authors${q ? `?${q}` : ''}`;
-    return getCachedApiRequest(
-      url,
-      () => apiRequest<{ items: AuthorSummary[] }>(url, signal ? { signal } : {}),
-      { signal }
-    );
+    return apiRequest<{ items: AuthorSummary[] }>(url, signal ? { signal } : {});
   },
   getAuthor: (id: string, libraryId?: string) => {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
@@ -323,11 +314,7 @@ export const browseApi = {
     if (libraryId) qs.set('libraryId', libraryId);
     const q = qs.toString();
     const url = `/api/narrators${q ? `?${q}` : ''}`;
-    return getCachedApiRequest(
-      url,
-      () => apiRequest<{ items: NarratorSummary[] }>(url, signal ? { signal } : {}),
-      { signal }
-    );
+    return apiRequest<{ items: NarratorSummary[] }>(url, signal ? { signal } : {});
   },
   getNarrator: (id: string, libraryId?: string) => {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
@@ -463,27 +450,22 @@ export const browseApi = {
     qs.set('futureDays', String(params.futureDays));
     if (params.libraryId) qs.set('libraryId', params.libraryId);
     const url = `/api/releases/window?${qs.toString()}`;
-    return getCachedApiRequest(
-      url,
-      () =>
-        apiRequest<{
-          books: BookSummary[];
-          seriesMissing: Array<{
-            seriesId: string;
-            seriesName: string;
-            libraryIds: string[];
-            items: AudibleMissingBook[];
-          }>;
-          authorMissing: Array<{
-            authorId: string;
-            authorName: string;
-            libraryIds: string[];
-            items: AudibleAuthorMissingBook[];
-          }>;
-          trackedBooks?: TrackedBookSummary[];
-          libraryNames: Record<string, string>;
-        }>(url, signal ? { signal } : {}),
-      { signal }
-    );
+    return apiRequest<{
+      books: BookSummary[];
+      seriesMissing: Array<{
+        seriesId: string;
+        seriesName: string;
+        libraryIds: string[];
+        items: AudibleMissingBook[];
+      }>;
+      authorMissing: Array<{
+        authorId: string;
+        authorName: string;
+        libraryIds: string[];
+        items: AudibleAuthorMissingBook[];
+      }>;
+      trackedBooks?: TrackedBookSummary[];
+      libraryNames: Record<string, string>;
+    }>(url, signal ? { signal } : {});
   },
 };

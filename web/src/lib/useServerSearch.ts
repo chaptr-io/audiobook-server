@@ -11,6 +11,8 @@ import {
   type GlobalSearchMissingBook,
   type GlobalSearchResults,
 } from './global-search';
+import { useAppQuery } from './query-client';
+import { queryKeys } from './query-keys';
 
 export interface ServerSearchEntityLibraryIds {
   series: Map<string, string | null>;
@@ -139,8 +141,8 @@ export interface UseServerSearchResult {
 
 /**
  * Queries `/api/search` (server-side FTS5 + BM25 books + series/authors/narrators/missing)
- * with debouncing and AbortController cancellation. Returns `data: null` when offline,
- * disabled, or on error so callers seamlessly fall back to instant local search.
+ * with debouncing and automatic cancellation via TanStack Query. Returns `data: null` when
+ * offline, disabled, or on error so callers seamlessly fall back to instant local search.
  */
 export function useServerSearch(
   libraryId: string | null,
@@ -155,58 +157,49 @@ export function useServerSearch(
     refreshKey = 0,
   } = options;
   const trimmed = rawQuery.trim();
-  const [data, setData] = useState<ServerSearchResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [debouncedQuery, setDebouncedQuery] = useState(trimmed);
 
   useEffect(() => {
-    if (!enabled || !trimmed) {
-      setData(null);
-      setLoading(false);
+    if (!enabled || !trimmed || debounceMs <= 0) {
+      setDebouncedQuery(trimmed);
       return;
     }
-
-    const controller = new AbortController();
-    setLoading(true);
-
-    const run = async () => {
-      try {
-        const res = await searchApi.search(
-          {
-            q: trimmed,
-            libraryId: libraryId ?? undefined,
-            bookLimit,
-            entityLimit,
-          },
-          controller.signal
-        );
-        if (!controller.signal.aborted) {
-          setData(res);
-          setLoading(false);
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setData(null);
-          setLoading(false);
-        }
-      }
-    };
-
-    if (debounceMs <= 0) {
-      void run();
-      return () => {
-        controller.abort();
-      };
-    }
-
     const timer = window.setTimeout(() => {
-      void run();
+      setDebouncedQuery(trimmed);
     }, debounceMs);
-
     return () => {
       window.clearTimeout(timer);
-      controller.abort();
     };
-  }, [bookLimit, debounceMs, enabled, entityLimit, libraryId, refreshKey, trimmed]);
+  }, [debounceMs, enabled, trimmed]);
 
-  return { data, loading };
+  const queryEnabled = enabled && Boolean(debouncedQuery);
+
+  const query = useAppQuery({
+    queryKey: [
+      ...queryKeys.search.server(debouncedQuery, libraryId, bookLimit, entityLimit),
+      refreshKey,
+    ] as const,
+    queryFn: ({ signal }) =>
+      searchApi.search(
+        {
+          q: debouncedQuery,
+          libraryId: libraryId ?? undefined,
+          bookLimit,
+          entityLimit,
+        },
+        signal
+      ),
+    enabled: queryEnabled,
+  });
+
+  if (!enabled || !trimmed) {
+    return { data: null, loading: false };
+  }
+
+  const waitingForDebounce = debouncedQuery !== trimmed;
+
+  return {
+    data: !waitingForDebounce && !query.isError ? (query.data ?? null) : null,
+    loading: waitingForDebounce || query.isFetching,
+  };
 }

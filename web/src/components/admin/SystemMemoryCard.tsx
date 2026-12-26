@@ -1,6 +1,8 @@
 import { Activity, Cpu, Pause, Play, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../../lib/api';
+import { useAppQuery } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import type { AdminMemorySample, AdminSystemDiagnostics } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 
@@ -82,39 +84,24 @@ function MemorySparkline({ samples }: { samples: AdminMemorySample[] }) {
 }
 
 export function SystemMemoryCard() {
-  const [data, setData] = useState<AdminSystemDiagnostics | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
-  const load = useCallback(async (isManual = false) => {
-    if (isManual) setRefreshing(true);
-    try {
-      const res = await api.getSystemDiagnostics();
-      setData(res);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load server memory stats');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const diagnosticsQuery = useAppQuery<AdminSystemDiagnostics>({
+    queryKey: queryKeys.admin.diagnostics(),
+    queryFn: () => api.getSystemDiagnostics(),
+    staleTime: 0,
+    refetchInterval: autoRefresh ? 10_000 : false,
+    refetchIntervalInBackground: false,
+  });
 
-  useEffect(() => {
-    void load(false);
-  }, [load]);
-
-  useEffect(() => {
-    if (!autoRefresh) return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void load(false);
-      }
-    }, 10_000);
-    return () => window.clearInterval(id);
-  }, [autoRefresh, load]);
+  const data = diagnosticsQuery.data ?? null;
+  const loading = diagnosticsQuery.isLoading && !data;
+  const refreshing = diagnosticsQuery.isFetching && !loading;
+  const error = diagnosticsQuery.isError
+    ? diagnosticsQuery.error instanceof Error
+      ? diagnosticsQuery.error.message
+      : 'Failed to load server memory stats'
+    : null;
 
   const currentBytes = data ? (data.container.currentBytes ?? data.process.rssBytes) : 0;
   const limitBytes = data ? (data.container.limitBytes ?? data.host.totalBytes) : 0;
@@ -171,7 +158,7 @@ export function SystemMemoryCard() {
           </button>
           <button
             type="button"
-            onClick={() => void load(true)}
+            onClick={() => void diagnosticsQuery.refetch()}
             disabled={refreshing}
             className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-800/80 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:opacity-50"
             title="Refresh memory stats"

@@ -1,3 +1,4 @@
+import { clearAppQueryCache } from '../../src/lib/query-client';
 import { registerBeforeDomCleanup, setupDomEnvironment } from './dom-setup';
 
 // Capture React 19's scheduler `setImmediate` callbacks so `dom.cleanup()` can flush any
@@ -29,6 +30,7 @@ if (typeof nativeSetImmediate === 'function' && typeof nativeClearImmediate === 
         run();
       }
     }
+    clearAppQueryCache();
   });
 
   globalThis.setImmediate = trackedSetImmediate;

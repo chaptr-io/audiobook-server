@@ -19,7 +19,6 @@ import type {
 } from '../../types/api';
 import type { CoverAmbientPalette } from '../cover-palette';
 import { apiRequest } from './client';
-import { getCachedApiRequest } from './route-cache';
 
 export const booksApi = {
   listBooks: (
@@ -56,14 +55,9 @@ export const booksApi = {
     if (params?.offset) qs.set('offset', String(params.offset));
     const queryStr = qs.toString();
     const url = `/api/books${queryStr ? `?${queryStr}` : ''}`;
-    return getCachedApiRequest(
+    return apiRequest<{ total: number; limit: number; offset: number; items: BookSummary[] }>(
       url,
-      () =>
-        apiRequest<{ total: number; limit: number; offset: number; items: BookSummary[] }>(
-          url,
-          signal ? { signal } : {}
-        ),
-      { signal, ttlMs: params?.noCache ? 0 : undefined }
+      signal ? { signal } : {}
     );
   },
   listAllBooks: async (
@@ -132,11 +126,7 @@ export const booksApi = {
     if (params?.includeMissing) qs.set('includeMissing', 'true');
     const q = qs.toString();
     const url = `/api/books/org-status${q ? `?${q}` : ''}`;
-    return getCachedApiRequest(
-      url,
-      () => apiRequest<{ statuses: Record<string, boolean> }>(url, signal ? { signal } : {}),
-      { signal }
-    );
+    return apiRequest<{ statuses: Record<string, boolean> }>(url, signal ? { signal } : {});
   },
   getBook: (id: string, versionId?: string) => {
     const qs = versionId ? `?versionId=${encodeURIComponent(versionId)}` : '';

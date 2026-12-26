@@ -7,7 +7,6 @@ import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { usePlayerPreferences } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
-import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import {
   buildCustomSearchUrl,
   buildMissingBookExternalLinks,
@@ -17,6 +16,11 @@ import {
   readStoredAudibleRegion,
 } from '../lib/external-links';
 import { libraryPaths } from '../lib/library-routes';
+import {
+  missingAudibleBookQueryOptions,
+  missingGapBookQueryOptions,
+} from '../lib/queries/detail-queries';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import type { MissingSeriesBookItem } from '../lib/series-missing';
 import type {
   AudibleRegion,
@@ -60,22 +64,44 @@ export function MissingBookDetailPage({
   const navState = location.state as { missingPreview?: MissingBookDetailPreview } | null;
   const preview = navState?.missingPreview ?? null;
 
-  const cacheKey =
-    mode === 'audible'
-      ? `missing-audible:${(asin ?? '').trim().toUpperCase()}:${querySeriesId ?? ''}:${queryAuthorId ?? ''}`
-      : `missing-gap:${gapSeriesId ?? ''}:${gapSequence ?? ''}`;
-
-  const [detail, setDetail] = useState<MissingBookDetail | null>(
-    () => getCachedDetail<MissingBookDetail>(cacheKey) ?? null
+  const queryClient = useAppQueryClient();
+  const storedRegion = useMemo(() => readStoredAudibleRegion(), []);
+  const querySpec = useMemo(
+    () =>
+      mode === 'audible'
+        ? missingAudibleBookQueryOptions(asin ?? '', {
+            seriesId: querySeriesId,
+            authorId: queryAuthorId,
+            region: storedRegion,
+          })
+        : missingGapBookQueryOptions(gapSeriesId ?? '', gapSequence ?? ''),
+    [asin, gapSequence, gapSeriesId, mode, queryAuthorId, querySeriesId, storedRegion]
   );
-  const [loading, setLoading] = useState(!detail);
-  const [error, setError] = useState<string | null>(null);
+  const canFetch = mode === 'audible' ? Boolean(asin) : Boolean(gapSeriesId && gapSequence);
+
+  const detailQuery = useAppQuery({
+    ...querySpec,
+    enabled: canFetch,
+  });
+
+  const detail = detailQuery.data ?? null;
+  const loading = canFetch && detailQuery.isLoading && !detail;
+  const error = !canFetch
+    ? mode === 'audible'
+      ? 'Missing ASIN'
+      : 'Missing series gap parameters'
+    : detailQuery.isError && !detail && !preview
+      ? detailQuery.error instanceof ApiError
+        ? detailQuery.error.message
+        : 'Missing book not found'
+      : null;
+
   const [togglingUnmonitor, setTogglingUnmonitor] = useState(false);
   const [trackingBook, setTrackingBook] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const activeCacheKeyRef = useRef(cacheKey);
-  activeCacheKeyRef.current = cacheKey;
+  const activeQueryKeyRef = useRef(querySpec.queryKey);
+  activeQueryKeyRef.current = querySpec.queryKey;
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -85,66 +111,16 @@ export function MissingBookDetailPage({
   }, []);
 
   useEffect(() => {
-    const cached = getCachedDetail<MissingBookDetail>(cacheKey) ?? null;
-    setDetail(cached);
-    setLoading(!cached);
-    setError(null);
     setActionError(null);
     setTogglingUnmonitor(false);
     setTrackingBook(false);
+  }, [querySpec.queryKey]);
 
-    const controller = new AbortController();
-    let active = true;
-
-    const req =
-      mode === 'audible'
-        ? asin
-          ? api.getMissingAudibleBookDetail(asin, {
-              seriesId: querySeriesId,
-              authorId: queryAuthorId,
-              region: readStoredAudibleRegion(),
-              signal: controller.signal,
-            })
-          : Promise.reject(new Error('Missing ASIN'))
-        : gapSeriesId && gapSequence
-          ? api.getMissingGapBookDetail(gapSeriesId, gapSequence, controller.signal)
-          : Promise.reject(new Error('Missing series gap parameters'));
-
-    req
-      .then((res) => {
-        if (!active) return;
-        if (res.trackedBookId) {
-          void navigate(`/tracked-books/${res.trackedBookId}`, { replace: true });
-          return;
-        }
-        setCachedDetail(cacheKey, res);
-        setDetail(res);
-      })
-      .catch((err) => {
-        if (!active || controller.signal.aborted) return;
-        if (!cached && !preview) {
-          setError(err instanceof ApiError ? err.message : 'Missing book not found');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [
-    asin,
-    cacheKey,
-    gapSequence,
-    gapSeriesId,
-    mode,
-    navigate,
-    preview,
-    queryAuthorId,
-    querySeriesId,
-  ]);
+  useEffect(() => {
+    if (detail?.trackedBookId) {
+      void navigate(`/tracked-books/${detail.trackedBookId}`, { replace: true });
+    }
+  }, [detail?.trackedBookId, navigate]);
 
   const effectiveTitle = detail?.title ?? preview?.title ?? '';
   const effectiveRegion: AudibleRegion = detail?.region ?? readStoredAudibleRegion();
@@ -266,7 +242,7 @@ export function MissingBookDetailPage({
 
   const handleToggleUnmonitor = async () => {
     if (!detail || !isAdmin || togglingUnmonitor || !downloads.isOnline) return;
-    const targetCacheKey = cacheKey;
+    const targetQueryKey = querySpec.queryKey;
     const targetDetail = detail;
     setTogglingUnmonitor(true);
     setActionError(null);
@@ -285,18 +261,16 @@ export function MissingBookDetailPage({
         });
       }
       const next = { ...targetDetail, isUnmonitored: !targetDetail.isUnmonitored };
-      setCachedDetail(targetCacheKey, next);
+      queryClient.setQueryData<MissingBookDetail>(targetQueryKey, next);
       onEntityUpdated?.();
-      if (!mountedRef.current || activeCacheKeyRef.current !== targetCacheKey) return;
-      setDetail(next);
     } catch (err) {
-      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+      if (mountedRef.current && activeQueryKeyRef.current === targetQueryKey) {
         setActionError(
           err instanceof ApiError ? err.message : 'Failed to update monitoring status'
         );
       }
     } finally {
-      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+      if (mountedRef.current && activeQueryKeyRef.current === targetQueryKey) {
         setTogglingUnmonitor(false);
       }
     }
@@ -313,7 +287,7 @@ export function MissingBookDetailPage({
 
   const handleTrackBook = async () => {
     if (!detail || !canTrackStandalone || trackingBook || !downloads.isOnline) return;
-    const targetCacheKey = cacheKey;
+    const targetQueryKey = querySpec.queryKey;
     setTrackingBook(true);
     setActionError(null);
     try {
@@ -340,14 +314,14 @@ export function MissingBookDetailPage({
         ratingCount: detail.ratingCount,
       });
       onEntityUpdated?.();
-      if (!mountedRef.current || activeCacheKeyRef.current !== targetCacheKey) return;
+      if (!mountedRef.current || activeQueryKeyRef.current !== targetQueryKey) return;
       void navigate(`/tracked-books/${res.book.id}`, { replace: true });
     } catch (err) {
-      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+      if (mountedRef.current && activeQueryKeyRef.current === targetQueryKey) {
         setActionError(err instanceof ApiError ? err.message : 'Failed to track book');
       }
     } finally {
-      if (mountedRef.current && activeCacheKeyRef.current === targetCacheKey) {
+      if (mountedRef.current && activeQueryKeyRef.current === targetQueryKey) {
         setTrackingBook(false);
       }
     }
@@ -461,7 +435,7 @@ export function MissingBookDetailPage({
       isbn={detail?.isbn ?? null}
       externalLinks={externalLinks}
       description={detail?.description ?? null}
-      descriptionResetKey={cacheKey}
+      descriptionResetKey={querySpec.queryKey.join(':')}
       descriptionLoading={loading && mode === 'audible'}
       activeLibraryId={activeLibraryId}
       isAdmin={isAdmin}

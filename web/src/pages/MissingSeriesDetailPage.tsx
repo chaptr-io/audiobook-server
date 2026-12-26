@@ -15,14 +15,15 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
-import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import { libraryPaths } from '../lib/library-routes';
+import { missingSeriesDetailQueryOptions } from '../lib/queries/detail-queries';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import type {
   AudibleRegion,
   LibrarySummary,
@@ -80,74 +81,59 @@ export function MissingSeriesDetailPage({
     (location.state as { missingSeriesPreview?: MissingSeriesDetailPreview } | null)
       ?.missingSeriesPreview ?? null;
 
-  const cacheKey = useMemo(
+  const queryClient = useAppQueryClient();
+  const querySpec = useMemo(
     () =>
-      `missing-series:${seriesName.toLowerCase()}:${authorParam?.toLowerCase() ?? ''}:${regionParam ?? 'us'}`,
+      missingSeriesDetailQueryOptions(seriesName, {
+        author: authorParam,
+        region: regionParam,
+      }),
     [seriesName, authorParam, regionParam]
   );
 
-  const cached = getCachedDetail<MissingSeriesDetail>(cacheKey);
-  const [detail, setDetail] = useState<MissingSeriesDetail | null>(cached ?? null);
-  const [loading, setLoading] = useState<boolean>(!cached);
-  const [error, setError] = useState<string | null>(null);
+  const canFetch = Boolean(seriesName.trim());
+  const detailQuery = useAppQuery({
+    ...querySpec,
+    enabled: canFetch,
+  });
+
+  const detail = detailQuery.data ?? null;
+  const loading = canFetch && detailQuery.isLoading && !detail;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (!canFetch
+      ? 'Missing series name.'
+      : detailQuery.isError && !detail
+        ? detailQuery.error instanceof Error
+          ? detailQuery.error.message
+          : 'Failed to load series details.'
+        : null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
-  const activeCacheKeyRef = useRef(cacheKey);
-  activeCacheKeyRef.current = cacheKey;
-
-  const fetchDetail = useCallback(
-    async (signal?: AbortSignal) => {
-      const targetCacheKey = cacheKey;
-      const nextCached = getCachedDetail<MissingSeriesDetail>(targetCacheKey);
-      setDetail(nextCached ?? null);
-      setLoading(!nextCached);
-      setError(null);
-      setDescExpanded(false);
-      setTogglingKey(null);
-
-      if (!seriesName.trim()) {
-        setError('Missing series name.');
-        setLoading(false);
-        return;
-      }
-      try {
-        const res = await api.getMissingSeriesDetail(seriesName, {
-          author: authorParam,
-          region: regionParam,
-          signal,
-        });
-        if (signal?.aborted || activeCacheKeyRef.current !== targetCacheKey) return;
-        if (res.existingSeriesId) {
-          const targetPaths = libraryPaths(res.existingSeriesLibraryId ?? effectiveLibraryId);
-          void navigate(targetPaths.seriesDetail(res.existingSeriesId), { replace: true });
-          return;
-        }
-        setDetail(res);
-        setCachedDetail(targetCacheKey, res);
-      } catch (err) {
-        if (signal?.aborted || activeCacheKeyRef.current !== targetCacheKey) return;
-        setError(err instanceof Error ? err.message : 'Failed to load series details.');
-      } finally {
-        if (!signal?.aborted && activeCacheKeyRef.current === targetCacheKey) {
-          setLoading(false);
-        }
-      }
-    },
-    [seriesName, authorParam, regionParam, effectiveLibraryId, navigate, cacheKey]
-  );
+  const activeQueryKeyRef = useRef(querySpec.queryKey);
+  activeQueryKeyRef.current = querySpec.queryKey;
 
   useEffect(() => {
-    const controller = new AbortController();
-    void fetchDetail(controller.signal);
-    return () => controller.abort();
-  }, [fetchDetail]);
+    setActionError(null);
+    setDescExpanded(false);
+    setTogglingKey(null);
+  }, [querySpec.queryKey]);
+
+  useEffect(() => {
+    if (detail?.existingSeriesId) {
+      const targetPaths = libraryPaths(detail.existingSeriesLibraryId ?? effectiveLibraryId);
+      void navigate(targetPaths.seriesDetail(detail.existingSeriesId), { replace: true });
+    }
+  }, [detail?.existingSeriesId, detail?.existingSeriesLibraryId, effectiveLibraryId, navigate]);
 
   const handleTrackSeries = async () => {
     if (!isAdmin || tracking) return;
     const targetName = detail?.name ?? preview?.name ?? seriesName;
     if (!targetName.trim()) return;
     setTracking(true);
+    setActionError(null);
     try {
       const targetLibraryId = effectiveLibraryId ?? libraries[0]?.id ?? undefined;
       const res = await api.trackSeries({
@@ -161,7 +147,7 @@ export function MissingSeriesDetailPage({
       const targetPaths = libraryPaths(targetLibraryId ?? null);
       void navigate(targetPaths.seriesDetail(res.series.id), { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to track series');
+      setActionError(err instanceof Error ? err.message : 'Failed to track series');
     } finally {
       setTracking(false);
     }
@@ -169,9 +155,10 @@ export function MissingSeriesDetailPage({
 
   const handleToggleUnmonitor = async (book: MissingSeriesDetailBook) => {
     if (!isAdmin || !book.unmonitorKey || togglingKey !== null) return;
-    const targetCacheKey = cacheKey;
+    const targetQueryKey = querySpec.queryKey;
     const targetKey = book.unmonitorKey;
     setTogglingKey(targetKey);
+    setActionError(null);
     try {
       if (book.isUnmonitored) {
         await api.remonitorMissingBook(targetKey);
@@ -183,24 +170,21 @@ export function MissingSeriesDetailPage({
           seriesName: detail?.name ?? seriesName,
         });
       }
-      if (activeCacheKeyRef.current !== targetCacheKey) return;
-      setDetail((prev) => {
+      queryClient.setQueryData<MissingSeriesDetail>(targetQueryKey, (prev) => {
         if (!prev) return prev;
-        const next: MissingSeriesDetail = {
+        return {
           ...prev,
           books: prev.books.map((b) =>
             b.unmonitorKey === targetKey ? { ...b, isUnmonitored: !b.isUnmonitored } : b
           ),
         };
-        setCachedDetail(targetCacheKey, next);
-        return next;
       });
     } catch (err) {
-      if (activeCacheKeyRef.current === targetCacheKey) {
-        setError(err instanceof Error ? err.message : 'Failed to update monitoring status');
+      if (activeQueryKeyRef.current === targetQueryKey) {
+        setActionError(err instanceof Error ? err.message : 'Failed to update monitoring status');
       }
     } finally {
-      if (activeCacheKeyRef.current === targetCacheKey) {
+      if (activeQueryKeyRef.current === targetQueryKey) {
         setTogglingKey(null);
       }
     }

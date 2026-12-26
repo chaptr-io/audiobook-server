@@ -12,7 +12,8 @@ import { api } from '../src/lib/api';
 import { authApi } from '../src/lib/api/auth';
 import { browseApi } from '../src/lib/api/browse';
 import { searchApi } from '../src/lib/api/search';
-import { clearDetailCache, getCachedDetail, setCachedDetail } from '../src/lib/detail-cache';
+import { appQueryClient, clearAppQueryCache } from '../src/lib/query-client';
+import { queryKeys } from '../src/lib/query-keys';
 import { clearUnmonitoredMissingBooksCache } from '../src/lib/useUnmonitoredMissingBooks';
 import { groupAndSortMissingBooksBySeries } from '../src/lib/library-display';
 import { libraryPaths } from '../src/lib/library-routes';
@@ -168,7 +169,7 @@ function SeriesDetailRouteWrapper({ onEntityUpdated }: { onEntityUpdated: () => 
 describe('Tracked Series Web UI', () => {
   afterEach(() => {
     cleanup();
-    clearDetailCache();
+    clearAppQueryCache();
     clearUnmonitoredMissingBooksCache();
   });
 
@@ -523,7 +524,10 @@ describe('Tracked Series Web UI', () => {
     const onEntityUpdated = mock(() => {});
 
     try {
-      setCachedDetail(`series:lib-1:${initialDetail.id}`, initialDetail);
+      appQueryClient.setQueryData(
+        queryKeys.series.detail(initialDetail.id, 'lib-1'),
+        initialDetail
+      );
 
       const { getByLabelText, getByRole, queryByRole, getByTestId, findByRole, container } = render(
         <AuthProvider>
@@ -575,7 +579,9 @@ describe('Tracked Series Web UI', () => {
         );
       });
 
-      expect(getCachedDetail(`series:lib-1:${initialDetail.id}`)).toBeUndefined();
+      expect(
+        appQueryClient.getQueryData(queryKeys.series.detail(initialDetail.id, 'lib-1'))
+      ).toBeUndefined();
       await waitFor(() => {
         expect(container.querySelector('a[href="/library/lib-2/books"]')).not.toBeNull();
       });
@@ -588,7 +594,7 @@ describe('Tracked Series Web UI', () => {
       unmonitoredSpy.mockRestore();
       getSeriesSpy.mockRestore();
       updateSeriesSpy.mockRestore();
-      clearDetailCache();
+      clearAppQueryCache();
       clearUnmonitoredMissingBooksCache();
       dom.cleanup();
     }

@@ -7,11 +7,9 @@ import { ApiError } from '../lib/api/client';
 import { librariesApi } from '../lib/api/libraries';
 import { playerApi } from '../lib/api/player';
 import { scansApi } from '../lib/api/scans';
-import { clearApiRouteCache } from '../lib/api/route-cache';
 import { useAppRefresh } from '../lib/app-refresh';
 import { scheduleCoverPreload } from '../lib/cover-preload';
 import { buildCoverUrl, buildSeriesCollageUrl } from '../lib/cover-url';
-import { clearDetailCache } from '../lib/detail-cache';
 import { SCHEDULED_TASK_UPDATED_EVENT, subscribeServerEvents } from '../lib/events';
 import {
   readCachedBrowseLists,
@@ -30,6 +28,12 @@ import {
   libraryPaths,
 } from '../lib/library-routes';
 import { isNativeAndroid, nativeNotifyBookMetadataUpdated } from '../lib/native-bridge';
+import {
+  DEFAULT_QUERY_STALE_TIME_MS,
+  invalidateCatalogQueries,
+  useAppQueryClient,
+} from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import { schedulePrimaryRoutePreload } from '../lib/route-preload';
 import type {
   AndroidApkInfo,
@@ -107,6 +111,7 @@ export function useLibraryWorkspaceData({
   refreshUser,
   bridgeRef,
 }: UseLibraryWorkspaceDataOptions) {
+  const queryClient = useAppQueryClient();
   // Libraries state (URL /library/:libraryId takes precedence over localStorage for bookmarkability)
   const [libraries, setLibraries] = useState<LibrarySummary[]>(() => readCachedLibraries());
   const [librariesLoaded, setLibrariesLoaded] = useState(false);
@@ -319,7 +324,11 @@ export function useLibraryWorkspaceData({
   const loadLibraries = useCallback(async () => {
     const requestId = ++loadLibrariesRequestIdRef.current;
     try {
-      const res = await librariesApi.listLibraries();
+      const res = await queryClient.fetchQuery({
+        queryKey: queryKeys.libraries.list(),
+        queryFn: () => librariesApi.listLibraries(),
+        staleTime: 0,
+      });
       if (requestId !== loadLibrariesRequestIdRef.current) return;
       setLibraries(res.items);
       writeCachedLibraries(res.items);
@@ -331,7 +340,7 @@ export function useLibraryWorkspaceData({
         setLibrariesLoaded(true);
       }
     }
-  }, []);
+  }, [queryClient]);
 
   loadLibrariesRef.current = loadLibraries;
 
@@ -399,8 +408,6 @@ export function useLibraryWorkspaceData({
       setTrackedBooks([]);
       setMissingBooks([]);
       setOrphanedMissingTracks(0);
-    } else {
-      clearApiRouteCache();
     }
 
     let networkCompleted = false;
@@ -449,9 +456,16 @@ export function useLibraryWorkspaceData({
       }
     };
 
+    const isSameLibrarySwitch = loadedLibraryIdRef.current === targetLibraryId;
+    const catalogStaleTime = isSameLibrarySwitch ? 0 : DEFAULT_QUERY_STALE_TIME_MS;
+
     const startAuthorsFetch = () => {
-      browseApi
-        .listAuthors(undefined, targetLibraryId, controller.signal)
+      queryClient
+        .fetchQuery({
+          queryKey: queryKeys.authors.list(targetLibraryId),
+          queryFn: () => browseApi.listAuthors(undefined, targetLibraryId, controller.signal),
+          staleTime: catalogStaleTime,
+        })
         .then((authorsRes) => {
           if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
           latestAuthors = authorsRes.items;
@@ -462,8 +476,12 @@ export function useLibraryWorkspaceData({
     };
 
     const startNarratorsFetch = () => {
-      browseApi
-        .listNarrators(undefined, targetLibraryId, controller.signal)
+      queryClient
+        .fetchQuery({
+          queryKey: queryKeys.narrators.list(targetLibraryId),
+          queryFn: () => browseApi.listNarrators(undefined, targetLibraryId, controller.signal),
+          staleTime: catalogStaleTime,
+        })
         .then((narratorsRes) => {
           if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
           latestNarrators = narratorsRes.items;
@@ -478,26 +496,35 @@ export function useLibraryWorkspaceData({
 
     try {
       const [booksRes, seriesRes] = await Promise.all([
-        booksApi.listAllBooks(
-          {
-            libraryId: targetLibraryId,
-            ...(isAdmin ? { includeOrgStatus: false } : {}),
-          },
-          controller.signal,
-          (firstPage) => {
-            if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
-              return;
-            }
-            setCatalogBooks((prev) =>
-              loadedLibraryIdRef.current === targetLibraryId
-                ? preserveBookOrgStatus(prev, firstPage.items)
-                : firstPage.items
-            );
-            setLoading(false);
-            setStartupReady(true);
-          }
-        ),
-        browseApi.listSeries(undefined, targetLibraryId, controller.signal),
+        queryClient.fetchQuery({
+          queryKey: queryKeys.books.list(targetLibraryId, !isAdmin),
+          queryFn: () =>
+            booksApi.listAllBooks(
+              {
+                libraryId: targetLibraryId,
+                ...(isAdmin ? { includeOrgStatus: false } : {}),
+              },
+              controller.signal,
+              (firstPage) => {
+                if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
+                  return;
+                }
+                setCatalogBooks((prev) =>
+                  loadedLibraryIdRef.current === targetLibraryId
+                    ? preserveBookOrgStatus(prev, firstPage.items)
+                    : firstPage.items
+                );
+                setLoading(false);
+                setStartupReady(true);
+              }
+            ),
+          staleTime: catalogStaleTime,
+        }),
+        queryClient.fetchQuery({
+          queryKey: queryKeys.series.list(targetLibraryId),
+          queryFn: () => browseApi.listSeries(undefined, targetLibraryId, controller.signal),
+          staleTime: catalogStaleTime,
+        }),
       ]);
       if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
         return;
@@ -553,8 +580,12 @@ export function useLibraryWorkspaceData({
       if (!prioritizeAuthors) startAuthorsFetch();
       if (!prioritizeNarrators) startNarratorsFetch();
 
-      browseApi
-        .listTrackedBooks(targetLibraryId, controller.signal)
+      queryClient
+        .fetchQuery({
+          queryKey: queryKeys.books.tracked(targetLibraryId),
+          queryFn: () => browseApi.listTrackedBooks(targetLibraryId, controller.signal),
+          staleTime: catalogStaleTime,
+        })
         .then((trackedRes) => {
           if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
           latestTrackedBooks = trackedRes.items;
@@ -568,8 +599,12 @@ export function useLibraryWorkspaceData({
         .catch(() => {});
 
       if (isAdmin) {
-        scansApi
-          .listMissingBooks(targetLibraryId, controller.signal)
+        queryClient
+          .fetchQuery({
+            queryKey: queryKeys.books.missing(targetLibraryId),
+            queryFn: () => scansApi.listMissingBooks(targetLibraryId, controller.signal),
+            staleTime: catalogStaleTime,
+          })
           .then((missingRes) => {
             if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
             setMissingBooks(missingRes.items);
@@ -602,7 +637,7 @@ export function useLibraryWorkspaceData({
         setStartupReady(true);
       }
     }
-  }, [activeLibraryId, isAdmin, shouldWaitForLibraries]);
+  }, [activeLibraryId, isAdmin, queryClient, shouldWaitForLibraries]);
 
   loadAllRef.current = loadAll;
 
@@ -614,7 +649,7 @@ export function useLibraryWorkspaceData({
   }, [loadAll]);
 
   useAppRefresh(async () => {
-    clearApiRouteCache();
+    invalidateCatalogQueries({ includeLibraries: true });
     bridgeRef.current.refreshInboxCount({ force: true });
     await Promise.allSettled([loadLibrariesRef.current(), loadAllRef.current()]);
   });
@@ -632,8 +667,12 @@ export function useLibraryWorkspaceData({
     }
     const controller = new AbortController();
     const targetLibId = activeLibraryId;
-    booksApi
-      .getBooksOrgStatus({ libraryId: targetLibId }, controller.signal)
+    queryClient
+      .fetchQuery({
+        queryKey: queryKeys.books.orgStatus(targetLibId),
+        queryFn: () => booksApi.getBooksOrgStatus({ libraryId: targetLibId }, controller.signal),
+        staleTime: DEFAULT_QUERY_STALE_TIME_MS,
+      })
       .then(({ statuses }) => {
         if (controller.signal.aborted || loadedLibraryIdRef.current !== targetLibId) return;
         hasOrgStatusRef.current = true;
@@ -799,7 +838,7 @@ export function useLibraryWorkspaceData({
           // caches and triggering a 10+ request full-catalog reload storm every 60-100s.
           return;
         }
-        clearDetailCache();
+        invalidateCatalogQueries({ includeLibraries: true });
         if (bridgeRef.current.hasScanningLibraries()) {
           void sseCallbacksRef.current.loadLibraries();
         }
@@ -829,7 +868,10 @@ export function useLibraryWorkspaceData({
         cb.applyRemotePreferences(ev.preferences);
       },
       onLibraryUpdated: (ev) => {
-        clearDetailCache();
+        invalidateCatalogQueries({
+          bookId: ev.bookId,
+          includeLibraries: ev.reason === 'libraries_changed' || ev.reason === 'scan',
+        });
         if (ev.reason === 'cover_updated' && ev.bookId) {
           const updatedId = ev.bookId;
           setCoverVersions((prev) => ({
@@ -853,7 +895,7 @@ export function useLibraryWorkspaceData({
       },
       onScanBooks: (ev) => {
         if (ev.books.length === 0) return;
-        clearDetailCache();
+        invalidateCatalogQueries();
 
         if (ev.libraryId === sseCallbacksRef.current.activeLibraryId) {
           setCatalogBooks((prev) => {
@@ -917,7 +959,7 @@ export function useLibraryWorkspaceData({
           void cb.logout();
           return;
         }
-        clearDetailCache();
+        invalidateCatalogQueries({ includeLibraries: true });
         void cb.refreshUser();
         void cb.loadLibraries();
         void cb.loadAll();

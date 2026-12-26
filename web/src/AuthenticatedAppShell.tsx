@@ -54,7 +54,6 @@ import { batchApi } from './lib/api/batch';
 import { browseApi } from './lib/api/browse';
 import { ApiError } from './lib/api/client';
 import { buildConvertUrl, type ConvertTarget } from './lib/convert-route';
-import { clearDetailCache } from './lib/detail-cache';
 import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/download-toast';
 import { readStoredAudibleRegion } from './lib/external-links';
 import { clearHomeCaches } from './lib/home-cache';
@@ -75,6 +74,7 @@ import {
 import { buildOrganizeUrl, type OrganizeTarget } from './lib/organize-route';
 import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
+import { clearAppQueryCache } from './lib/query-client';
 import { createMemoizedLoader, loadHomePage } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
 import { resolveEffectiveThemeStyle } from './lib/theme-style';
@@ -1069,7 +1069,7 @@ function LibraryWorkspace() {
               onSwitchAccount={
                 isNativeAndroid()
                   ? (profileId) => {
-                      clearDetailCache();
+                      clearAppQueryCache();
                       clearCachedLibraries();
                       clearHomeCaches();
                       clearCachedPlayerStandby();
@@ -1081,7 +1081,7 @@ function LibraryWorkspace() {
                       try {
                         await switchAccount(targetUserId, {
                           onBeforeReload: () => {
-                            clearDetailCache();
+                            clearAppQueryCache();
                             clearCachedLibraries();
                             clearHomeCaches();
                             clearCachedPlayerStandby();
@@ -1110,7 +1110,7 @@ function LibraryWorkspace() {
               onAddAccount={
                 isNativeAndroid()
                   ? () => {
-                      clearDetailCache();
+                      clearAppQueryCache();
                       clearCachedLibraries();
                       clearHomeCaches();
                       clearCachedPlayerStandby();
@@ -1569,7 +1569,7 @@ function LibraryWorkspace() {
             showSignOutConfirm={showSignOutConfirm}
             onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
             onConfirmSignOut={async () => {
-              clearDetailCache();
+              clearAppQueryCache();
               clearCachedLibraries();
               clearHomeCaches();
               clearCachedPlayerStandby();
@@ -1587,7 +1587,7 @@ function LibraryWorkspace() {
             }
             addAccountState={addAccountState}
             onBeforeAddAccountSwitch={() => {
-              clearDetailCache();
+              clearAppQueryCache();
               clearCachedLibraries();
               clearHomeCaches();
               clearCachedPlayerStandby();

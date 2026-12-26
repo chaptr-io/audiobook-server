@@ -1,5 +1,5 @@
 import { AlertCircle, Download, Globe, History, RefreshCw, Search, Smartphone } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ClearableInput } from '../components/ui/ClearableInput';
@@ -7,6 +7,8 @@ import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { compareAppVersions } from '../lib/app-version';
 import { formatBytes } from '../lib/format';
 import { triggerNativeApkDownloadAndInstall } from '../lib/native-bridge';
+import { useAppInfiniteQuery } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import {
   useInfiniteScrollTrigger,
   useVariableWindowVirtualizer,
@@ -266,22 +268,6 @@ export function ChangelogPage({
   }));
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [entries, setEntries] = useState<ChangelogEntry[]>([]);
-  const [loadedPlatform, setLoadedPlatform] = useState<ChangelogPlatform | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const requestIdRef = useRef(0);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const loadingMoreRef = useRef(loadingMore);
-  loadingMoreRef.current = loadingMore;
-  const currentPageRef = useRef(currentPage);
-  currentPageRef.current = currentPage;
-
   const buildSearchParams = useCallback(
     (platform: ChangelogPlatform, query: string): Record<string, string> => {
       const next: Record<string, string> = { tab: platform };
@@ -294,96 +280,78 @@ export function ChangelogPage({
     []
   );
 
-  const loadChangelogPage = useCallback(
-    (
-      platform: ChangelogPlatform,
-      page: number,
-      query: string,
-      options?: { background?: boolean; append?: boolean }
-    ) => {
-      const append = Boolean(options?.append);
-      if (!append) {
-        abortControllerRef.current?.abort();
-      }
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-      const requestId = ++requestIdRef.current;
-
-      if (append) {
-        setLoadingMore(true);
-      } else if (!options?.background) {
-        setLoading(true);
-        setError(null);
-      }
-
+  const changelogQuery = useAppInfiniteQuery<
+    PaginatedChangelogResponse,
+    Error,
+    { pages: PaginatedChangelogResponse[]; pageParams: number[] },
+    ReturnType<typeof queryKeys.changelog.list>,
+    number
+  >({
+    queryKey: queryKeys.changelog.list(activeTab, 1, CHANGELOG_PAGE_SIZE, appliedQuery),
+    initialPageParam: 1,
+    queryFn: async ({ pageParam, signal }) => {
       const params = new URLSearchParams({
-        platform,
-        page: String(page),
+        platform: activeTab,
+        page: String(pageParam),
         limit: String(CHANGELOG_PAGE_SIZE),
       });
-      const trimmedQuery = query.trim();
-      if (trimmedQuery) {
-        params.set('q', trimmedQuery);
+      if (appliedQuery) {
+        params.set('q', appliedQuery);
       }
-
-      fetch(`/api/changelog?${params.toString()}`, {
+      const res = await fetch(`/api/changelog?${params.toString()}`, {
         cache: 'no-store',
-        signal: controller.signal,
-      })
-        .then(async (res) => {
-          if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
-          }
-          const data: unknown = await res.json();
-          if (!isPaginatedChangelogResponse(data)) {
-            throw new Error('Invalid changelog response');
-          }
-          return data;
-        })
-        .then((data) => {
-          if (requestIdRef.current !== requestId) return;
-          setEntries((prev) => {
-            if (!append) return data.items;
-            const seen = new Set(prev.map((item) => item.version));
-            const next = [...prev];
-            for (const item of data.items) {
-              if (!seen.has(item.version)) {
-                seen.add(item.version);
-                next.push(item);
-              }
-            }
-            return next;
-          });
-          setLoadedPlatform(data.platform);
-          setCurrentPage(data.page);
-          setTotal(data.total);
-          setTotalPages(data.totalPages);
-          setFetchedLatestWebVersion(data.latestWebVersion);
-          setLatestAndroidVersion(data.latestAndroidVersion);
-          setLoading(false);
-          setLoadingMore(false);
-          setError(null);
-        })
-        .catch((err: unknown) => {
-          if (requestIdRef.current !== requestId) return;
-          if (err instanceof DOMException && err.name === 'AbortError') return;
-          if (append) {
-            setLoadingMore(false);
-          } else if (!options?.background) {
-            setLoading(false);
-            setError('Unable to load changelog entries. Check your connection and try again.');
-          }
-        });
+        signal,
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data: unknown = await res.json();
+      if (!isPaginatedChangelogResponse(data)) {
+        throw new Error('Invalid changelog response');
+      }
+      return data;
     },
-    []
-  );
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
+    placeholderData: (prev) => (prev && prev.pages[0]?.platform === activeTab ? prev : undefined),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  const pages = changelogQuery.data?.pages ?? [];
+  const lastPage = pages[pages.length - 1] ?? null;
 
   useEffect(() => {
-    loadChangelogPage(activeTab, 1, appliedQuery);
-    return () => {
-      abortControllerRef.current?.abort();
-    };
-  }, [activeTab, appliedQuery, loadChangelogPage]);
+    if (!lastPage) return;
+    if (lastPage.latestWebVersion) setFetchedLatestWebVersion(lastPage.latestWebVersion);
+    if (lastPage.latestAndroidVersion) setLatestAndroidVersion(lastPage.latestAndroidVersion);
+  }, [lastPage]);
+
+  const entries = useMemo(() => {
+    const seen = new Set<string>();
+    const deduped: ChangelogEntry[] = [];
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (!seen.has(item.version)) {
+          seen.add(item.version);
+          deduped.push(item);
+        }
+      }
+    }
+    return deduped;
+  }, [pages]);
+
+  const loadedPlatform: ChangelogPlatform | null = lastPage?.platform ?? null;
+  const currentPage = lastPage?.page ?? 1;
+  const total = lastPage?.total ?? 0;
+  const totalPages = lastPage?.totalPages ?? 1;
+  const loading = changelogQuery.isFetching && !changelogQuery.isFetchingNextPage;
+  const loadingMore = changelogQuery.isFetchingNextPage;
+  const error =
+    changelogQuery.isError && !changelogQuery.isPlaceholderData
+      ? 'Unable to load changelog entries. Check your connection and try again.'
+      : null;
 
   useEffect(() => {
     if (searchDebounceRef.current !== null) return;
@@ -399,18 +367,6 @@ export function ChangelogPage({
       }
     };
   }, []);
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && currentPageRef.current === 1) {
-        loadChangelogPage(activeTab, 1, appliedQuery, { background: true });
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [activeTab, appliedQuery, loadChangelogPage]);
 
   useEffect(() => {
     if (activeTab === 'android') {
@@ -456,11 +412,11 @@ export function ChangelogPage({
     setSearchParams(buildSearchParams(activeTab, ''), { replace: true });
   }, [activeTab, buildSearchParams, setSearchParams]);
 
-  const hasMore = currentPage < totalPages;
+  const hasMore = Boolean(changelogQuery.hasNextPage);
   const handleLoadMore = useCallback(() => {
-    if (loadingMoreRef.current || currentPageRef.current >= totalPages) return;
-    loadChangelogPage(activeTab, currentPageRef.current + 1, appliedQuery, { append: true });
-  }, [activeTab, appliedQuery, loadChangelogPage, totalPages]);
+    if (changelogQuery.isFetchingNextPage || !changelogQuery.hasNextPage) return;
+    void changelogQuery.fetchNextPage();
+  }, [changelogQuery]);
 
   const isSwitchingPlatform = loadedPlatform !== activeTab;
   const showSkeleton = loading && (entries.length === 0 || isSwitchingPlatform);
@@ -670,7 +626,7 @@ export function ChangelogPage({
             </div>
             <button
               type="button"
-              onClick={() => loadChangelogPage(activeTab, 1, appliedQuery)}
+              onClick={() => void changelogQuery.refetch()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
             >
               <RefreshCw className="h-3.5 w-3.5" />

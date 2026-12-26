@@ -1,80 +1,82 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { browseApi } from './api/browse';
+import { appQueryClient, useAppMutation, useAppQuery, useAppQueryClient } from './query-client';
+import { queryKeys } from './query-keys';
 import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from './series-missing';
 
-const UNMONITORED_CHANGED_EVENT = 'audiobook-unmonitored-missing-changed';
-
-let cachedUnmonitoredKeys: Set<string> | null = null;
-let inFlightUnmonitoredPromise: Promise<Set<string>> | null = null;
+const UNMONITORED_STALE_MS = 5 * 60_000;
 
 export function clearUnmonitoredMissingBooksCache(): void {
-  cachedUnmonitoredKeys = null;
-  inFlightUnmonitoredPromise = null;
+  appQueryClient.removeQueries({ queryKey: queryKeys.missing.unmonitored() });
 }
 
-async function fetchUnmonitoredKeysShared(force = false): Promise<Set<string>> {
-  if (!force && cachedUnmonitoredKeys !== null) {
-    return cachedUnmonitoredKeys;
-  }
-  if (!force && inFlightUnmonitoredPromise) {
-    return inFlightUnmonitoredPromise;
-  }
-
-  const promise = browseApi
-    .getUnmonitoredMissingBooks()
-    .then((res) => {
-      const next = new Set(res.keys);
-      cachedUnmonitoredKeys = next;
-      return next;
-    })
-    .finally(() => {
-      if (inFlightUnmonitoredPromise === promise) {
-        inFlightUnmonitoredPromise = null;
-      }
-    });
-
-  inFlightUnmonitoredPromise = promise;
-  return promise;
+async function fetchUnmonitoredKeys(): Promise<string[]> {
+  const res = await browseApi.getUnmonitoredMissingBooks();
+  return res.keys;
 }
 
 export function useUnmonitoredMissingBooks(enabled = true) {
-  const [unmonitoredKeys, setUnmonitoredKeys] = useState<Set<string>>(
-    () => cachedUnmonitoredKeys ?? new Set()
-  );
+  const queryClient = useAppQueryClient();
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
 
-  const reload = useCallback(async (signal?: AbortSignal, force = false) => {
-    try {
-      const next = await fetchUnmonitoredKeysShared(force);
-      if (signal?.aborted) return;
-      setUnmonitoredKeys(next);
-    } catch {
-      // Preserve existing state on transient/offline errors
-    }
-  }, []);
+  const query = useAppQuery({
+    queryKey: queryKeys.missing.unmonitored(),
+    queryFn: fetchUnmonitoredKeys,
+    enabled,
+    staleTime: UNMONITORED_STALE_MS,
+  });
 
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    if (cachedUnmonitoredKeys === null) {
-      void reload(controller.signal, false);
-    }
-    const onChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ keys?: string[] }>).detail;
-      if (Array.isArray(detail?.keys)) {
-        const next = new Set(detail.keys);
-        cachedUnmonitoredKeys = next;
-        setUnmonitoredKeys(next);
-      } else {
-        void reload(undefined, true);
+  const unmonitoredKeys = useMemo(() => new Set(query.data ?? []), [query.data]);
+
+  const reload = useCallback(
+    async (_signal?: AbortSignal, force = false) => {
+      try {
+        await queryClient.fetchQuery({
+          queryKey: queryKeys.missing.unmonitored(),
+          queryFn: fetchUnmonitoredKeys,
+          staleTime: force ? 0 : UNMONITORED_STALE_MS,
+        });
+      } catch {
+        // Preserve existing state on transient/offline errors
       }
-    };
-    window.addEventListener(UNMONITORED_CHANGED_EVENT, onChanged);
-    return () => {
-      controller.abort();
-      window.removeEventListener(UNMONITORED_CHANGED_EVENT, onChanged);
-    };
-  }, [enabled, reload]);
+    },
+    [queryClient]
+  );
+
+  const toggleMutation = useAppMutation({
+    mutationFn: async (vars: {
+      key: string;
+      currentlyUnmonitored: boolean;
+      item: MissingSeriesBookItem;
+      context?: { seriesId?: string | null; seriesName?: string | null };
+    }) => {
+      if (vars.currentlyUnmonitored) {
+        await browseApi.remonitorMissingBook(vars.key);
+      } else {
+        await browseApi.unmonitorMissingBook({
+          key: vars.key,
+          asin: vars.item.asin,
+          seriesId: vars.context?.seriesId ?? null,
+          sequence: vars.item.sequence,
+          title: vars.item.title,
+          authorLabel: vars.item.authorLabel,
+          seriesName: vars.context?.seriesName ?? null,
+        });
+      }
+      return vars;
+    },
+    onSuccess: ({ key, currentlyUnmonitored }) => {
+      queryClient.setQueryData<string[]>(queryKeys.missing.unmonitored(), (prev) => {
+        const next = new Set(prev ?? []);
+        if (currentlyUnmonitored) {
+          next.delete(key);
+        } else {
+          next.add(key);
+        }
+        return Array.from(next);
+      });
+    },
+  });
 
   const toggleUnmonitor = useCallback(
     async (
@@ -85,42 +87,12 @@ export function useUnmonitoredMissingBooks(enabled = true) {
       const currentlyUnmonitored = unmonitoredKeys.has(key);
       setTogglingKey(key);
       try {
-        if (currentlyUnmonitored) {
-          await browseApi.remonitorMissingBook(key);
-          setUnmonitoredKeys((prev) => {
-            const next = new Set(prev);
-            next.delete(key);
-            cachedUnmonitoredKeys = next;
-            window.dispatchEvent(
-              new CustomEvent(UNMONITORED_CHANGED_EVENT, { detail: { keys: [...next] } })
-            );
-            return next;
-          });
-        } else {
-          await browseApi.unmonitorMissingBook({
-            key,
-            asin: item.asin,
-            seriesId: context?.seriesId ?? null,
-            sequence: item.sequence,
-            title: item.title,
-            authorLabel: item.authorLabel,
-            seriesName: context?.seriesName ?? null,
-          });
-          setUnmonitoredKeys((prev) => {
-            const next = new Set(prev);
-            next.add(key);
-            cachedUnmonitoredKeys = next;
-            window.dispatchEvent(
-              new CustomEvent(UNMONITORED_CHANGED_EVENT, { detail: { keys: [...next] } })
-            );
-            return next;
-          });
-        }
+        await toggleMutation.mutateAsync({ key, currentlyUnmonitored, item, context });
       } finally {
         setTogglingKey((prev) => (prev === key ? null : prev));
       }
     },
-    [unmonitoredKeys]
+    [toggleMutation, unmonitoredKeys]
   );
 
   return {

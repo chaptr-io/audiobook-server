@@ -17,6 +17,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { schedulesApi } from '../../lib/api/schedules';
 import { SCHEDULED_TASK_UPDATED_EVENT } from '../../lib/events';
 import { formatDateTime } from '../../lib/format';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import type {
   BatchJob,
   LibrarySummary,
@@ -104,9 +106,9 @@ export function SchedulesTab({
   defaultOpen = true,
   onBatchJobStarted,
 }: SchedulesTabProps) {
-  const [tasks, setTasks] = useState<ScheduledTask[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useAppQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
+  const setError = setActionError;
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ScheduledTask | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -119,6 +121,33 @@ export function SchedulesTab({
     Record<string, { kind: 'running' | 'completed' | 'failed'; message: string }>
   >({});
   const feedbackTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const schedulesQuery = useAppQuery<ScheduledTask[]>({
+    queryKey: queryKeys.admin.schedules(),
+    queryFn: async () => (await schedulesApi.getSchedules()).tasks,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  const tasks = schedulesQuery.data ?? [];
+  const loading = schedulesQuery.isLoading && !schedulesQuery.data;
+  const error =
+    actionError ??
+    (schedulesQuery.isError && !schedulesQuery.data
+      ? schedulesQuery.error instanceof Error
+        ? schedulesQuery.error.message
+        : 'Failed to load scheduled tasks'
+      : null);
+
+  const setTasks = useCallback(
+    (updater: ScheduledTask[] | ((prev: ScheduledTask[]) => ScheduledTask[])) => {
+      queryClient.setQueryData<ScheduledTask[]>(queryKeys.admin.schedules(), (prev) => {
+        const current = prev ?? [];
+        return typeof updater === 'function' ? updater(current) : updater;
+      });
+    },
+    [queryClient]
+  );
 
   const libraryNameById = new Map(libraries.map((l) => [l.id, l.name]));
 
@@ -149,60 +178,56 @@ export function SchedulesTab({
     };
   }, []);
 
-  const loadTasks = useCallback(async (silent = false): Promise<ScheduledTask[] | null> => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await schedulesApi.getSchedules();
-      setTasks(res.tasks);
-      setError(null);
-      return res.tasks;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load scheduled tasks');
-      return null;
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+  const loadTasks = useCallback(
+    async (_silent = false): Promise<ScheduledTask[] | null> => {
+      try {
+        const data = await queryClient.fetchQuery({
+          queryKey: queryKeys.admin.schedules(),
+          queryFn: async () => (await schedulesApi.getSchedules()).tasks,
+          staleTime: 0,
+        });
+        setActionError(null);
+        return data;
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Failed to load scheduled tasks');
+        return null;
+      }
+    },
+    [queryClient]
+  );
 
-  const loadRuns = useCallback(async (taskId: string) => {
-    setLoadingRunsId(taskId);
-    try {
-      const res = await schedulesApi.getScheduleRuns(taskId, 20);
-      setRunsByTask((prev) => ({ ...prev, [taskId]: res.runs }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load schedule run history');
-    } finally {
-      setLoadingRunsId((prev) => (prev === taskId ? null : prev));
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadTasks();
-  }, [loadTasks]);
+  const loadRuns = useCallback(
+    async (taskId: string) => {
+      setLoadingRunsId(taskId);
+      try {
+        const res = await queryClient.fetchQuery({
+          queryKey: queryKeys.admin.scheduleRuns(taskId),
+          queryFn: () => schedulesApi.getScheduleRuns(taskId, 20),
+          staleTime: 0,
+        });
+        setRunsByTask((prev) => ({ ...prev, [taskId]: res.runs }));
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Failed to load schedule run history');
+      } finally {
+        setLoadingRunsId((prev) => (prev === taskId ? null : prev));
+      }
+    },
+    [queryClient]
+  );
 
   useEffect(() => {
     const onUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ taskId?: string }>).detail;
-      void loadTasks(true);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.schedules() });
       if (expandedTaskId && (!detail?.taskId || detail.taskId === expandedTaskId)) {
         void loadRuns(expandedTaskId);
       }
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void loadTasks(true);
-        if (expandedTaskId) {
-          void loadRuns(expandedTaskId);
-        }
-      }
-    };
     window.addEventListener(SCHEDULED_TASK_UPDATED_EVENT, onUpdated);
-    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener(SCHEDULED_TASK_UPDATED_EVENT, onUpdated);
-      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [loadTasks, loadRuns, expandedTaskId]);
+  }, [expandedTaskId, loadRuns, queryClient]);
 
   const handleToggleEnabled = async (task: ScheduledTask) => {
     setTogglingId(task.id);

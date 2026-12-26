@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type {
   AuthorSummary,
   BookSummary,
@@ -8,6 +7,8 @@ import type {
 } from '../types/api';
 import { booksApi } from './api/books';
 import { browseApi } from './api/browse';
+import { appQueryClient, useAppQuery } from './query-client';
+import { queryKeys } from './query-keys';
 
 export interface AllLibrariesSearchCatalog {
   books: BookSummary[];
@@ -22,55 +23,23 @@ export interface EntityLibraryResolvers {
   getNarratorLibraryId: (narratorId: string) => string | null;
 }
 
-interface CacheEntry {
-  key: string;
-  data: AllLibrariesSearchCatalog;
-}
-
-let cachedCatalog: CacheEntry | null = null;
-let inFlightKey: string | null = null;
-let inFlightPromise: Promise<AllLibrariesSearchCatalog> | null = null;
-
 export function clearAllLibrariesSearchCache(): void {
-  cachedCatalog = null;
-  inFlightKey = null;
-  inFlightPromise = null;
+  appQueryClient.removeQueries({ queryKey: queryKeys.search.all });
 }
 
-async function fetchAllLibrariesCatalog(cacheKey: string): Promise<AllLibrariesSearchCatalog> {
-  if (cachedCatalog?.key === cacheKey) {
-    return cachedCatalog.data;
-  }
-  if (inFlightKey === cacheKey && inFlightPromise) {
-    return inFlightPromise;
-  }
-
-  const promise = Promise.all([
-    booksApi.listAllBooks({}),
-    browseApi.listSeries(),
-    browseApi.listAuthors(),
-    browseApi.listNarrators(),
-  ])
-    .then(([booksRes, seriesRes, authorsRes, narratorsRes]): AllLibrariesSearchCatalog => {
-      const data: AllLibrariesSearchCatalog = {
-        books: booksRes.items,
-        seriesList: seriesRes.items,
-        authorsList: authorsRes.items,
-        narratorsList: narratorsRes.items,
-      };
-      cachedCatalog = { key: cacheKey, data };
-      return data;
-    })
-    .finally(() => {
-      if (inFlightKey === cacheKey) {
-        inFlightKey = null;
-        inFlightPromise = null;
-      }
-    });
-
-  inFlightKey = cacheKey;
-  inFlightPromise = promise;
-  return promise;
+async function fetchAllLibrariesCatalog(signal?: AbortSignal): Promise<AllLibrariesSearchCatalog> {
+  const [booksRes, seriesRes, authorsRes, narratorsRes] = await Promise.all([
+    booksApi.listAllBooks({}, signal),
+    browseApi.listSeries(undefined, undefined, signal),
+    browseApi.listAuthors(undefined, undefined, signal),
+    browseApi.listNarrators(undefined, undefined, signal),
+  ]);
+  return {
+    books: booksRes.items,
+    seriesList: seriesRes.items,
+    authorsList: authorsRes.items,
+    narratorsList: narratorsRes.items,
+  };
 }
 
 /**
@@ -148,45 +117,17 @@ export function useAllLibrariesSearchData(params: {
   const { enabled, refreshKey, libraries } = params;
   const libraryIdsKey = libraries.map((l) => l.id).join(',');
   const cacheKey = `${refreshKey}:${libraryIdsKey}`;
+  const isActive = enabled && libraries.length > 1;
 
-  const [catalog, setCatalog] = useState<AllLibrariesSearchCatalog | null>(() =>
-    cachedCatalog?.key === cacheKey ? cachedCatalog.data : null
-  );
-  const [loading, setLoading] = useState(false);
+  const query = useAppQuery({
+    queryKey: queryKeys.search.allLibrariesCatalog(cacheKey),
+    queryFn: ({ signal }) => fetchAllLibrariesCatalog(signal),
+    enabled: isActive,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
-  useEffect(() => {
-    if (!enabled || libraries.length <= 1) {
-      setLoading(false);
-      return;
-    }
-
-    if (cachedCatalog?.key === cacheKey) {
-      setCatalog(cachedCatalog.data);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    void fetchAllLibrariesCatalog(cacheKey)
-      .then((data) => {
-        if (!cancelled) {
-          setCatalog(data);
-        }
-      })
-      .catch(() => {
-        // Offline or transient error: keep existing catalog/fallback
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [cacheKey, enabled, libraries.length]);
-
-  return { catalog, loading };
+  return {
+    catalog: isActive ? (query.data ?? null) : null,
+    loading: isActive && query.isFetching && !query.data,
+  };
 }

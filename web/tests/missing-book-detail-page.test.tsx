@@ -6,7 +6,7 @@ import { DownloadsProvider } from '../src/context/DownloadsContext';
 import { PlayerProvider } from '../src/context/PlayerContext';
 import { api } from '../src/lib/api';
 import { authApi } from '../src/lib/api/auth';
-import { clearDetailCache } from '../src/lib/detail-cache';
+import { clearAppQueryCache } from '../src/lib/query-client';
 import { getActiveNavKey, isLibraryDetailRoute } from '../src/lib/library-routes';
 import { buildMissingBookDetailHref } from '../src/lib/series-missing';
 import { MissingBookDetailPage } from '../src/pages/MissingBookDetailPage';
@@ -73,7 +73,7 @@ describe('Missing book detail routing helpers', () => {
 
 describe('MissingBookDetailPage', () => {
   afterEach(() => {
-    clearDetailCache();
+    clearAppQueryCache();
   });
 
   it('renders Audible missing book metadata, description, links, and toggles unmonitor', async () => {

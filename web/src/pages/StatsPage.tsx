@@ -7,7 +7,7 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { GoalsModal } from '../components/stats/GoalsModal';
@@ -26,14 +26,14 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
-import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
-import type {
-  LibraryStatsResponse,
-  LibrarySummary,
-  StatsInsightsResponse,
-  StatsRange,
-  UserStatsResponse,
-} from '../types/api';
+import {
+  statsInsightsQueryOptions,
+  statsLibraryQueryOptions,
+  statsOverviewQueryOptions,
+} from '../lib/queries/detail-queries';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
+import type { LibrarySummary, StatsRange } from '../types/api';
 
 interface StatsPageProps {
   libraries: LibrarySummary[];
@@ -120,213 +120,93 @@ export function StatsPage({ libraries }: StatsPageProps) {
     [searchParams, setSearchParams]
   );
 
+  const queryClient = useAppQueryClient();
+
   // DB-synced listening goals
-  const [dailyGoalMinutes, setDailyGoalMinutes] = useState<number>(30);
-  const [annualBooksGoal, setAnnualBooksGoal] = useState<number>(0);
   const [goalsModalOpen, setGoalsModalOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    void api
-      .getPreferences()
-      .then((prefs) => {
-        if (!active) return;
-        setDailyGoalMinutes(prefs.dailyGoalMinutes ?? 30);
-        setAnnualBooksGoal(prefs.annualBooksGoal ?? 0);
-      })
-      .catch(() => {
-        // Keep defaults if preferences fail to load offline
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const preferencesQuery = useAppQuery({
+    queryKey: ['stats', 'preferences'] as const,
+    queryFn: () => api.getPreferences(),
+    staleTime: 60_000,
+  });
+
+  const dailyGoalMinutes = preferencesQuery.data?.dailyGoalMinutes ?? 30;
+  const annualBooksGoal = preferencesQuery.data?.annualBooksGoal ?? 0;
 
   const handleSaveGoals = async (next: { dailyGoalMinutes: number; annualBooksGoal: number }) => {
     const updated = await api.updatePreferences({
       dailyGoalMinutes: next.dailyGoalMinutes,
       annualBooksGoal: next.annualBooksGoal,
     });
-    setDailyGoalMinutes(updated.dailyGoalMinutes ?? next.dailyGoalMinutes);
-    setAnnualBooksGoal(updated.annualBooksGoal ?? next.annualBooksGoal);
+    queryClient.setQueryData(['stats', 'preferences'], updated);
   };
 
-  // Overview stats state
-  const overviewKey = `stats:me:${selectedLibraryId || 'all'}:${range}:${timeZone}`;
-  const [overview, setOverview] = useState<UserStatsResponse | null>(
-    () => getCachedDetail<UserStatsResponse>(overviewKey) ?? null
+  // Overview stats query
+  const overviewQuery = useAppQuery(
+    statsOverviewQueryOptions(selectedLibraryId || null, range, timeZone)
   );
-  const [overviewLoading, setOverviewLoading] = useState(!overview);
-  const [overviewError, setOverviewError] = useState<string | null>(null);
-  const overviewAbortRef = useRef<AbortController | null>(null);
+  const overview = overviewQuery.data ?? null;
+  const overviewLoading = overviewQuery.isFetching && !overview;
+  const overviewError =
+    overviewQuery.isError && !overview
+      ? overviewQuery.error instanceof Error
+        ? overviewQuery.error.message
+        : 'Failed to load listening statistics'
+      : null;
 
-  const loadOverview = useCallback(async () => {
-    overviewAbortRef.current?.abort();
-    const controller = new AbortController();
-    overviewAbortRef.current = controller;
+  // Insights stats query (lazy-loaded on Insights tab)
+  const insightsQuery = useAppQuery({
+    ...statsInsightsQueryOptions(selectedLibraryId || null, range, timeZone),
+    enabled: activeTab === 'insights',
+  });
+  const insights = insightsQuery.data ?? null;
+  const insightsLoading = insightsQuery.isFetching && !insights;
+  const insightsError =
+    insightsQuery.isError && !insights
+      ? insightsQuery.error instanceof Error
+        ? insightsQuery.error.message
+        : 'Failed to load listening insights'
+      : null;
 
-    const cached = getCachedDetail<UserStatsResponse>(overviewKey);
-    if (cached) {
-      setOverview(cached);
-      setOverviewLoading(false);
-    } else {
-      setOverviewLoading(true);
-    }
-    setOverviewError(null);
-    try {
-      const data = await api.getMyStats(
-        { tz: timeZone, libraryId: selectedLibraryId || undefined, range },
-        controller.signal
-      );
-      if (overviewAbortRef.current === controller) {
-        setCachedDetail(overviewKey, data);
-        setOverview(data);
-      }
-    } catch (err) {
-      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-        return;
-      }
-      setOverviewError(err instanceof Error ? err.message : 'Failed to load listening statistics');
-    } finally {
-      if (overviewAbortRef.current === controller) {
-        overviewAbortRef.current = null;
-        setOverviewLoading(false);
-      }
-    }
-  }, [overviewKey, range, selectedLibraryId, timeZone]);
-
-  useEffect(() => {
-    void loadOverview();
-    return () => {
-      overviewAbortRef.current?.abort();
-    };
-  }, [loadOverview]);
-
-  // Insights stats state (lazy-loaded on Insights tab)
-  const insightsKey = `stats:insights:${selectedLibraryId || 'all'}:${range}:${timeZone}`;
-  const [insights, setInsights] = useState<StatsInsightsResponse | null>(
-    () => getCachedDetail<StatsInsightsResponse>(insightsKey) ?? null
-  );
-  const [insightsLoading, setInsightsLoading] = useState(false);
-  const [insightsError, setInsightsError] = useState<string | null>(null);
-  const insightsAbortRef = useRef<AbortController | null>(null);
-
-  const loadInsights = useCallback(async () => {
-    insightsAbortRef.current?.abort();
-    const controller = new AbortController();
-    insightsAbortRef.current = controller;
-
-    const cached = getCachedDetail<StatsInsightsResponse>(insightsKey);
-    if (cached) {
-      setInsights(cached);
-      setInsightsLoading(false);
-    } else {
-      setInsightsLoading(true);
-    }
-    setInsightsError(null);
-    try {
-      const data = await api.getStatsInsights(
-        { tz: timeZone, libraryId: selectedLibraryId || undefined, range },
-        controller.signal
-      );
-      if (insightsAbortRef.current === controller) {
-        setCachedDetail(insightsKey, data);
-        setInsights(data);
-      }
-    } catch (err) {
-      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-        return;
-      }
-      setInsightsError(err instanceof Error ? err.message : 'Failed to load listening insights');
-    } finally {
-      if (insightsAbortRef.current === controller) {
-        insightsAbortRef.current = null;
-        setInsightsLoading(false);
-      }
-    }
-  }, [insightsKey, range, selectedLibraryId, timeZone]);
-
-  useEffect(() => {
-    if (activeTab !== 'insights') return;
-    void loadInsights();
-    return () => {
-      insightsAbortRef.current?.abort();
-    };
-  }, [activeTab, loadInsights]);
-
-  // Library stats state (lazy-loaded on Library tab)
-  const libraryKey = `stats:library:${selectedLibraryId || 'all'}`;
-  const [libraryStats, setLibraryStats] = useState<LibraryStatsResponse | null>(
-    () => getCachedDetail<LibraryStatsResponse>(libraryKey) ?? null
-  );
-  const [libraryLoading, setLibraryLoading] = useState(false);
-  const [libraryError, setLibraryError] = useState<string | null>(null);
-  const libraryAbortRef = useRef<AbortController | null>(null);
-
-  const loadLibraryStats = useCallback(async () => {
-    libraryAbortRef.current?.abort();
-    const controller = new AbortController();
-    libraryAbortRef.current = controller;
-
-    const cached = getCachedDetail<LibraryStatsResponse>(libraryKey);
-    if (cached) {
-      setLibraryStats(cached);
-      setLibraryLoading(false);
-    } else {
-      setLibraryLoading(true);
-    }
-    setLibraryError(null);
-    try {
-      const data = await api.getLibraryStats(
-        { libraryId: selectedLibraryId || undefined },
-        controller.signal
-      );
-      if (libraryAbortRef.current === controller) {
-        setCachedDetail(libraryKey, data);
-        setLibraryStats(data);
-      }
-    } catch (err) {
-      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-        return;
-      }
-      setLibraryError(err instanceof Error ? err.message : 'Failed to load library statistics');
-    } finally {
-      if (libraryAbortRef.current === controller) {
-        libraryAbortRef.current = null;
-        setLibraryLoading(false);
-      }
-    }
-  }, [libraryKey, selectedLibraryId]);
-
-  useEffect(() => {
-    if (activeTab !== 'library') return;
-    void loadLibraryStats();
-    return () => {
-      libraryAbortRef.current?.abort();
-    };
-  }, [activeTab, loadLibraryStats]);
+  // Library stats query (lazy-loaded on Library tab)
+  const libraryStatsQuery = useAppQuery({
+    ...statsLibraryQueryOptions(selectedLibraryId || null),
+    enabled: activeTab === 'library',
+  });
+  const libraryStats = libraryStatsQuery.data ?? null;
+  const libraryLoading = libraryStatsQuery.isFetching && !libraryStats;
+  const libraryError =
+    libraryStatsQuery.isError && !libraryStats
+      ? libraryStatsQuery.error instanceof Error
+        ? libraryStatsQuery.error.message
+        : 'Failed to load library statistics'
+      : null;
 
   const [reviewRefreshToken, setReviewRefreshToken] = useState(0);
 
   const handleRefresh = () => {
-    void loadOverview();
-    if (activeTab === 'insights') void loadInsights();
-    if (activeTab === 'library') void loadLibraryStats();
+    void overviewQuery.refetch();
+    if (activeTab === 'insights') void insightsQuery.refetch();
+    if (activeTab === 'library') void libraryStatsQuery.refetch();
     if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
   };
 
   useAppRefresh(async () => {
-    const tasks: Promise<unknown>[] = [loadOverview()];
-    if (activeTab === 'insights') tasks.push(loadInsights());
-    if (activeTab === 'library') tasks.push(loadLibraryStats());
+    const tasks: Promise<unknown>[] = [
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats.all }),
+      overviewQuery.refetch(),
+    ];
+    if (activeTab === 'insights') tasks.push(insightsQuery.refetch());
+    if (activeTab === 'library') tasks.push(libraryStatsQuery.refetch());
     if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
     await Promise.allSettled(tasks);
   });
 
   const isRefreshing =
-    overviewLoading ||
-    (activeTab === 'insights' && insightsLoading) ||
-    (activeTab === 'library' && libraryLoading);
+    overviewQuery.isFetching ||
+    (activeTab === 'insights' && insightsQuery.isFetching) ||
+    (activeTab === 'library' && libraryStatsQuery.isFetching);
 
   const showGlobalRange =
     activeTab === 'overview' || activeTab === 'insights' || activeTab === 'sessions';
@@ -512,8 +392,8 @@ export function StatsPage({ libraries }: StatsPageProps) {
             timeZone={timeZone}
             onDateFilterChange={(date) => updateParams({ date })}
             onSessionDeleted={() => {
-              void loadOverview();
-              if (insights) void loadInsights();
+              void overviewQuery.refetch();
+              if (insights) void insightsQuery.refetch();
             }}
           />
         )}

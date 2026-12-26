@@ -38,6 +38,8 @@ import { ApiError } from '../lib/api/client';
 import { useFormAriaInvalid } from '../lib/form-validation';
 import { formatRelativeTime } from '../lib/format';
 import { isNativeAndroid } from '../lib/native-bridge';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import {
   setReloadDiagnosticsEnabled,
   useReloadDiagnosticsEnabled,
@@ -165,6 +167,7 @@ export function SettingsPage({
   onBatchJobStarted,
 }: SettingsPageProps) {
   const { user, logout } = useAuth();
+  const queryClient = useAppQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseSettingsTab(searchParams.get('tab'));
   const transitionInputId = useId();
@@ -204,8 +207,13 @@ export function SettingsPage({
   };
 
   // Devices / sessions state
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [loading, setLoading] = useState(true);
+  const sessionsQuery = useAppQuery<Session[]>({
+    queryKey: queryKeys.settings.sessions(),
+    queryFn: async () => sortSessionsByLastActive((await authApi.listSessions()).sessions),
+    staleTime: 0,
+  });
+  const sessions = sessionsQuery.data ?? [];
+  const loading = sessionsQuery.isLoading && !sessionsQuery.data;
   const [, setThemePresetsReady] = useState(false);
 
   useEffect(() => {
@@ -218,7 +226,14 @@ export function SettingsPage({
     };
   }, []);
   const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [actionSessionsError, setActionSessionsError] = useState<string | null>(null);
+  const sessionsError =
+    actionSessionsError ??
+    (sessionsQuery.isError
+      ? sessionsQuery.error instanceof ApiError
+        ? sessionsQuery.error.message
+        : 'Failed to load sessions'
+      : null);
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -249,38 +264,20 @@ export function SettingsPage({
     });
   };
 
-  useEffect(() => {
-    let active = true;
-    authApi
-      .listSessions()
-      .then((res) => {
-        if (active) setSessions(sortSessionsByLastActive(res.sessions));
-      })
-      .catch((err) => {
-        if (active) {
-          setSessionsError(err instanceof ApiError ? err.message : 'Failed to load sessions');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const handleRevoke = async (session: Session) => {
     setRevokingId(session.id);
-    setSessionsError(null);
+    setActionSessionsError(null);
     try {
       await authApi.revokeSession(session.id);
       if (session.isCurrent) {
         await logout();
         return;
       }
-      setSessions((prev) => prev.filter((s) => s.id !== session.id));
+      queryClient.setQueryData<Session[]>(queryKeys.settings.sessions(), (prev) =>
+        (prev ?? []).filter((s) => s.id !== session.id)
+      );
     } catch (err) {
-      setSessionsError(err instanceof ApiError ? err.message : 'Failed to revoke session');
+      setActionSessionsError(err instanceof ApiError ? err.message : 'Failed to revoke session');
     } finally {
       setRevokingId(null);
     }
@@ -310,7 +307,9 @@ export function SettingsPage({
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setSessions((prev) => prev.filter((s) => s.isCurrent));
+      queryClient.setQueryData<Session[]>(queryKeys.settings.sessions(), (prev) =>
+        (prev ?? []).filter((s) => s.isCurrent)
+      );
       setPasswordSuccess(
         res.revokedOtherSessions > 0
           ? `Password updated. Signed out of ${res.revokedOtherSessions} other ${

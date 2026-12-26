@@ -56,6 +56,8 @@ import {
   saveReleaseViewSettings,
   type UpcomingReleaseWindowDays,
 } from '../lib/release-window';
+import { useAppQuery } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import { type AuthorMissingBookEntry, getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { compareSeriesSequence, getAlphabetBucket, getBookPrimarySeries } from '../lib/sort';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
@@ -390,34 +392,27 @@ export function LibraryPage({
   }, []);
 
   // Lazily fetch windowed all-libraries releases when libraryScope === 'all'
-  const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] =
-    useState<ReleaseWindowApiResponse | null>(null);
-
-  useEffect(() => {
-    if (!isShowingRecentUpcoming || releaseLibraryScope !== 'all') return;
-    const controller = new AbortController();
-    browseApi
-      .getReleaseWindow(
+  const allLibrariesReleaseQuery = useAppQuery<ReleaseWindowApiResponse>({
+    queryKey: queryKeys.home.releaseWindow(null, releasePastDays, releaseFutureDays),
+    queryFn: ({ signal }) =>
+      browseApi.getReleaseWindow(
         { pastDays: releasePastDays, futureDays: releaseFutureDays },
-        controller.signal
-      )
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        setAllLibrariesReleaseWindow(res);
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setAllLibrariesReleaseWindow({
-          books: [],
-          seriesMissing: [],
-          authorMissing: [],
-          libraryNames: {},
-        });
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [isShowingRecentUpcoming, releaseLibraryScope, releasePastDays, releaseFutureDays]);
+        signal
+      ),
+    enabled: isShowingRecentUpcoming && releaseLibraryScope === 'all',
+  });
+  const allLibrariesReleaseWindow: ReleaseWindowApiResponse | null =
+    isShowingRecentUpcoming && releaseLibraryScope === 'all'
+      ? (allLibrariesReleaseQuery.data ??
+        (allLibrariesReleaseQuery.isError
+          ? {
+              books: [],
+              seriesMissing: [],
+              authorMissing: [],
+              libraryNames: {},
+            }
+          : null))
+      : null;
 
   const allLibrariesReleaseInputs = useMemo(() => {
     if (!isShowingRecentUpcoming || releaseLibraryScope !== 'all' || !allLibrariesReleaseWindow) {

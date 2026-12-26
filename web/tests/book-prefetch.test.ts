@@ -1,19 +1,22 @@
 import { describe, expect, it } from 'bun:test';
 import { createBookPrefetcher } from '../src/lib/book-prefetch';
+import { queryKeys } from '../src/lib/query-keys';
 import type { BookDetail } from '../src/types/api';
+import { createTestQueryClient } from './helpers/query-test-utils';
 
 function makeBookDetail(id: string): BookDetail {
   return { id, title: `Book ${id}` } as unknown as BookDetail;
 }
 
 describe('createBookPrefetcher', () => {
-  it('deduplicates in-flight prefetch and getOrFetchBookDetail calls', async () => {
+  it('deduplicates in-flight prefetch and getOrFetchBookDetail calls via QueryClient', async () => {
     let fetchCount = 0;
     let preloadCount = 0;
     let resolveFetch: ((value: BookDetail) => void) | null = null;
-    const cache = new Map<string, BookDetail>();
+    const queryClient = createTestQueryClient();
 
     const prefetcher = createBookPrefetcher({
+      queryClient,
       fetchBook: () => {
         fetchCount += 1;
         return new Promise<BookDetail>((resolve) => {
@@ -23,8 +26,6 @@ describe('createBookPrefetcher', () => {
       preloadRoute: async () => {
         preloadCount += 1;
       },
-      getCached: (key) => cache.get(key),
-      setCached: (key, value) => cache.set(key, value),
       shouldSkip: () => false,
     });
 
@@ -39,52 +40,52 @@ describe('createBookPrefetcher', () => {
     const result = await detailPromise;
 
     expect(result).toEqual(expected);
-    expect(cache.get('book:book-1')).toEqual(expected);
+    expect(queryClient.getQueryData(queryKeys.books.detail('book-1'))).toEqual(expected);
+    queryClient.clear();
   });
 
   it('skips redundant speculative prefetch within freshness TTL and refetches after TTL', async () => {
     let fetchCount = 0;
-    let clock = 1_000;
-    const cache = new Map<string, BookDetail>();
+    const queryClient = createTestQueryClient();
 
     const prefetcher = createBookPrefetcher({
+      queryClient,
       fetchBook: async (id) => {
         fetchCount += 1;
         return makeBookDetail(id);
       },
       preloadRoute: async () => {},
-      getCached: (key) => cache.get(key),
-      setCached: (key, value) => cache.set(key, value),
       shouldSkip: () => false,
-      now: () => clock,
-      freshTtlMs: 10_000,
+      freshTtlMs: 50,
     });
 
     await prefetcher.getOrFetchBookDetail('book-2');
     expect(fetchCount).toBe(1);
 
-    clock += 5_000;
+    // Within TTL: skipped
     prefetcher.prefetchBookDetail('book-2');
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(fetchCount).toBe(1);
 
-    clock += 10_000;
+    // After TTL: refetches
+    await new Promise((resolve) => setTimeout(resolve, 60));
     prefetcher.prefetchBookDetail('book-2');
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(fetchCount).toBe(2);
+    queryClient.clear();
   });
 
   it('respects shouldSkip guard and supports cancelling scheduled hover prefetches', async () => {
     let fetchCount = 0;
-    const cache = new Map<string, BookDetail>();
+    const queryClient = createTestQueryClient();
 
     const skippedPrefetcher = createBookPrefetcher({
+      queryClient,
       fetchBook: async (id) => {
         fetchCount += 1;
         return makeBookDetail(id);
       },
       preloadRoute: async () => {},
-      getCached: (key) => cache.get(key),
-      setCached: (key, value) => cache.set(key, value),
       shouldSkip: () => true,
     });
 
@@ -92,13 +93,12 @@ describe('createBookPrefetcher', () => {
     expect(fetchCount).toBe(0);
 
     const activePrefetcher = createBookPrefetcher({
+      queryClient,
       fetchBook: async (id) => {
         fetchCount += 1;
         return makeBookDetail(id);
       },
       preloadRoute: async () => {},
-      getCached: (key) => cache.get(key),
-      setCached: (key, value) => cache.set(key, value),
       shouldSkip: () => false,
     });
 
@@ -106,5 +106,6 @@ describe('createBookPrefetcher', () => {
     cancel();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(fetchCount).toBe(0);
+    queryClient.clear();
   });
 });

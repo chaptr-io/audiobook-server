@@ -8,7 +8,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AdminIntegrationsTab } from '../components/admin/AdminIntegrationsTab';
 import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
@@ -25,6 +25,8 @@ import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { PageHeader } from '../components/ui/PageHeader';
 import { adminApi } from '../lib/api/admin';
 import { ApiError } from '../lib/api/client';
+import { useAppQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import type { BatchJob, LibrarySummary, User } from '../types/api';
 
 export type AdminTab =
@@ -120,45 +122,56 @@ export function AdminPage({
     });
   };
 
-  const [users, setUsers] = useState<User[]>([]);
-  const [allowRegistration, setAllowRegistration] = useState<boolean>(false);
+  const queryClient = useAppQueryClient();
   const [savingRegistration, setSavingRegistration] = useState(false);
-  const [disableLocalLogin, setDisableLocalLogin] = useState<boolean>(false);
   const [savingDisableLocalLogin, setSavingDisableLocalLogin] = useState(false);
-  const [bookHistoryEnabled, setBookHistoryEnabled] = useState<boolean>(true);
-  const [bookHistoryStats, setBookHistoryStats] = useState<{
-    totalEntries: number;
-    booksWithHistory: number;
-  }>({ totalEntries: 0, booksWithHistory: 0 });
   const [savingBookHistory, setSavingBookHistory] = useState(false);
   const [clearingBookHistory, setClearingBookHistory] = useState(false);
-  const [loadingAdminData, setLoadingAdminData] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const setError = setActionError;
   const [confirmClearBookHistoryOpen, setConfirmClearBookHistoryOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    setLoadingAdminData(true);
-    Promise.all([adminApi.listUsers(), adminApi.getAdminSettings()])
-      .then(([usersRes, settingsRes]) => {
-        if (!active) return;
-        setUsers(usersRes.users);
-        setAllowRegistration(settingsRes.allowRegistration);
-        setDisableLocalLogin(settingsRes.disableLocalLogin ?? false);
-        setBookHistoryEnabled(settingsRes.bookHistoryEnabled);
-        setBookHistoryStats(settingsRes.bookHistoryStats);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiError ? err.message : 'Failed to load admin data');
-      })
-      .finally(() => {
-        if (active) setLoadingAdminData(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const usersQuery = useAppQuery({
+    queryKey: queryKeys.admin.users(),
+    queryFn: async () => (await adminApi.listUsers()).users,
+    staleTime: 0,
+  });
+
+  const adminSettingsQuery = useAppQuery({
+    queryKey: queryKeys.admin.settings(),
+    queryFn: () => adminApi.getAdminSettings(),
+    staleTime: 0,
+  });
+
+  const users = usersQuery.data ?? [];
+  const setUsers = (updater: User[] | ((prev: User[]) => User[])) => {
+    queryClient.setQueryData<User[]>(queryKeys.admin.users(), (prev) => {
+      const current = prev ?? [];
+      return typeof updater === 'function' ? updater(current) : updater;
+    });
+  };
+
+  const allowRegistration = adminSettingsQuery.data?.allowRegistration ?? false;
+  const disableLocalLogin = adminSettingsQuery.data?.disableLocalLogin ?? false;
+  const bookHistoryEnabled = adminSettingsQuery.data?.bookHistoryEnabled ?? true;
+  const bookHistoryStats = adminSettingsQuery.data?.bookHistoryStats ?? {
+    totalEntries: 0,
+    booksWithHistory: 0,
+  };
+  const loadingAdminData =
+    (usersQuery.isLoading && !usersQuery.data) ||
+    (adminSettingsQuery.isLoading && !adminSettingsQuery.data);
+  const loadError = usersQuery.isError
+    ? usersQuery.error instanceof ApiError
+      ? usersQuery.error.message
+      : 'Failed to load admin data'
+    : adminSettingsQuery.isError
+      ? adminSettingsQuery.error instanceof ApiError
+        ? adminSettingsQuery.error.message
+        : 'Failed to load admin data'
+      : null;
+  const error = actionError ?? loadError;
 
   const handleToggleRegistration = async () => {
     const nextValue = !allowRegistration;
@@ -167,7 +180,7 @@ export function AdminPage({
     setMessage(null);
     try {
       const updated = await adminApi.updateAdminSettings({ allowRegistration: nextValue });
-      setAllowRegistration(updated.allowRegistration);
+      queryClient.setQueryData(queryKeys.admin.settings(), updated);
       setMessage(
         updated.allowRegistration
           ? 'New user registration enabled.'
@@ -186,7 +199,7 @@ export function AdminPage({
     setMessage(null);
     try {
       const updated = await adminApi.updateAdminSettings({ disableLocalLogin: nextValue });
-      setDisableLocalLogin(updated.disableLocalLogin);
+      queryClient.setQueryData(queryKeys.admin.settings(), updated);
       setMessage(
         updated.disableLocalLogin
           ? 'Local password login hidden for regular users.'
@@ -206,8 +219,7 @@ export function AdminPage({
     setMessage(null);
     try {
       const updated = await adminApi.updateAdminSettings({ bookHistoryEnabled: nextValue });
-      setBookHistoryEnabled(updated.bookHistoryEnabled);
-      setBookHistoryStats(updated.bookHistoryStats);
+      queryClient.setQueryData(queryKeys.admin.settings(), updated);
       setMessage(
         updated.bookHistoryEnabled
           ? 'Book change history recording enabled.'
@@ -226,7 +238,11 @@ export function AdminPage({
     setMessage(null);
     try {
       const res = await adminApi.clearAllBookHistory();
-      setBookHistoryStats({ totalEntries: 0, booksWithHistory: 0 });
+      queryClient.setQueryData(
+        queryKeys.admin.settings(),
+        (prev: Awaited<ReturnType<typeof adminApi.getAdminSettings>> | undefined) =>
+          prev ? { ...prev, bookHistoryStats: { totalEntries: 0, booksWithHistory: 0 } } : prev
+      );
       setMessage(`Cleared ${res.deletedCount} book history entries.`);
       setConfirmClearBookHistoryOpen(false);
     } catch (err) {

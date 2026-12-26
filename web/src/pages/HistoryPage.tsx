@@ -47,6 +47,8 @@ import { formatRelativeTime } from '../lib/format';
 import { useAppRefresh } from '../lib/app-refresh';
 import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
 import { getHistoryEntryTargetHref } from '../lib/history-links';
+import { useAppInfiniteQuery, useAppQueryClient } from '../lib/query-client';
+import { queryKeys } from '../lib/query-keys';
 import {
   useInfiniteScrollTrigger,
   useVariableWindowVirtualizer,
@@ -101,6 +103,7 @@ function StatusBadge({ status }: { status: ActivityStatus }) {
 
 export function HistoryPage() {
   const player = usePlayerState();
+  const queryClient = useAppQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const category = (searchParams.get('category') as ActivityCategory | null) ?? '';
@@ -109,11 +112,7 @@ export function HistoryPage() {
   const qParam = searchParams.get('q') ?? '';
 
   const [searchInput, setSearchInput] = useState(qParam);
-  const [data, setData] = useState<AdminHistoryResponse | null>(null);
-  const [entries, setEntries] = useState<ActivityLogEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [showPruneModal, setShowPruneModal] = useState(false);
   const [pruneDays, setPruneDays] = useState<number | 'all'>(30);
@@ -157,64 +156,69 @@ export function HistoryPage() {
     [activeView, updateParam]
   );
 
-  const requestIdRef = useRef(0);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const historyQuery = useAppInfiniteQuery<
+    AdminHistoryResponse,
+    Error,
+    { pages: AdminHistoryResponse[]; pageParams: number[] },
+    ReturnType<typeof queryKeys.history.admin>,
+    number
+  >({
+    queryKey: queryKeys.history.admin({
+      search: qParam,
+      category,
+      userId,
+      libraryId: status,
+    }),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      activityApi.getAdminHistory({
+        category: (category || undefined) as ActivityCategory | undefined,
+        status: (status || undefined) as ActivityStatus | undefined,
+        userId: userId || undefined,
+        q: qParam || undefined,
+        limit: PAGE_SIZE,
+        offset: pageParam,
+        includeMeta: pageParam === 0,
+      }),
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.hasMore ? allPages.reduce((sum, page) => sum + page.entries.length, 0) : undefined,
+    staleTime: 0,
+  });
+
+  const pages = historyQuery.data?.pages ?? [];
+  const entries: ActivityLogEntry[] = useMemo(() => pages.flatMap((page) => page.entries), [pages]);
+  const data: AdminHistoryResponse | null = useMemo(() => {
+    const first = pages[0];
+    const last = pages[pages.length - 1];
+    if (!first || !last) return null;
+    return {
+      ...last,
+      categoryCounts: first.categoryCounts,
+      actors: first.actors,
+    };
+  }, [pages]);
+
+  const loading = historyQuery.isLoading && entries.length === 0;
+  const loadingMore = historyQuery.isFetchingNextPage;
+  const error =
+    actionError ??
+    (historyQuery.isError && entries.length === 0
+      ? historyQuery.error instanceof Error
+        ? historyQuery.error.message
+        : 'Failed to load history'
+      : null);
+
   const loadingMoreRef = useRef(loadingMore);
   loadingMoreRef.current = loadingMore;
   const entriesLengthRef = useRef(entries.length);
   entriesLengthRef.current = entries.length;
 
-  useEffect(() => {
-    return () => {
-      requestIdRef.current += 1;
-    };
-  }, []);
-
-  const fetchPage = useCallback(
-    async (offset: number, append: boolean, silent = false) => {
-      const requestId = ++requestIdRef.current;
-      if (append) setLoadingMore(true);
-      else if (!silent) setLoading(true);
-      if (!silent) setError(null);
-      try {
-        const res = await activityApi.getAdminHistory({
-          category: (category || undefined) as ActivityCategory | undefined,
-          status: (status || undefined) as ActivityStatus | undefined,
-          userId: userId || undefined,
-          q: qParam || undefined,
-          limit: PAGE_SIZE,
-          offset,
-          includeMeta: !append,
-        });
-        if (requestIdRef.current !== requestId) return;
-        setData((prev) =>
-          append && prev
-            ? {
-                ...res,
-                categoryCounts: prev.categoryCounts,
-                actors: prev.actors,
-              }
-            : res
-        );
-        setEntries((prev) => (append ? [...prev, ...res.entries] : res.entries));
-      } catch (err) {
-        if (requestIdRef.current !== requestId) return;
-        if (!silent) setError(err instanceof Error ? err.message : 'Failed to load history');
-      } finally {
-        if (requestIdRef.current === requestId) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      }
-    },
-    [category, status, userId, qParam]
-  );
-
-  useEffect(() => {
-    void fetchPage(0, false);
-  }, [fetchPage]);
-
-  useAppRefresh(() => fetchPage(0, false, true));
+  useAppRefresh(async () => {
+    setActionError(null);
+    await historyQuery.refetch();
+  });
 
   useEffect(() => {
     let timer: number | null = null;
@@ -225,7 +229,7 @@ export function HistoryPage() {
       timer = window.setTimeout(() => {
         timer = null;
         if (loadingMoreRef.current || entriesLengthRef.current > PAGE_SIZE) return;
-        void fetchPage(0, false, true);
+        void historyQuery.refetch();
       }, 300);
     };
     window.addEventListener(ACTIVITY_LOGGED_EVENT, onActivity);
@@ -233,7 +237,7 @@ export function HistoryPage() {
       window.removeEventListener(ACTIVITY_LOGGED_EVENT, onActivity);
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [fetchPage]);
+  }, [historyQuery]);
 
   const toggleExpanded = (id: string) => {
     setExpandedIds((prev) => {
@@ -250,9 +254,9 @@ export function HistoryPage() {
   };
 
   const handleLoadMore = useCallback(() => {
-    if (!data?.hasMore || loadingMoreRef.current) return;
-    void fetchPage(entriesLengthRef.current, true);
-  }, [data?.hasMore, fetchPage]);
+    if (!historyQuery.hasNextPage || loadingMoreRef.current) return;
+    void historyQuery.fetchNextPage();
+  }, [historyQuery]);
 
   const { virtualItems, totalSize, scrollMargin, measureElement } = useVariableWindowVirtualizer({
     count: activeView === 'activity' ? entries.length : 0,
@@ -270,7 +274,7 @@ export function HistoryPage() {
   useInfiniteScrollTrigger({
     virtualItems,
     totalCount: entries.length,
-    hasMore: activeView === 'activity' && Boolean(data?.hasMore),
+    hasMore: activeView === 'activity' && Boolean(historyQuery.hasNextPage),
     isLoading: loading || loadingMore,
     onLoadMore: handleLoadMore,
     threshold: 8,
@@ -278,12 +282,13 @@ export function HistoryPage() {
 
   const handlePrune = async () => {
     setIsPruning(true);
+    setActionError(null);
     try {
       await activityApi.pruneAdminHistory(pruneDays === 'all' ? undefined : pruneDays);
       setShowPruneModal(false);
-      await fetchPage(0, false);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.history.all });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to prune history');
+      setActionError(err instanceof Error ? err.message : 'Failed to prune history');
     } finally {
       setIsPruning(false);
     }
@@ -304,7 +309,7 @@ export function HistoryPage() {
             <>
               <button
                 type="button"
-                onClick={() => void fetchPage(0, false)}
+                onClick={() => void historyQuery.refetch()}
                 disabled={loading}
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/70 px-3 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
               >
