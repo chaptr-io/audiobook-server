@@ -11,14 +11,12 @@ import type {
   BatchQuickMatchOptions,
   BatchRefreshRatingsOptions,
   BatchRescanOptions,
-  BatchSyncSidecarsOptions,
 } from './types';
 
 export const PAUSABLE_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set<BatchJobKind>([
   'embed',
   'rescan',
   'import_file_metadata',
-  'sync_sidecars',
   'quick_match',
   'refresh_ratings',
   'analyze_loudness',
@@ -37,7 +35,6 @@ export type BatchJobPauseState =
   | { kind: 'embed'; queue: BatchQueueItem<BatchEmbedOptions>[] }
   | { kind: 'rescan'; queue: BatchQueueItem<BatchRescanOptions>[] }
   | { kind: 'import_file_metadata'; queue: BatchQueueItem<BatchImportFileMetadataOptions>[] }
-  | { kind: 'sync_sidecars'; queue: BatchQueueItem<BatchSyncSidecarsOptions>[] }
   | {
       kind: 'quick_match';
       queue: BatchQueueItem<Omit<BatchQuickMatchOptions, 'hardcoverToken'>>[];

@@ -533,7 +533,6 @@ function startBatchMergeEntityJob(
         'embed',
         'quick_match',
         'import_file_metadata',
-        'sync_sidecars',
         'refresh_ratings',
         'match_authors',
         'check_series_audible',

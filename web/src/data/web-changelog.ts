@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.80.8',
+    date: '2026-12-27',
+    title: 'Remove manual Sync Sidecars action',
+    changes: [
+      'Removed the manual Sync metadata.json Sidecars library action and batch job (automatic sidecar syncing remains active)',
+    ],
+  },
+  {
     version: '1.80.7',
     date: '2026-12-27',
     title: 'Add body padding to Default Folder & File Organization panel',

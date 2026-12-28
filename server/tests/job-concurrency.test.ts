@@ -140,7 +140,7 @@ describe('BatchJobManager concurrency & conflict guards', () => {
     expect(queuedImport.status).toBe('queued');
   });
 
-  it('queues file-mutating batch jobs (embed, rescan, sync_sidecars) while batch_delete is running', () => {
+  it('queues file-mutating batch jobs (embed, rescan) while batch_delete is running', () => {
     const ctx = makeCtx();
     injectActiveJob(ctx, { kind: 'batch_delete' });
 
@@ -150,8 +150,5 @@ describe('BatchJobManager concurrency & conflict guards', () => {
 
     const queuedRescan = ctx.deps.batchJobs.startBatchRescan(['b1']);
     expect(queuedRescan.status).toBe('queued');
-
-    const queuedSync = ctx.deps.batchJobs.startBatchSyncSidecars(['b1']);
-    expect(queuedSync.status).toBe('queued');
   });
 });

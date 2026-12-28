@@ -24,7 +24,6 @@ import type {
   BatchQuickMatchOptions,
   BatchRefreshRatingsOptions,
   BatchRescanOptions,
-  BatchSyncSidecarsOptions,
 } from './types';
 
 export type PersistedQuickMatchOptions = Omit<BatchQuickMatchOptions, 'hardcoverToken'>;
@@ -51,7 +50,6 @@ export type BatchJobRetryPayload =
       bookIds: string[];
       options: BatchCheckFileMetadataOptions;
     }
-  | { kind: 'sync_sidecars'; bookIds: string[]; options: BatchSyncSidecarsOptions }
   | { kind: 'quick_match'; bookIds: string[]; options: PersistedQuickMatchOptions }
   | { kind: 'refresh_ratings'; bookIds: string[]; options: PersistedRefreshRatingsOptions }
   | {
@@ -123,7 +121,6 @@ export interface RetryableJobLauncher {
     bookIds: string[],
     options?: BatchCheckFileMetadataOptions
   ): BatchJobState;
-  startBatchSyncSidecars(bookIds: string[], options?: BatchSyncSidecarsOptions): BatchJobState;
   startBatchQuickMatch(bookIds: string[], options?: BatchQuickMatchOptions): BatchJobState;
   startBatchRefreshRatings(bookIds: string[], options?: BatchRefreshRatingsOptions): BatchJobState;
   startBatchCheckSeriesAudible(
@@ -242,7 +239,6 @@ export function pruneSucceededFromRetryPayload(
     case 'import_file_metadata':
     case 'analyze_loudness':
     case 'check_file_metadata':
-    case 'sync_sidecars':
     case 'quick_match':
     case 'refresh_ratings':
     case 'batch_delete':
@@ -341,14 +337,6 @@ export function mergeRetryPayloads(
         bookIds: mergeUniqueIds(
           existing.bookIds,
           (incoming as Extract<BatchJobRetryPayload, { kind: 'check_file_metadata' }>).bookIds
-        ),
-      };
-    case 'sync_sidecars':
-      return {
-        ...existing,
-        bookIds: mergeUniqueIds(
-          existing.bookIds,
-          (incoming as Extract<BatchJobRetryPayload, { kind: 'sync_sidecars' }>).bookIds
         ),
       };
     case 'quick_match':
@@ -498,11 +486,6 @@ export function dispatchRetryPayload(
       );
     case 'check_file_metadata':
       return launcher.startBatchCheckFileMetadata(
-        filterIdsForRetry(payload.bookIds, previousJob),
-        payload.options
-      );
-    case 'sync_sidecars':
-      return launcher.startBatchSyncSidecars(
         filterIdsForRetry(payload.bookIds, previousJob),
         payload.options
       );

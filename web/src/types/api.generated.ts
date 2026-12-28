@@ -5983,37 +5983,6 @@ export interface paths {
       };
     };
   };
-  "/api/books/batch/sync-sidecars": {
-    post: {
-      requestBody?: {
-        content: {
-          "application/json": components['schemas']['BatchSyncSidecarsRequest'];
-        };
-      };
-      responses: {
-        "202": {
-          content: {
-            "application/json": components['schemas']['BatchJob'];
-          };
-        };
-        "400": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "401": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "403": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-      };
-    };
-  };
   "/api/books/cover-search": {
     get: {
       parameters: {
@@ -10400,7 +10369,7 @@ export interface components {
       failedCount: number;
       finishedAt: string | null;
       jobId: string;
-      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "sync_sidecars" | "organize" | "move_library" | "import" | "inbox_scan" | "analyze_loudness" | "detect_silence" | "identify_audio" | "backup" | "backup_restore" | "hardcover_sync" | "server_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
+      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "organize" | "move_library" | "import" | "inbox_scan" | "analyze_loudness" | "detect_silence" | "identify_audio" | "backup" | "backup_restore" | "hardcover_sync" | "server_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
       ownerUserId?: string | null;
       percent: number;
       queuePosition?: number | null;
@@ -10499,13 +10468,6 @@ export interface components {
     BatchRescanRequest: {
       bookIds: string[];
       rescanMetadata?: boolean;
-    };
-    BatchSyncSidecarsRequest: {
-      bookIds?: string[];
-      libraryId?: string;
-      onlyMatched?: boolean;
-      scope?: "matched_or_analyzed" | "matched" | "all";
-      skipUpToDate?: boolean;
     };
     BookAudioIdentifyResult: {
       abridged: boolean | null;

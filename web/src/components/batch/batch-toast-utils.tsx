@@ -7,7 +7,6 @@ import {
   DatabaseBackup,
   Ear,
   FileAudio,
-  FileText,
   FolderInput,
   FolderSync,
   GitMerge,
@@ -33,7 +32,6 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   check_authors_audible: 'Check Authors on Audible',
   import_file_metadata: 'Import File Metadata',
   check_file_metadata: 'Check File Metadata',
-  sync_sidecars: 'Sync metadata.json Sidecars',
   analyze_loudness: 'Analyze Loudness',
   detect_silence: 'Detect Silence Chapters',
   identify_audio: 'Identify from Audio',
@@ -92,9 +90,6 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'convert'
   ) {
     return <FileAudio className="h-4 w-4 shrink-0 theme-accent-2-text" />;
-  }
-  if (kind === 'sync_sidecars') {
-    return <FileText className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'organize') {
     return <FolderSync className="h-4 w-4 shrink-0 theme-accent-2-text" />;

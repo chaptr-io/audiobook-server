@@ -58,7 +58,7 @@ describe('Wave C & D Hardening Regression Tests', () => {
       expect(ctx.deps.batchJobs.hasScanConflictingJob(lib.id)).toBe(true);
 
       // Starting a batch job while sync lock is held queues it cleanly
-      const queued = ctx.deps.batchJobs.startBatchSyncSidecars(['book-lock-1']);
+      const queued = ctx.deps.batchJobs.startBatchCheckFileMetadata(['book-lock-1']);
       expect(queued.status).toBe('queued');
       expect(queued.stage).toContain('active file operation');
 

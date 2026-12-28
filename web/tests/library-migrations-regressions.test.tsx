@@ -1000,8 +1000,6 @@ describe('Recent React library migration regressions', () => {
           onAddLibrary={() => {}}
           onEditLibrary={() => {}}
           onScanLibrary={() => {}}
-          onImportLibraryFileMetadata={() => {}}
-          onCheckLibraryFileMetadata={() => {}}
           onOrganizeLibrary={() => {}}
           onLibrariesReordered={(next) => {
             calls.push(next.map((l) => l.id));

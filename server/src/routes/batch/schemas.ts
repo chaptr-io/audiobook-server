@@ -132,16 +132,6 @@ export const BatchCheckFileMetadataBodySchema = z
   })
   .openapi('BatchCheckFileMetadataRequest');
 
-export const BatchSyncSidecarsBodySchema = z
-  .object({
-    bookIds: z.array(z.string().uuid()).min(1).max(2000).optional(),
-    libraryId: z.string().uuid().optional(),
-    scope: z.enum(['matched_or_analyzed', 'matched', 'all']).optional(),
-    onlyMatched: z.boolean().optional(),
-    skipUpToDate: z.boolean().optional().default(true),
-  })
-  .openapi('BatchSyncSidecarsRequest');
-
 export const BatchAnalyzeLoudnessBodySchema = z
   .object({
     bookIds: z.array(z.string().uuid()).min(1).max(2000).optional(),
@@ -438,37 +428,6 @@ export const batchCheckFileMetadataRoute = createRoute({
   responses: {
     202: {
       description: 'Batch file metadata check job started',
-      content: { 'application/json': { schema: BatchJobSchema } },
-    },
-    400: {
-      description: 'No matching books found',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: {
-      description: 'Admin privileges required',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-  },
-});
-
-export const batchSyncSidecarsRoute = createRoute({
-  method: 'post',
-  path: '/sync-sidecars',
-  tags: ['Batch Operations'],
-  summary:
-    'Queue background write/backfill of metadata.json sidecars (including match status) for matched books or a library (admin only)',
-  security: [{ BearerAuth: [] }],
-  middleware: [tolerateOptionalJsonBody] as const,
-  request: {
-    body: {
-      content: { 'application/json': { schema: BatchSyncSidecarsBodySchema } },
-      required: false,
-    },
-  },
-  responses: {
-    202: {
-      description: 'Batch sidecar sync job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
     400: {

@@ -51,12 +51,7 @@ import type {
 import type { PreparedInboxUploadFile } from '../admin/InboxUploadModal';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import type { BookSelectionProps } from '../library/BrowseViews';
-import type {
-  EmbedSeriesTarget,
-  ImportFileMetadataTarget,
-  ManualMatchTarget,
-  QuickMatchTarget,
-} from './WorkspaceModals';
+import type { EmbedSeriesTarget, ManualMatchTarget, QuickMatchTarget } from './WorkspaceModals';
 
 const LibraryPage = lazy(() => loadLibraryPage().then((m) => ({ default: m.LibraryPage })));
 const NarratorDetailView = lazy(() =>
@@ -169,10 +164,6 @@ export interface WorkspaceRoutesProps {
   onToggleSelectionMode: () => void;
   onVisibleBooksChange: (visibleBooks: BookSummary[]) => void;
   onCheckLibraryFileMetadata: (libraryId: string, onlyUnchecked: boolean) => void;
-  onSyncLibrarySidecars: (
-    libraryId: string,
-    options: { scope: 'matched_or_analyzed' | 'matched' | 'all'; skipUpToDate: boolean }
-  ) => Promise<void>;
   onEmbedJobUpdate: (job: EmbedJob) => void;
   onSetQuickMatchTarget: (target: QuickMatchTarget | null) => void;
   onSetManualMatchTarget: (target: ManualMatchTarget | null) => void;
@@ -210,7 +201,6 @@ export interface WorkspaceRoutesProps {
   onLibrariesUpdated: (updatedLibs: LibrarySummary[]) => void;
   onScanLibrary: (lib: LibrarySummary) => void;
   onCancelScanLibrary: (lib: LibrarySummary) => void;
-  onSetImportFileMetadataTarget: (target: ImportFileMetadataTarget | null) => void;
   onLibrariesReordered: (ordered: LibrarySummary[]) => void;
   onLibraryDeleted: (deletedId: string) => void;
 }
@@ -262,7 +252,6 @@ export function WorkspaceRoutes({
   onToggleSelectionMode,
   onVisibleBooksChange,
   onCheckLibraryFileMetadata,
-  onSyncLibrarySidecars,
   onEmbedJobUpdate,
   onSetQuickMatchTarget,
   onSetManualMatchTarget,
@@ -297,7 +286,6 @@ export function WorkspaceRoutes({
   onLibrariesUpdated,
   onScanLibrary,
   onCancelScanLibrary,
-  onSetImportFileMetadataTarget,
   onLibrariesReordered,
   onLibraryDeleted,
 }: WorkspaceRoutesProps) {
@@ -889,11 +877,6 @@ export function WorkspaceRoutes({
               onLibrariesUpdated={onLibrariesUpdated}
               onScanLibrary={onScanLibrary}
               onCancelScanLibrary={onCancelScanLibrary}
-              onImportLibraryFileMetadata={(lib) =>
-                onSetImportFileMetadataTarget({ mode: 'library', library: lib })
-              }
-              onCheckLibraryFileMetadata={(lib) => onCheckLibraryFileMetadata(lib.id, false)}
-              onSyncLibrarySidecars={(lib, options) => onSyncLibrarySidecars(lib.id, options)}
               onOrganizeLibrary={(lib) => onOpenOrganize({ mode: 'library', library: lib })}
               onLibrariesReordered={onLibrariesReordered}
               onLibraryDeleted={onLibraryDeleted}

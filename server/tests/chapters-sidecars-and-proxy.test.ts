@@ -489,49 +489,6 @@ describe('chapters, CUE offsets, sidecar sync, and ABS proxy policy', () => {
     }
   });
 
-  it('includes curated unmatched books in library-wide POST /api/batch/sync-sidecars', async () => {
-    const ctx = createTestContext();
-    try {
-      const admin = await registerUser(ctx.app, 'admin', 'Password123!');
-      const { libId, folderId, now } = seedLibAndFolder(ctx);
-      ctx.deps.db
-        .insert(books)
-        .values({
-          id: '00000000-0000-4000-8000-000000000501',
-          libraryId: libId,
-          folderId,
-          title: 'Curated Transcript Book',
-          relativePath: 'CuratedBook',
-          audioTranscript: 'Spoken credits here',
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-
-      const { mkdirSync } = await import('node:fs');
-      mkdirSync(join(ctx.audiobooksDir, 'CuratedBook'), { recursive: true });
-      const res = await ctx.app.request('/api/books/batch/sync-sidecars', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${admin.body.accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ libraryId: libId, scope: 'matched_or_analyzed' }),
-      });
-      expect(res.status).toBe(202);
-      const body = (await res.json()) as { jobId: string; totalBooks: number };
-      expect(body.totalBooks).toBe(1);
-      const deadline = Date.now() + 3000;
-      while (Date.now() < deadline) {
-        const job = ctx.deps.batchJobs.getJob(body.jobId);
-        if (job && (job.status === 'completed' || job.status === 'failed')) break;
-        await new Promise((r) => setTimeout(r, 20));
-      }
-    } finally {
-      ctx.cleanup();
-    }
-  });
-
   it('excludes trashed books from author missing cache refresh and respects seriesSequence in GET /api/tracked-books', async () => {
     const ctx = createTestContext();
     ctx.deps.fetchFn = async () =>

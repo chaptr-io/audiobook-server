@@ -92,12 +92,6 @@ export interface AdminPageProps {
   onLibrariesUpdated: (updated: LibrarySummary[]) => void;
   onScanLibrary: (library: LibrarySummary) => void;
   onCancelScanLibrary?: (library: LibrarySummary) => void;
-  onImportLibraryFileMetadata: (library: LibrarySummary) => void;
-  onCheckLibraryFileMetadata: (library: LibrarySummary) => void;
-  onSyncLibrarySidecars: (
-    library: LibrarySummary,
-    options: { scope: 'matched_or_analyzed' | 'matched' | 'all'; skipUpToDate: boolean }
-  ) => Promise<void>;
   onOrganizeLibrary: (library: LibrarySummary) => void;
   onLibrariesReordered: (ordered: LibrarySummary[]) => void;
   onLibraryDeleted: (deletedId: string, deletedName: string) => void;
@@ -118,9 +112,6 @@ export function AdminPage({
   onLibrariesUpdated,
   onScanLibrary,
   onCancelScanLibrary,
-  onImportLibraryFileMetadata,
-  onCheckLibraryFileMetadata,
-  onSyncLibrarySidecars,
   onOrganizeLibrary,
   onLibrariesReordered,
   onLibraryDeleted,
@@ -383,9 +374,6 @@ export function AdminPage({
               onLibrariesUpdated={onLibrariesUpdated}
               onScanLibrary={onScanLibrary}
               onCancelScanLibrary={onCancelScanLibrary}
-              onImportLibraryFileMetadata={onImportLibraryFileMetadata}
-              onCheckLibraryFileMetadata={onCheckLibraryFileMetadata}
-              onSyncLibrarySidecars={onSyncLibrarySidecars}
               onOrganizeLibrary={onOrganizeLibrary}
               onLibrariesReordered={onLibrariesReordered}
               onLibraryDeleted={onLibraryDeleted}

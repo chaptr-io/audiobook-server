@@ -435,7 +435,6 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     (job.kind === 'rescan' ||
       job.kind === 'import_file_metadata' ||
       job.kind === 'check_file_metadata' ||
-      job.kind === 'sync_sidecars' ||
       job.kind === 'quick_match' ||
       job.kind === 'match_authors' ||
       job.kind === 'hardcover_sync');

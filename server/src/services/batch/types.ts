@@ -131,14 +131,6 @@ export interface BatchCheckFileMetadataOptions {
   onlyUnchecked?: boolean;
 }
 
-export type SyncSidecarsScope = 'matched_or_analyzed' | 'matched' | 'all';
-
-export interface BatchSyncSidecarsOptions {
-  scope?: SyncSidecarsScope;
-  onlyMatched?: boolean;
-  skipUpToDate?: boolean;
-}
-
 export interface BatchMatchAuthorsOptions {
   region?: AudibleRegion;
   overwriteImage?: boolean;

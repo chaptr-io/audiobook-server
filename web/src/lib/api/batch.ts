@@ -91,15 +91,6 @@ export const batchApi = {
     libraryId?: string;
     onlyUnchecked?: boolean;
   }) => typedRequest('post', '/api/books/batch/check-file-metadata', { body: payload }),
-  batchSyncSidecars: (
-    payload: {
-      bookIds?: string[];
-      libraryId?: string;
-      scope?: 'matched_or_analyzed' | 'matched' | 'all';
-      onlyMatched?: boolean;
-      skipUpToDate?: boolean;
-    } = {}
-  ) => typedRequest('post', '/api/books/batch/sync-sidecars', { body: payload }),
   batchAnalyzeLoudness: (
     payload: { bookIds?: string[]; libraryId?: string; force?: boolean } = {}
   ) => typedRequest('post', '/api/books/batch/analyze-loudness', { body: payload }),

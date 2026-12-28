@@ -979,7 +979,6 @@ export const BatchJobKindSchema = z.enum([
   'check_authors_audible',
   'import_file_metadata',
   'check_file_metadata',
-  'sync_sidecars',
   'organize',
   'move_library',
   'import',

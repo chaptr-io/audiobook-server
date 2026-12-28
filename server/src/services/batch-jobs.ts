@@ -89,7 +89,6 @@ import {
   startBatchEmbed,
   startBatchImportFileMetadata,
   startBatchRescan,
-  startBatchSyncSidecars,
   startDetectSilenceJob,
   startIdentifyAudioJob,
 } from './batch/runners/metadata-jobs';
@@ -108,7 +107,6 @@ import {
   type BatchQuickMatchOptions,
   type BatchRefreshRatingsOptions,
   type BatchRescanOptions,
-  type BatchSyncSidecarsOptions,
   type CancelBatchJobOutcome,
   isBatchJobActive,
   isBatchJobExecuting,
@@ -155,7 +153,6 @@ export {
   type BatchQuickMatchOptions,
   type BatchRefreshRatingsOptions,
   type BatchRescanOptions,
-  type BatchSyncSidecarsOptions,
   type CancelBatchJobOutcome,
   type InboxScanResult,
   QUICK_MATCH_OVERWRITE_FIELDS,
@@ -193,7 +190,6 @@ const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
   'embed',
   'rescan',
   'import_file_metadata',
-  'sync_sidecars',
   'quick_match',
   'refresh_ratings',
   'analyze_loudness',
@@ -222,7 +218,6 @@ const FILE_OR_CATALOG_MUTATING_JOB_KINDS = new Set<BatchJobKind>([
   'embed',
   'rescan',
   'import_file_metadata',
-  'sync_sidecars',
   'quick_match',
   'refresh_ratings',
   'analyze_loudness',
@@ -270,7 +265,6 @@ const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
   check_authors_audible: 'Check Authors on Audible',
   import_file_metadata: 'Import File Metadata',
   check_file_metadata: 'Check File Metadata',
-  sync_sidecars: 'Sync metadata.json Sidecars',
   analyze_loudness: 'Analyze Loudness',
   detect_silence: 'Detect Silence Chapters',
   identify_audio: 'Identify from Audio',
@@ -657,7 +651,6 @@ export class BatchJobManager {
           'move_library',
           'quick_match',
           'import_file_metadata',
-          'sync_sidecars',
           'analyze_loudness',
           'check_file_metadata',
           'detect_silence',
@@ -1123,8 +1116,6 @@ export class BatchJobManager {
           return startBatchRescan(this.host, [], {});
         case 'import_file_metadata':
           return startBatchImportFileMetadata(this.host, [], {});
-        case 'sync_sidecars':
-          return startBatchSyncSidecars(this.host, [], {});
         case 'quick_match':
           return startBatchQuickMatch(this.host, [], {});
         case 'refresh_ratings':
@@ -1423,14 +1414,6 @@ export class BatchJobManager {
   ): BatchJobState {
     return this.attachRetryPayload(startBatchCheckFileMetadata(this.host, bookIds, options), {
       kind: 'check_file_metadata',
-      bookIds: Array.from(new Set(bookIds)),
-      options: { ...options },
-    });
-  }
-
-  startBatchSyncSidecars(bookIds: string[], options: BatchSyncSidecarsOptions = {}): BatchJobState {
-    return this.attachRetryPayload(startBatchSyncSidecars(this.host, bookIds, options), {
-      kind: 'sync_sidecars',
       bookIds: Array.from(new Set(bookIds)),
       options: { ...options },
     });

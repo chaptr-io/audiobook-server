@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { bookSeries, books, series } from '../../db/schema';
 import { requireAdmin } from '../../middleware/auth';
 import { getBatchConvertSourceInfo } from '../../services/audio-converter';
@@ -16,7 +16,6 @@ import {
   batchQuickMatchRoute,
   batchRefreshRatingsRoute,
   batchRescanRoute,
-  batchSyncSidecarsRoute,
   cancelBatchJobRoute,
   dismissBatchJobRoute,
   dismissFinishedBatchJobsRoute,
@@ -125,70 +124,6 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
 
     const job = deps.batchJobs.startBatchCheckFileMetadata(targetBookIds, {
       onlyUnchecked: body.onlyUnchecked,
-    });
-    return c.json(job, 202);
-  });
-
-  // 6c-2. Batch Sync metadata.json Sidecars (Admin only)
-  router.openapi(batchSyncSidecarsRoute, (c) => {
-    const body = c.req.valid('json') ?? { skipUpToDate: true };
-    const scope =
-      body.scope ??
-      (body.onlyMatched === false
-        ? 'all'
-        : body.onlyMatched === true
-          ? 'matched'
-          : 'matched_or_analyzed');
-    const skipUpToDate = body.skipUpToDate ?? true;
-    let targetBookIds: string[];
-
-    if (body.bookIds && body.bookIds.length > 0) {
-      targetBookIds = body.bookIds;
-    } else {
-      const conditions = [isNull(books.missingAt), isNull(books.trashedAt)];
-      if (body.libraryId) {
-        conditions.push(eq(books.libraryId, body.libraryId));
-      }
-      if (scope === 'matched') {
-        conditions.push(or(isNotNull(books.matchedSource), isNotNull(books.matchedAt))!);
-      } else if (scope === 'matched_or_analyzed') {
-        conditions.push(
-          or(
-            isNotNull(books.matchedSource),
-            isNotNull(books.matchedAt),
-            isNotNull(books.loudnessI),
-            isNotNull(books.metadataUpdatedAt),
-            isNotNull(books.chaptersUpdatedAt),
-            isNotNull(books.audioTranscript)
-          )!
-        );
-      }
-      targetBookIds = deps.db
-        .select({ id: books.id })
-        .from(books)
-        .where(and(...conditions))
-        .orderBy(asc(books.title))
-        .all()
-        .map((b) => b.id);
-    }
-
-    if (targetBookIds.length === 0) {
-      return c.json(
-        {
-          error:
-            scope === 'matched'
-              ? 'No matched audiobooks found to sync metadata.json for'
-              : scope === 'matched_or_analyzed'
-                ? 'No matched or loudness-analyzed audiobooks found to sync metadata.json for'
-                : 'No active audiobooks found to sync metadata.json for',
-        },
-        400
-      );
-    }
-
-    const job = deps.batchJobs.startBatchSyncSidecars(targetBookIds, {
-      scope,
-      skipUpToDate,
     });
     return c.json(job, 202);
   });

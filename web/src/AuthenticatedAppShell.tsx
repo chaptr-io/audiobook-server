@@ -782,7 +782,6 @@ function LibraryWorkspace() {
     handleBatchProgress,
     handleBatchQuickEmbed,
     handleCheckLibraryFileMetadata,
-    handleSyncLibrarySidecars,
     handleBatchRescan,
     handleBatchDownload,
   } = useBatchActions({
@@ -1491,7 +1490,6 @@ function LibraryWorkspace() {
                         onCheckLibraryFileMetadata={(libId, onlyUnchecked) =>
                           void handleCheckLibraryFileMetadata(libId, onlyUnchecked)
                         }
-                        onSyncLibrarySidecars={handleSyncLibrarySidecars}
                         onEmbedJobUpdate={upsertEmbedJob}
                         onSetQuickMatchTarget={setQuickMatchTarget}
                         onSetManualMatchTarget={setManualMatchTarget}
@@ -1624,7 +1622,6 @@ function LibraryWorkspace() {
                         }}
                         onScanLibrary={(lib) => setScanModalLibrary(lib)}
                         onCancelScanLibrary={(lib) => void handleCancelLibraryScan(lib)}
-                        onSetImportFileMetadataTarget={setImportFileMetadataTarget}
                         onLibrariesReordered={(ordered) => {
                           invalidatePendingLibrariesLoad();
                           setLibraries(ordered);
