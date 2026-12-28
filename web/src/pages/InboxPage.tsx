@@ -17,6 +17,7 @@ import {
   InboxUploadModal,
   type PreparedInboxUploadFile,
 } from '../components/admin/InboxUploadModal';
+import { useTranslation } from 'react-i18next';
 import { InboxConfigPanel } from '../components/inbox/InboxConfigPanel';
 import {
   InboxDeleteConfirmModal,
@@ -147,6 +148,7 @@ export function InboxPage({
   onLibrariesChanged,
   onInboxCountChanged,
 }: InboxPageProps) {
+  const { t } = useTranslation('inbox');
   const {
     customSearchLinks,
     searchLinksLayout,
@@ -1260,11 +1262,11 @@ export function InboxPage({
         innerClassName="mx-auto max-w-6xl"
         left={
           <>
-            <h1 className="truncate text-lg font-bold text-stone-100">Inbox</h1>
+            <h1 className="truncate text-lg font-bold text-stone-100">{t('title')}</h1>
             {!loadingConfig && config && !config.valid && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
                 <AlertTriangle className="h-3 w-3" />
-                {config.inboxPath ? 'Invalid Path' : 'Not Configured'}
+                {config.inboxPath ? t('status.invalidPath') : t('status.notConfigured')}
               </span>
             )}
           </>
@@ -1277,8 +1279,8 @@ export function InboxPage({
                 if (!isInboxLocked) setSettingsOpen((prev) => !prev);
               }}
               disabled={isInboxLocked}
-              aria-label="Configure inbox"
-              title="Configure"
+              aria-label={t('actions.configureAria')}
+              title={t('actions.configure')}
               className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
                 settingsOpen
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
@@ -1286,7 +1288,7 @@ export function InboxPage({
               }`}
             >
               <Settings className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
-              <span className="hidden sm:inline">Configure</span>
+              <span className="hidden sm:inline">{t('actions.configure')}</span>
             </button>
 
             {onStartUpload && (
@@ -1294,8 +1296,8 @@ export function InboxPage({
                 type="button"
                 onClick={() => setUploadModalOpen(true)}
                 disabled={!config?.valid || isUploading || isInboxLocked}
-                aria-label={isUploading ? 'Uploading books' : 'Upload books'}
-                title={isUploading ? 'Uploading…' : 'Upload Books'}
+                aria-label={isUploading ? t('actions.uploading') : t('actions.upload')}
+                title={isUploading ? t('actions.uploading') : t('actions.upload')}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
               >
                 {isUploading ? (
@@ -1304,7 +1306,7 @@ export function InboxPage({
                   <Upload className="h-4 w-4 shrink-0 text-amber-400 sm:h-3.5 sm:w-3.5" />
                 )}
                 <span className="hidden sm:inline">
-                  {isUploading ? 'Uploading…' : 'Upload Books'}
+                  {isUploading ? t('actions.uploading') : t('actions.upload')}
                 </span>
               </button>
             )}
@@ -1313,8 +1315,8 @@ export function InboxPage({
               type="button"
               onClick={openScanConfirmModal}
               disabled={isScanning || !config?.valid || isInboxLocked}
-              aria-label={isScanning ? 'Scanning inbox' : 'Scan inbox'}
-              title={isScanning ? 'Scanning…' : 'Scan Inbox'}
+              aria-label={isScanning ? t('actions.scanningAria') : t('actions.scan')}
+              title={isScanning ? t('actions.scanning') : t('actions.scan')}
               className={`inline-flex h-9 items-center justify-center rounded-xl bg-amber-500 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
                 items.length > 0 ? 'w-9' : 'gap-1.5 px-2.5'
               }`}
@@ -1325,9 +1327,13 @@ export function InboxPage({
                 <RefreshCw className="h-3.5 w-3.5 shrink-0" />
               )}
               {items.length === 0 && (
-                <span className="sm:hidden">{isScanning ? 'Scanning…' : 'Scan'}</span>
+                <span className="sm:hidden">
+                  {isScanning ? t('actions.scanning') : t('actions.scanShort')}
+                </span>
               )}
-              <span className="hidden sm:inline">{isScanning ? 'Scanning…' : 'Scan Inbox'}</span>
+              <span className="hidden sm:inline">
+                {isScanning ? t('actions.scanning') : t('actions.scan')}
+              </span>
             </button>
 
             {selectedItems.length > 0 && (
@@ -1335,8 +1341,8 @@ export function InboxPage({
                 type="button"
                 onClick={() => openDeleteModal(selectedItems)}
                 disabled={isScanning || isInboxLocked}
-                aria-label={`Delete Selected (${selectedItems.length})`}
-                title={`Delete Selected (${selectedItems.length})`}
+                aria-label={t('actions.deleteSelected', { count: selectedItems.length })}
+                title={t('actions.deleteSelected', { count: selectedItems.length })}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto md:gap-1.5 md:px-3"
               >
                 {isDeletingJob ? (
@@ -1344,8 +1350,12 @@ export function InboxPage({
                 ) : (
                   <Trash2 className="h-3.5 w-3.5 shrink-0" />
                 )}
-                <span className="hidden md:inline lg:hidden">Delete ({selectedItems.length})</span>
-                <span className="hidden lg:inline">Delete Selected ({selectedItems.length})</span>
+                <span className="hidden md:inline lg:hidden">
+                  {t('actions.deleteShort', { count: selectedItems.length })}
+                </span>
+                <span className="hidden lg:inline">
+                  {t('actions.deleteSelected', { count: selectedItems.length })}
+                </span>
               </button>
             )}
 
@@ -1358,8 +1368,8 @@ export function InboxPage({
                   }
                 }}
                 disabled={selectedReadyItems.length === 0 || isScanning || isInboxLocked}
-                aria-label={`Import Selected (${selectedReadyItems.length})`}
-                title={`Import Selected (${selectedReadyItems.length})`}
+                aria-label={t('actions.importSelected', { count: selectedReadyItems.length })}
+                title={t('actions.importSelected', { count: selectedReadyItems.length })}
                 className="theme-accent-2-solid inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 md:gap-2 md:px-3.5"
               >
                 {isImporting ? (
@@ -1367,9 +1377,11 @@ export function InboxPage({
                 ) : (
                   <FolderInput className="h-3.5 w-3.5 shrink-0" />
                 )}
-                <span className="md:hidden">Import ({selectedReadyItems.length})</span>
+                <span className="md:hidden">
+                  {t('actions.importShort', { count: selectedReadyItems.length })}
+                </span>
                 <span className="hidden md:inline">
-                  Import Selected ({selectedReadyItems.length})
+                  {t('actions.importSelected', { count: selectedReadyItems.length })}
                 </span>
               </button>
             )}

@@ -10,6 +10,7 @@ import i18n, {
   resolveEffectiveLocale,
   setAppUiLocale,
 } from '../src/i18n';
+import { localizeJobStage, localizeServerError } from '../src/i18n/server-messages';
 import { naturalCompare } from '../src/lib/sort';
 
 describe('i18n locale resolution & switching', () => {
@@ -84,5 +85,17 @@ describe('i18n locale resolution & switching', () => {
     expect(naturalCompare('Book 2', 'Book 10')).toBeLessThan(0);
     await setAppUiLocale('en');
     expect(naturalCompare('Book 2', 'Book 10')).toBeLessThan(0);
+  });
+
+  it('localizes structured server error and batch stage codes with English fallback', async () => {
+    await setAppUiLocale('es');
+    expect(localizeServerError('NOT_FOUND', 'Not found')).toBe(
+      'No se encontró el elemento solicitado.'
+    );
+    expect(localizeServerError('UNKNOWN_CODE', 'Raw fallback')).toBe('Raw fallback');
+    expect(
+      localizeJobStage('remote_sync_pulled_pushed', { pulled: 3, pushed: 1 }, 'Pulled 3 • Pushed 1')
+    ).toBe('Recibidos 3 • Enviados 1');
+    expect(localizeJobStage(undefined, undefined, 'Raw stage')).toBe('Raw stage');
   });
 });

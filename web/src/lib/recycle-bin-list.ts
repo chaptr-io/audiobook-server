@@ -12,12 +12,6 @@ export const RECYCLE_BIN_SORT_OPTIONS: Array<SortDropdownOption<RecycleBinSortFi
   { value: 'expiresAt', label: 'Auto-purge date', defaultDirection: 'asc' },
 ];
 
-export const RECYCLE_BIN_PAGE_SIZES = [10, 25, 50, 100] as const;
-export type RecycleBinPageSize = (typeof RECYCLE_BIN_PAGE_SIZES)[number];
-
-const PAGE_SIZE_STORAGE_KEY = 'audiobook-recycle-bin-page-size';
-const DEFAULT_PAGE_SIZE: RecycleBinPageSize = 25;
-
 const SORT_FIELD_STORAGE_KEY = 'audiobook-recycle-bin-sort-field';
 const SORT_DIR_STORAGE_KEY = 'audiobook-recycle-bin-sort-dir';
 const DEFAULT_SORT_FIELD: RecycleBinSortField = 'trashedAt';
@@ -54,27 +48,6 @@ export function writeStoredRecycleBinSort(
   try {
     window.localStorage.setItem(SORT_FIELD_STORAGE_KEY, sortBy);
     window.localStorage.setItem(SORT_DIR_STORAGE_KEY, sortDir);
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function readStoredRecycleBinPageSize(): RecycleBinPageSize {
-  try {
-    const raw = window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY);
-    const parsed = raw ? Number(raw) : NaN;
-    if ((RECYCLE_BIN_PAGE_SIZES as readonly number[]).includes(parsed)) {
-      return parsed as RecycleBinPageSize;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return DEFAULT_PAGE_SIZE;
-}
-
-export function writeStoredRecycleBinPageSize(size: RecycleBinPageSize): void {
-  try {
-    window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
   } catch {
     // ignore storage errors
   }

@@ -618,6 +618,7 @@
     "dailyGoalMinutes": 30,
     "annualBooksGoal": 0,
     "homeLayout": null,
+    "uiLocale": "auto",
     "updatedAt": "2026-01-01T00:00:00.000Z"
   },
   "librariesResponse": {
@@ -627,12 +628,13 @@
         "name": "Audiobooks",
         "icon": "headphones",
         "usePathFallback": true,
+        "hasCustomOrganization": false,
         "organization": {
-          "seriesFolderTemplate": "{author}/{series}/[{series} {book_number}][ - {distinct_title}]",
-          "standaloneFolderTemplate": "{author}/{title}",
+          "seriesFolderTemplate": "{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]",
+          "standaloneFolderTemplate": "{author}/{title}[ ({edition})]",
           "renameAudioFiles": true,
-          "singleFileTemplate": "{parent_folder}",
-          "multiFileTemplate": "{parent_folder} - Part {track_number}",
+          "singleFileTemplate": "[{series} {book_number}][ - {distinct_title}][ ({edition})]",
+          "multiFileTemplate": "[{series} {book_number}][ - {distinct_title}][ ({edition})] - Part {track_number}",
           "bookNumberPadding": "auto",
           "groupMultiAuthorSeries": true,
           "cleanEmptyFolders": true

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Audiolibros</string>
+    <string name="widget_description">Controles de reproducción para Advanced Audiobooks</string>
+    <string name="action_close">Cerrar</string>
+    <string name="action_keep">Mantener</string>
+    <string name="action_remove">Quitar</string>
+    <string name="action_set">Establecer</string>
+    <string name="download_cancel_title">¿Cancelar descarga?</string>
+    <string name="download_cancel_message">¿Detener la descarga de \"%1$s\" para escuchar sin conexión?</string>
+    <string name="download_cancel_confirm">Cancelar descarga</string>
+    <string name="download_remove_title">¿Quitar descarga?</string>
+    <string name="download_remove_message">¿Quitar la copia sin conexión de \"%1$s\" de este dispositivo?</string>
+    <string name="sleep_shake_light">Suave</string>
+    <string name="sleep_shake_medium">Media</string>
+    <string name="sleep_shake_strong">Fuerte</string>
+    <string name="sleep_turn_off_timer">Apagar temporizador</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Seguir escuchando</string>
+    <string name="auto_tab_downloads">Descargas</string>
+    <string name="auto_tab_libraries">Bibliotecas</string>
+    <string name="auto_tab_browse">Explorar</string>
+    <string name="auto_tab_series">Series</string>
+    <string name="auto_tab_authors">Autores</string>
+    <string name="auto_fallback_library">Biblioteca</string>
+    <string name="auto_fallback_series">Serie</string>
+    <string name="auto_fallback_author">Autor</string>
+    <string name="download_channel_name">Descargas de audiolibros</string>
+    <string name="download_channel_description">Muestra el progreso de las descargas de audiolibros sin conexión</string>
+</resources>

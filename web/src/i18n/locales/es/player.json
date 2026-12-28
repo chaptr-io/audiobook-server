@@ -18,7 +18,17 @@
     "sleepTimer": "Temporizador",
     "history": "Historial de reproducción",
     "audioSettings": "Ajustes de audio y reproductor",
-    "equalizer": "Ecualizador"
+    "equalizer": "Ecualizador",
+    "tracks": "Pistas",
+    "navigationTabs": "Pestañas de navegación del reproductor",
+    "rewindHold": "Retroceder {{seconds}} segundos, mantén para {{longDuration}}"
+  },
+  "modals": {
+    "noChapters": "No hay capítulos disponibles para este audiolibro.",
+    "playbackHistoryTitle": "Historial de posición",
+    "playerSettingsTitle": "Ajustes del reproductor",
+    "playerSettingsSubtitle": "Sincronizado con tu cuenta entre dispositivos.",
+    "closePlayerSettings": "Cerrar ajustes del reproductor"
   },
   "status": {
     "buffering": "Cargando audio…",

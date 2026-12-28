@@ -4,6 +4,12 @@
     "continueListening": "Continue Listening",
     "recentlyAdded": "Recently Added",
     "upNext": "Up Next",
+    "upNextInSeries": "Up Next in Your Series",
+    "allLibraries": "All libraries",
+    "viewAllCount": "View all ({{count}})",
+    "fullLibrary": "Full library",
+    "fullLibraryCount": "Full library ({{count}})",
+    "nextInSeries": "Next in {{series}}",
     "finishListening": "Listen Again",
     "discover": "Discover"
   },
@@ -18,6 +24,19 @@
   "downloads": {
     "title": "Downloads",
     "subtitle": "Offline audiobooks stored on this device",
+    "groupBySeries": "Group by series",
+    "filterStatusLabel": "Filter by listening status",
+    "filterAuthorLabel": "Filter by author",
+    "filterSyncLabel": "Filter by sync status",
+    "filterAll": "All",
+    "filterUnstarted": "Unstarted",
+    "filterInProgress": "In Progress",
+    "filterFinished": "Finished",
+    "allAuthors": "All authors",
+    "allSyncStatuses": "All sync statuses",
+    "updateAvailable": "Update available",
+    "removedFromServer": "Removed from server",
+    "clearFilters": "Clear filters",
     "emptyTitle": "No downloaded books",
     "emptyDescription": "Download books from their detail page to listen offline."
   }

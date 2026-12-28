@@ -1,4 +1,5 @@
 import { Tabs } from '@base-ui/react/tabs';
+import { useTranslation } from 'react-i18next';
 
 export type PlayerModalTab = 'chapters' | 'bookmarks' | 'history';
 
@@ -20,13 +21,15 @@ interface PlayerModalTabsProps {
 export function PlayerModalTabs({
   activeTab,
   showChaptersTab = true,
-  chapterLabel = 'Chapters',
+  chapterLabel,
   onSelectTab,
 }: PlayerModalTabsProps) {
+  const { t } = useTranslation('player');
+  const resolvedChapterLabel = chapterLabel ?? t('controls.chapters');
   const tabs: Array<{ id: PlayerModalTab; label: string }> = [
-    ...(showChaptersTab ? [{ id: 'chapters' as const, label: chapterLabel }] : []),
-    { id: 'bookmarks', label: 'Bookmarks' },
-    { id: 'history', label: 'History' },
+    ...(showChaptersTab ? [{ id: 'chapters' as const, label: resolvedChapterLabel }] : []),
+    { id: 'bookmarks', label: t('controls.bookmarks') },
+    { id: 'history', label: t('controls.history') },
   ];
 
   return (
@@ -39,7 +42,7 @@ export function PlayerModalTabs({
       }}
     >
       <Tabs.List
-        aria-label="Player navigation tabs"
+        aria-label={t('controls.navigationTabs')}
         className="hidden items-center gap-1 border-b border-stone-800/80 bg-stone-900/40 px-4 py-2 sm:flex"
       >
         {tabs.map((tab) => {

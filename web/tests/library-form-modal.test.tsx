@@ -48,13 +48,12 @@ describe('LibraryOrganizationSchemaSection', () => {
       />
     );
 
-    expect(html).toContain('Folder &amp; File Organization');
-    expect(html).toContain('Series + Smart Title (Default)');
+    expect(html).toContain('Naming Template');
     expect(html).toContain('Author / Series / Series 01 - Title');
     expect(html).not.toContain('{distinct_title}');
   });
 
-  it('renders unified Presets / Custom Templates mode switcher with presets and live preview by default', () => {
+  it('renders collapsible template sections and behavior options when expanded', () => {
     const html = renderToStaticMarkup(
       <LibraryOrganizationSchemaSection
         organization={DEFAULT_ORGANIZATION_CONFIG}
@@ -66,17 +65,14 @@ describe('LibraryOrganizationSchemaSection', () => {
       />
     );
 
-    expect(html).toContain('Presets');
-    expect(html).toContain('Custom Templates');
-    expect(html).toContain('Learn how Smart Title works');
-    expect(html).toContain('Live Preview');
-    expect(html).toContain('Series Book #1');
-    expect(html).toContain('Standalone Book');
+    expect(html).toContain('Naming Template');
+    expect(html).toContain('Folders');
+    expect(html).toContain('Audio Files');
     expect(html).toContain('Book Number Leading Zeros');
-    expect(html).not.toContain('library-form-series-folder-template');
+    expect(html).toContain('Rename audio files inside book folders');
   });
 
-  it('defaults to the Custom Templates tab when custom templates are active', () => {
+  it('shows Reset to default when custom templates are active', () => {
     const customConfig = {
       ...DEFAULT_ORGANIZATION_CONFIG,
       seriesFolderTemplate: '{author}/{series}/{title}',
@@ -92,15 +88,12 @@ describe('LibraryOrganizationSchemaSection', () => {
       />
     );
 
-    expect(html).toContain('Using custom templates.');
+    expect(html).toContain('Reset to default');
     expect(html).toContain('Folders');
     expect(html).toContain('Audio Files');
-    expect(html).toContain('library-form-series-folder-template');
-    expect(html).toContain('library-form-single-file-template');
-    expect(html).toContain('Insert variable');
   });
 
-  it('auto-expands to Custom Templates when a validation error is present', () => {
+  it('auto-expands when a validation error is present', () => {
     const customConfig = {
       ...DEFAULT_ORGANIZATION_CONFIG,
       seriesFolderTemplate: '{author}/{series}/{title}',
@@ -116,13 +109,12 @@ describe('LibraryOrganizationSchemaSection', () => {
       />
     );
 
-    expect(html).toContain('Folder &amp; File Organization');
+    expect(html).toContain('Naming Template');
     expect(html).toContain('Series folder: invalid');
-    expect(html).toContain('library-form-series-folder-template');
-    expect(html).toContain('Insert variable');
+    expect(html).toContain('Folders');
   });
 
-  it('shows an inline audio-renaming note when renameAudioFiles is disabled', () => {
+  it('reflects renameAudioFiles=false in the audio-renaming checkbox', () => {
     const customConfig = {
       ...DEFAULT_ORGANIZATION_CONFIG,
       seriesFolderTemplate: '{author}/{series}/{title}',
@@ -139,9 +131,8 @@ describe('LibraryOrganizationSchemaSection', () => {
       />
     );
 
-    expect(html).toContain('Enable audio renaming');
-    expect(html).toContain('Audio files kept with original names');
-    expect(html).not.toContain('library-form-single-file-template');
+    expect(html).toContain('library-form-rename-audio-files');
+    expect(html).not.toContain('name="renameAudioFiles" checked=""');
   });
 });
 
@@ -149,7 +140,7 @@ describe('LibraryFormPage layout', () => {
   it('renders as a dedicated full-screen page with a single unified organization panel', () => {
     const source = readFileSync(join(import.meta.dir, '../src/pages/LibraryFormPage.tsx'), 'utf8');
 
-    expect(source).toContain('max-w-3xl');
+    expect(source).toContain('max-w-6xl');
     expect(source).not.toContain('max-w-2xl');
     expect(source).not.toContain('<Modal');
     expect(source).toContain('<LibraryOrganizationSchemaSection');

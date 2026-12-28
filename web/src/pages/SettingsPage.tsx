@@ -31,11 +31,13 @@ import {
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { Select, type SelectOption } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
 import { getActiveResolvedLocale, type UiLocalePreference } from '../i18n';
+import { localizeServerError } from '../i18n/server-messages';
 import { authApi } from '../lib/api/auth';
 import { ApiError } from '../lib/api/client';
 import { useFormAriaInvalid } from '../lib/form-validation';
@@ -325,7 +327,11 @@ export function SettingsPage({
           : 'Password updated.'
       );
     } catch (err) {
-      setPasswordError(err instanceof ApiError ? err.message : 'Failed to update password');
+      setPasswordError(
+        err instanceof ApiError
+          ? localizeServerError(err.code, err.message)
+          : 'Failed to update password'
+      );
     } finally {
       setChangingPassword(false);
     }
@@ -441,25 +447,34 @@ export function SettingsPage({
                     {t('settings:display.languageDescription')}
                   </p>
                 </div>
-                <select
+                <Select<UiLocalePreference>
                   id={uiLocaleSelectId}
                   value={uiLocale}
-                  onChange={(e) =>
-                    onUpdatePreferences({ uiLocale: e.target.value as UiLocalePreference })
+                  onChange={(value) => onUpdatePreferences({ uiLocale: value })}
+                  size="sm"
+                  align="right"
+                  ariaLabel={t('settings:display.languageLabel')}
+                  options={
+                    [
+                      {
+                        value: 'auto',
+                        label: t('settings:display.languageAuto', {
+                          resolved: getActiveResolvedLocale().toUpperCase(),
+                        }),
+                      },
+                      { value: 'en', label: t('settings:display.languageEnglish') },
+                      { value: 'es', label: t('settings:display.languageSpanish') },
+                      ...(import.meta.env.DEV
+                        ? [
+                            {
+                              value: 'pseudo' as const,
+                              label: t('settings:display.languagePseudo'),
+                            },
+                          ]
+                        : []),
+                    ] satisfies ReadonlyArray<SelectOption<UiLocalePreference>>
                   }
-                  className="rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-100 outline-none focus:border-amber-500"
-                >
-                  <option value="auto">
-                    {t('settings:display.languageAuto', {
-                      resolved: getActiveResolvedLocale().toUpperCase(),
-                    })}
-                  </option>
-                  <option value="en">{t('settings:display.languageEnglish')}</option>
-                  <option value="es">{t('settings:display.languageSpanish')}</option>
-                  {import.meta.env.DEV && (
-                    <option value="pseudo">{t('settings:display.languagePseudo')}</option>
-                  )}
-                </select>
+                />
               </div>
             </SettingsPanel>
 
@@ -538,7 +553,7 @@ export function SettingsPage({
               const { swatch } = activeThemeDef;
               return (
                 <SettingsPanel
-                  title="Visual Theme"
+                  title={t('settings:display.visualThemeTitle')}
                   summary={activeThemeDef.name}
                   bodyClassName="p-4"
                 >
@@ -562,7 +577,9 @@ export function SettingsPage({
                       </span>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-medium text-stone-100">Visual theme</p>
+                          <p className="text-sm font-medium text-stone-100">
+                            {t('settings:display.visualThemeLabel')}
+                          </p>
                           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
                             {activeThemeDef.name}
                           </span>
@@ -581,7 +598,7 @@ export function SettingsPage({
                       className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
                     >
                       <Palette className="h-3.5 w-3.5 text-amber-400" />
-                      <span>Open Themes</span>
+                      <span>{t('settings:display.openThemes')}</span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
@@ -590,8 +607,10 @@ export function SettingsPage({
             })()}
 
             <SettingsPanel
-              title="Diagnostics"
-              summary={reloadDiagnosticsEnabled ? 'On' : 'Off'}
+              title={t('settings:display.diagnosticsTitle')}
+              summary={
+                reloadDiagnosticsEnabled ? t('settings:display.on') : t('settings:display.off')
+              }
               bodyClassName="p-4"
             >
               <label
@@ -600,12 +619,10 @@ export function SettingsPage({
               >
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-stone-100">
-                    Show reload &amp; blink cause toasts
+                    {t('settings:display.reloadDiagnosticsHeading')}
                   </p>
                   <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                    Displays a diagnostic toast when the page reloads or the Android WebView blinks
-                    on resume (e.g. OS renderer kill, Activity recreation, surface redraw timeout,
-                    or Vite full-reload). Stored locally on this device.
+                    {t('settings:display.reloadDiagnosticsBody')}
                   </p>
                 </div>
                 <span className="relative mt-0.5 inline-flex shrink-0 items-center">
@@ -625,7 +642,7 @@ export function SettingsPage({
           </div>
         ) : activeTab === 'devices' ? (
           <SettingsPanel
-            title="Active Devices"
+            title={t('settings:devices.title')}
             summary={loading ? '…' : `${sessions.length}`}
             bodyClassName="space-y-3 p-4"
           >
@@ -640,11 +657,13 @@ export function SettingsPage({
                 <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
               </div>
             ) : sessions.length === 0 ? (
-              <p className="py-8 text-center text-sm text-stone-400">No active sessions found.</p>
+              <p className="py-8 text-center text-sm text-stone-400">
+                {t('settings:devices.empty')}
+              </p>
             ) : (
               <div className="space-y-2.5">
                 {sessions.map((s) => {
-                  const name = s.deviceName || 'Unnamed Device';
+                  const name = s.deviceName || t('settings:devices.unnamed');
                   const isMobile = /iphone|ipad|android|mobile|ios/i.test(
                     `${name} ${s.userAgent ?? ''}`
                   );
@@ -666,13 +685,15 @@ export function SettingsPage({
                             <p className="truncate text-sm font-medium text-stone-100">{name}</p>
                             {s.isCurrent && (
                               <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                                This device
+                                {t('settings:devices.thisDevice')}
                               </span>
                             )}
                           </div>
                           <p className="text-xs text-stone-500">
-                            Last active {formatRelativeTime(s.lastUsedAt)} • Signed in{' '}
-                            {formatRelativeTime(s.createdAt)}
+                            {t('settings:devices.lastActive', {
+                              last: formatRelativeTime(s.lastUsedAt),
+                              created: formatRelativeTime(s.createdAt),
+                            })}
                           </p>
                         </div>
                       </div>
@@ -688,7 +709,7 @@ export function SettingsPage({
                         ) : (
                           <Trash2 className="h-3.5 w-3.5" />
                         )}
-                        Revoke
+                        {t('settings:devices.revoke')}
                       </button>
                     </div>
                   );
@@ -697,14 +718,14 @@ export function SettingsPage({
             )}
           </SettingsPanel>
         ) : (
-          <SettingsPanel title="Change Password" bodyClassName="p-4 sm:p-5">
+          <SettingsPanel title={t('settings:password.title')} bodyClassName="p-4 sm:p-5">
             <form
               ref={passwordFormRef}
               onSubmit={handleChangePassword}
               className="max-w-lg space-y-4"
             >
               <PasswordField
-                label="Current Password"
+                label={t('settings:password.currentLabel')}
                 value={currentPassword}
                 onChange={setCurrentPassword}
                 show={showCurrent}
@@ -714,31 +735,28 @@ export function SettingsPage({
               />
 
               <PasswordField
-                label="New Password"
+                label={t('settings:password.newLabel')}
                 value={newPassword}
                 onChange={setNewPassword}
                 show={showNew}
                 onToggleShow={() => setShowNew((v) => !v)}
                 autoComplete="new-password"
-                placeholder="At least 8 characters"
+                placeholder={t('settings:password.newPlaceholder')}
                 minLength={8}
               />
 
               <PasswordField
-                label="Confirm New Password"
+                label={t('settings:password.confirmLabel')}
                 value={confirmPassword}
                 onChange={setConfirmPassword}
                 show={showConfirm}
                 onToggleShow={() => setShowConfirm((v) => !v)}
                 autoComplete="new-password"
-                placeholder="Re-enter new password"
+                placeholder={t('settings:password.confirmPlaceholder')}
                 minLength={8}
               />
 
-              <p className="text-xs text-stone-400">
-                Changing your password will sign out all other devices while keeping this device
-                signed in.
-              </p>
+              <p className="text-xs text-stone-400">{t('settings:password.signOutNote')}</p>
 
               {passwordError && (
                 <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
@@ -759,7 +777,7 @@ export function SettingsPage({
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
               >
                 {changingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
-                Update Password
+                {t('settings:password.updateButton')}
               </button>
             </form>
           </SettingsPanel>

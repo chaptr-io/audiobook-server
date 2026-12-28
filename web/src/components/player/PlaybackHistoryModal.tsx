@@ -1,5 +1,6 @@
 import { History } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { formatClock, formatRelativeTime } from '../../lib/format';
 import type { PlaybackPositionHistoryEntry, PlaybackPositionHistoryReason } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
@@ -61,6 +62,7 @@ export function PlaybackHistoryModal({
   onJump,
   onClear,
 }: PlaybackHistoryModalProps) {
+  const { t } = useTranslation('player');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   if (!isOpen) return null;
@@ -72,7 +74,7 @@ export function PlaybackHistoryModal({
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 shrink-0 text-amber-400" />
             <h2 className="truncate text-sm font-semibold text-stone-100">
-              Playback Position History
+              {t('modals.playbackHistoryTitle')}
             </h2>
           </div>
           <p className="mt-0.5 truncate text-xs text-stone-400">{bookTitle}</p>

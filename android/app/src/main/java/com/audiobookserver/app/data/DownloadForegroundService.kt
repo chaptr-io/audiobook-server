@@ -114,10 +114,10 @@ class DownloadForegroundService : Service() {
                 if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                     val channel = NotificationChannel(
                         CHANNEL_ID,
-                        "Audiobook Downloads",
+                        context.getString(R.string.download_channel_name),
                         NotificationManager.IMPORTANCE_LOW,
                     ).apply {
-                        description = "Shows progress for offline audiobook downloads"
+                        description = context.getString(R.string.download_channel_description)
                     }
                     nm.createNotificationChannel(channel)
                 }

@@ -61,6 +61,10 @@ describe('AudioIdentifySettingsSection', () => {
       fireEvent.click(getByText('Audio Intro Identification'));
 
       const enableSwitch = getByRole('switch', { name: 'Enable Audio Intro Identification' });
+      await waitFor(() => {
+        expect(enableSwitch.hasAttribute('disabled')).toBe(false);
+        expect(enableSwitch.getAttribute('aria-disabled')).not.toBe('true');
+      });
       fireEvent.click(enableSwitch);
 
       await waitFor(() => {

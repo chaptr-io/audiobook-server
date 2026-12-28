@@ -34,8 +34,32 @@
     "liveSyncReconnecting": "Reconectando sincronización en vivo"
   },
   "search": {
-    "placeholder": "Buscar libros, autores, series…",
+    "placeholder": "Buscar libros, series, autores, narradores…",
+    "placeholderAllLibraries": "Buscar en todas las bibliotecas…",
+    "clearLabel": "Limpiar búsqueda",
+    "resultsLabel": "Resultados de búsqueda global",
+    "allLibraries": "Buscar en todas las bibliotecas",
+    "currentLibrary": "Biblioteca actual",
+    "librariesCount": "{{count}} bibliotecas",
     "ariaLabel": "Buscar en la biblioteca"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Biblioteca autoalojada con sincronización web y móvil",
+    "savedAccounts": "Cuentas guardadas",
+    "signIn": "Iniciar sesión",
+    "createAccount": "Crear cuenta",
+    "continueWith": "Continuar con {{provider}}",
+    "adminLocalSignIn": "Acceso local de administrador",
+    "orContinueWithPassword": "o continuar con contraseña",
+    "username": "Usuario",
+    "password": "Contraseña",
+    "passwordPlaceholderNew": "Al menos 8 caracteres",
+    "hidePassword": "Ocultar contraseña",
+    "showPassword": "Mostrar contraseña",
+    "deviceName": "Nombre del dispositivo",
+    "unableToReachServer": "No se pudo conectar con el servidor",
+    "unableToSwitchAccount": "No se pudo cambiar de cuenta"
   },
   "menu": {
     "open": "Abrir menú de navegación",

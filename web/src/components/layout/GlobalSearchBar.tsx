@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { formatPublishedDate } from '../../lib/format';
 import {
@@ -113,6 +114,7 @@ export function GlobalSearchBar({
   autoFocusMobile = false,
   onCloseMobile,
 }: GlobalSearchBarProps) {
+  const { t } = useTranslation(['nav', 'common']);
   const navigate = useNavigate();
   const location = useLocation();
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
@@ -542,11 +544,11 @@ export function GlobalSearchBar({
             void navigate(paths.search, { replace: true });
           }
         }}
-        clearLabel="Clear search"
+        clearLabel={t('nav:search.clearLabel')}
         placeholder={
           isSearchingAllLibraries
-            ? 'Search all libraries…'
-            : 'Search books, series, authors, narrators…'
+            ? t('nav:search.placeholderAllLibraries')
+            : t('nav:search.placeholder')
         }
         leftAdornment={
           <Search className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-stone-500" />
@@ -568,7 +570,7 @@ export function GlobalSearchBar({
             ref={dropdownRef}
             id="global-search-results"
             role="listbox"
-            aria-label="Global search results"
+            aria-label={t('nav:search.resultsLabel')}
             style={
               dropdownStyle ?? {
                 position: 'fixed',
@@ -594,19 +596,19 @@ export function GlobalSearchBar({
                     onChange={(e) => onToggleSearchAllLibraries?.(e.target.checked)}
                     className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
                   />
-                  <span>Search all libraries</span>
+                  <span>{t('nav:search.allLibraries')}</span>
                 </label>
                 <span className="inline-flex items-center gap-1 text-[11px] text-stone-500">
                   {isSearchingAllLibraries && allLibrariesLoading ? (
                     <>
                       <Loader2 className="h-3 w-3 animate-spin text-amber-400" aria-hidden="true" />
-                      <span>Loading…</span>
+                      <span>{t('common:states.loading')}</span>
                     </>
                   ) : isSearchingAllLibraries ? (
-                    `${libraries.length} libraries`
+                    t('nav:search.librariesCount', { count: libraries.length })
                   ) : (
                     ((activeLibraryId ? libraryNameMap.get(activeLibraryId) : null) ??
-                    'Current library')
+                    t('nav:search.currentLibrary'))
                   )}
                 </span>
               </div>

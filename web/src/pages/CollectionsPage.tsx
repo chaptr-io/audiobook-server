@@ -1,5 +1,6 @@
 import { Folders, Globe, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -18,6 +19,7 @@ interface CollectionsPageProps {
 }
 
 export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
+  const { t } = useTranslation('collections');
   const queryClient = useAppQueryClient();
   const { homeLayout, updatePreferences } = usePlayerShallow((s) => ({
     homeLayout: s.homeLayout,
@@ -130,7 +132,9 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
     <div className="space-y-6 pb-8">
       <PageHeader
         singleRow
-        left={<h1 className="truncate text-lg font-bold text-stone-100">Collections</h1>}
+        left={
+          <h1 className="truncate text-lg font-bold text-stone-100">{t('collections.title')}</h1>
+        }
         controls={
           <button
             type="button"
@@ -138,7 +142,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
           >
             <Plus className="h-3.5 w-3.5" />
-            New Collection
+            {t('collections.create')}
           </button>
         }
       />

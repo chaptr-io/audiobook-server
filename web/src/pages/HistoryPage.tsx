@@ -23,6 +23,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
@@ -102,6 +103,7 @@ function StatusBadge({ status }: { status: ActivityStatus }) {
 }
 
 export function HistoryPage() {
+  const { t } = useTranslation(['admin', 'common']);
   const queryClient = useAppQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -305,7 +307,9 @@ export function HistoryPage() {
       <PageHeader
         singleRow
         innerClassName="mx-auto max-w-6xl"
-        left={<h1 className="truncate text-lg font-bold text-stone-100">History</h1>}
+        left={
+          <h1 className="truncate text-lg font-bold text-stone-100">{t('admin:history.title')}</h1>
+        }
         controls={
           activeView === 'activity' ? (
             <>
@@ -316,7 +320,7 @@ export function HistoryPage() {
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/70 px-3 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                Refresh
+                {t('common:actions.refresh')}
               </button>
               <button
                 type="button"

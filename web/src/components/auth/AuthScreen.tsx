@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
 import { useFormAriaInvalid } from '../../lib/form-validation';
@@ -64,6 +65,7 @@ function SsoPresetIcon({ preset }: { preset: SsoProviderPreset }) {
 }
 
 export function AuthScreen() {
+  const { t } = useTranslation('nav');
   const { login, register, savedAccounts, switchAccount, removeSavedAccount } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [registrationOpen, setRegistrationOpen] = useState(false);
@@ -186,7 +188,7 @@ export function AuthScreen() {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError('Unable to reach server');
+        setError(t('auth.unableToReachServer'));
       }
     } finally {
       setSubmitting(false);
@@ -252,18 +254,14 @@ export function AuthScreen() {
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 shadow-lg shadow-amber-500/10 ring-1 ring-amber-500/30">
             <Headphones className="h-7 w-7 text-amber-400" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-100">
-            Advanced Audiobook Server
-          </h1>
-          <p className="mt-1 text-sm text-stone-400">
-            Self-hosted library with seamless web &amp; mobile sync
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-100">{t('auth.appTitle')}</h1>
+          <p className="mt-1 text-sm text-stone-400">{t('auth.appSubtitle')}</p>
         </div>
 
         {displayedAccounts.length > 0 && (
           <div className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 shadow-xl backdrop-blur">
             <div className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-stone-400">
-              Saved Accounts
+              {t('auth.savedAccounts')}
             </div>
             <div className="space-y-1.5">
               {displayedAccounts.map((acc) => {
@@ -290,7 +288,7 @@ export function AuthScreen() {
                           setUsername(acc.username);
                           setMode('login');
                           setError(
-                            err instanceof ApiError ? err.message : 'Unable to switch account'
+                            err instanceof ApiError ? err.message : t('auth.unableToSwitchAccount')
                           );
                           setSwitchingUserId(null);
                         }
@@ -351,7 +349,7 @@ export function AuthScreen() {
             <div className="space-y-2.5">
               {!showLocalForm && (
                 <div className="mb-4 text-center">
-                  <h2 className="text-base font-semibold text-stone-100">Sign In</h2>
+                  <h2 className="text-base font-semibold text-stone-100">{t('auth.signIn')}</h2>
                 </div>
               )}
               {ssoProviders.map((provider) => {
@@ -369,7 +367,7 @@ export function AuthScreen() {
                     ) : (
                       <SsoPresetIcon preset={provider.preset} />
                     )}
-                    <span>Continue with {provider.displayName}</span>
+                    <span>{t('auth.continueWith', { provider: provider.displayName })}</span>
                   </button>
                 );
               })}
@@ -387,7 +385,7 @@ export function AuthScreen() {
                     onClick={() => setForceLocalLogin(true)}
                     className="text-xs text-stone-500 transition hover:text-stone-300"
                   >
-                    Admin local sign-in
+                    {t('auth.adminLocalSignIn')}
                   </button>
                 </div>
               )}
@@ -396,7 +394,7 @@ export function AuthScreen() {
                 <div className="relative my-5 flex items-center">
                   <div className="flex-grow border-t border-stone-800" />
                   <span className="mx-3 shrink-0 text-[11px] uppercase tracking-wider text-stone-500">
-                    or continue with password
+                    {t('auth.orContinueWithPassword')}
                   </span>
                   <div className="flex-grow border-t border-stone-800" />
                 </div>
@@ -420,7 +418,7 @@ export function AuthScreen() {
                         : 'text-stone-400 hover:text-stone-200'
                     }`}
                   >
-                    Sign In
+                    {t('auth.signIn')}
                   </button>
                   <button
                     type="button"
@@ -434,13 +432,13 @@ export function AuthScreen() {
                         : 'text-stone-400 hover:text-stone-200'
                     }`}
                   >
-                    Create Account
+                    {t('auth.createAccount')}
                   </button>
                 </div>
               ) : (
                 ssoProviders.length === 0 && (
                   <div className="mb-6 text-center">
-                    <h2 className="text-base font-semibold text-stone-100">Sign In</h2>
+                    <h2 className="text-base font-semibold text-stone-100">{t('auth.signIn')}</h2>
                   </div>
                 )
               )}
@@ -456,7 +454,7 @@ export function AuthScreen() {
                     htmlFor="auth-username"
                     className="mb-1.5 block text-xs font-medium text-stone-300"
                   >
-                    Username
+                    {t('auth.username')}
                   </label>
                   <ClearableInput
                     id="auth-username"
@@ -479,7 +477,7 @@ export function AuthScreen() {
                     htmlFor="auth-password"
                     className="mb-1.5 block text-xs font-medium text-stone-300"
                   >
-                    Password
+                    {t('auth.password')}
                   </label>
                   <div className="relative">
                     <input
@@ -491,14 +489,16 @@ export function AuthScreen() {
                       autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={mode === 'register' ? 'At least 8 characters' : '••••••••'}
+                      placeholder={
+                        mode === 'register' ? t('auth.passwordPlaceholderNew') : '••••••••'
+                      }
                       className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3.5 py-2.5 pr-10 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -510,7 +510,7 @@ export function AuthScreen() {
                     htmlFor="auth-device-name"
                     className="mb-1.5 block text-xs font-medium text-stone-300"
                   >
-                    Device Name
+                    {t('auth.deviceName')}
                   </label>
                   <ClearableInput
                     id="auth-device-name"

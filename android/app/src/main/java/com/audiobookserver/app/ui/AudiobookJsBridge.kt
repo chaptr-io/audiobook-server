@@ -6,8 +6,10 @@ import android.util.Log
 
 import com.audiobookserver.app.media.ShakeIntensity
 
+import android.app.LocaleManager
 import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.media3.session.MediaController
@@ -744,6 +746,27 @@ class AudiobookJsBridge(
             onPreferencesUpdated()
         }.onFailure { err ->
             Log.w("AudiobookJsBridge", "Failed to parse/apply preferences from WebView", err)
+        }
+    }
+
+    @JavascriptInterface
+    fun setUiLocale(locale: String) {
+        if (!requireTrustedOrigin("setUiLocale")) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val normalized = locale.trim().lowercase()
+        val ctx = webViewProvider()?.context?.applicationContext ?: return
+        scope.launch(Dispatchers.Main) {
+            runCatching {
+                val localeManager = ctx.getSystemService(LocaleManager::class.java) ?: return@runCatching
+                localeManager.applicationLocales =
+                    if (normalized.isEmpty() || normalized == "auto" || normalized == "pseudo") {
+                        LocaleList.getEmptyLocaleList()
+                    } else {
+                        LocaleList.forLanguageTags(normalized)
+                    }
+            }.onFailure { err ->
+                Log.w("AudiobookJsBridge", "Failed to apply UI locale '$normalized'", err)
+            }
         }
     }
 

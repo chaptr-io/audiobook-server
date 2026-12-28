@@ -7,6 +7,22 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.82.3',
+    date: '2026-12-28',
+    title: 'Inbox & Book Metadata Localization',
+    changes: [
+      'Localized BookMetadataGrid field labels and InboxPage header and toolbar actions for English and Spanish.',
+    ],
+  },
+  {
+    version: '1.82.2',
+    date: '2026-12-28',
+    title: 'Expanded Web Localization Copy',
+    changes: [
+      'Localized AuthScreen, GlobalSearchBar, HomePage shelves, DownloadsPage filters, BookDescriptionAccordion, and SettingsPage Display/Devices/Password sections.',
+    ],
+  },
+  {
     version: '1.82.1',
     date: '2026-12-28',
     title: 'Inbox potential conflict links',

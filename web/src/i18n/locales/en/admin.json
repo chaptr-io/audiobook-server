@@ -1,0 +1,25 @@
+{
+  "title": "Admin",
+  "tabs": {
+    "libraries": "Libraries",
+    "users": "Users",
+    "integrations": "Integrations",
+    "schedules": "Schedules",
+    "backups": "Backups",
+    "dataSync": "Data Sync",
+    "recycleBin": "Recycle Bin",
+    "system": "System"
+  },
+  "issues": {
+    "title": "Issues"
+  },
+  "history": {
+    "title": "Activity History"
+  },
+  "themes": {
+    "title": "Themes"
+  },
+  "changelog": {
+    "title": "Changelog"
+  }
+}

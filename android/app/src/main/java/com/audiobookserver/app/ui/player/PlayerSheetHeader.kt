@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
@@ -355,8 +356,8 @@ internal fun PlayerDownloadCancelDialog(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         textContentColor = theme.textSecondary,
-        title = { Text("Cancel Download?") },
-        text = { Text("Stop downloading \"$title\" for offline listening?") },
+        title = { Text(stringResource(R.string.download_cancel_title)) },
+        text = { Text(stringResource(R.string.download_cancel_message, title)) },
         confirmButton = {
             Button(
                 onClick = onConfirm,
@@ -365,12 +366,12 @@ internal fun PlayerDownloadCancelDialog(
                     contentColor = theme.onDanger,
                 ),
             ) {
-                Text("Cancel Download")
+                Text(stringResource(R.string.download_cancel_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Keep", color = theme.textSecondary)
+                Text(stringResource(R.string.action_keep), color = theme.textSecondary)
             }
         },
     )
@@ -387,8 +388,8 @@ internal fun PlayerDownloadRemoveDialog(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         textContentColor = theme.textSecondary,
-        title = { Text("Remove Download?") },
-        text = { Text("Remove the offline copy of \"$title\" from this device?") },
+        title = { Text(stringResource(R.string.download_remove_title)) },
+        text = { Text(stringResource(R.string.download_remove_message, title)) },
         confirmButton = {
             Button(
                 onClick = onConfirm,
@@ -397,12 +398,12 @@ internal fun PlayerDownloadRemoveDialog(
                     contentColor = theme.onDanger,
                 ),
             ) {
-                Text("Remove")
+                Text(stringResource(R.string.action_remove))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Keep", color = theme.textSecondary)
+                Text(stringResource(R.string.action_keep), color = theme.textSecondary)
             }
         },
     )

@@ -189,6 +189,7 @@ describe('AuthProvider (DOM behavioral tests)', () => {
 
   beforeEach(() => {
     dom = setupDomEnvironment();
+    appQueryClient.clear();
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
@@ -201,6 +202,7 @@ describe('AuthProvider (DOM behavioral tests)', () => {
       cleanup();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    appQueryClient.clear();
     globalThis.fetch = origFetch;
     dom.cleanup();
   });

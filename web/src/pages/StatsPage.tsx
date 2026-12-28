@@ -8,6 +8,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { GoalsModal } from '../components/stats/GoalsModal';
@@ -74,6 +75,7 @@ function parseRange(raw: string | null): StatsRange {
 }
 
 export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
+  const { t } = useTranslation('stats');
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [searchParams, setSearchParams] = useSearchParams();
@@ -228,7 +230,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
       <PageHeader
         singleRow
         innerClassName="mx-auto max-w-6xl"
-        left={<h1 className="truncate text-lg font-bold text-stone-100">Stats</h1>}
+        left={<h1 className="truncate text-lg font-bold text-stone-100">{t('title')}</h1>}
         controls={
           <>
             <button

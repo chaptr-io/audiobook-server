@@ -7,7 +7,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
+import com.audiobookserver.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -262,9 +264,21 @@ internal fun OfflineSleepTimerDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Light", color = theme.muted, style = MaterialTheme.typography.labelSmall)
-                                Text("Medium", color = theme.muted, style = MaterialTheme.typography.labelSmall)
-                                Text("Strong", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    stringResource(R.string.sleep_shake_light),
+                                    color = theme.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Text(
+                                    stringResource(R.string.sleep_shake_medium),
+                                    color = theme.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Text(
+                                    stringResource(R.string.sleep_shake_strong),
+                                    color = theme.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                             }
                         }
                     }
@@ -275,14 +289,14 @@ internal fun OfflineSleepTimerDialog(
                         border = BorderStroke(1.dp, theme.danger.copy(alpha = 0.6f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Turn Off Timer", color = theme.danger)
+                        Text(stringResource(R.string.sleep_turn_off_timer), color = theme.danger)
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = theme.textSecondary)
+                Text(stringResource(R.string.action_close), color = theme.textSecondary)
             }
         },
     )

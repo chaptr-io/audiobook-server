@@ -55,6 +55,7 @@ internal data class PreferencesPayload(
     val drcEnabled: Boolean? = null,
     val defaultPlaybackRate: Float? = null,
     val defaultVolumeBoostDb: Int? = null,
+    val uiLocale: String? = null,
 )
 
 @Serializable

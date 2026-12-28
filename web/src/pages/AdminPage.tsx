@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -119,6 +120,7 @@ export function AdminPage({
   batchJobs = [],
   onBatchJobStarted,
 }: AdminPageProps) {
+  const { t } = useTranslation('admin');
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
   const activeTab = parseAdminTab(rawTab);
@@ -273,19 +275,19 @@ export function AdminPage({
       <PageHeader
         singleRow
         innerClassName="mx-auto max-w-6xl"
-        left={<h1 className="truncate text-lg font-bold text-stone-100">Admin</h1>}
+        left={<h1 className="truncate text-lg font-bold text-stone-100">{t('title')}</h1>}
       />
 
       <div className="mx-auto max-w-6xl space-y-5">
         <SegmentedTabs
-          ariaLabel="Admin sections"
+          ariaLabel={t('title')}
           activeTab={activeTab}
           onChange={setActiveTab}
           listClassName="grid-cols-3 sm:grid-cols-4 lg:grid-cols-8"
           tabs={[
             {
               id: 'libraries',
-              label: 'Libraries',
+              label: t('tabs.libraries'),
               className: 'sm:px-2 md:px-3',
               icon: <FolderKanban className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
               badge: (
@@ -296,31 +298,31 @@ export function AdminPage({
             },
             {
               id: 'integrations',
-              label: 'Integrations',
+              label: t('tabs.integrations'),
               className: 'sm:px-2 md:px-3',
               icon: <Plug className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'schedules',
-              label: 'Schedules',
+              label: t('tabs.schedules'),
               className: 'sm:px-2 md:px-3',
               icon: <CalendarClock className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'backups',
-              label: 'Backups',
+              label: t('tabs.backups'),
               className: 'sm:px-2 md:px-3',
               icon: <DatabaseBackup className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'data-sync',
-              label: 'Data Sync',
+              label: t('tabs.dataSync'),
               className: 'sm:px-2 md:px-3',
               icon: <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'users',
-              label: 'Users',
+              label: t('tabs.users'),
               className: 'sm:px-2 md:px-3',
               icon: <Users className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
               badge: !loadingAdminData ? (
@@ -331,13 +333,13 @@ export function AdminPage({
             },
             {
               id: 'recycle-bin',
-              label: 'Recycle Bin',
+              label: t('tabs.recycleBin'),
               className: 'sm:px-2 md:px-3',
               icon: <Trash2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'system',
-              label: 'System',
+              label: t('tabs.system'),
               className: 'sm:px-2 md:px-3',
               icon: <Terminal className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },

@@ -311,7 +311,7 @@ class AudiobookMediaService : MediaLibraryService() {
         servicePrefs = getSharedPreferences("audiobook_server_config", Context.MODE_PRIVATE).also {
             it.registerOnSharedPreferenceChangeListener(prefsChangeListener)
         }
-        browseTree = AutoBrowseTree(app.apiClient, app.downloadStore)
+        browseTree = AutoBrowseTree(app.apiClient, app.downloadStore, applicationContext)
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
         app.downloadManager.onDownloadDeleted = { deletedBookId ->

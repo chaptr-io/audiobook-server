@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { formatChapterDuration, type TimelineChapter } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
@@ -31,6 +32,7 @@ export const ChaptersModal = memo(function ChaptersModal({
   onSwitchTab,
   onClose,
 }: ChaptersModalProps) {
+  const { t } = useTranslation('player');
   const [scrollContainerEl, setScrollContainerEl] = useState<HTMLDivElement | null>(null);
 
   const { virtualItems, totalSize, measureElement, scrollToIndex } = useScrollVirtualizer({
@@ -53,7 +55,7 @@ export const ChaptersModal = memo(function ChaptersModal({
     return () => window.cancelAnimationFrame(raf);
   }, [activeChapterId, chapters, scrollContainerEl, scrollToIndex]);
 
-  const heading = chapterSource === 'track' ? 'Tracks' : 'Chapters';
+  const heading = chapterSource === 'track' ? t('controls.tracks') : t('controls.chapters');
 
   const content = (
     <>
@@ -77,9 +79,7 @@ export const ChaptersModal = memo(function ChaptersModal({
 
       <div ref={setScrollContainerEl} className="min-h-0 flex-1 overflow-y-auto p-3">
         {chapters.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-stone-400">
-            No chapters available for this audiobook.
-          </p>
+          <p className="px-4 py-10 text-center text-sm text-stone-400">{t('modals.noChapters')}</p>
         ) : (
           <div className="relative" style={{ height: totalSize }}>
             {virtualItems.map((virtualRow) => {

@@ -613,14 +613,14 @@ export function createApp(deps: AppDependencies) {
     });
   }
 
-  app.notFound((c) => c.json({ error: 'Not found' }, 404));
+  app.notFound((c) => c.json({ error: 'Not found', code: 'NOT_FOUND' }, 404));
 
   app.onError((err, c) => {
     if (err instanceof BodyTooLargeError) {
-      return c.json({ error: err.message }, 413);
+      return c.json({ error: err.message, code: 'PAYLOAD_TOO_LARGE' }, 413);
     }
     if (err instanceof BatchJobConflictError) {
-      return c.json({ error: err.message }, 409);
+      return c.json({ error: err.message, code: 'CONFLICT' }, 409);
     }
     if (err instanceof HTTPException) {
       if (err.res) {
@@ -631,7 +631,7 @@ export function createApp(deps: AppDependencies) {
     if (deps.config.NODE_ENV !== 'test') {
       console.error('Unhandled error:', err);
     }
-    return c.json({ error: 'Internal server error' }, 500);
+    return c.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, 500);
   });
 
   return app;

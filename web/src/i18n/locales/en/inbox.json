@@ -1,0 +1,26 @@
+{
+  "title": "Inbox",
+  "status": {
+    "invalidPath": "Invalid Path",
+    "notConfigured": "Not Configured"
+  },
+  "actions": {
+    "configure": "Configure",
+    "configureAria": "Configure inbox",
+    "scan": "Scan Inbox",
+    "scanShort": "Scan",
+    "scanning": "Scanning…",
+    "scanningAria": "Scanning inbox",
+    "upload": "Upload Books",
+    "uploading": "Uploading…",
+    "deleteSelected": "Delete Selected ({{count}})",
+    "deleteShort": "Delete ({{count}})",
+    "importSelected": "Import Selected ({{count}})",
+    "importShort": "Import ({{count}})",
+    "matchAll": "Match All"
+  },
+  "states": {
+    "emptyTitle": "Inbox is empty",
+    "emptyDescription": "Drop audiobooks into your inbox folder or upload them here."
+  }
+}

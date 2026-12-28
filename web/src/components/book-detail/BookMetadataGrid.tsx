@@ -17,6 +17,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
+import { useTranslation } from 'react-i18next';
 import {
   copyTextToClipboard,
   isCompatibleClientForPath,
@@ -108,6 +109,7 @@ export function BookMetadataGrid({
   onFinishedDateSaved,
   onHardcoverMappingChanged,
 }: BookMetadataGridProps) {
+  const { t } = useTranslation('book');
   const [showFilePath, setShowFilePath] = useState(false);
   const [revealedStatusDates, setRevealedStatusDates] = useState<{
     matched: boolean;
@@ -333,7 +335,9 @@ export function BookMetadataGrid({
 
       {(displayBook.seriesList.length > 0 || displayBook.series) && (
         <>
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Series</dt>
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+            {t('sections.series')}
+          </dt>
           <dd className="min-w-0 text-stone-200">
             {displayBook.seriesList.length > 0
               ? displayBook.seriesList.map((s, idx) => (
@@ -366,7 +370,9 @@ export function BookMetadataGrid({
 
       {displayBook.publisher && (
         <>
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Publisher</dt>
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+            {t('fields.publisher')}
+          </dt>
           <dd className="min-w-0 text-stone-200">{displayBook.publisher}</dd>
         </>
       )}
@@ -446,7 +452,9 @@ export function BookMetadataGrid({
 
       {displayBook.language && (
         <>
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Language</dt>
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+            {t('fields.language')}
+          </dt>
           <dd className="min-w-0 text-stone-200">{displayBook.language}</dd>
         </>
       )}
@@ -519,7 +527,9 @@ export function BookMetadataGrid({
         </>
       )}
 
-      <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Duration</dt>
+      <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+        {t('fields.duration')}
+      </dt>
       <dd className="min-w-0 text-stone-200">
         <span>{formatDurationLong(displayBook.durationSec)}</span>
         {progressPct > 0 && (
@@ -535,7 +545,9 @@ export function BookMetadataGrid({
 
       {totalSizeBytes > 0 && (
         <>
-          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Size</dt>
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+            {t('fields.size')}
+          </dt>
           <dd className="min-w-0 text-stone-200">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span>{formatBytes(totalSizeBytes)}</span>

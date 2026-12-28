@@ -1,5 +1,6 @@
 import { AlignLeft, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { RichText } from '../ui/RichText';
 
 interface BookDescriptionAccordionProps {
@@ -15,6 +16,7 @@ export function BookDescriptionAccordion({
   hasFullDetail,
   defaultOpen = false,
 }: BookDescriptionAccordionProps) {
+  const { t } = useTranslation('book');
   const [open, setOpen] = useState(defaultOpen);
 
   if (!description && (hasFullDetail || !hasDescription)) {
@@ -33,7 +35,7 @@ export function BookDescriptionAccordion({
       >
         <div className="flex items-center gap-2.5">
           <AlignLeft className="h-4 w-4 shrink-0 text-amber-400" />
-          <span className="text-sm font-semibold text-stone-100">Description</span>
+          <span className="text-sm font-semibold text-stone-100">{t('sections.description')}</span>
         </div>
         {open ? (
           <ChevronUp className="h-4 w-4 text-stone-400" />

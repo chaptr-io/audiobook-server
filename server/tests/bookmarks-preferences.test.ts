@@ -415,6 +415,7 @@ describe('Bookmarks & Player Preferences API', () => {
       dailyGoalMinutes: 30,
       annualBooksGoal: 0,
       homeLayout: null,
+      uiLocale: 'auto',
       updatedAt: null,
     });
 

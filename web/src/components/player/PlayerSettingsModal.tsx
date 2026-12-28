@@ -1,6 +1,7 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { Bell, Headphones, Settings, Volume2, X } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ConnectedAudioSettingsSection } from '../admin/AudioSettingsSection';
 import { ConnectedPlaybackSettingsSection } from '../admin/PlaybackSettingsSection';
 import { ConnectedToneSettingsSection } from '../admin/ToneSettingsSection';
@@ -17,12 +18,13 @@ export function PlayerSettingsModal({
   onClose,
   initialTab = 'playback',
 }: PlayerSettingsModalProps) {
+  const { t } = useTranslation(['player', 'settings']);
   const [activeTab, setActiveTab] = useState<PlayerSettingsTab>(initialTab);
 
   return (
     <Modal
       onClose={onClose}
-      ariaLabel="Player Settings"
+      ariaLabel={t('player:modals.playerSettingsTitle')}
       backdropClassName="max-md:bg-stone-950"
       viewportClassName="max-md:!p-0"
       panelClassName="h-full bg-stone-950 pt-[var(--safe-inset-top)] pb-[max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px))] md:h-[42rem] md:max-w-md md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
@@ -31,14 +33,18 @@ export function PlayerSettingsModal({
         <div>
           <div className="flex items-center gap-2">
             <Settings className="h-4 w-4 shrink-0 text-amber-400" />
-            <h2 className="text-base font-semibold text-stone-100">Player Settings</h2>
+            <h2 className="text-base font-semibold text-stone-100">
+              {t('player:modals.playerSettingsTitle')}
+            </h2>
           </div>
-          <p className="mt-0.5 text-xs text-stone-400">Synced to your account across devices.</p>
+          <p className="mt-0.5 text-xs text-stone-400">
+            {t('player:modals.playerSettingsSubtitle')}
+          </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close player settings"
+          aria-label={t('player:modals.closePlayerSettings')}
           className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
         >
           <X className="h-5 w-5" />
@@ -53,7 +59,7 @@ export function PlayerSettingsModal({
           }}
         >
           <Tabs.List
-            aria-label="Player settings sections"
+            aria-label={t('player:modals.playerSettingsTitle')}
             className="grid grid-cols-3 gap-1 rounded-xl bg-stone-900 p-1 text-xs font-medium"
           >
             <Tabs.Tab
@@ -65,7 +71,7 @@ export function PlayerSettingsModal({
               }`}
             >
               <Headphones className="h-3.5 w-3.5" />
-              Playback
+              {t('settings:tabs.playback')}
             </Tabs.Tab>
             <Tabs.Tab
               value="audio"
@@ -76,7 +82,7 @@ export function PlayerSettingsModal({
               }`}
             >
               <Volume2 className="h-3.5 w-3.5" />
-              Audio
+              {t('settings:tabs.audio')}
             </Tabs.Tab>
             <Tabs.Tab
               value="sleep-timer"
@@ -87,7 +93,7 @@ export function PlayerSettingsModal({
               }`}
             >
               <Bell className="h-3.5 w-3.5" />
-              Sleep Timer
+              {t('settings:tabs.sleepTimer')}
             </Tabs.Tab>
           </Tabs.List>
         </Tabs.Root>

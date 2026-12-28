@@ -2,12 +2,14 @@ package com.audiobookserver.app.media
 
 import com.audiobookserver.app.data.suspendRunCatching
 
+import android.content.Context
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaConstants
+import com.audiobookserver.app.R
 import com.audiobookserver.app.data.ApiClient
 import com.audiobookserver.app.data.AuthExpiredException
 import com.audiobookserver.app.data.BookSummaryDto
@@ -20,7 +22,10 @@ import kotlinx.coroutines.withContext
 class AutoBrowseTree(
     private val apiClient: ApiClient,
     private val downloadStore: DownloadStore? = null,
+    private val context: Context? = null,
 ) {
+    private fun str(resId: Int, fallback: String): String =
+        context?.getString(resId) ?: fallback
     fun buildRootExtras(existing: Bundle? = null): Bundle {
         val bundle = if (existing != null) Bundle(existing) else Bundle()
         bundle.putInt(
@@ -40,7 +45,7 @@ class AutoBrowseTree(
             .setMediaId(ROOT_ID)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle("Advanced Audiobooks")
+                    .setTitle(str(R.string.auto_root_title, "Advanced Audiobooks"))
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -53,26 +58,26 @@ class AutoBrowseTree(
     suspend fun getItem(mediaId: String): MediaItem? {
         return when {
             mediaId == ROOT_ID -> getRootItem()
-            mediaId == TAB_CONTINUE -> browsableItem(TAB_CONTINUE, "Continue Listening", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-            mediaId == TAB_DOWNLOADS -> browsableItem(TAB_DOWNLOADS, "Downloads", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-            mediaId == TAB_LIBRARIES -> browsableItem(TAB_LIBRARIES, "Libraries", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-            mediaId == TAB_BROWSE -> browsableItem(TAB_BROWSE, "Browse", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-            mediaId == TAB_SERIES -> browsableItem(TAB_SERIES, "Series", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-            mediaId == TAB_AUTHORS -> browsableItem(TAB_AUTHORS, "Authors", null, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
+            mediaId == TAB_CONTINUE -> browsableItem(TAB_CONTINUE, str(R.string.auto_tab_continue, "Continue Listening"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_DOWNLOADS -> browsableItem(TAB_DOWNLOADS, str(R.string.auto_tab_downloads, "Downloads"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_LIBRARIES -> browsableItem(TAB_LIBRARIES, str(R.string.auto_tab_libraries, "Libraries"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_BROWSE -> browsableItem(TAB_BROWSE, str(R.string.auto_tab_browse, "Browse"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_SERIES -> browsableItem(TAB_SERIES, str(R.string.auto_tab_series, "Series"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            mediaId == TAB_AUTHORS -> browsableItem(TAB_AUTHORS, str(R.string.auto_tab_authors, "Authors"), null, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
             mediaId.startsWith(PREFIX_LIBRARY) -> {
                 val libId = mediaId.removePrefix(PREFIX_LIBRARY)
                 val lib = suspendRunCatching { apiClient.listLibraries().firstOrNull { it.id == libId } }.getOrNull()
-                browsableItem(mediaId, lib?.name ?: "Library", lib?.let { "${it.bookCount} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                browsableItem(mediaId, lib?.name ?: str(R.string.auto_fallback_library, "Library"), lib?.let { "${it.bookCount} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             }
             mediaId.startsWith(PREFIX_SERIES) -> {
                 val seriesId = mediaId.removePrefix(PREFIX_SERIES)
                 val series = suspendRunCatching { apiClient.getSeries(seriesId) }.getOrNull()
-                browsableItem(mediaId, series?.name ?: "Series", series?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                browsableItem(mediaId, series?.name ?: str(R.string.auto_fallback_series, "Series"), series?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             }
             mediaId.startsWith(PREFIX_AUTHOR) -> {
                 val authorId = mediaId.removePrefix(PREFIX_AUTHOR)
                 val author = suspendRunCatching { apiClient.getAuthor(authorId) }.getOrNull()
-                browsableItem(mediaId, author?.name ?: "Author", author?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
+                browsableItem(mediaId, author?.name ?: str(R.string.auto_fallback_author, "Author"), author?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
             }
             mediaId.startsWith(PREFIX_BOOK) -> {
                 val bookId = extractBookId(mediaId)

@@ -9,6 +9,31 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.19.2',
+    date: '2026-12-28',
+    title: 'Download Notification Localization',
+    changes: [
+      'Localized offline download notification channel name and description for English and Spanish.',
+    ],
+  },
+  {
+    version: '1.19.1',
+    date: '2026-12-28',
+    title: 'Android Auto Localization',
+    changes: [
+      'Localized Android Auto browse tree tabs and fallback labels for English and Spanish.',
+    ],
+  },
+  {
+    version: '1.19.0',
+    date: '2026-12-28',
+    title: 'Multi-Locale Support (English & Spanish)',
+    changes: [
+      'Added Spanish (es) localization resources and Android 13+ per-app language config.',
+      'Added WebView setUiLocale bridge sync for native player dialogs and resources.',
+    ],
+  },
+  {
     version: '1.18.0',
     date: '2026-12-28',
     title: 'Seek Bar Skip Pill',

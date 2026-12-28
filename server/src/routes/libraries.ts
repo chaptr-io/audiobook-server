@@ -29,6 +29,7 @@ import {
   LibrarySummarySchema,
   ScanRunSchema,
 } from './schemas';
+import { nullableRef } from './schemas/helpers';
 
 const idParam = z.object({ id: z.string().uuid() });
 const iconSchema = z.enum(LIBRARY_ICONS);
@@ -38,7 +39,7 @@ const CreateLibraryBodySchema = z
     name: z.string().trim().min(1, 'Library name is required').max(120),
     icon: iconSchema.optional().default('headphones'),
     usePathFallback: z.boolean().optional().default(true),
-    organization: LibraryOrganizationConfigPatchSchema.nullable().optional(),
+    organization: nullableRef(LibraryOrganizationConfigPatchSchema).optional(),
     folders: z
       .array(
         z.object({
@@ -55,7 +56,7 @@ const UpdateLibraryBodySchema = z
     name: z.string().trim().min(1).max(120).optional(),
     icon: iconSchema.optional(),
     usePathFallback: z.boolean().optional(),
-    organization: LibraryOrganizationConfigPatchSchema.nullable().optional(),
+    organization: nullableRef(LibraryOrganizationConfigPatchSchema).optional(),
     folders: z
       .array(
         z.object({

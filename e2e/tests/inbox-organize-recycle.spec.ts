@@ -47,7 +47,7 @@ test.describe('Inbox, Organize & Recycle Bin E2E', () => {
 
     const confirmImportBtn = page
       .getByRole('dialog')
-      .getByRole('button', { name: /import/i })
+      .getByRole('button', { name: /^import \d+ book/i })
       .first();
     if (await confirmImportBtn.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await confirmImportBtn.click();

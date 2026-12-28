@@ -878,7 +878,7 @@ export function DownloadsPage() {
                       }`}
                     >
                       <Layers className="h-3.5 w-3.5 shrink-0" />
-                      <span className="hidden sm:inline">Group by series</span>
+                      <span className="hidden sm:inline">{t('downloads.groupBySeries')}</span>
                     </button>
                   </div>
 
@@ -886,11 +886,19 @@ export function DownloadsPage() {
                   <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                     <div
                       role="group"
-                      aria-label="Filter by listening status"
+                      aria-label={t('downloads.filterStatusLabel')}
                       className="grid w-full grid-cols-4 gap-1 rounded-xl border border-stone-800/90 bg-stone-950/60 p-0.5 sm:inline-flex sm:w-auto sm:items-center"
                     >
                       {PROGRESS_FILTER_OPTIONS.map((opt) => {
                         const active = filters.progress === opt.value;
+                        const label =
+                          opt.value === 'all'
+                            ? t('downloads.filterAll')
+                            : opt.value === 'unstarted'
+                              ? t('downloads.filterUnstarted')
+                              : opt.value === 'in_progress'
+                                ? t('downloads.filterInProgress')
+                                : t('downloads.filterFinished');
                         return (
                           <button
                             key={opt.value}
@@ -903,7 +911,7 @@ export function DownloadsPage() {
                                 : 'text-stone-400 hover:text-stone-200'
                             }`}
                           >
-                            {opt.label}
+                            {label}
                           </button>
                         );
                       })}
@@ -914,13 +922,13 @@ export function DownloadsPage() {
                         {showAuthorFilter && (
                           <Select
                             id="downloads-author-filter"
-                            ariaLabel="Filter by author"
+                            ariaLabel={t('downloads.filterAuthorLabel')}
                             value={filters.author}
                             onChange={(v) => setFilters((prev) => ({ ...prev, author: v }))}
                             className="min-w-0 flex-1 sm:flex-none sm:min-w-[140px]"
                             triggerClassName="h-9 rounded-xl border-stone-800 bg-stone-950/70 px-3 font-medium"
                             options={[
-                              { value: '', label: 'All authors' },
+                              { value: '', label: t('downloads.allAuthors') },
                               ...availableAuthors.map((author) => ({
                                 value: author,
                                 label: author,
@@ -932,7 +940,7 @@ export function DownloadsPage() {
                         {showSyncFilter && (
                           <Select
                             id="downloads-sync-filter"
-                            ariaLabel="Filter by sync status"
+                            ariaLabel={t('downloads.filterSyncLabel')}
                             value={filters.sync}
                             onChange={(v) =>
                               setFilters((prev) => ({
@@ -943,9 +951,12 @@ export function DownloadsPage() {
                             className="min-w-0 flex-1 sm:flex-none sm:min-w-[140px]"
                             triggerClassName="h-9 rounded-xl border-stone-800 bg-stone-950/70 px-3 font-medium"
                             options={[
-                              { value: 'all', label: 'All sync statuses' },
-                              { value: 'update_available', label: 'Update available' },
-                              { value: 'removed', label: 'Removed from server' },
+                              { value: 'all', label: t('downloads.allSyncStatuses') },
+                              {
+                                value: 'update_available',
+                                label: t('downloads.updateAvailable'),
+                              },
+                              { value: 'removed', label: t('downloads.removedFromServer') },
                             ]}
                           />
                         )}
@@ -956,7 +967,7 @@ export function DownloadsPage() {
                             onClick={() => setFilters(DEFAULT_DOWNLOADS_FILTER_STATE)}
                             className="h-9 shrink-0 rounded-xl border border-stone-800 bg-stone-900 px-3 text-xs font-medium text-amber-300 transition hover:border-amber-500/40 hover:bg-amber-500/10 sm:ml-auto"
                           >
-                            Clear filters
+                            {t('downloads.clearFilters')}
                           </button>
                         )}
                       </div>

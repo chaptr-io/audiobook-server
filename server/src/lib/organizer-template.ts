@@ -1080,7 +1080,7 @@ export function sanitizePathSegment(raw: string, maxLen = MAX_SEGMENT_LENGTH): s
     s = dotIdx === -1 ? `${s}_` : `${s.slice(0, dotIdx)}_${s.slice(dotIdx)}`;
   }
 
-  return truncateSegment(s, maxLen);
+  return Number.isFinite(maxLen) ? truncateSegment(s, maxLen) : s;
 }
 
 function evaluateNodes(
@@ -1280,7 +1280,7 @@ export function renderTrackFilename(
   const rawEvaluated = evaluateNodes(parsed.nodes, trackValues).text;
 
   // Sanitize without truncating first so multi-file truncation can preserve the trailing track number suffix.
-  const fullCleanStem = sanitizePathSegment(rawEvaluated, 4096);
+  const fullCleanStem = sanitizePathSegment(rawEvaluated, Number.POSITIVE_INFINITY);
   let stem: string;
   if (isMultiFile && fullCleanStem.length > maxStemLen) {
     const lastNumIdx = fullCleanStem.lastIndexOf(trackNumStr);

@@ -1561,7 +1561,7 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
     const deleteBtns = getAllByRole('button', { name: /Delete Selected/i });
     fireEvent.click(deleteBtns[0]!);
     await findByText('Delete 2 Books from Inbox?');
-    fireEvent.click(getByLabelText(/Delete Permanently/i));
+    fireEvent.click(getByRole('radio', { name: /Delete Permanently/i }));
     fireEvent.click(getByRole('button', { name: /Delete 2 Permanently/i }));
 
     await waitFor(() => {

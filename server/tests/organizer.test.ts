@@ -45,11 +45,13 @@ describe('File System Organizer', () => {
     };
     const libId = libsBody.items[0]!.id;
     expect(libsBody.items[0]!.organization.seriesFolderTemplate).toBe(
-      '{author}/{series}/[{series} {book_number}][ - {distinct_title}]'
+      '{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]'
     );
-    expect(libsBody.items[0]!.organization.singleFileTemplate).toBe('{parent_folder}');
+    expect(libsBody.items[0]!.organization.singleFileTemplate).toBe(
+      '[{series} {book_number}][ - {distinct_title}][ ({edition})]'
+    );
     expect(libsBody.items[0]!.organization.multiFileTemplate).toBe(
-      '{parent_folder} - Part {track_number}'
+      '[{series} {book_number}][ - {distinct_title}][ ({edition})] - Part {track_number}'
     );
     expect(libsBody.items[0]!.organization.bookNumberPadding).toBe('auto');
 
@@ -111,7 +113,9 @@ describe('File System Organizer', () => {
       '{author}/{series}/{series}[ {book_number}]'
     );
     expect(updatedLib.organization.bookNumberPadding).toBe('3');
-    expect(updatedLib.organization.singleFileTemplate).toBe('{parent_folder}');
+    expect(updatedLib.organization.singleFileTemplate).toBe(
+      '[{series} {book_number}][ - {distinct_title}][ ({edition})]'
+    );
   });
 
   it('organizes an entire library with auto-padding, multi-author series grouping, multi-file flattening, standalone promotion, empty-dir cleanup, and zero-diff rescan', async () => {
@@ -628,7 +632,7 @@ describe('File System Organizer', () => {
 
     const blockedItem = preview.items.find((i) => i.title === 'Blocked Book')!;
     expect(blockedItem.status).toBe('conflict');
-    expect(blockedItem.reason).toContain('not empty');
+    expect(blockedItem.reason).toContain('untracked files');
 
     const tombItem = preview.items.find((i) => i.title === 'Tomb Book')!;
     expect(tombItem.status).toBe('conflict');
@@ -831,7 +835,7 @@ describe('File System Organizer', () => {
     expect(pfmPlan.status).toBe('move');
     expect(pfmPlan.hasManualOverride).toBe(true);
     expect(pfmPlan.schemaTargetRelativePath).toBe('Guiltythree/Shadow Slave/Shadow Slave 01');
-    expect(pfmPlan.tracks[0]!.targetFilename).toBe('Shadow Slave 01 (PocketFM).mp3');
+    expect(pfmPlan.tracks[0]!.targetFilename).toBe('Shadow Slave 01.mp3');
 
     // Execute with manual overrides
     const execRes = await ctx.app.request('/api/organize/execute', {
@@ -852,7 +856,7 @@ describe('File System Organizer', () => {
           'Guiltythree',
           'Shadow Slave',
           'Shadow Slave 01 (PocketFM)',
-          'Shadow Slave 01 (PocketFM).mp3'
+          'Shadow Slave 01.mp3'
         )
       )
     ).toBe(true);
@@ -863,7 +867,7 @@ describe('File System Organizer', () => {
           'Guiltythree',
           'Shadow Slave',
           'Shadow Slave 01 (Audible)',
-          'Shadow Slave 01 (Audible).mp3'
+          'Shadow Slave 01.mp3'
         )
       )
     ).toBe(true);

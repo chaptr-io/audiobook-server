@@ -1,0 +1,26 @@
+{
+  "title": "Bandeja de entrada",
+  "status": {
+    "invalidPath": "Ruta no válida",
+    "notConfigured": "Sin configurar"
+  },
+  "actions": {
+    "configure": "Configurar",
+    "configureAria": "Configurar bandeja de entrada",
+    "scan": "Escanear bandeja",
+    "scanShort": "Escanear",
+    "scanning": "Escaneando…",
+    "scanningAria": "Escaneando bandeja",
+    "upload": "Subir libros",
+    "uploading": "Subiendo…",
+    "deleteSelected": "Eliminar seleccionados ({{count}})",
+    "deleteShort": "Eliminar ({{count}})",
+    "importSelected": "Importar seleccionados ({{count}})",
+    "importShort": "Importar ({{count}})",
+    "matchAll": "Emparejar todo"
+  },
+  "states": {
+    "emptyTitle": "La bandeja de entrada está vacía",
+    "emptyDescription": "Arrastra audiolibros a tu carpeta de entrada o súbelos aquí."
+  }
+}

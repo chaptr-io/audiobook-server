@@ -1391,6 +1391,16 @@ describe('Batch Operations API (Phase 1)', () => {
       title: 'Beta Horizon',
       artist: 'Author Two',
     });
+    await createMp3Fixture(join(ctx.audiobooksDir, 'Author Four', 'Delta Drift', '01.mp3'), {
+      durationSec: 1.5,
+      title: 'Delta Drift',
+      artist: 'Author Four',
+    });
+    await createMp3Fixture(join(ctx.audiobooksDir, 'Author Five', 'Epsilon Tide', '01.mp3'), {
+      durationSec: 1.5,
+      title: 'Epsilon Tide',
+      artist: 'Author Five',
+    });
     await createMp3Fixture(join(ctx.audiobooksDir, 'Author Three', 'Gamma Echo', '01.mp3'), {
       durationSec: 1.5,
       title: 'Gamma Echo',
@@ -1404,8 +1414,14 @@ describe('Batch Operations API (Phase 1)', () => {
 
     const book1 = listJson.items.find((b) => b.title === 'Alpha Signal')!;
     const book2 = listJson.items.find((b) => b.title === 'Beta Horizon')!;
+    const bookDelta = listJson.items.find((b) => b.title === 'Delta Drift')!;
+    const bookEpsilon = listJson.items.find((b) => b.title === 'Epsilon Tide')!;
     const book3 = listJson.items.find((b) => b.title === 'Gamma Echo')!;
 
+    let alphaDoneResolve!: () => void;
+    const alphaDone = new Promise<void>((resolve) => {
+      alphaDoneResolve = resolve;
+    });
     let betaFetchStartedResolve!: () => void;
     const betaFetchStarted = new Promise<void>((resolve) => {
       betaFetchStartedResolve = resolve;
@@ -1445,11 +1461,19 @@ describe('Batch Operations API (Phase 1)', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
-      if (url.includes('Beta+Horizon')) {
-        betaFetchStartedResolve();
+      if (
+        url.includes('Beta+Horizon') ||
+        url.includes('Delta+Drift') ||
+        url.includes('Epsilon+Tide')
+      ) {
+        if (url.includes('Beta+Horizon')) {
+          betaFetchStartedResolve();
+        }
         return new Promise<Response>((_resolve, reject) => {
           const onAbort = () => {
-            betaRequestAborted = true;
+            if (url.includes('Beta+Horizon')) {
+              betaRequestAborted = true;
+            }
             const err = new Error('The operation was aborted.');
             err.name = 'AbortError';
             reject(err);
@@ -1472,6 +1496,9 @@ describe('Batch Operations API (Phase 1)', () => {
     const unsubscribe = ctx.deps.events.subscribe((ev) => {
       if (ev.type === 'batch_progress') {
         observedStatuses.push(ev.job.status);
+        if (ev.job.completedBooks >= 1) {
+          alphaDoneResolve();
+        }
       } else if (ev.type === 'library_updated') {
         libraryUpdateReasons.push(ev.reason);
       }
@@ -1482,7 +1509,7 @@ describe('Batch Operations API (Phase 1)', () => {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({
-          bookIds: [book1.id, book2.id, book3.id],
+          bookIds: [book1.id, book2.id, bookDelta.id, bookEpsilon.id, book3.id],
           region: 'us',
           overwriteFields: false,
           overwriteCover: false,
@@ -1493,7 +1520,7 @@ describe('Batch Operations API (Phase 1)', () => {
       const started = (await qmRes.json()) as BatchJobState;
 
       // Wait until Book 1 has finished and Book 2 is actively waiting on Audible
-      await betaFetchStarted;
+      await Promise.all([alphaDone, betaFetchStarted]);
 
       const cancelRes = await ctx.app.request(`/api/books/batch/jobs/${started.jobId}/cancel`, {
         method: 'POST',
@@ -1513,7 +1540,7 @@ describe('Batch Operations API (Phase 1)', () => {
       expect(cancelled.currentBookId).toBeNull();
       expect(cancelled.currentBookTitle).toBeNull();
       expect(cancelled.finishedAt).not.toBeNull();
-      expect(cancelled.percent).toBe(33);
+      expect(cancelled.percent).toBe(20);
 
       expect(betaRequestAborted).toBe(true);
       expect(gammaRequested).toBe(false);

@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "Running…",
+    "completed": "Completed",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "cancel": "Cancel job",
+    "dismiss": "Dismiss"
+  },
+  "stages": {
+    "sync_up_to_date": "Up to date • {{skipped}} skipped",
+    "sync_summary": "{{created}} created • {{updated}} updated • {{skipped}} skipped",
+    "remote_sync_pulled_pushed": "Pulled {{pulled}} • Pushed {{pushed}}",
+    "remote_sync_pulled_one": "Pulled {{count}} change",
+    "remote_sync_pulled_other": "Pulled {{count}} changes",
+    "remote_sync_pushed_one": "Pushed {{count}} change",
+    "remote_sync_pushed_other": "Pushed {{count}} changes",
+    "remote_sync_up_to_date": "Up to date"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "Sign in required.",
+    "CONFLICT": "A conflicting operation is already in progress.",
+    "FORBIDDEN": "You do not have permission to perform this action.",
+    "NOT_FOUND": "The requested item was not found.",
+    "PAYLOAD_TOO_LARGE": "The uploaded payload is too large.",
+    "RATE_LIMITED": "Too many requests. Please try again shortly.",
+    "VALIDATION_ERROR": "Please check your input and try again.",
+    "INTERNAL_ERROR": "Something went wrong on the server."
+  }
+}

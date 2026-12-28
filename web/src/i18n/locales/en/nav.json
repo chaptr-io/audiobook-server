@@ -34,8 +34,32 @@
     "liveSyncReconnecting": "Live sync reconnecting"
   },
   "search": {
-    "placeholder": "Search books, authors, series…",
+    "placeholder": "Search books, series, authors, narrators…",
+    "placeholderAllLibraries": "Search all libraries…",
+    "clearLabel": "Clear search",
+    "resultsLabel": "Global search results",
+    "allLibraries": "Search all libraries",
+    "currentLibrary": "Current library",
+    "librariesCount": "{{count}} libraries",
     "ariaLabel": "Search library"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Self-hosted library with seamless web & mobile sync",
+    "savedAccounts": "Saved Accounts",
+    "signIn": "Sign In",
+    "createAccount": "Create Account",
+    "continueWith": "Continue with {{provider}}",
+    "adminLocalSignIn": "Admin local sign-in",
+    "orContinueWithPassword": "or continue with password",
+    "username": "Username",
+    "password": "Password",
+    "passwordPlaceholderNew": "At least 8 characters",
+    "hidePassword": "Hide password",
+    "showPassword": "Show password",
+    "deviceName": "Device Name",
+    "unableToReachServer": "Unable to reach server",
+    "unableToSwitchAccount": "Unable to switch account"
   },
   "menu": {
     "open": "Open navigation menu",

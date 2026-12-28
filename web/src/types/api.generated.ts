@@ -10900,7 +10900,7 @@ export interface components {
       }[];
       icon?: "headphones" | "book" | "book-open" | "library" | "rocket" | "zap" | "radio" | "sparkles" | "sword" | "ghost" | "globe" | "compass" | "flame" | "heart" | "skull" | "crown" | "music" | "mic" | "folder" | "star" | "wand" | "brain" | "shield" | "scroll";
       name: string;
-      organization?: components['schemas']['LibraryOrganizationConfigPatch'];
+      organization?: components['schemas']['LibraryOrganizationConfigPatch'] | null;
       usePathFallback?: boolean;
     };
     CreateSsoProviderRequest: {
@@ -11475,7 +11475,7 @@ export interface components {
       seriesFolderTemplate?: string;
       singleFileTemplate?: string;
       standaloneFolderTemplate?: string;
-    } | null;
+    };
     LibraryParentDirectory: {
       entries: components['schemas']['LibraryDirectoryEntry'][];
       fullPath: string;
@@ -12730,7 +12730,7 @@ export interface components {
       }[];
       icon?: "headphones" | "book" | "book-open" | "library" | "rocket" | "zap" | "radio" | "sparkles" | "sword" | "ghost" | "globe" | "compass" | "flame" | "heart" | "skull" | "crown" | "music" | "mic" | "folder" | "star" | "wand" | "brain" | "shield" | "scroll";
       name?: string;
-      organization?: components['schemas']['LibraryOrganizationConfigPatch'];
+      organization?: components['schemas']['LibraryOrganizationConfigPatch'] | null;
       usePathFallback?: boolean;
     };
     UpdatePlayerPreferencesRequest: {

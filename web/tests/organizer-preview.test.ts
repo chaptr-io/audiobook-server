@@ -16,7 +16,7 @@ import {
 describe('Organizer Client Preview & Validation', () => {
   it('renders default examples matching parent folder names for single & multi-file books', () => {
     const examples = buildOrganizationExamples(DEFAULT_ORGANIZATION_CONFIG, 'Fantasy');
-    expect(examples.length).toBe(5);
+    expect(examples.length).toBe(7);
 
     expect(examples[0]!.folderPath).toBe(
       'Brandon Sanderson/Mistborn/Mistborn 01 - The Final Empire'
@@ -38,7 +38,7 @@ describe('Organizer Client Preview & Validation', () => {
     expect(examples[4]!.sampleFiles).toEqual(['Project Hail Mary.m4b']);
   });
 
-  it('detects matching presets and updates {parent_folder} automatically when preset changes', () => {
+  it('detects matching presets and updates templates automatically when preset changes', () => {
     expect(detectMatchingPresetId(DEFAULT_ORGANIZATION_CONFIG)).toBe('series_smart_title');
     expect(isCustomOrganizationConfig(DEFAULT_ORGANIZATION_CONFIG)).toBe(false);
 
@@ -46,12 +46,15 @@ describe('Organizer Client Preview & Validation', () => {
     const numberCfg = {
       ...DEFAULT_ORGANIZATION_CONFIG,
       seriesFolderTemplate: seriesNumberPreset.seriesFolderTemplate,
+      standaloneFolderTemplate: seriesNumberPreset.standaloneFolderTemplate,
+      singleFileTemplate: seriesNumberPreset.singleFileTemplate,
+      multiFileTemplate: seriesNumberPreset.multiFileTemplate,
     };
     expect(detectMatchingPresetId(numberCfg)).toBe('series_number_only');
     expect(isCustomOrganizationConfig(numberCfg)).toBe(true);
 
     const numberExamples = buildOrganizationExamples(numberCfg);
-    expect(numberExamples.length).toBe(4);
+    expect(numberExamples.length).toBe(6);
     expect(numberExamples[0]!.folderPath).toBe('Brandon Sanderson/Mistborn/Mistborn 01');
     expect(numberExamples[0]!.sampleFiles[0]).toBe('Mistborn 01.m4b');
 
@@ -59,6 +62,9 @@ describe('Organizer Client Preview & Validation', () => {
     const cfg = {
       ...DEFAULT_ORGANIZATION_CONFIG,
       seriesFolderTemplate: seriesTitlePreset.seriesFolderTemplate,
+      standaloneFolderTemplate: seriesTitlePreset.standaloneFolderTemplate,
+      singleFileTemplate: seriesTitlePreset.singleFileTemplate,
+      multiFileTemplate: seriesTitlePreset.multiFileTemplate,
     };
     expect(detectMatchingPresetId(cfg)).toBe('series_title');
     expect(isCustomOrganizationConfig(cfg)).toBe(true);

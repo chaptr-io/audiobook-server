@@ -1,5 +1,6 @@
 import { GitMerge, ImagePlus, Loader2, Search, Sparkles, X } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { BatchMatchAuthorsModal } from '../components/batch/BatchMatchAuthorsModal';
 import { AuthorsGridView, AuthorsTableView } from '../components/library/BrowseViews';
@@ -88,6 +89,7 @@ export function AuthorsPage({
   onAuthorsChanged,
   onAuthorsMerged,
 }: AuthorsPageProps) {
+  const { t } = useTranslation('collections');
   const [searchParams, setSearchParams] = useSearchParams();
 
   const urlSortField = searchParams.get('sort');
@@ -326,7 +328,7 @@ export function AuthorsPage({
     <section className="space-y-4">
       <PageHeader
         singleRow
-        left={<h1 className="truncate text-lg font-bold text-stone-100">Authors</h1>}
+        left={<h1 className="truncate text-lg font-bold text-stone-100">{t('authors.title')}</h1>}
         controls={
           <>
             <BrowseViewMenu

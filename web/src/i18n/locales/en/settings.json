@@ -25,6 +25,30 @@
     "pageTransitionsTitle": "Page Transitions",
     "pageTransitionsDescription": "Control animation speed when navigating between views.",
     "diagnosticsTitle": "Diagnostics",
-    "diagnosticsDescription": "Enable reload diagnostics logging for troubleshooting."
+    "diagnosticsDescription": "Enable reload diagnostics logging for troubleshooting.",
+    "visualThemeTitle": "Visual Theme",
+    "visualThemeLabel": "Visual theme",
+    "on": "On",
+    "off": "Off",
+    "reloadDiagnosticsHeading": "Show reload & blink cause toasts",
+    "reloadDiagnosticsBody": "Displays a diagnostic toast when the page reloads or the Android WebView blinks on resume (e.g. OS renderer kill, Activity recreation, surface redraw timeout, or Vite full-reload). Stored locally on this device."
+  },
+  "devices": {
+    "title": "Active Devices",
+    "empty": "No active sessions found.",
+    "unnamed": "Unnamed Device",
+    "thisDevice": "This device",
+    "lastActive": "Last active {{last}} • Signed in {{created}}",
+    "revoke": "Revoke"
+  },
+  "password": {
+    "title": "Change Password",
+    "currentLabel": "Current Password",
+    "newLabel": "New Password",
+    "confirmLabel": "Confirm New Password",
+    "newPlaceholder": "At least 8 characters",
+    "confirmPlaceholder": "Re-enter new password",
+    "signOutNote": "Changing your password will sign out all other devices while keeping this device signed in.",
+    "updateButton": "Update Password"
   }
 }

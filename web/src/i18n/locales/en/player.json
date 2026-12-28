@@ -18,7 +18,17 @@
     "sleepTimer": "Sleep timer",
     "history": "Playback history",
     "audioSettings": "Audio & player settings",
-    "equalizer": "Equalizer"
+    "equalizer": "Equalizer",
+    "tracks": "Tracks",
+    "navigationTabs": "Player navigation tabs",
+    "rewindHold": "Rewind {{seconds}} seconds, hold for {{longDuration}}"
+  },
+  "modals": {
+    "noChapters": "No chapters available for this audiobook.",
+    "playbackHistoryTitle": "Playback Position History",
+    "playerSettingsTitle": "Player Settings",
+    "playerSettingsSubtitle": "Synced to your account across devices.",
+    "closePlayerSettings": "Close player settings"
   },
   "status": {
     "buffering": "Buffering…",

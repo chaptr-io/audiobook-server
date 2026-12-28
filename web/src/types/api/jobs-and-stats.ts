@@ -127,4 +127,3 @@ export type InboxScanResponse = components['schemas']['InboxScanResponse'];
 
 export type AdminSystemDiagnostics = ApiResponse<'/api/admin/system', 'get'>;
 export type AdminMemorySample = AdminSystemDiagnostics['history'][number];
-export type AdminAndroidClientsResponse = ApiResponse<'/api/admin/android-clients', 'get'>;

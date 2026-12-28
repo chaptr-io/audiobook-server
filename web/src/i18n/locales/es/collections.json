@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "Colecciones",
+    "create": "Nueva colección",
+    "empty": "Aún no hay colecciones"
+  },
+  "authors": {
+    "title": "Autores",
+    "narratorsTitle": "Narradores"
+  },
+  "notes": {
+    "title": "Notas",
+    "empty": "Aún no hay notas"
+  }
+}

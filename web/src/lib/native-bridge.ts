@@ -47,6 +47,7 @@ export interface NativeDownloadItem {
   title: string;
   author: string | null;
   coverUrl: string | null;
+  dramatized?: boolean;
   durationSec: number;
   status: NativeDownloadStatus;
   bytesDownloaded: number;
@@ -162,6 +163,7 @@ export interface AudiobookNativeBridge {
   setVisualTheme?: (themeId: string) => void;
   setCustomVisualTheme?: (customThemeJson: string) => void;
   setVisualThemeStyle?: (themeStyleJson: string) => void;
+  setUiLocale?: (locale: string) => void;
   openNativePlayer?: () => void;
   downloadBook?: (bookId: string) => void;
   redownloadBook?: (bookId: string) => void;
@@ -208,6 +210,14 @@ export const NATIVE_DOWNLOADS_EVENT = 'audiobook:native-downloads';
 export const NATIVE_DOWNLOAD_PROGRESS_EVENT = 'audiobook:native-download-progress';
 export const NATIVE_EXPAND_PLAYER_EVENT = 'audiobook:native-expand-player';
 export const NATIVE_NAVIGATE_EVENT = 'audiobook:native-navigate';
+
+export function syncNativeUiLocale(locale: string): void {
+  const bridge = typeof window !== 'undefined' ? window.AudiobookNative : undefined;
+  // COMPAT(android < 1.19.0): setUiLocale bridge method added in 1.19.0
+  if (bridge && typeof bridge.setUiLocale === 'function') {
+    bridge.setUiLocale(locale);
+  }
+}
 export const NATIVE_RELOAD_DIAGNOSTIC_EVENT = 'audiobook:native-reload-diagnostic';
 export const NATIVE_PLAYER_PREF_EVENT = 'audiobook:native-player-pref-changed';
 

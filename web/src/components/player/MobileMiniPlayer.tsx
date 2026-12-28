@@ -1,5 +1,6 @@
 import { Loader2, Moon, Pause, Play, RotateCcw } from 'lucide-react';
 import type { CSSProperties, MutableRefObject, RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import { formatClock } from '../../lib/format';
@@ -46,6 +47,7 @@ export function MobileMiniPlayer({
   onRewind,
   onTogglePlay,
 }: MobileMiniPlayerProps) {
+  const { t } = useTranslation('player');
   const { sleepTimer, isPreviewOnly } = usePlayerShallow((s) => ({
     sleepTimer: s.sleepTimer,
     isPreviewOnly: s.isPreviewOnly,
@@ -84,7 +86,7 @@ export function MobileMiniPlayer({
         <button
           type="button"
           onClick={onExpand}
-          aria-label="Expand player"
+          aria-label={t('controls.expandPlayer')}
           data-mobile-mini-player-expand="true"
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-3 pr-2 text-left"
         >
@@ -141,8 +143,14 @@ export function MobileMiniPlayer({
             type="button"
             {...rewindLongPress}
             onClick={onRewind}
-            title={`Back ${rewindSec} seconds (hold for ${formatSkipDurationShort(longRewindSec)})`}
-            aria-label={`Rewind ${rewindSec} seconds, hold for ${formatSkipDurationShort(longRewindSec)}`}
+            title={t('controls.rewindHold', {
+              seconds: rewindSec,
+              longDuration: formatSkipDurationShort(longRewindSec),
+            })}
+            aria-label={t('controls.rewindHold', {
+              seconds: rewindSec,
+              longDuration: formatSkipDurationShort(longRewindSec),
+            })}
             className="m3-btn-morph flex select-none items-center gap-0.5 rounded-full border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800 hover:text-stone-100"
           >
             <RotateCcw className="h-4 w-4" />
@@ -152,7 +160,7 @@ export function MobileMiniPlayer({
           <button
             type="button"
             onClick={onTogglePlay}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? t('controls.pause') : t('controls.play')}
             data-playing={isPlaying ? 'true' : 'false'}
             style={{ '--m3-play-active-radius': '13px' } as CSSProperties}
             className="m3-play-toggle flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-95"

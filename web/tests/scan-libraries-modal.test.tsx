@@ -131,9 +131,9 @@ describe('Header & UserMenu scan placement', () => {
 
     expect(headerSrc).not.toContain('Quick incremental scan');
     expect(headerSrc).toContain('onOpenScan={onQuickScan}');
-    expect(userMenuSrc).toContain('Scan Libraries');
-    expect(userMenuSrc.indexOf('<span>Admin</span>')).toBeLessThan(
-      userMenuSrc.indexOf('<span>Scan Libraries</span>')
+    expect(userMenuSrc).toContain("t('items.scanLibraries')");
+    expect(userMenuSrc.indexOf("<span>{t('items.admin')}</span>")).toBeLessThan(
+      userMenuSrc.indexOf("<span>{t('items.scanLibraries')}</span>")
     );
   });
 });

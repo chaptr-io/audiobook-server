@@ -959,17 +959,17 @@ export function HomePage({
     up_next_series: () =>
       upNextInSeries.length > 0 ? (
         <HorizontalShelf
-          title="Up Next in Your Series"
+          title={t('home.upNextInSeries')}
           heading={
             <div className="flex min-w-0 items-center gap-2">
               <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
               <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-300">
-                <span className="sm:hidden">Up Next</span>
-                <span className="hidden sm:inline">Up Next in Your Series</span>
+                <span className="sm:hidden">{t('home.upNext')}</span>
+                <span className="hidden sm:inline">{t('home.upNextInSeries')}</span>
               </h2>
               {upNextAllLibraries && (
                 <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                  All libraries
+                  {t('home.allLibraries')}
                 </span>
               )}
             </div>
@@ -981,7 +981,7 @@ export function HomePage({
               to={`${paths.books}?filter=up_next`}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-amber-400 hover:text-amber-300"
             >
-              View all ({upNextTotalCount})
+              {t('home.viewAllCount', { count: upNextTotalCount })}
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           }
@@ -992,7 +992,7 @@ export function HomePage({
                 book={item.book}
                 coverVersion={coverVersions[item.book.id] ?? 0}
                 sequenceBadge={item.sequence}
-                metaLine={`Next in ${item.seriesName}`}
+                metaLine={t('home.nextInSeries', { series: item.seriesName })}
                 libraryLabel={getBookLibraryLabel(item.book, upNextAllLibraries)}
                 compact={compactCards}
                 selectionMode={selectionMode}
@@ -1007,15 +1007,15 @@ export function HomePage({
 
     recently_added: () => (
       <HorizontalShelf
-        title="Recently Added"
+        title={t('home.recentlyAdded')}
         heading={
           recentlyAddedAllLibraries ? (
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-300">
-                Recently Added
+                {t('home.recentlyAdded')}
               </h2>
               <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                All libraries
+                {t('home.allLibraries')}
               </span>
             </div>
           ) : undefined
@@ -1027,7 +1027,9 @@ export function HomePage({
             to={`${paths.books}?filter=all&sort=recent`}
             className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300"
           >
-            {recentlyAddedAllLibraries ? 'Full library' : `Full library (${books.length})`}
+            {recentlyAddedAllLibraries
+              ? t('home.fullLibrary')
+              : t('home.fullLibraryCount', { count: books.length })}
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         }

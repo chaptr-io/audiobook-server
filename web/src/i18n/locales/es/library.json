@@ -4,6 +4,12 @@
     "continueListening": "Seguir escuchando",
     "recentlyAdded": "Añadidos recientemente",
     "upNext": "A continuación",
+    "upNextInSeries": "A continuación en tus series",
+    "allLibraries": "Todas las bibliotecas",
+    "viewAllCount": "Ver todo ({{count}})",
+    "fullLibrary": "Biblioteca completa",
+    "fullLibraryCount": "Biblioteca completa ({{count}})",
+    "nextInSeries": "Siguiente en {{series}}",
     "finishListening": "Escuchar de nuevo",
     "discover": "Descubrir"
   },
@@ -18,6 +24,19 @@
   "downloads": {
     "title": "Descargas",
     "subtitle": "Audiolibros sin conexión guardados en este dispositivo",
+    "groupBySeries": "Agrupar por serie",
+    "filterStatusLabel": "Filtrar por estado de escucha",
+    "filterAuthorLabel": "Filtrar por autor",
+    "filterSyncLabel": "Filtrar por estado de sincronización",
+    "filterAll": "Todos",
+    "filterUnstarted": "Sin empezar",
+    "filterInProgress": "En curso",
+    "filterFinished": "Terminados",
+    "allAuthors": "Todos los autores",
+    "allSyncStatuses": "Todos los estados",
+    "updateAvailable": "Actualización disponible",
+    "removedFromServer": "Eliminado del servidor",
+    "clearFilters": "Limpiar filtros",
     "emptyTitle": "No hay libros descargados",
     "emptyDescription": "Descarga libros desde su página de detalles para escucharlos sin conexión."
   }

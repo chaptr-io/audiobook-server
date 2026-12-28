@@ -25,6 +25,30 @@
     "pageTransitionsTitle": "Transiciones de página",
     "pageTransitionsDescription": "Controla la velocidad de animación al navegar entre vistas.",
     "diagnosticsTitle": "Diagnóstico",
-    "diagnosticsDescription": "Activa el registro de diagnósticos de recarga para solucionar problemas."
+    "diagnosticsDescription": "Activa el registro de diagnósticos de recarga para solucionar problemas.",
+    "visualThemeTitle": "Tema visual",
+    "visualThemeLabel": "Tema visual",
+    "on": "Activado",
+    "off": "Desactivado",
+    "reloadDiagnosticsHeading": "Mostrar avisos de causa de recarga",
+    "reloadDiagnosticsBody": "Muestra un aviso de diagnóstico cuando la página se recarga o el WebView de Android parpadea al reanudar. Guardado localmente en este dispositivo."
+  },
+  "devices": {
+    "title": "Dispositivos activos",
+    "empty": "No se encontraron sesiones activas.",
+    "unnamed": "Dispositivo sin nombre",
+    "thisDevice": "Este dispositivo",
+    "lastActive": "Última actividad {{last}} • Sesión iniciada {{created}}",
+    "revoke": "Revocar"
+  },
+  "password": {
+    "title": "Cambiar contraseña",
+    "currentLabel": "Contraseña actual",
+    "newLabel": "Nueva contraseña",
+    "confirmLabel": "Confirmar nueva contraseña",
+    "newPlaceholder": "Al menos 8 caracteres",
+    "confirmPlaceholder": "Vuelve a escribir la nueva contraseña",
+    "signOutNote": "Cambiar tu contraseña cerrará la sesión en todos los demás dispositivos manteniendo este conectado.",
+    "updateButton": "Actualizar contraseña"
   }
 }

@@ -701,7 +701,7 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
       (el) => el.textContent === 'Links'
     );
     expect(linksLabel).toBeDefined();
-    expect(linksLabel?.className ?? '').not.toContain('hidden');
+    expect(linksLabel?.className ?? '').toContain('hidden sm:inline');
 
     const deleteBtn = getByRole('button', { name: 'Delete Dragonsteel Prime from inbox' });
     const deleteLabel = Array.from(deleteBtn.querySelectorAll('span')).find(
