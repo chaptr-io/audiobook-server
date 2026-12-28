@@ -36,7 +36,12 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
-import { getActiveResolvedLocale, type UiLocalePreference } from '../i18n';
+import {
+  getActiveResolvedLocale,
+  LOCALE_ENDONYMS,
+  SUPPORTED_LOCALES,
+  type UiLocalePreference,
+} from '../i18n';
 import { localizeServerError } from '../i18n/server-messages';
 import { authApi } from '../lib/api/auth';
 import { ApiError } from '../lib/api/client';
@@ -459,11 +464,13 @@ export function SettingsPage({
                       {
                         value: 'auto',
                         label: t('settings:display.languageAuto', {
-                          resolved: getActiveResolvedLocale().toUpperCase(),
+                          resolved: LOCALE_ENDONYMS[getActiveResolvedLocale()],
                         }),
                       },
-                      { value: 'en', label: t('settings:display.languageEnglish') },
-                      { value: 'es', label: t('settings:display.languageSpanish') },
+                      ...SUPPORTED_LOCALES.map((loc) => ({
+                        value: loc,
+                        label: LOCALE_ENDONYMS[loc],
+                      })),
                       ...(import.meta.env.DEV
                         ? [
                             {

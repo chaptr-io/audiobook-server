@@ -1,0 +1,26 @@
+{
+  "title": "In arrivo",
+  "status": {
+    "invalidPath": "Percorso non valido",
+    "notConfigured": "Non configurato"
+  },
+  "actions": {
+    "configure": "Configura",
+    "configureAria": "Configura cartella in arrivo",
+    "scan": "Scansiona in arrivo",
+    "scanShort": "Scansiona",
+    "scanning": "Scansione…",
+    "scanningAria": "Scansione cartella in arrivo",
+    "upload": "Carica libri",
+    "uploading": "Caricamento…",
+    "deleteSelected": "Elimina selezionati ({{count}})",
+    "deleteShort": "Elimina ({{count}})",
+    "importSelected": "Importa selezionati ({{count}})",
+    "importShort": "Importa ({{count}})",
+    "matchAll": "Abbina tutto"
+  },
+  "states": {
+    "emptyTitle": "Nessun elemento in arrivo",
+    "emptyDescription": "Trascina gli audiolibri nella cartella in arrivo o caricali qui."
+  }
+}

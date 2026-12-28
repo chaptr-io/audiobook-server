@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "Samlinger",
+    "create": "Ny samling",
+    "empty": "Ingen samlinger ennå"
+  },
+  "authors": {
+    "title": "Forfattere",
+    "narratorsTitle": "Opplesere"
+  },
+  "notes": {
+    "title": "Notater",
+    "empty": "Ingen notater ennå"
+  }
+}

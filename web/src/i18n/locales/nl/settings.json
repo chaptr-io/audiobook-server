@@ -1,0 +1,54 @@
+{
+  "title": "Instellingen",
+  "subtitle": "Configureer je voorkeuren voor afspelen, audio, weergave en account.",
+  "tabs": {
+    "playback": "Afspelen",
+    "audio": "Audio",
+    "sleepTimer": "Slaaptimer",
+    "display": "Weergave",
+    "searchLinks": "Zoeklinks",
+    "hardcover": "Hardcover",
+    "devices": "Apparaten",
+    "password": "Wachtwoord"
+  },
+  "display": {
+    "languageTitle": "Interfacetaal",
+    "languageDescription": "Kies de weergavetaal voor menu's, bedieningselementen en datums. Metadata van luisterboeken en zoekregio's blijven onafhankelijk.",
+    "languageLabel": "Weergavetaal",
+    "languageAuto": "Automatisch (Browser / Apparaat — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (Spaans)",
+    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "appearanceTitle": "Weergave en thema's",
+    "appearanceDescription": "Pas kleuren, oppervlaktediepte en interface-stijl aan.",
+    "openThemes": "Thema's openen",
+    "pageTransitionsTitle": "Paginaovergangen",
+    "pageTransitionsDescription": "Bepaal de animatiesnelheid bij het navigeren tussen weergaven.",
+    "diagnosticsTitle": "Diagnostiek",
+    "diagnosticsDescription": "Schakel diagnostische logboeken voor herladen in bij probleemoplossing.",
+    "visualThemeTitle": "Visueel thema",
+    "visualThemeLabel": "Visueel thema",
+    "on": "Aan",
+    "off": "Uit",
+    "reloadDiagnosticsHeading": "Meldingen tonen voor oorzaken van herladen en flikkeren",
+    "reloadDiagnosticsBody": "Toont een diagnostische melding wanneer de pagina opnieuw wordt geladen of de Android WebView knippert bij hervatten (bijv. beëindiging van OS-renderer, opnieuw aanmaken van Activity, time-out voor opnieuw tekenen of Vite full-reload). Lokaal opgeslagen op dit apparaat."
+  },
+  "devices": {
+    "title": "Actieve apparaten",
+    "empty": "Geen actieve sessies gevonden.",
+    "unnamed": "Naamloos apparaat",
+    "thisDevice": "Dit apparaat",
+    "lastActive": "Laatst actief {{last}} • Ingelogd {{created}}",
+    "revoke": "Intrekken"
+  },
+  "password": {
+    "title": "Wachtwoord wijzigen",
+    "currentLabel": "Huidig wachtwoord",
+    "newLabel": "Nieuw wachtwoord",
+    "confirmLabel": "Nieuw wachtwoord bevestigen",
+    "newPlaceholder": "Minimaal 8 tekens",
+    "confirmPlaceholder": "Voer het nieuwe wachtwoord opnieuw in",
+    "signOutNote": "Als je je wachtwoord wijzigt, worden alle andere apparaten uitgelogd terwijl dit apparaat ingelogd blijft.",
+    "updateButton": "Wachtwoord bijwerken"
+  }
+}

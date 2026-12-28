@@ -7,6 +7,23 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.83.0',
+    date: '2026-12-28',
+    title: '17-Language Localization Pack (Tiers 1–3)',
+    changes: [
+      'Added lazy-loaded Web translations for German, French, Brazilian Portuguese, Italian, Dutch, Polish, Japanese, Simplified Chinese, Russian, Korean, Swedish, Norwegian Bokmål, Danish, Arabic (RTL), and Hebrew (RTL).',
+      'Updated Settings → Display language picker to display native language names (endonyms).',
+    ],
+  },
+  {
+    version: '1.82.4',
+    date: '2026-12-28',
+    title: 'Listener Flow Localization Polish',
+    changes: [
+      'Localized BookmarksModal and BookHeroSection primary playback controls for English and Spanish.',
+    ],
+  },
+  {
     version: '1.82.3',
     date: '2026-12-28',
     title: 'Inbox & Book Metadata Localization',

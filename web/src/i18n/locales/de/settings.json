@@ -1,0 +1,54 @@
+{
+  "title": "Einstellungen",
+  "subtitle": "Konfigurieren Sie Ihre Wiedergabe-, Audio-, Darstellungs- und Kontoeinstellungen.",
+  "tabs": {
+    "playback": "Wiedergabe",
+    "audio": "Audio",
+    "sleepTimer": "Sleep-Timer",
+    "display": "Darstellung",
+    "searchLinks": "Suchlinks",
+    "hardcover": "Hardcover",
+    "devices": "Geräte",
+    "password": "Passwort"
+  },
+  "display": {
+    "languageTitle": "Oberflächensprache",
+    "languageDescription": "Wählen Sie die Anzeigesprache für Menüs, Steuerelemente und Datumsangaben. Katalog-Metadaten und Suchregionen bleiben davon unabhängig.",
+    "languageLabel": "Anzeigesprache",
+    "languageAuto": "Automatisch (Browser / Gerät — {{resolved}})",
+    "languageEnglish": "English (Englisch)",
+    "languageSpanish": "Español (Spanisch)",
+    "languagePseudo": "Pseudo-Gebietsschema (Dev QA)",
+    "appearanceTitle": "Darstellung & Designs",
+    "appearanceDescription": "Passen Sie Farben, Oberflächentiefe und Benutzeroberfläche an.",
+    "openThemes": "Designs öffnen",
+    "pageTransitionsTitle": "Seitenübergänge",
+    "pageTransitionsDescription": "Steuern Sie die Animationsgeschwindigkeit beim Wechseln zwischen Ansichten.",
+    "diagnosticsTitle": "Diagnose",
+    "diagnosticsDescription": "Diagnoseprotokollierung beim Neuladen zur Fehlerbehebung aktivieren.",
+    "visualThemeTitle": "Visuelles Design",
+    "visualThemeLabel": "Visuelles Design",
+    "on": "Ein",
+    "off": "Aus",
+    "reloadDiagnosticsHeading": "Hinweise zu Neuladen & Flackern anzeigen",
+    "reloadDiagnosticsBody": "Zeigt eine Diagnosemeldung an, wenn die Seite neu geladen wird oder die Android-WebView beim Fortsetzen flackert (z. B. Beendigung des OS-Renderers, Neuerstellung der Activity, Surface-Neuzeichnungs-Timeout oder Vite-Full-Reload). Lokal auf diesem Gerät gespeichert."
+  },
+  "devices": {
+    "title": "Aktive Geräte",
+    "empty": "Keine aktiven Sitzungen gefunden.",
+    "unnamed": "Unbenanntes Gerät",
+    "thisDevice": "Dieses Gerät",
+    "lastActive": "Zuletzt aktiv {{last}} • Angemeldet {{created}}",
+    "revoke": "Widerrufen"
+  },
+  "password": {
+    "title": "Passwort ändern",
+    "currentLabel": "Aktuelles Passwort",
+    "newLabel": "Neues Passwort",
+    "confirmLabel": "Neues Passwort bestätigen",
+    "newPlaceholder": "Mindestens 8 Zeichen",
+    "confirmPlaceholder": "Neues Passwort erneut eingeben",
+    "signOutNote": "Durch das Ändern Ihres Passworts werden alle anderen Geräte abgemeldet, während dieses Gerät angemeldet bleibt.",
+    "updateButton": "Passwort aktualisieren"
+  }
+}

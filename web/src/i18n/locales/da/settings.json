@@ -1,0 +1,54 @@
+{
+  "title": "Indstillinger",
+  "subtitle": "Tilpas dine indstillinger for afspilning, lyd, udseende og konto.",
+  "tabs": {
+    "playback": "Afspilning",
+    "audio": "Lyd",
+    "sleepTimer": "Sovetimer",
+    "display": "Visning",
+    "searchLinks": "Søgelinks",
+    "hardcover": "Hardcover",
+    "devices": "Enheder",
+    "password": "Adgangskode"
+  },
+  "display": {
+    "languageTitle": "Brugerfladesprog",
+    "languageDescription": "Vælg visningssprog for menuer, kontroller og datoer. Lydbogskatalogets metadata og søgeregioner forbliver uafhængige.",
+    "languageLabel": "Visningssprog",
+    "languageAuto": "Automatisk (Browser / Enhed — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (spansk)",
+    "languagePseudo": "Pseudosprog (Dev QA)",
+    "appearanceTitle": "Udseende og temaer",
+    "appearanceDescription": "Tilpas farver, overfladedybde og brugerfladestil.",
+    "openThemes": "Åbn temaer",
+    "pageTransitionsTitle": "Sideovergange",
+    "pageTransitionsDescription": "Styr animationshastigheden ved navigation mellem visninger.",
+    "diagnosticsTitle": "Diagnostik",
+    "diagnosticsDescription": "Aktivér diagnostiklogning for genindlæsning til fejlfinding.",
+    "visualThemeTitle": "Visuelt tema",
+    "visualThemeLabel": "Visuelt tema",
+    "on": "Til",
+    "off": "Fra",
+    "reloadDiagnosticsHeading": "Vis notifikationer om årsag til genindlæsning og blink",
+    "reloadDiagnosticsBody": "Viser en diagnostisk notifikation, når siden genindlæses, eller Android WebView blinker ved genoptagelse (f.eks. OS-afslutning af renderer, genskabelse af Activity, timeout ved gentegning eller fuld Vite-genindlæsning). Gemmes lokalt på denne enhed."
+  },
+  "devices": {
+    "title": "Aktive enheder",
+    "empty": "Ingen aktive sessioner fundet.",
+    "unnamed": "Unavngivet enhed",
+    "thisDevice": "Denne enhed",
+    "lastActive": "Sidst aktiv {{last}} • Logget ind {{created}}",
+    "revoke": "Tilbagekald"
+  },
+  "password": {
+    "title": "Skift adgangskode",
+    "currentLabel": "Nuværende adgangskode",
+    "newLabel": "Ny adgangskode",
+    "confirmLabel": "Bekræft ny adgangskode",
+    "newPlaceholder": "Mindst 8 tegn",
+    "confirmPlaceholder": "Indtast ny adgangskode igen",
+    "signOutNote": "Hvis du ændrer din adgangskode, logges alle andre enheder ud, mens denne enhed forbliver logget ind.",
+    "updateButton": "Opdater adgangskode"
+  }
+}

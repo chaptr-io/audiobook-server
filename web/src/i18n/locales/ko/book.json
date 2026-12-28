@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "재생",
+    "resume": "이어서 듣기",
+    "pause": "일시정지",
+    "download": "다운로드",
+    "downloading": "다운로드 중…",
+    "downloaded": "다운로드됨",
+    "removeDownload": "다운로드 제거",
+    "markFinished": "완료로 표시",
+    "markUnfinished": "미완료로 표시",
+    "addToCollection": "컬렉션에 추가",
+    "editMetadata": "메타데이터 편집",
+    "matchMetadata": "메타데이터 매칭"
+  },
+  "sections": {
+    "description": "설명",
+    "chapters": "챕터",
+    "tracks": "오디오 파일",
+    "series": "시리즈",
+    "details": "상세 정보",
+    "reviews": "리뷰",
+    "notes": "메모"
+  },
+  "fields": {
+    "author": "저자",
+    "narrator": "낭독자",
+    "publisher": "출판사",
+    "published": "출간일",
+    "duration": "재생 시간",
+    "language": "언어",
+    "genres": "장르",
+    "size": "파일 크기"
+  }
+}

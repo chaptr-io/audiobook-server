@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "合集",
+    "create": "新建合集",
+    "empty": "暂无合集"
+  },
+  "authors": {
+    "title": "作者",
+    "narratorsTitle": "演播者"
+  },
+  "notes": {
+    "title": "笔记",
+    "empty": "暂无笔记"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "brand": "Lydbøker",
+  "sections": {
+    "browse": "Utforsk",
+    "library": "Bibliotek",
+    "manage": "Administrer",
+    "account": "Konto"
+  },
+  "items": {
+    "home": "Hjem",
+    "library": "Bibliotek",
+    "authors": "Forfattere",
+    "narrators": "Opplesere",
+    "series": "Serier",
+    "collections": "Samlinger",
+    "downloads": "Nedlastinger",
+    "stats": "Statistikk",
+    "notes": "Notater",
+    "history": "Historikk",
+    "inbox": "Innboks",
+    "issues": "Problemer",
+    "recycleBin": "Papirkurv",
+    "themes": "Temaer",
+    "settings": "Innstillinger",
+    "admin": "Administrasjon",
+    "scanLibraries": "Skann biblioteker",
+    "switchAccount": "Bytt konto",
+    "whatsNew": "Hva er nytt",
+    "changelog": "Endringslogg",
+    "signOut": "Logg ut"
+  },
+  "status": {
+    "liveSyncConnected": "Sanntidssynkronisering tilkoblet",
+    "liveSyncReconnecting": "Sanntidssynkronisering kobler til på nytt"
+  },
+  "search": {
+    "placeholder": "Søk etter bøker, serier, forfattere, opplesere…",
+    "placeholderAllLibraries": "Søk i alle biblioteker…",
+    "clearLabel": "Tøm søk",
+    "resultsLabel": "Globale søkeresultater",
+    "allLibraries": "Søk i alle biblioteker",
+    "currentLibrary": "Gjeldende bibliotek",
+    "librariesCount": "{{count}} biblioteker",
+    "ariaLabel": "Søk i biblioteket"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Egenhostet bibliotek med sømløs synkronisering på nett og mobil",
+    "savedAccounts": "Lagrede kontoer",
+    "signIn": "Logg inn",
+    "createAccount": "Opprett konto",
+    "continueWith": "Fortsett med {{provider}}",
+    "adminLocalSignIn": "Lokal administratorinnlogging",
+    "orContinueWithPassword": "eller fortsett med passord",
+    "username": "Brukernavn",
+    "password": "Passord",
+    "passwordPlaceholderNew": "Minst 8 tegn",
+    "hidePassword": "Skjul passord",
+    "showPassword": "Vis passord",
+    "deviceName": "Enhetsnavn",
+    "unableToReachServer": "Kan ikke nå serveren",
+    "unableToSwitchAccount": "Kan ikke bytte konto"
+  },
+  "menu": {
+    "open": "Åpne navigasjonsmeny",
+    "close": "Lukk navigasjonsmeny",
+    "more": "Mer"
+  }
+}

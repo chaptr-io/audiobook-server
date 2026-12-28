@@ -1,0 +1,25 @@
+{
+  "title": "Administration",
+  "tabs": {
+    "libraries": "Bibliothèques",
+    "users": "Utilisateurs",
+    "integrations": "Intégrations",
+    "schedules": "Planifications",
+    "backups": "Sauvegardes",
+    "dataSync": "Synchronisation des données",
+    "recycleBin": "Corbeille",
+    "system": "Système"
+  },
+  "issues": {
+    "title": "Problèmes"
+  },
+  "history": {
+    "title": "Historique d'activité"
+  },
+  "themes": {
+    "title": "Thèmes"
+  },
+  "changelog": {
+    "title": "Journal des modifications"
+  }
+}

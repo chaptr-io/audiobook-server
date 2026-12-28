@@ -1,0 +1,69 @@
+{
+  "brand": "Audiobooki",
+  "sections": {
+    "browse": "Przeglądaj",
+    "library": "Biblioteka",
+    "manage": "Zarządzaj",
+    "account": "Konto"
+  },
+  "items": {
+    "home": "Start",
+    "library": "Biblioteka",
+    "authors": "Autorzy",
+    "narrators": "Lektorzy",
+    "series": "Serie",
+    "collections": "Kolekcje",
+    "downloads": "Pobrane",
+    "stats": "Statystyki",
+    "notes": "Notatki",
+    "history": "Historia",
+    "inbox": "Skrzynka odbiorcza",
+    "issues": "Problemy",
+    "recycleBin": "Kosz",
+    "themes": "Motywy",
+    "settings": "Ustawienia",
+    "admin": "Administracja",
+    "scanLibraries": "Skanuj biblioteki",
+    "switchAccount": "Przełącz konto",
+    "whatsNew": "Co nowego",
+    "changelog": "Lista zmian",
+    "signOut": "Wyloguj się"
+  },
+  "status": {
+    "liveSyncConnected": "Synchronizacja na żywo połączona",
+    "liveSyncReconnecting": "Ponowne łączenie synchronizacji na żywo"
+  },
+  "search": {
+    "placeholder": "Szukaj książek, serii, autorów, lektorów…",
+    "placeholderAllLibraries": "Szukaj we wszystkich bibliotekach…",
+    "clearLabel": "Wyczyść wyszukiwanie",
+    "resultsLabel": "Globalne wyniki wyszukiwania",
+    "allLibraries": "Szukaj we wszystkich bibliotekach",
+    "currentLibrary": "Bieżąca biblioteka",
+    "librariesCount": "Biblioteki: {{count}}",
+    "ariaLabel": "Przeszukaj bibliotekę"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Własna biblioteka z płynną synchronizacją w przeglądarce i na telefonie",
+    "savedAccounts": "Zapisane konta",
+    "signIn": "Zaloguj się",
+    "createAccount": "Utwórz konto",
+    "continueWith": "Kontynuuj przez {{provider}}",
+    "adminLocalSignIn": "Lokalne logowanie administratora",
+    "orContinueWithPassword": "lub kontynuuj za pomocą hasła",
+    "username": "Nazwa użytkownika",
+    "password": "Hasło",
+    "passwordPlaceholderNew": "Co najmniej 8 znaków",
+    "hidePassword": "Ukryj hasło",
+    "showPassword": "Pokaż hasło",
+    "deviceName": "Nazwa urządzenia",
+    "unableToReachServer": "Nie można połączyć się z serwerem",
+    "unableToSwitchAccount": "Nie można przełączyć konta"
+  },
+  "menu": {
+    "open": "Otwórz menu nawigacji",
+    "close": "Zamknij menu nawigacji",
+    "more": "Więcej"
+  }
+}

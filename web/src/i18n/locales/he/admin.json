@@ -1,0 +1,25 @@
+{
+  "title": "ניהול",
+  "tabs": {
+    "libraries": "ספריות",
+    "users": "משתמשים",
+    "integrations": "אינטגרציות",
+    "schedules": "תזמונים",
+    "backups": "גיבויים",
+    "dataSync": "סנכרון נתונים",
+    "recycleBin": "סל מחזור",
+    "system": "מערכת"
+  },
+  "issues": {
+    "title": "תקלות"
+  },
+  "history": {
+    "title": "היסטוריית פעילות"
+  },
+  "themes": {
+    "title": "ערכות עיצוב"
+  },
+  "changelog": {
+    "title": "יומן שינויים"
+  }
+}

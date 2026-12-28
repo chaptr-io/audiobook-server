@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">オーディオブック</string>
+    <string name="widget_description">Advanced Audiobooks の再生中コントロール</string>
+    <string name="action_close">閉じる</string>
+    <string name="action_keep">残す</string>
+    <string name="action_remove">削除</string>
+    <string name="action_set">設定</string>
+    <string name="download_cancel_title">ダウンロードをキャンセルしますか？</string>
+    <string name="download_cancel_message">「%1$s」のオフライン用ダウンロードを中止しますか？</string>
+    <string name="download_cancel_confirm">ダウンロードをキャンセル</string>
+    <string name="download_remove_title">ダウンロードを削除しますか？</string>
+    <string name="download_remove_message">このデバイスから「%1$s」のオフラインコピーを削除しますか？</string>
+    <string name="sleep_shake_light">弱</string>
+    <string name="sleep_shake_medium">中</string>
+    <string name="sleep_shake_strong">強</string>
+    <string name="sleep_turn_off_timer">タイマーをオフ</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">聴き続ける</string>
+    <string name="auto_tab_downloads">ダウンロード</string>
+    <string name="auto_tab_libraries">ライブラリ</string>
+    <string name="auto_tab_browse">探す</string>
+    <string name="auto_tab_series">シリーズ</string>
+    <string name="auto_tab_authors">著者</string>
+    <string name="auto_fallback_library">ライブラリ</string>
+    <string name="auto_fallback_series">シリーズ</string>
+    <string name="auto_fallback_author">著者</string>
+    <string name="download_channel_name">オーディオブックのダウンロード</string>
+    <string name="download_channel_description">オフライン用オーディオブックのダウンロード進捗を表示します</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_delete">削除</string>
+    <string name="offline_delete_download_title">ダウンロードを削除しますか？</string>
+    <string name="offline_delete_download_message">このデバイスから「%1$s」を削除しますか？オンライン時はストリーミング再生に戻ります。</string>
+    <string name="offline_server_button">サーバー</string>
+    <string name="player_dismiss_error">再生エラーを閉じる</string>
+</resources>

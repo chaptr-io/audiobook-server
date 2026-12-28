@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "Коллекции",
+    "create": "Новая коллекция",
+    "empty": "Коллекций пока нет"
+  },
+  "authors": {
+    "title": "Авторы",
+    "narratorsTitle": "Чтецы"
+  },
+  "notes": {
+    "title": "Заметки",
+    "empty": "Заметок пока нет"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "Annuleren",
+    "clear": "Wissen",
+    "close": "Sluiten",
+    "confirm": "Bevestigen",
+    "delete": "Verwijderen",
+    "done": "Gereed",
+    "edit": "Bewerken",
+    "refresh": "Vernieuwen",
+    "remove": "Verwijderen",
+    "retry": "Opnieuw proberen",
+    "save": "Opslaan",
+    "saving": "Opslaan…",
+    "search": "Zoeken",
+    "showAll": "Alles tonen",
+    "showLess": "Minder tonen",
+    "viewAll": "Alles bekijken"
+  },
+  "states": {
+    "empty": "Hier staat nog niets",
+    "loading": "Laden…",
+    "offline": "Offline",
+    "online": "Online",
+    "unknown": "Onbekend"
+  },
+  "units": {
+    "book_one": "{{count}} boek",
+    "book_other": "{{count}} boeken",
+    "chapter_one": "{{count}} hoofdstuk",
+    "chapter_other": "{{count}} hoofdstukken",
+    "dayShort": "{{count}}d",
+    "hourShort": "{{count}}u",
+    "minuteShort": "{{count}}m",
+    "secondShort": "{{count}}s",
+    "left": "{{time}} resterend"
+  },
+  "relativeTime": {
+    "justNow": "Zojuist",
+    "minutesAgo": "{{count}}m geleden",
+    "hoursAgo": "{{count}}u geleden",
+    "daysAgo": "{{count}}d geleden"
+  }
+}

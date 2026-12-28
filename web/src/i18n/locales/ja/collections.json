@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "コレクション",
+    "create": "新規コレクション",
+    "empty": "コレクションはまだありません"
+  },
+  "authors": {
+    "title": "著者",
+    "narratorsTitle": "ナレーター"
+  },
+  "notes": {
+    "title": "メモ",
+    "empty": "メモはまだありません"
+  }
+}

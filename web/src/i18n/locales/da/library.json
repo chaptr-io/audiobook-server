@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "Hjem",
+    "continueListening": "Fortsæt med at lytte",
+    "recentlyAdded": "Senest tilføjet",
+    "upNext": "Næste i køen",
+    "upNextInSeries": "Næste i dine serier",
+    "allLibraries": "Alle biblioteker",
+    "viewAllCount": "Se alle ({{count}})",
+    "fullLibrary": "Hele biblioteket",
+    "fullLibraryCount": "Hele biblioteket ({{count}})",
+    "nextInSeries": "Næste i {{series}}",
+    "finishListening": "Lyt igen",
+    "discover": "Opdag"
+  },
+  "library": {
+    "title": "Bibliotek",
+    "allBooks": "Alle bøger",
+    "filterPlaceholder": "Filtrer bøger…",
+    "sortBy": "Sortér efter",
+    "emptyTitle": "Ingen lydbøger fundet",
+    "emptyDescription": "Prøv at justere dine filtre eller scanne dit bibliotek."
+  },
+  "downloads": {
+    "title": "Downloads",
+    "subtitle": "Offline lydbøger gemt på denne enhed",
+    "groupBySeries": "Gruppér efter serie",
+    "filterStatusLabel": "Filtrer efter lyttestatus",
+    "filterAuthorLabel": "Filtrer efter forfatter",
+    "filterSyncLabel": "Filtrer efter synkroniseringsstatus",
+    "filterAll": "Alle",
+    "filterUnstarted": "Ikke påbegyndt",
+    "filterInProgress": "I gang",
+    "filterFinished": "Færdig",
+    "allAuthors": "Alle forfattere",
+    "allSyncStatuses": "Alle synkroniseringsstatusser",
+    "updateAvailable": "Opdatering tilgængelig",
+    "removedFromServer": "Fjernet fra serveren",
+    "clearFilters": "Ryd filtre",
+    "emptyTitle": "Ingen downloadede bøger",
+    "emptyDescription": "Download bøger fra deres detaljeside for at lytte offline."
+  }
+}

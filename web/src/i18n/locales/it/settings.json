@@ -1,0 +1,54 @@
+{
+  "title": "Impostazioni",
+  "subtitle": "Configura le preferenze di riproduzione, audio, aspetto e account.",
+  "tabs": {
+    "playback": "Riproduzione",
+    "audio": "Audio",
+    "sleepTimer": "Timer di spegnimento",
+    "display": "Aspetto",
+    "searchLinks": "Link di ricerca",
+    "hardcover": "Hardcover",
+    "devices": "Dispositivi",
+    "password": "Password"
+  },
+  "display": {
+    "languageTitle": "Lingua dell'interfaccia",
+    "languageDescription": "Scegli la lingua di visualizzazione per menu, controlli e date. I metadati del catalogo audiolibri e le regioni di ricerca restano indipendenti.",
+    "languageLabel": "Lingua di visualizzazione",
+    "languageAuto": "Automatica (Browser / Dispositivo — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (Spagnolo)",
+    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "appearanceTitle": "Aspetto e temi",
+    "appearanceDescription": "Personalizza colori, elevazione delle superfici e stile dell'interfaccia.",
+    "openThemes": "Apri temi",
+    "pageTransitionsTitle": "Transizioni di pagina",
+    "pageTransitionsDescription": "Controlla la velocità delle animazioni durante la navigazione tra le viste.",
+    "diagnosticsTitle": "Diagnostica",
+    "diagnosticsDescription": "Abilita il registro diagnostico dei ricaricamenti per la risoluzione dei problemi.",
+    "visualThemeTitle": "Tema visivo",
+    "visualThemeLabel": "Tema visivo",
+    "on": "Attivo",
+    "off": "Disattivo",
+    "reloadDiagnosticsHeading": "Mostra notifiche per cause di ricaricamento e lampeggio",
+    "reloadDiagnosticsBody": "Mostra una notifica diagnostica quando la pagina si ricarica o la WebView Android lampeggia alla ripresa (ad es. chiusura renderer OS, ricreazione Activity, timeout ridisegno superficie o full-reload di Vite). Salvato localmente su questo dispositivo."
+  },
+  "devices": {
+    "title": "Dispositivi attivi",
+    "empty": "Nessuna sessione attiva trovata.",
+    "unnamed": "Dispositivo senza nome",
+    "thisDevice": "Questo dispositivo",
+    "lastActive": "Ultima attività {{last}} • Accesso {{created}}",
+    "revoke": "Revoca"
+  },
+  "password": {
+    "title": "Cambia password",
+    "currentLabel": "Password attuale",
+    "newLabel": "Nuova password",
+    "confirmLabel": "Conferma nuova password",
+    "newPlaceholder": "Almeno 8 caratteri",
+    "confirmPlaceholder": "Reinserisci la nuova password",
+    "signOutNote": "La modifica della password disconnetterà tutti gli altri dispositivi mantenendo connesso questo dispositivo.",
+    "updateButton": "Aggiorna password"
+  }
+}

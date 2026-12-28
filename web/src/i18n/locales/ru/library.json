@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "Главная",
+    "continueListening": "Продолжить прослушивание",
+    "recentlyAdded": "Недавно добавленные",
+    "upNext": "Далее",
+    "upNextInSeries": "Далее в ваших сериях",
+    "allLibraries": "Все библиотеки",
+    "viewAllCount": "Смотреть все ({{count}})",
+    "fullLibrary": "Вся библиотека",
+    "fullLibraryCount": "Вся библиотека ({{count}})",
+    "nextInSeries": "Далее в серии «{{series}}»",
+    "finishListening": "Послушать снова",
+    "discover": "Обзор"
+  },
+  "library": {
+    "title": "Библиотека",
+    "allBooks": "Все книги",
+    "filterPlaceholder": "Фильтр книг…",
+    "sortBy": "Сортировка",
+    "emptyTitle": "Аудиокниги не найдены",
+    "emptyDescription": "Попробуйте изменить фильтры или просканировать библиотеку."
+  },
+  "downloads": {
+    "title": "Загрузки",
+    "subtitle": "Аудиокниги, сохранённые на этом устройстве для офлайн-прослушивания",
+    "groupBySeries": "Группировать по сериям",
+    "filterStatusLabel": "Фильтр по статусу прослушивания",
+    "filterAuthorLabel": "Фильтр по автору",
+    "filterSyncLabel": "Фильтр по статусу синхронизации",
+    "filterAll": "Все",
+    "filterUnstarted": "Не начатые",
+    "filterInProgress": "В процессе",
+    "filterFinished": "Прослушанные",
+    "allAuthors": "Все авторы",
+    "allSyncStatuses": "Все статусы синхронизации",
+    "updateAvailable": "Доступно обновление",
+    "removedFromServer": "Удалено с сервера",
+    "clearFilters": "Сбросить фильтры",
+    "emptyTitle": "Нет скачанных книг",
+    "emptyDescription": "Скачайте книги на их странице описания, чтобы слушать офлайн."
+  }
+}

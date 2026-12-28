@@ -1,0 +1,69 @@
+{
+  "brand": "ספרי שמע",
+  "sections": {
+    "browse": "עיון",
+    "library": "ספרייה",
+    "manage": "ניהול",
+    "account": "חשבון"
+  },
+  "items": {
+    "home": "בית",
+    "library": "ספרייה",
+    "authors": "מחברים",
+    "narrators": "קריינים",
+    "series": "סדרות",
+    "collections": "אוספים",
+    "downloads": "הורדות",
+    "stats": "סטטיסטיקה",
+    "notes": "הערות",
+    "history": "היסטוריה",
+    "inbox": "דואר נכנס",
+    "issues": "תקלות",
+    "recycleBin": "סל מחזור",
+    "themes": "ערכות עיצוב",
+    "settings": "הגדרות",
+    "admin": "ניהול",
+    "scanLibraries": "סרוק ספריות",
+    "switchAccount": "החלף חשבון",
+    "whatsNew": "מה חדש",
+    "changelog": "יומן שינויים",
+    "signOut": "התנתק"
+  },
+  "status": {
+    "liveSyncConnected": "סנכרון חי מחובר",
+    "liveSyncReconnecting": "סנכרון חי מתחבר מחדש"
+  },
+  "search": {
+    "placeholder": "חפש ספרים, סדרות, מחברים, קריינים…",
+    "placeholderAllLibraries": "חפש בכל הספריות…",
+    "clearLabel": "נקה חיפוש",
+    "resultsLabel": "תוצאות חיפוש כללי",
+    "allLibraries": "חפש בכל הספריות",
+    "currentLibrary": "הספרייה הנוכחית",
+    "librariesCount": "{{count}} ספריות",
+    "ariaLabel": "חיפוש בספרייה"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "ספרייה באירוח עצמי עם סנכרון חלק בין האינטרנט לנייד",
+    "savedAccounts": "חשבונות שמורים",
+    "signIn": "התחברות",
+    "createAccount": "יצירת חשבון",
+    "continueWith": "המשך באמצעות {{provider}}",
+    "adminLocalSignIn": "התחברות מנהל מקומית",
+    "orContinueWithPassword": "או המשך עם סיסמה",
+    "username": "שם משתמש",
+    "password": "סיסמה",
+    "passwordPlaceholderNew": "לפחות 8 תווים",
+    "hidePassword": "הסתר סיסמה",
+    "showPassword": "הצג סיסמה",
+    "deviceName": "שם המכשיר",
+    "unableToReachServer": "לא ניתן להגיע לשרת",
+    "unableToSwitchAccount": "לא ניתן להחליף חשבון"
+  },
+  "menu": {
+    "open": "פתח תפריט ניווט",
+    "close": "סגור תפריט ניווט",
+    "more": "עוד"
+  }
+}

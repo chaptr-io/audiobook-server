@@ -1,0 +1,25 @@
+{
+  "title": "Administration",
+  "tabs": {
+    "libraries": "Biblioteker",
+    "users": "Brugere",
+    "integrations": "Integrationer",
+    "schedules": "Tidsplaner",
+    "backups": "Sikkerhedskopier",
+    "dataSync": "Datasynkronisering",
+    "recycleBin": "Papirkurv",
+    "system": "System"
+  },
+  "issues": {
+    "title": "Problemer"
+  },
+  "history": {
+    "title": "Aktivitetshistorik"
+  },
+  "themes": {
+    "title": "Temaer"
+  },
+  "changelog": {
+    "title": "Ændringslog"
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "title": "Innstillinger",
+  "subtitle": "Tilpass innstillinger for avspilling, lyd, utseende og konto.",
+  "tabs": {
+    "playback": "Avspilling",
+    "audio": "Lyd",
+    "sleepTimer": "Innsovningstimer",
+    "display": "Visning",
+    "searchLinks": "Søkelenker",
+    "hardcover": "Hardcover",
+    "devices": "Enheter",
+    "password": "Passord"
+  },
+  "display": {
+    "languageTitle": "Grensesnittspråk",
+    "languageDescription": "Velg visningsspråk for menyer, kontroller og datoer. Metadata for lydbokkatalogen og søkeregioner forblir uavhengige.",
+    "languageLabel": "Visningsspråk",
+    "languageAuto": "Automatisk (Nettleser / Enhet — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (spansk)",
+    "languagePseudo": "Pseudospråk (Dev QA)",
+    "appearanceTitle": "Utseende og temaer",
+    "appearanceDescription": "Tilpass farger, overflatedybde og grensesnittstil.",
+    "openThemes": "Åpne temaer",
+    "pageTransitionsTitle": "Sideoverganger",
+    "pageTransitionsDescription": "Styr animasjonshastigheten ved navigering mellom visninger.",
+    "diagnosticsTitle": "Diagnostikk",
+    "diagnosticsDescription": "Aktiver diagnostikklogging for sideinnlasting ved feilsøking.",
+    "visualThemeTitle": "Visuelt tema",
+    "visualThemeLabel": "Visuelt tema",
+    "on": "På",
+    "off": "Av",
+    "reloadDiagnosticsHeading": "Vis varsler om årsak til ny innlasting og blinking",
+    "reloadDiagnosticsBody": "Viser et diagnostikkvarsel når siden lastes inn på nytt eller Android WebView blinker ved gjenopptakelse (f.eks. avslutning av gjengivelsesprosess i OS, gjenskaping av Activity, tidsavbrudd ved opptegning eller full ny innlasting i Vite). Lagres lokalt på denne enheten."
+  },
+  "devices": {
+    "title": "Aktive enheter",
+    "empty": "Ingen aktive økter funnet.",
+    "unnamed": "Enhet uten navn",
+    "thisDevice": "Denne enheten",
+    "lastActive": "Sist aktiv {{last}} • Logget inn {{created}}",
+    "revoke": "Tilbakekall"
+  },
+  "password": {
+    "title": "Endre passord",
+    "currentLabel": "Nåværende passord",
+    "newLabel": "Nytt passord",
+    "confirmLabel": "Bekreft nytt passord",
+    "newPlaceholder": "Minst 8 tegn",
+    "confirmPlaceholder": "Skriv inn nytt passord på nytt",
+    "signOutNote": "Hvis du endrer passordet, logges alle andre enheter ut mens denne enheten forblir innlogget.",
+    "updateButton": "Oppdater passord"
+  }
+}

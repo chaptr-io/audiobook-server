@@ -1,0 +1,25 @@
+{
+  "title": "Admin",
+  "tabs": {
+    "libraries": "Bibliotek",
+    "users": "Användare",
+    "integrations": "Integrationer",
+    "schedules": "Scheman",
+    "backups": "Säkerhetskopior",
+    "dataSync": "Datasynkronisering",
+    "recycleBin": "Papperskorg",
+    "system": "System"
+  },
+  "issues": {
+    "title": "Problem"
+  },
+  "history": {
+    "title": "Aktivitetshistorik"
+  },
+  "themes": {
+    "title": "Teman"
+  },
+  "changelog": {
+    "title": "Ändringslogg"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "播放",
+    "resume": "继续播放",
+    "pause": "暂停",
+    "download": "下载",
+    "downloading": "下载中…",
+    "downloaded": "已下载",
+    "removeDownload": "移除下载",
+    "markFinished": "标记为已听完",
+    "markUnfinished": "标记为未听完",
+    "addToCollection": "添加到合集",
+    "editMetadata": "编辑元数据",
+    "matchMetadata": "匹配元数据"
+  },
+  "sections": {
+    "description": "简介",
+    "chapters": "章节",
+    "tracks": "音频文件",
+    "series": "系列",
+    "details": "详细信息",
+    "reviews": "书评",
+    "notes": "笔记"
+  },
+  "fields": {
+    "author": "作者",
+    "narrator": "演播者",
+    "publisher": "出版社",
+    "published": "出版时间",
+    "duration": "时长",
+    "language": "语言",
+    "genres": "类型",
+    "size": "文件大小"
+  }
+}

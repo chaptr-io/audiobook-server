@@ -27,4 +27,10 @@
     <string name="auto_fallback_author">Autor</string>
     <string name="download_channel_name">Descargas de audiolibros</string>
     <string name="download_channel_description">Muestra el progreso de las descargas de audiolibros sin conexión</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="offline_delete_download_title">¿Eliminar descarga?</string>
+    <string name="offline_delete_download_message">¿Quitar \"%1$s\" de este dispositivo? Cuando vuelvas a conectarte, volverá al modo de reproducción en línea.</string>
+    <string name="offline_server_button">Servidor</string>
+    <string name="player_dismiss_error">Descartar error de reproducción</string>
 </resources>

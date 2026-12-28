@@ -1,0 +1,26 @@
+{
+  "title": "收件箱",
+  "status": {
+    "invalidPath": "路径无效",
+    "notConfigured": "未配置"
+  },
+  "actions": {
+    "configure": "配置",
+    "configureAria": "配置收件箱",
+    "scan": "扫描收件箱",
+    "scanShort": "扫描",
+    "scanning": "扫描中…",
+    "scanningAria": "正在扫描收件箱",
+    "upload": "上传书籍",
+    "uploading": "上传中…",
+    "deleteSelected": "删除所选 ({{count}})",
+    "deleteShort": "删除 ({{count}})",
+    "importSelected": "导入所选 ({{count}})",
+    "importShort": "导入 ({{count}})",
+    "matchAll": "全部匹配"
+  },
+  "states": {
+    "emptyTitle": "收件箱为空",
+    "emptyDescription": "将有声书放入收件箱文件夹，或在此直接上传。"
+  }
+}

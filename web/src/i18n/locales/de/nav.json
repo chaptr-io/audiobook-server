@@ -1,0 +1,69 @@
+{
+  "brand": "Hörbücher",
+  "sections": {
+    "browse": "Stöbern",
+    "library": "Bibliothek",
+    "manage": "Verwalten",
+    "account": "Konto"
+  },
+  "items": {
+    "home": "Startseite",
+    "library": "Bibliothek",
+    "authors": "Autoren",
+    "narrators": "Sprecher",
+    "series": "Reihen",
+    "collections": "Sammlungen",
+    "downloads": "Downloads",
+    "stats": "Statistiken",
+    "notes": "Notizen",
+    "history": "Verlauf",
+    "inbox": "Posteingang",
+    "issues": "Probleme",
+    "recycleBin": "Papierkorb",
+    "themes": "Designs",
+    "settings": "Einstellungen",
+    "admin": "Verwaltung",
+    "scanLibraries": "Bibliotheken scannen",
+    "switchAccount": "Konto wechseln",
+    "whatsNew": "Neuigkeiten",
+    "changelog": "Änderungsprotokoll",
+    "signOut": "Abmelden"
+  },
+  "status": {
+    "liveSyncConnected": "Live-Sync verbunden",
+    "liveSyncReconnecting": "Live-Sync verbindet neu"
+  },
+  "search": {
+    "placeholder": "Bücher, Reihen, Autoren, Sprecher suchen…",
+    "placeholderAllLibraries": "Alle Bibliotheken durchsuchen…",
+    "clearLabel": "Suche löschen",
+    "resultsLabel": "Globale Suchergebnisse",
+    "allLibraries": "Alle Bibliotheken durchsuchen",
+    "currentLibrary": "Aktuelle Bibliothek",
+    "librariesCount": "{{count}} Bibliotheken",
+    "ariaLabel": "Bibliothek durchsuchen"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Selbst gehostete Bibliothek mit nahtloser Web- und Mobil-Synchronisierung",
+    "savedAccounts": "Gespeicherte Konten",
+    "signIn": "Anmelden",
+    "createAccount": "Konto erstellen",
+    "continueWith": "Weiter mit {{provider}}",
+    "adminLocalSignIn": "Lokale Admin-Anmeldung",
+    "orContinueWithPassword": "oder mit Passwort fortfahren",
+    "username": "Benutzername",
+    "password": "Passwort",
+    "passwordPlaceholderNew": "Mindestens 8 Zeichen",
+    "hidePassword": "Passwort ausblenden",
+    "showPassword": "Passwort anzeigen",
+    "deviceName": "Gerätename",
+    "unableToReachServer": "Server nicht erreichbar",
+    "unableToSwitchAccount": "Kontowechsel fehlgeschlagen"
+  },
+  "menu": {
+    "open": "Navigationsmenü öffnen",
+    "close": "Navigationsmenü schließen",
+    "more": "Mehr"
+  }
+}

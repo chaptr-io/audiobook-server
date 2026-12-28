@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hörbücher</string>
+    <string name="widget_description">Wiedergabesteuerung für Advanced Audiobooks</string>
+    <string name="action_close">Schließen</string>
+    <string name="action_keep">Behalten</string>
+    <string name="action_remove">Entfernen</string>
+    <string name="action_set">Festlegen</string>
+    <string name="download_cancel_title">Download abbrechen?</string>
+    <string name="download_cancel_message">Download von \"%1$s\" für die Offline-Wiedergabe abbrechen?</string>
+    <string name="download_cancel_confirm">Download abbrechen</string>
+    <string name="download_remove_title">Download entfernen?</string>
+    <string name="download_remove_message">Offline-Kopie von \"%1$s\" von diesem Gerät entfernen?</string>
+    <string name="sleep_shake_light">Leicht</string>
+    <string name="sleep_shake_medium">Mittel</string>
+    <string name="sleep_shake_strong">Stark</string>
+    <string name="sleep_turn_off_timer">Timer ausschalten</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Weiterhören</string>
+    <string name="auto_tab_downloads">Downloads</string>
+    <string name="auto_tab_libraries">Bibliotheken</string>
+    <string name="auto_tab_browse">Stöbern</string>
+    <string name="auto_tab_series">Reihen</string>
+    <string name="auto_tab_authors">Autoren</string>
+    <string name="auto_fallback_library">Bibliothek</string>
+    <string name="auto_fallback_series">Reihe</string>
+    <string name="auto_fallback_author">Autor</string>
+    <string name="download_channel_name">Hörbuch-Downloads</string>
+    <string name="download_channel_description">Zeigt den Fortschritt von Offline-Hörbuch-Downloads an</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_delete">Löschen</string>
+    <string name="offline_delete_download_title">Download löschen?</string>
+    <string name="offline_delete_download_message">\"%1$s\" von diesem Gerät entfernen? Sobald Sie online sind, wird wieder gestreamt.</string>
+    <string name="offline_server_button">Server</string>
+    <string name="player_dismiss_error">Wiedergabefehler ausblenden</string>
+</resources>

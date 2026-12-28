@@ -1,0 +1,69 @@
+{
+  "brand": "Livres audio",
+  "sections": {
+    "browse": "Explorer",
+    "library": "Bibliothèque",
+    "manage": "Gérer",
+    "account": "Compte"
+  },
+  "items": {
+    "home": "Accueil",
+    "library": "Bibliothèque",
+    "authors": "Auteurs",
+    "narrators": "Narrateurs",
+    "series": "Séries",
+    "collections": "Collections",
+    "downloads": "Téléchargements",
+    "stats": "Statistiques",
+    "notes": "Notes",
+    "history": "Historique",
+    "inbox": "Boîte de réception",
+    "issues": "Problèmes",
+    "recycleBin": "Corbeille",
+    "themes": "Thèmes",
+    "settings": "Paramètres",
+    "admin": "Administration",
+    "scanLibraries": "Analyser les bibliothèques",
+    "switchAccount": "Changer de compte",
+    "whatsNew": "Nouveautés",
+    "changelog": "Journal des modifications",
+    "signOut": "Se déconnecter"
+  },
+  "status": {
+    "liveSyncConnected": "Synchro en direct connectée",
+    "liveSyncReconnecting": "Reconnexion de la synchro en direct"
+  },
+  "search": {
+    "placeholder": "Rechercher livres, séries, auteurs, narrateurs…",
+    "placeholderAllLibraries": "Rechercher dans toutes les bibliothèques…",
+    "clearLabel": "Effacer la recherche",
+    "resultsLabel": "Résultats de recherche globale",
+    "allLibraries": "Rechercher dans toutes les bibliothèques",
+    "currentLibrary": "Bibliothèque actuelle",
+    "librariesCount": "{{count}} bibliothèques",
+    "ariaLabel": "Rechercher dans la bibliothèque"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Bibliothèque auto-hébergée avec synchronisation fluide sur web et mobile",
+    "savedAccounts": "Comptes enregistrés",
+    "signIn": "Se connecter",
+    "createAccount": "Créer un compte",
+    "continueWith": "Continuer avec {{provider}}",
+    "adminLocalSignIn": "Connexion locale administrateur",
+    "orContinueWithPassword": "ou continuer avec un mot de passe",
+    "username": "Nom d'utilisateur",
+    "password": "Mot de passe",
+    "passwordPlaceholderNew": "Au moins 8 caractères",
+    "hidePassword": "Masquer le mot de passe",
+    "showPassword": "Afficher le mot de passe",
+    "deviceName": "Nom de l'appareil",
+    "unableToReachServer": "Impossible de joindre le serveur",
+    "unableToSwitchAccount": "Impossible de changer de compte"
+  },
+  "menu": {
+    "open": "Ouvrir le menu de navigation",
+    "close": "Fermer le menu de navigation",
+    "more": "Plus"
+  }
+}

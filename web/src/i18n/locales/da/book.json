@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "Afspil",
+    "resume": "Genoptag",
+    "pause": "Pause",
+    "download": "Download",
+    "downloading": "Downloader…",
+    "downloaded": "Downloadet",
+    "removeDownload": "Fjern download",
+    "markFinished": "Markér som færdig",
+    "markUnfinished": "Markér som ufærdig",
+    "addToCollection": "Tilføj til samling",
+    "editMetadata": "Rediger metadata",
+    "matchMetadata": "Match metadata"
+  },
+  "sections": {
+    "description": "Beskrivelse",
+    "chapters": "Kapitler",
+    "tracks": "Lydfiler",
+    "series": "Serie",
+    "details": "Detaljer",
+    "reviews": "Anmeldelser",
+    "notes": "Noter"
+  },
+  "fields": {
+    "author": "Forfatter",
+    "narrator": "Indlæser",
+    "publisher": "Forlag",
+    "published": "Udgivet",
+    "duration": "Varighed",
+    "language": "Sprog",
+    "genres": "Genrer",
+    "size": "Filstørrelse"
+  }
+}

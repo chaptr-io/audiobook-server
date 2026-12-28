@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "الرئيسية",
+    "continueListening": "متابعة الاستماع",
+    "recentlyAdded": "المضافة مؤخراً",
+    "upNext": "التالي",
+    "upNextInSeries": "التالي في سلاسل كتبك",
+    "allLibraries": "كل المكتبات",
+    "viewAllCount": "عرض الكل ({{count}})",
+    "fullLibrary": "المكتبة الكاملة",
+    "fullLibraryCount": "المكتبة الكاملة ({{count}})",
+    "nextInSeries": "التالي في {{series}}",
+    "finishListening": "الاستماع مجدداً",
+    "discover": "استكشف"
+  },
+  "library": {
+    "title": "المكتبة",
+    "allBooks": "كل الكتب",
+    "filterPlaceholder": "تصفية الكتب…",
+    "sortBy": "الترتيب حسب",
+    "emptyTitle": "لم يتم العثور على كتب صوتية",
+    "emptyDescription": "حاول تعديل عوامل التصفية أو فحص مكتبتك."
+  },
+  "downloads": {
+    "title": "التنزيلات",
+    "subtitle": "الكتب الصوتية المحفوظة للاستماع دون اتصال على هذا الجهاز",
+    "groupBySeries": "التجميع حسب السلسلة",
+    "filterStatusLabel": "تصفية حسب حالة الاستماع",
+    "filterAuthorLabel": "تصفية حسب المؤلف",
+    "filterSyncLabel": "تصفية حسب حالة المزامنة",
+    "filterAll": "الكل",
+    "filterUnstarted": "لم يبدأ",
+    "filterInProgress": "قيد الاستماع",
+    "filterFinished": "مكتمل",
+    "allAuthors": "كل المؤلفين",
+    "allSyncStatuses": "كل حالات المزامنة",
+    "updateAvailable": "يتوفر تحديث",
+    "removedFromServer": "تمت الإزالة من الخادم",
+    "clearFilters": "مسح التصفية",
+    "emptyTitle": "لا توجد كتب منزّلة",
+    "emptyDescription": "نزّل الكتب من صفحة تفاصيلها للاستماع دون اتصال."
+  }
+}

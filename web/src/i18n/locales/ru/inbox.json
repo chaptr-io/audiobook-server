@@ -1,0 +1,26 @@
+{
+  "title": "Входящие",
+  "status": {
+    "invalidPath": "Неверный путь",
+    "notConfigured": "Не настроено"
+  },
+  "actions": {
+    "configure": "Настроить",
+    "configureAria": "Настроить папку входящих",
+    "scan": "Сканировать входящие",
+    "scanShort": "Сканировать",
+    "scanning": "Сканирование…",
+    "scanningAria": "Сканирование входящих",
+    "upload": "Загрузить книги",
+    "uploading": "Загрузка…",
+    "deleteSelected": "Удалить выбранные ({{count}})",
+    "deleteShort": "Удалить ({{count}})",
+    "importSelected": "Импортировать выбранные ({{count}})",
+    "importShort": "Импорт ({{count}})",
+    "matchAll": "Подобрать для всех"
+  },
+  "states": {
+    "emptyTitle": "Входящих нет",
+    "emptyDescription": "Поместите аудиокниги в папку входящих или загрузите их здесь."
+  }
+}

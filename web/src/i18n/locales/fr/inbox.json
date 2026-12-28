@@ -1,0 +1,26 @@
+{
+  "title": "Boîte de réception",
+  "status": {
+    "invalidPath": "Chemin invalide",
+    "notConfigured": "Non configuré"
+  },
+  "actions": {
+    "configure": "Configurer",
+    "configureAria": "Configurer la boîte de réception",
+    "scan": "Analyser la boîte de réception",
+    "scanShort": "Analyser",
+    "scanning": "Analyse en cours…",
+    "scanningAria": "Analyse de la boîte de réception",
+    "upload": "Importer des livres",
+    "uploading": "Envoi en cours…",
+    "deleteSelected": "Supprimer la sélection ({{count}})",
+    "deleteShort": "Supprimer ({{count}})",
+    "importSelected": "Importer la sélection ({{count}})",
+    "importShort": "Importer ({{count}})",
+    "matchAll": "Tout associer"
+  },
+  "states": {
+    "emptyTitle": "La boîte de réception est vide",
+    "emptyDescription": "Déposez des livres audio dans votre dossier de réception ou importez-les ici."
+  }
+}

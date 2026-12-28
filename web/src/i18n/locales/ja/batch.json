@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "実行中…",
+    "completed": "完了",
+    "failed": "失敗",
+    "cancelled": "キャンセル済み",
+    "cancel": "ジョブをキャンセル",
+    "dismiss": "閉じる"
+  },
+  "stages": {
+    "sync_up_to_date": "最新です • {{skipped}} 件スキップ",
+    "sync_summary": "{{created}} 件作成 • {{updated}} 件更新 • {{skipped}} 件スキップ",
+    "remote_sync_pulled_pushed": "{{pulled}} 件取得 • {{pushed}} 件送信",
+    "remote_sync_pulled_one": "{{count}} 件の変更を取得",
+    "remote_sync_pulled_other": "{{count}} 件の変更を取得",
+    "remote_sync_pushed_one": "{{count}} 件の変更を送信",
+    "remote_sync_pushed_other": "{{count}} 件の変更を送信",
+    "remote_sync_up_to_date": "最新です"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "サインインが必要です。",
+    "CONFLICT": "競合する処理がすでに実行中です。",
+    "FORBIDDEN": "この操作を実行する権限がありません。",
+    "NOT_FOUND": "要求された項目が見つかりませんでした。",
+    "PAYLOAD_TOO_LARGE": "アップロードされたデータが大きすぎます。",
+    "RATE_LIMITED": "リクエストが多すぎます。しばらくしてからもう一度お試しください。",
+    "VALIDATION_ERROR": "入力内容を確認してもう一度お試しください。",
+    "INTERNAL_ERROR": "サーバーでエラーが発生しました。"
+  }
+}

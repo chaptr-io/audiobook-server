@@ -1,0 +1,26 @@
+{
+  "title": "Inkorg",
+  "status": {
+    "invalidPath": "Ogiltig sökväg",
+    "notConfigured": "Inte konfigurerad"
+  },
+  "actions": {
+    "configure": "Konfigurera",
+    "configureAria": "Konfigurera inkorg",
+    "scan": "Skanna inkorg",
+    "scanShort": "Skanna",
+    "scanning": "Skannar…",
+    "scanningAria": "Skannar inkorg",
+    "upload": "Ladda upp böcker",
+    "uploading": "Laddar upp…",
+    "deleteSelected": "Ta bort valda ({{count}})",
+    "deleteShort": "Ta bort ({{count}})",
+    "importSelected": "Importera valda ({{count}})",
+    "importShort": "Importera ({{count}})",
+    "matchAll": "Matcha alla"
+  },
+  "states": {
+    "emptyTitle": "Inkorgen är tom",
+    "emptyDescription": "Lägg ljudböcker i din inkorgsmapp eller ladda upp dem här."
+  }
+}

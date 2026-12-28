@@ -1,0 +1,25 @@
+{
+  "title": "الإدارة",
+  "tabs": {
+    "libraries": "المكتبات",
+    "users": "المستخدمون",
+    "integrations": "التكاملات",
+    "schedules": "الجداول الزمنية",
+    "backups": "النسخ الاحتياطية",
+    "dataSync": "مزامنة البيانات",
+    "recycleBin": "سلة المحذوفات",
+    "system": "النظام"
+  },
+  "issues": {
+    "title": "المشكلات"
+  },
+  "history": {
+    "title": "سجل النشاط"
+  },
+  "themes": {
+    "title": "السمات"
+  },
+  "changelog": {
+    "title": "سجل التغييرات"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "Hjem",
+    "continueListening": "Fortsett å lytte",
+    "recentlyAdded": "Nylig lagt til",
+    "upNext": "Neste i køen",
+    "upNextInSeries": "Neste i dine serier",
+    "allLibraries": "Alle biblioteker",
+    "viewAllCount": "Vis alle ({{count}})",
+    "fullLibrary": "Hele biblioteket",
+    "fullLibraryCount": "Hele biblioteket ({{count}})",
+    "nextInSeries": "Neste i {{series}}",
+    "finishListening": "Lytt igjen",
+    "discover": "Utforsk"
+  },
+  "library": {
+    "title": "Bibliotek",
+    "allBooks": "Alle bøker",
+    "filterPlaceholder": "Filtrer bøker…",
+    "sortBy": "Sorter etter",
+    "emptyTitle": "Ingen lydbøker funnet",
+    "emptyDescription": "Prøv å justere filtrene eller skanne biblioteket ditt."
+  },
+  "downloads": {
+    "title": "Nedlastinger",
+    "subtitle": "Lydbøker lagret for frakoblet lytting på denne enheten",
+    "groupBySeries": "Grupper etter serie",
+    "filterStatusLabel": "Filtrer etter lyttestatus",
+    "filterAuthorLabel": "Filtrer etter forfatter",
+    "filterSyncLabel": "Filtrer etter synkroniseringsstatus",
+    "filterAll": "Alle",
+    "filterUnstarted": "Ikke påbegynt",
+    "filterInProgress": "Pågår",
+    "filterFinished": "Fullført",
+    "allAuthors": "Alle forfattere",
+    "allSyncStatuses": "Alle synkroniseringsstatuser",
+    "updateAvailable": "Oppdatering tilgjengelig",
+    "removedFromServer": "Fjernet fra serveren",
+    "clearFilters": "Tøm filtre",
+    "emptyTitle": "Ingen nedlastede bøker",
+    "emptyDescription": "Last ned bøker fra detaljsiden deres for å lytte frakoblet."
+  }
+}

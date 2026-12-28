@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ljudböcker</string>
+    <string name="widget_description">Spelas nu-kontroller för Advanced Audiobooks</string>
+    <string name="action_close">Stäng</string>
+    <string name="action_keep">Behåll</string>
+    <string name="action_remove">Ta bort</string>
+    <string name="action_set">Ange</string>
+    <string name="download_cancel_title">Avbryt nedladdning?</string>
+    <string name="download_cancel_message">Sluta ladda ner \"%1$s\" för offlinelyssning?</string>
+    <string name="download_cancel_confirm">Avbryt nedladdning</string>
+    <string name="download_remove_title">Ta bort nedladdning?</string>
+    <string name="download_remove_message">Ta bort offlinekopian av \"%1$s\" från den här enheten?</string>
+    <string name="sleep_shake_light">Lätt</string>
+    <string name="sleep_shake_medium">Medel</string>
+    <string name="sleep_shake_strong">Kraftig</string>
+    <string name="sleep_turn_off_timer">Stäng av timer</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Fortsätt lyssna</string>
+    <string name="auto_tab_downloads">Nedladdningar</string>
+    <string name="auto_tab_libraries">Bibliotek</string>
+    <string name="auto_tab_browse">Utforska</string>
+    <string name="auto_tab_series">Serier</string>
+    <string name="auto_tab_authors">Författare</string>
+    <string name="auto_fallback_library">Bibliotek</string>
+    <string name="auto_fallback_series">Serie</string>
+    <string name="auto_fallback_author">Författare</string>
+    <string name="download_channel_name">Ljudboksnedladdningar</string>
+    <string name="download_channel_description">Visar förlopp för nedladdning av offline-ljudböcker</string>
+    <string name="action_cancel">Avbryt</string>
+    <string name="action_delete">Ta bort</string>
+    <string name="offline_delete_download_title">Ta bort nedladdning?</string>
+    <string name="offline_delete_download_message">Ta bort \"%1$s\" från den här enheten? När du är online återgår den till strömmande läge.</string>
+    <string name="offline_server_button">Server</string>
+    <string name="player_dismiss_error">Stäng uppspelningsfel</string>
+</resources>

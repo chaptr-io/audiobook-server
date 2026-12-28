@@ -24,16 +24,25 @@ describe('i18n locale resolution & switching', () => {
     expect(normalizeUiLocalePreference('es')).toBe('es');
     expect(normalizeUiLocalePreference('es-MX')).toBe('es');
     expect(normalizeUiLocalePreference('en-GB')).toBe('en');
+    expect(normalizeUiLocalePreference('fr-FR')).toBe('fr');
+    expect(normalizeUiLocalePreference('de-AT')).toBe('de');
+    expect(normalizeUiLocalePreference('pt')).toBe('pt-BR');
+    expect(normalizeUiLocalePreference('pt-BR')).toBe('pt-BR');
+    expect(normalizeUiLocalePreference('zh-Hans')).toBe('zh-CN');
+    expect(normalizeUiLocalePreference('no')).toBe('nb');
+    expect(normalizeUiLocalePreference('iw')).toBe('he');
     expect(normalizeUiLocalePreference('pseudo')).toBe('pseudo');
-    expect(normalizeUiLocalePreference('fr-FR')).toBe('auto');
+    expect(normalizeUiLocalePreference('xx-YY')).toBe('auto');
     expect(normalizeUiLocalePreference(null)).toBe('auto');
     expect(normalizeUiLocalePreference('')).toBe('auto');
   });
 
   it('detects browser locale with fallback to English', () => {
     expect(detectBrowserLocale(['es-ES', 'en-US'])).toBe('es');
-    expect(detectBrowserLocale(['fr-FR', 'es-AR'])).toBe('es');
-    expect(detectBrowserLocale(['de-DE', 'ja-JP'])).toBe('en');
+    expect(detectBrowserLocale(['fr-FR', 'es-AR'])).toBe('fr');
+    expect(detectBrowserLocale(['de-DE', 'ja-JP'])).toBe('de');
+    expect(detectBrowserLocale(['zh-CN', 'en-US'])).toBe('zh-CN');
+    expect(detectBrowserLocale(['xx-YY', 'zz-ZZ'])).toBe('en');
     expect(detectBrowserLocale([])).toBe('en');
   });
 

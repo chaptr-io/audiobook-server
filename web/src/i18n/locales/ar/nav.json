@@ -1,0 +1,69 @@
+{
+  "brand": "الكتب الصوتية",
+  "sections": {
+    "browse": "تصفح",
+    "library": "المكتبة",
+    "manage": "الإدارة",
+    "account": "الحساب"
+  },
+  "items": {
+    "home": "الرئيسية",
+    "library": "المكتبة",
+    "authors": "المؤلفون",
+    "narrators": "الرواة",
+    "series": "السلاسل",
+    "collections": "المجموعات",
+    "downloads": "التنزيلات",
+    "stats": "الإحصاءات",
+    "notes": "الملاحظات",
+    "history": "السجل",
+    "inbox": "صندوق الوارد",
+    "issues": "المشكلات",
+    "recycleBin": "سلة المحذوفات",
+    "themes": "السمات",
+    "settings": "الإعدادات",
+    "admin": "الإدارة",
+    "scanLibraries": "فحص المكتبات",
+    "switchAccount": "تبديل الحساب",
+    "whatsNew": "ما الجديد",
+    "changelog": "سجل التغييرات",
+    "signOut": "تسجيل الخروج"
+  },
+  "status": {
+    "liveSyncConnected": "المزامنة المباشرة متصلة",
+    "liveSyncReconnecting": "جارٍ إعادة اتصال المزامنة المباشرة"
+  },
+  "search": {
+    "placeholder": "ابحث عن كتب أو سلاسل أو مؤلفين أو رواة…",
+    "placeholderAllLibraries": "ابحث في كل المكتبات…",
+    "clearLabel": "مسح البحث",
+    "resultsLabel": "نتائج البحث الشامل",
+    "allLibraries": "البحث في كل المكتبات",
+    "currentLibrary": "المكتبة الحالية",
+    "librariesCount": "{{count}} مكتبات",
+    "ariaLabel": "البحث في المكتبة"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "مكتبة ذاتية الاستضافة مع مزامنة سلسة بين الويب والهاتف",
+    "savedAccounts": "الحسابات المحفوظة",
+    "signIn": "تسجيل الدخول",
+    "createAccount": "إنشاء حساب",
+    "continueWith": "المتابعة باستخدام {{provider}}",
+    "adminLocalSignIn": "تسجيل دخول المسؤول المحلي",
+    "orContinueWithPassword": "أو المتابعة بكلمة المرور",
+    "username": "اسم المستخدم",
+    "password": "كلمة المرور",
+    "passwordPlaceholderNew": "8 أحرف على الأقل",
+    "hidePassword": "إخفاء كلمة المرور",
+    "showPassword": "إظهار كلمة المرور",
+    "deviceName": "اسم الجهاز",
+    "unableToReachServer": "تعذر الوصول إلى الخادم",
+    "unableToSwitchAccount": "تعذر تبديل الحساب"
+  },
+  "menu": {
+    "open": "فتح قائمة التنقل",
+    "close": "إغلاق قائمة التنقل",
+    "more": "المزيد"
+  }
+}

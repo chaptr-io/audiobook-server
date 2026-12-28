@@ -1,0 +1,13 @@
+{
+  "title": "Statistik",
+  "tabs": {
+    "overview": "Översikt",
+    "activity": "Aktivitet",
+    "library": "Bibliotek"
+  },
+  "goals": {
+    "daily": "Dagligt mål",
+    "annual": "Årsmål",
+    "edit": "Redigera mål"
+  }
+}

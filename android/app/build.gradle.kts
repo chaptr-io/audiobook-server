@@ -120,7 +120,25 @@ android {
     }
 
     androidResources {
-        localeFilters += listOf("en", "es")
+        localeFilters += listOf(
+            "en",
+            "es",
+            "de",
+            "fr",
+            "pt-rBR",
+            "it",
+            "nl",
+            "pl",
+            "ja",
+            "zh-rCN",
+            "ru",
+            "ko",
+            "sv",
+            "nb",
+            "da",
+            "ar",
+            "he",
+        )
     }
 
     packaging {

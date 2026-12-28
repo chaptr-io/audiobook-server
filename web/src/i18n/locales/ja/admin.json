@@ -1,0 +1,25 @@
+{
+  "title": "管理",
+  "tabs": {
+    "libraries": "ライブラリ",
+    "users": "ユーザー",
+    "integrations": "連携",
+    "schedules": "スケジュール",
+    "backups": "バックアップ",
+    "dataSync": "データ同期",
+    "recycleBin": "ゴミ箱",
+    "system": "システム"
+  },
+  "issues": {
+    "title": "問題"
+  },
+  "history": {
+    "title": "アクティビティ履歴"
+  },
+  "themes": {
+    "title": "テーマ"
+  },
+  "changelog": {
+    "title": "更新履歴"
+  }
+}

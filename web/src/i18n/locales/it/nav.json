@@ -1,0 +1,69 @@
+{
+  "brand": "Audiolibri",
+  "sections": {
+    "browse": "Esplora",
+    "library": "Libreria",
+    "manage": "Gestisci",
+    "account": "Account"
+  },
+  "items": {
+    "home": "Home",
+    "library": "Libreria",
+    "authors": "Autori",
+    "narrators": "Narratori",
+    "series": "Serie",
+    "collections": "Raccolte",
+    "downloads": "Download",
+    "stats": "Statistiche",
+    "notes": "Note",
+    "history": "Cronologia",
+    "inbox": "In arrivo",
+    "issues": "Problemi",
+    "recycleBin": "Cestino",
+    "themes": "Temi",
+    "settings": "Impostazioni",
+    "admin": "Amministrazione",
+    "scanLibraries": "Scansiona librerie",
+    "switchAccount": "Cambia account",
+    "whatsNew": "Novità",
+    "changelog": "Registro modifiche",
+    "signOut": "Esci"
+  },
+  "status": {
+    "liveSyncConnected": "Sincronizzazione in tempo reale connessa",
+    "liveSyncReconnecting": "Riconnessione sincronizzazione in tempo reale"
+  },
+  "search": {
+    "placeholder": "Cerca libri, serie, autori, narratori…",
+    "placeholderAllLibraries": "Cerca in tutte le librerie…",
+    "clearLabel": "Cancella ricerca",
+    "resultsLabel": "Risultati della ricerca globale",
+    "allLibraries": "Cerca in tutte le librerie",
+    "currentLibrary": "Libreria corrente",
+    "librariesCount": "{{count}} librerie",
+    "ariaLabel": "Cerca nella libreria"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Libreria self-hosted con sincronizzazione web e mobile",
+    "savedAccounts": "Account salvati",
+    "signIn": "Accedi",
+    "createAccount": "Crea account",
+    "continueWith": "Continua con {{provider}}",
+    "adminLocalSignIn": "Accesso locale amministratore",
+    "orContinueWithPassword": "oppure continua con password",
+    "username": "Nome utente",
+    "password": "Password",
+    "passwordPlaceholderNew": "Almeno 8 caratteri",
+    "hidePassword": "Nascondi password",
+    "showPassword": "Mostra password",
+    "deviceName": "Nome dispositivo",
+    "unableToReachServer": "Impossibile raggiungere il server",
+    "unableToSwitchAccount": "Impossibile cambiare account"
+  },
+  "menu": {
+    "open": "Apri menu di navigazione",
+    "close": "Chiudi menu di navigazione",
+    "more": "Altro"
+  }
+}

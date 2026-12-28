@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "ביטול",
+    "clear": "נקה",
+    "close": "סגור",
+    "confirm": "אישור",
+    "delete": "מחק",
+    "done": "סיום",
+    "edit": "ערוך",
+    "refresh": "רענן",
+    "remove": "הסר",
+    "retry": "נסה שוב",
+    "save": "שמור",
+    "saving": "שומר…",
+    "search": "חיפוש",
+    "showAll": "הצג הכל",
+    "showLess": "הצג פחות",
+    "viewAll": "הצג הכל"
+  },
+  "states": {
+    "empty": "אין כאן כלום עדיין",
+    "loading": "טוען…",
+    "offline": "לא מקוון",
+    "online": "מקוון",
+    "unknown": "לא ידוע"
+  },
+  "units": {
+    "book_one": "ספר {{count}}",
+    "book_other": "{{count}} ספרים",
+    "chapter_one": "פרק {{count}}",
+    "chapter_other": "{{count}} פרקים",
+    "dayShort": "{{count}} י׳",
+    "hourShort": "{{count}} ש׳",
+    "minuteShort": "{{count}} ד׳",
+    "secondShort": "{{count}} שנ׳",
+    "left": "נותרו {{time}}"
+  },
+  "relativeTime": {
+    "justNow": "ממש עכשיו",
+    "minutesAgo": "לפני {{count}} ד׳",
+    "hoursAgo": "לפני {{count}} ש׳",
+    "daysAgo": "לפני {{count}} י׳"
+  }
+}

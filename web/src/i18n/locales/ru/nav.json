@@ -1,0 +1,69 @@
+{
+  "brand": "Аудиокниги",
+  "sections": {
+    "browse": "Обзор",
+    "library": "Библиотека",
+    "manage": "Управление",
+    "account": "Аккаунт"
+  },
+  "items": {
+    "home": "Главная",
+    "library": "Библиотека",
+    "authors": "Авторы",
+    "narrators": "Чтецы",
+    "series": "Серии",
+    "collections": "Коллекции",
+    "downloads": "Загрузки",
+    "stats": "Статистика",
+    "notes": "Заметки",
+    "history": "История",
+    "inbox": "Входящие",
+    "issues": "Проблемы",
+    "recycleBin": "Корзина",
+    "themes": "Темы",
+    "settings": "Настройки",
+    "admin": "Администрирование",
+    "scanLibraries": "Сканировать библиотеки",
+    "switchAccount": "Сменить аккаунт",
+    "whatsNew": "Что нового",
+    "changelog": "Список изменений",
+    "signOut": "Выйти"
+  },
+  "status": {
+    "liveSyncConnected": "Синхронизация в реальном времени активна",
+    "liveSyncReconnecting": "Переподключение синхронизации…"
+  },
+  "search": {
+    "placeholder": "Поиск книг, серий, авторов, чтецов…",
+    "placeholderAllLibraries": "Поиск по всем библиотекам…",
+    "clearLabel": "Очистить поиск",
+    "resultsLabel": "Результаты глобального поиска",
+    "allLibraries": "Искать во всех библиотеках",
+    "currentLibrary": "Текущая библиотека",
+    "librariesCount": "Библиотек: {{count}}",
+    "ariaLabel": "Поиск по библиотеке"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Собственная библиотека с бесшовной синхронизацией на веб- и мобильных устройствах",
+    "savedAccounts": "Сохранённые аккаунты",
+    "signIn": "Войти",
+    "createAccount": "Создать аккаунт",
+    "continueWith": "Продолжить через {{provider}}",
+    "adminLocalSignIn": "Локальный вход администратора",
+    "orContinueWithPassword": "или войти с паролем",
+    "username": "Имя пользователя",
+    "password": "Пароль",
+    "passwordPlaceholderNew": "Не менее 8 символов",
+    "hidePassword": "Скрыть пароль",
+    "showPassword": "Показать пароль",
+    "deviceName": "Имя устройства",
+    "unableToReachServer": "Не удалось подключиться к серверу",
+    "unableToSwitchAccount": "Не удалось переключить аккаунт"
+  },
+  "menu": {
+    "open": "Открыть меню навигации",
+    "close": "Закрыть меню навигации",
+    "more": "Ещё"
+  }
+}

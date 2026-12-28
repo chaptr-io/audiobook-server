@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Аудиокниги</string>
+    <string name="widget_description">Управление воспроизведением для Advanced Audiobooks</string>
+    <string name="action_close">Закрыть</string>
+    <string name="action_keep">Оставить</string>
+    <string name="action_remove">Убрать</string>
+    <string name="action_set">Установить</string>
+    <string name="download_cancel_title">Отменить загрузку?</string>
+    <string name="download_cancel_message">Остановить загрузку «%1$s» для офлайн-прослушивания?</string>
+    <string name="download_cancel_confirm">Отменить загрузку</string>
+    <string name="download_remove_title">Удалить загрузку?</string>
+    <string name="download_remove_message">Удалить офлайн-копию «%1$s» с этого устройства?</string>
+    <string name="sleep_shake_light">Слабая</string>
+    <string name="sleep_shake_medium">Средняя</string>
+    <string name="sleep_shake_strong">Сильная</string>
+    <string name="sleep_turn_off_timer">Выключить таймер</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Продолжить</string>
+    <string name="auto_tab_downloads">Загрузки</string>
+    <string name="auto_tab_libraries">Библиотеки</string>
+    <string name="auto_tab_browse">Обзор</string>
+    <string name="auto_tab_series">Серии</string>
+    <string name="auto_tab_authors">Авторы</string>
+    <string name="auto_fallback_library">Библиотека</string>
+    <string name="auto_fallback_series">Серия</string>
+    <string name="auto_fallback_author">Автор</string>
+    <string name="download_channel_name">Загрузки аудиокниг</string>
+    <string name="download_channel_description">Показывает ход загрузки аудиокниг для офлайн-прослушивания</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_delete">Удалить</string>
+    <string name="offline_delete_download_title">Удалить загрузку?</string>
+    <string name="offline_delete_download_message">Удалить «%1$s» с этого устройства? При подключении к сети воспроизведение переключится в потоковый режим.</string>
+    <string name="offline_server_button">Сервер</string>
+    <string name="player_dismiss_error">Скрыть ошибку воспроизведения</string>
+</resources>

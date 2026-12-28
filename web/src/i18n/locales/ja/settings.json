@@ -1,0 +1,54 @@
+{
+  "title": "設定",
+  "subtitle": "再生、オーディオ、表示、アカウントの設定を構成します。",
+  "tabs": {
+    "playback": "再生",
+    "audio": "オーディオ",
+    "sleepTimer": "スリープタイマー",
+    "display": "表示",
+    "searchLinks": "検索リンク",
+    "hardcover": "Hardcover",
+    "devices": "デバイス",
+    "password": "パスワード"
+  },
+  "display": {
+    "languageTitle": "インターフェース言語",
+    "languageDescription": "メニュー、操作ボタン、日付の表示言語を選択します。オーディオブックのカタログ情報や検索地域は独立して維持されます。",
+    "languageLabel": "表示言語",
+    "languageAuto": "自動（ブラウザ / デバイス — {{resolved}}）",
+    "languageEnglish": "English",
+    "languageSpanish": "Español（スペイン語）",
+    "languagePseudo": "疑似ロケール (Dev QA)",
+    "appearanceTitle": "外観とテーマ",
+    "appearanceDescription": "カラー、サーフェスの立体感、UIスタイルをカスタマイズします。",
+    "openThemes": "テーマを開く",
+    "pageTransitionsTitle": "ページ遷移",
+    "pageTransitionsDescription": "画面移動時のアニメーション速度を調整します。",
+    "diagnosticsTitle": "診断",
+    "diagnosticsDescription": "トラブルシューティング用のリロード診断ログを有効にします。",
+    "visualThemeTitle": "ビジュアルテーマ",
+    "visualThemeLabel": "ビジュアルテーマ",
+    "on": "オン",
+    "off": "オフ",
+    "reloadDiagnosticsHeading": "リロードおよび画面点滅の原因トーストを表示",
+    "reloadDiagnosticsBody": "ページがリロードされたときや、再開時に Android WebView が点滅したとき（OS のレンダラー終了、Activity の再作成、サーフェス再描画タイムアウト、Vite のフルリロードなど）に診断トーストを表示します。このデバイスにローカル保存されます。"
+  },
+  "devices": {
+    "title": "アクティブなデバイス",
+    "empty": "アクティブなセッションはありません。",
+    "unnamed": "名称未設定のデバイス",
+    "thisDevice": "このデバイス",
+    "lastActive": "最終アクティブ {{last}} • サインイン {{created}}",
+    "revoke": "解除"
+  },
+  "password": {
+    "title": "パスワードを変更",
+    "currentLabel": "現在のパスワード",
+    "newLabel": "新しいパスワード",
+    "confirmLabel": "新しいパスワード（確認）",
+    "newPlaceholder": "8文字以上",
+    "confirmPlaceholder": "新しいパスワードを再入力",
+    "signOutNote": "パスワードを変更すると、このデバイス以外のすべてのデバイスからサインアウトされます。",
+    "updateButton": "パスワードを更新"
+  }
+}

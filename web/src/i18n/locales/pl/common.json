@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "Anuluj",
+    "clear": "Wyczyść",
+    "close": "Zamknij",
+    "confirm": "Potwierdź",
+    "delete": "Usuń",
+    "done": "Gotowe",
+    "edit": "Edytuj",
+    "refresh": "Odśwież",
+    "remove": "Usuń",
+    "retry": "Ponów",
+    "save": "Zapisz",
+    "saving": "Zapisywanie…",
+    "search": "Szukaj",
+    "showAll": "Pokaż wszystko",
+    "showLess": "Pokaż mniej",
+    "viewAll": "Zobacz wszystko"
+  },
+  "states": {
+    "empty": "Nic tu jeszcze nie ma",
+    "loading": "Ładowanie…",
+    "offline": "Offline",
+    "online": "Online",
+    "unknown": "Nieznane"
+  },
+  "units": {
+    "book_one": "{{count}} książka",
+    "book_other": "{{count}} książek",
+    "chapter_one": "{{count}} rozdział",
+    "chapter_other": "{{count}} rozdziałów",
+    "dayShort": "{{count}}d",
+    "hourShort": "{{count}}g",
+    "minuteShort": "{{count}}m",
+    "secondShort": "{{count}}s",
+    "left": "Pozostało {{time}}"
+  },
+  "relativeTime": {
+    "justNow": "Przed chwilą",
+    "minutesAgo": "{{count}}m temu",
+    "hoursAgo": "{{count}}g temu",
+    "daysAgo": "{{count}}d temu"
+  }
+}

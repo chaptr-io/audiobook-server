@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "Startseite",
+    "continueListening": "Weiterhören",
+    "recentlyAdded": "Kürzlich hinzugefügt",
+    "upNext": "Als Nächstes",
+    "upNextInSeries": "Als Nächstes in Ihren Reihen",
+    "allLibraries": "Alle Bibliotheken",
+    "viewAllCount": "Alle ansehen ({{count}})",
+    "fullLibrary": "Gesamte Bibliothek",
+    "fullLibraryCount": "Gesamte Bibliothek ({{count}})",
+    "nextInSeries": "Nächster Band in {{series}}",
+    "finishListening": "Erneut anhören",
+    "discover": "Entdecken"
+  },
+  "library": {
+    "title": "Bibliothek",
+    "allBooks": "Alle Bücher",
+    "filterPlaceholder": "Bücher filtern…",
+    "sortBy": "Sortieren nach",
+    "emptyTitle": "Keine Hörbücher gefunden",
+    "emptyDescription": "Passen Sie Ihre Filter an oder scannen Sie Ihre Bibliothek."
+  },
+  "downloads": {
+    "title": "Downloads",
+    "subtitle": "Offline-Hörbücher auf diesem Gerät",
+    "groupBySeries": "Nach Reihe gruppieren",
+    "filterStatusLabel": "Nach Hörstatus filtern",
+    "filterAuthorLabel": "Nach Autor filtern",
+    "filterSyncLabel": "Nach Synchronisierungsstatus filtern",
+    "filterAll": "Alle",
+    "filterUnstarted": "Nicht begonnen",
+    "filterInProgress": "In Bearbeitung",
+    "filterFinished": "Beendet",
+    "allAuthors": "Alle Autoren",
+    "allSyncStatuses": "Alle Sync-Status",
+    "updateAvailable": "Update verfügbar",
+    "removedFromServer": "Vom Server entfernt",
+    "clearFilters": "Filter zurücksetzen",
+    "emptyTitle": "Keine heruntergeladenen Bücher",
+    "emptyDescription": "Laden Sie Bücher auf ihrer Detailseite herunter, um sie offline zu hören."
+  }
+}

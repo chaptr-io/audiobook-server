@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "אוספים",
+    "create": "אוסף חדש",
+    "empty": "אין אוספים עדיין"
+  },
+  "authors": {
+    "title": "מחברים",
+    "narratorsTitle": "קריינים"
+  },
+  "notes": {
+    "title": "הערות",
+    "empty": "אין הערות עדיין"
+  }
+}

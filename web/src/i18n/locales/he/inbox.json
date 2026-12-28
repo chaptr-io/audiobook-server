@@ -1,0 +1,26 @@
+{
+  "title": "דואר נכנס",
+  "status": {
+    "invalidPath": "נתיב לא תקין",
+    "notConfigured": "לא הוגדר"
+  },
+  "actions": {
+    "configure": "הגדר",
+    "configureAria": "הגדר דואר נכנס",
+    "scan": "סרוק דואר נכנס",
+    "scanShort": "סרוק",
+    "scanning": "סורק…",
+    "scanningAria": "סורק דואר נכנס",
+    "upload": "העלה ספרים",
+    "uploading": "מעלה…",
+    "deleteSelected": "מחק נבחרים ({{count}})",
+    "deleteShort": "מחק ({{count}})",
+    "importSelected": "ייבא נבחרים ({{count}})",
+    "importShort": "ייבא ({{count}})",
+    "matchAll": "התאם הכל"
+  },
+  "states": {
+    "emptyTitle": "תיבת הדואר הנכנס ריקה",
+    "emptyDescription": "העבר ספרי שמע לתיקיית הדואר הנכנס שלך או העלה אותם כאן."
+  }
+}

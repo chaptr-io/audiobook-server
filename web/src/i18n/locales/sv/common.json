@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "Avbryt",
+    "clear": "Rensa",
+    "close": "Stäng",
+    "confirm": "Bekräfta",
+    "delete": "Ta bort",
+    "done": "Klar",
+    "edit": "Redigera",
+    "refresh": "Uppdatera",
+    "remove": "Ta bort",
+    "retry": "Försök igen",
+    "save": "Spara",
+    "saving": "Sparar…",
+    "search": "Sök",
+    "showAll": "Visa alla",
+    "showLess": "Visa färre",
+    "viewAll": "Visa alla"
+  },
+  "states": {
+    "empty": "Inget här ännu",
+    "loading": "Laddar…",
+    "offline": "Offline",
+    "online": "Online",
+    "unknown": "Okänd"
+  },
+  "units": {
+    "book_one": "{{count}} bok",
+    "book_other": "{{count}} böcker",
+    "chapter_one": "{{count}} kapitel",
+    "chapter_other": "{{count}} kapitel",
+    "dayShort": "{{count}}d",
+    "hourShort": "{{count}}t",
+    "minuteShort": "{{count}}m",
+    "secondShort": "{{count}}s",
+    "left": "{{time}} kvar"
+  },
+  "relativeTime": {
+    "justNow": "Nyss",
+    "minutesAgo": "{{count}} m sedan",
+    "hoursAgo": "{{count}} t sedan",
+    "daysAgo": "{{count}} d sedan"
+  }
+}

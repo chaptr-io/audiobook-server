@@ -1,0 +1,13 @@
+{
+  "title": "Statistiques",
+  "tabs": {
+    "overview": "Aperçu",
+    "activity": "Activité",
+    "library": "Bibliothèque"
+  },
+  "goals": {
+    "daily": "Objectif quotidien",
+    "annual": "Objectif annuel",
+    "edit": "Modifier les objectifs"
+  }
+}

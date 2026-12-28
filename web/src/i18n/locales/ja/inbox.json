@@ -1,0 +1,26 @@
+{
+  "title": "受信トレイ",
+  "status": {
+    "invalidPath": "無効なパス",
+    "notConfigured": "未設定"
+  },
+  "actions": {
+    "configure": "設定",
+    "configureAria": "受信トレイを設定",
+    "scan": "受信トレイをスキャン",
+    "scanShort": "スキャン",
+    "scanning": "スキャン中…",
+    "scanningAria": "受信トレイをスキャン中",
+    "upload": "ブックをアップロード",
+    "uploading": "アップロード中…",
+    "deleteSelected": "選択項目を削除 ({{count}})",
+    "deleteShort": "削除 ({{count}})",
+    "importSelected": "選択項目をインポート ({{count}})",
+    "importShort": "インポート ({{count}})",
+    "matchAll": "すべて照合"
+  },
+  "states": {
+    "emptyTitle": "受信トレイは空です",
+    "emptyDescription": "受信トレイフォルダにオーディオブックを追加するか、ここからアップロードしてください。"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "首页",
+    "continueListening": "继续收听",
+    "recentlyAdded": "最近添加",
+    "upNext": "接下来",
+    "upNextInSeries": "系列续听",
+    "allLibraries": "全部书库",
+    "viewAllCount": "查看全部 ({{count}})",
+    "fullLibrary": "完整书库",
+    "fullLibraryCount": "完整书库 ({{count}})",
+    "nextInSeries": "《{{series}}》下一本",
+    "finishListening": "重温经典",
+    "discover": "发现"
+  },
+  "library": {
+    "title": "书库",
+    "allBooks": "全部书籍",
+    "filterPlaceholder": "筛选书籍…",
+    "sortBy": "排序方式",
+    "emptyTitle": "未找到有声书",
+    "emptyDescription": "尝试调整筛选条件或重新扫描书库。"
+  },
+  "downloads": {
+    "title": "下载",
+    "subtitle": "存储在此设备上的离线有声书",
+    "groupBySeries": "按系列分组",
+    "filterStatusLabel": "按收听状态筛选",
+    "filterAuthorLabel": "按作者筛选",
+    "filterSyncLabel": "按同步状态筛选",
+    "filterAll": "全部",
+    "filterUnstarted": "未开始",
+    "filterInProgress": "收听中",
+    "filterFinished": "已听完",
+    "allAuthors": "全部作者",
+    "allSyncStatuses": "全部同步状态",
+    "updateAvailable": "有可用更新",
+    "removedFromServer": "已从服务器移除",
+    "clearFilters": "清除筛选",
+    "emptyTitle": "暂无已下载书籍",
+    "emptyDescription": "在书籍详情页下载书籍即可离线收听。"
+  }
+}

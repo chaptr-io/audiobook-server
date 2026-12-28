@@ -1,5 +1,6 @@
 import { Loader2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useIsOnline } from '../../context/DownloadsContext';
 import { ApiError } from '../../lib/api/client';
 import type { BookTimeline } from '../../lib/chapters';
@@ -39,6 +40,7 @@ export function BookmarksModal({
   onJumpToBookmark,
   onClose,
 }: BookmarksModalProps) {
+  const { t } = useTranslation(['player', 'common']);
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -79,7 +81,7 @@ export function BookmarksModal({
       await onCreateBookmark(newTitle);
       setNewTitle('');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to create bookmark');
+      setError(err instanceof ApiError ? err.message : t('player:modals.bookmarkCreateFailed'));
     } finally {
       setCreating(false);
     }
@@ -101,7 +103,7 @@ export function BookmarksModal({
       await onUpdateBookmark(bookmarkId, trimmed);
       setEditingId(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to update bookmark');
+      setError(err instanceof ApiError ? err.message : t('player:modals.bookmarkUpdateFailed'));
     } finally {
       setSavingId(null);
     }
@@ -117,7 +119,7 @@ export function BookmarksModal({
         setEditingId(null);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete bookmark');
+      setError(err instanceof ApiError ? err.message : t('player:modals.bookmarkDeleteFailed'));
     } finally {
       setDeletingId(null);
     }
@@ -127,7 +129,7 @@ export function BookmarksModal({
     <>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-stone-100">Bookmarks</h2>
+          <h2 className="text-sm font-semibold text-stone-100">{t('player:controls.bookmarks')}</h2>
           <p className="mt-0.5 truncate text-xs text-stone-400">{bookTitle}</p>
         </div>
       </div>
@@ -157,7 +159,9 @@ export function BookmarksModal({
             onClear={() => setNewTitle('')}
             maxLength={250}
             placeholder={
-              isOnline ? 'Add note (optional)' : 'Add offline bookmark (will sync when online)'
+              isOnline
+                ? t('player:modals.bookmarksPlaceholderOnline')
+                : t('player:modals.bookmarksPlaceholderOffline')
             }
             className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
           />
@@ -167,7 +171,7 @@ export function BookmarksModal({
             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
           >
             {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Add
+            {t('player:modals.bookmarksAdd')}
           </button>
         </div>
         {error && (
@@ -181,7 +185,7 @@ export function BookmarksModal({
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {bookmarks.length === 0 ? (
           <p className="px-4 py-8 text-center text-xs text-stone-400">
-            No bookmarks yet. Save your current spot above to jump back anytime.
+            {t('player:modals.bookmarksEmpty')}
           </p>
         ) : (
           <div className="space-y-2">
@@ -216,15 +220,19 @@ export function BookmarksModal({
                       <button
                         type="submit"
                         disabled={isSaving || !editTitle.trim()}
-                        aria-label="Save bookmark title"
+                        aria-label={t('player:modals.bookmarkSaveTitleAria')}
                         className="rounded-lg px-2.5 py-1 text-xs font-semibold text-amber-400 transition hover:bg-amber-500/10 disabled:opacity-50"
                       >
-                        {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save'}
+                        {isSaving ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          t('common:actions.save')
+                        )}
                       </button>
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        aria-label="Cancel editing"
+                        aria-label={t('player:modals.bookmarkCancelEditAria')}
                         className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -241,7 +249,7 @@ export function BookmarksModal({
                         className="min-w-0 flex-1 cursor-pointer px-3 py-2.5 text-left"
                       >
                         <p className="truncate text-sm font-medium text-stone-100">
-                          {bm.title || 'Bookmark'}
+                          {bm.title || t('player:modals.bookmarkDefaultTitle')}
                         </p>
                         <p className="mt-0.5 font-mono text-xs tabular-nums text-amber-400">
                           {formatClock(bm.timeSec)}
@@ -253,22 +261,22 @@ export function BookmarksModal({
                           type="button"
                           onClick={() => handleStartEdit(bm)}
                           disabled={isDeleting}
-                          aria-label={`Edit bookmark "${bm.title}"`}
+                          aria-label={t('player:modals.bookmarkEditAria', { title: bm.title })}
                           className="rounded-lg px-2 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-40"
                         >
-                          Edit
+                          {t('common:actions.edit')}
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDelete(bm.id)}
                           disabled={isDeleting}
-                          aria-label={`Delete bookmark "${bm.title}"`}
+                          aria-label={t('player:modals.bookmarkDeleteAria', { title: bm.title })}
                           className="rounded-lg px-2 py-1 text-xs font-medium text-red-400 transition hover:bg-red-500/10 disabled:opacity-40"
                         >
                           {isDeleting ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
                           ) : (
-                            'Delete'
+                            t('common:actions.delete')
                           )}
                         </button>
                       </div>
@@ -287,7 +295,7 @@ export function BookmarksModal({
           onClick={onClose}
           className="rounded-lg px-3 py-1.5 text-xs font-semibold text-amber-400 transition hover:bg-amber-500/10"
         >
-          Close
+          {t('common:actions.close')}
         </button>
       </div>
     </>
@@ -300,7 +308,7 @@ export function BookmarksModal({
       onClose={onClose}
       disableClose={isBusy}
       closeOnEscape={false}
-      ariaLabel="Bookmarks"
+      ariaLabel={t('player:controls.bookmarks')}
       panelClassName={PLAYER_MODAL_PANEL_CLASS}
     >
       {content}

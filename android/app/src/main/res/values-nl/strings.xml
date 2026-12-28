@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Luisterboeken</string>
+    <string name="widget_description">Bediening voor Nu aan het afspelen voor Advanced Audiobooks</string>
+    <string name="action_close">Sluiten</string>
+    <string name="action_keep">Behouden</string>
+    <string name="action_remove">Verwijderen</string>
+    <string name="action_set">Instellen</string>
+    <string name="download_cancel_title">Download annuleren?</string>
+    <string name="download_cancel_message">Stoppen met het downloaden van \"%1$s\" om offline te luisteren?</string>
+    <string name="download_cancel_confirm">Download annuleren</string>
+    <string name="download_remove_title">Download verwijderen?</string>
+    <string name="download_remove_message">De offline kopie van \"%1$s\" van dit apparaat verwijderen?</string>
+    <string name="sleep_shake_light">Licht</string>
+    <string name="sleep_shake_medium">Gemiddeld</string>
+    <string name="sleep_shake_strong">Sterk</string>
+    <string name="sleep_turn_off_timer">Timer uitschakelen</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Verder luisteren</string>
+    <string name="auto_tab_downloads">Downloads</string>
+    <string name="auto_tab_libraries">Bibliotheken</string>
+    <string name="auto_tab_browse">Bladeren</string>
+    <string name="auto_tab_series">Series</string>
+    <string name="auto_tab_authors">Auteurs</string>
+    <string name="auto_fallback_library">Bibliotheek</string>
+    <string name="auto_fallback_series">Serie</string>
+    <string name="auto_fallback_author">Auteur</string>
+    <string name="download_channel_name">Luisterboekdownloads</string>
+    <string name="download_channel_description">Toont de voortgang van offline luisterboekdownloads</string>
+    <string name="action_cancel">Annuleren</string>
+    <string name="action_delete">Verwijderen</string>
+    <string name="offline_delete_download_title">Download verwijderen?</string>
+    <string name="offline_delete_download_message">\"%1$s\" van dit apparaat verwijderen? Zodra je online bent, wordt er weer overgeschakeld op streamen.</string>
+    <string name="offline_server_button">Server</string>
+    <string name="player_dismiss_error">Afspeelfout negeren</string>
+</resources>

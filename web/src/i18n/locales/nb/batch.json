@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "Kjører…",
+    "completed": "Fullført",
+    "failed": "Mislyktes",
+    "cancelled": "Avbrutt",
+    "cancel": "Avbryt jobb",
+    "dismiss": "Lukk"
+  },
+  "stages": {
+    "sync_up_to_date": "Oppdatert • {{skipped}} hoppet over",
+    "sync_summary": "{{created}} opprettet • {{updated}} oppdatert • {{skipped}} hoppet over",
+    "remote_sync_pulled_pushed": "Hentet {{pulled}} • Sendt {{pushed}}",
+    "remote_sync_pulled_one": "Hentet {{count}} endring",
+    "remote_sync_pulled_other": "Hentet {{count}} endringer",
+    "remote_sync_pushed_one": "Sendte {{count}} endring",
+    "remote_sync_pushed_other": "Sendte {{count}} endringer",
+    "remote_sync_up_to_date": "Oppdatert"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "Innlogging kreves.",
+    "CONFLICT": "En motstridende operasjon pågår allerede.",
+    "FORBIDDEN": "Du har ikke tillatelse til å utføre denne handlingen.",
+    "NOT_FOUND": "Det forespurte elementet ble ikke funnet.",
+    "PAYLOAD_TOO_LARGE": "Den opplastede datamengden er for stor.",
+    "RATE_LIMITED": "For mange forespørsler. Prøv igjen om litt.",
+    "VALIDATION_ERROR": "Kontroller inndataene og prøv igjen.",
+    "INTERNAL_ERROR": "Noe gikk galt på serveren."
+  }
+}

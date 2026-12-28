@@ -1,6 +1,7 @@
 package com.audiobookserver.app.ui
 
 import android.content.Context
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -612,7 +613,7 @@ fun OfflineNowPlayingSheet(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_lucide_x),
-                                    contentDescription = "Dismiss playback error",
+                                    contentDescription = stringResource(R.string.player_dismiss_error),
                                     tint = theme.danger,
                                     modifier = Modifier.size(14.dp),
                                 )

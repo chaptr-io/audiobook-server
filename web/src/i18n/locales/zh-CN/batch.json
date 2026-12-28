@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "运行中…",
+    "completed": "已完成",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "cancel": "取消任务",
+    "dismiss": "关闭"
+  },
+  "stages": {
+    "sync_up_to_date": "已是最新 • 已跳过 {{skipped}} 项",
+    "sync_summary": "已创建 {{created}} 项 • 已更新 {{updated}} 项 • 已跳过 {{skipped}} 项",
+    "remote_sync_pulled_pushed": "已拉取 {{pulled}} • 已推送 {{pushed}}",
+    "remote_sync_pulled_one": "已拉取 {{count}} 项更改",
+    "remote_sync_pulled_other": "已拉取 {{count}} 项更改",
+    "remote_sync_pushed_one": "已推送 {{count}} 项更改",
+    "remote_sync_pushed_other": "已推送 {{count}} 项更改",
+    "remote_sync_up_to_date": "已是最新"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "需要登录。",
+    "CONFLICT": "已有冲突的操作正在进行中。",
+    "FORBIDDEN": "您没有权限执行此操作。",
+    "NOT_FOUND": "未找到请求的项目。",
+    "PAYLOAD_TOO_LARGE": "上传的数据过大。",
+    "RATE_LIMITED": "请求过多，请稍后再试。",
+    "VALIDATION_ERROR": "请检查您的输入后重试。",
+    "INTERNAL_ERROR": "服务器发生错误。"
+  }
+}

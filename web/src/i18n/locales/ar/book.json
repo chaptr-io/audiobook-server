@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "تشغيل",
+    "resume": "استئناف",
+    "pause": "إيقاف مؤقت",
+    "download": "تنزيل",
+    "downloading": "جارٍ التنزيل…",
+    "downloaded": "تم التنزيل",
+    "removeDownload": "إزالة التنزيل",
+    "markFinished": "تحديد كمكتمل",
+    "markUnfinished": "تحديد كغير مكتمل",
+    "addToCollection": "إضافة إلى مجموعة",
+    "editMetadata": "تعديل البيانات الوصفية",
+    "matchMetadata": "مطابقة البيانات الوصفية"
+  },
+  "sections": {
+    "description": "الوصف",
+    "chapters": "الفصول",
+    "tracks": "الملفات الصوتية",
+    "series": "السلسلة",
+    "details": "التفاصيل",
+    "reviews": "المراجعات",
+    "notes": "الملاحظات"
+  },
+  "fields": {
+    "author": "المؤلف",
+    "narrator": "الراوي",
+    "publisher": "الناشر",
+    "published": "تاريخ النشر",
+    "duration": "المدة",
+    "language": "اللغة",
+    "genres": "التصنيفات",
+    "size": "حجم الملف"
+  }
+}

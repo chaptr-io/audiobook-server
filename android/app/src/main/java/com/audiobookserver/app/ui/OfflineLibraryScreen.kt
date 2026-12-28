@@ -1,5 +1,6 @@
 package com.audiobookserver.app.ui
 
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -233,7 +234,7 @@ fun OfflineLibraryScreen(
                         onClick = onChangeServer,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("Server", color = theme.textSecondary)
+                        Text(stringResource(R.string.offline_server_button), color = theme.textSecondary)
                     }
                     Button(
                         onClick = onRetryConnection,
@@ -358,9 +359,9 @@ fun OfflineLibraryScreen(
             containerColor = theme.surface,
             titleContentColor = theme.text,
             textContentColor = theme.textSecondary,
-            title = { Text("Delete Download?") },
+            title = { Text(stringResource(R.string.offline_delete_download_title)) },
             text = {
-                Text("Remove \"${toDelete.title}\" from this device? When online, it will revert to streaming mode.")
+                Text(stringResource(R.string.offline_delete_download_message, toDelete.title))
             },
             confirmButton = {
                 Button(
@@ -373,12 +374,12 @@ fun OfflineLibraryScreen(
                         contentColor = theme.onDanger,
                     ),
                 ) {
-                    Text("Delete")
+                    Text(stringResource(R.string.action_delete))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteBook = null }) {
-                    Text("Cancel", color = theme.textSecondary)
+                    Text(stringResource(R.string.action_cancel), color = theme.textSecondary)
                 }
             },
         )
@@ -615,7 +616,7 @@ private fun OfflineBookRow(
                     onClick = { onRequestDelete(item) },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
-                    Text("Delete", color = theme.danger, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.action_delete), color = theme.danger, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

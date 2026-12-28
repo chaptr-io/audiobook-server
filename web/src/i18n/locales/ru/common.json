@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "Отмена",
+    "clear": "Очистить",
+    "close": "Закрыть",
+    "confirm": "Подтвердить",
+    "delete": "Удалить",
+    "done": "Готово",
+    "edit": "Редактировать",
+    "refresh": "Обновить",
+    "remove": "Убрать",
+    "retry": "Повторить",
+    "save": "Сохранить",
+    "saving": "Сохранение…",
+    "search": "Поиск",
+    "showAll": "Показать все",
+    "showLess": "Свернуть",
+    "viewAll": "Смотреть все"
+  },
+  "states": {
+    "empty": "Здесь пока ничего нет",
+    "loading": "Загрузка…",
+    "offline": "Офлайн",
+    "online": "В сети",
+    "unknown": "Неизвестно"
+  },
+  "units": {
+    "book_one": "{{count}} книга",
+    "book_other": "{{count}} кн.",
+    "chapter_one": "{{count}} глава",
+    "chapter_other": "{{count}} гл.",
+    "dayShort": "{{count}}д",
+    "hourShort": "{{count}}ч",
+    "minuteShort": "{{count}}м",
+    "secondShort": "{{count}}с",
+    "left": "Осталось {{time}}"
+  },
+  "relativeTime": {
+    "justNow": "Только что",
+    "minutesAgo": "{{count}} мин назад",
+    "hoursAgo": "{{count}} ч назад",
+    "daysAgo": "{{count}} дн назад"
+  }
+}

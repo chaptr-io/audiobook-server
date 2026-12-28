@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "Annuller",
+    "clear": "Ryd",
+    "close": "Luk",
+    "confirm": "Bekræft",
+    "delete": "Slet",
+    "done": "Færdig",
+    "edit": "Rediger",
+    "refresh": "Opdater",
+    "remove": "Fjern",
+    "retry": "Prøv igen",
+    "save": "Gem",
+    "saving": "Gemmer…",
+    "search": "Søg",
+    "showAll": "Vis alle",
+    "showLess": "Vis færre",
+    "viewAll": "Se alle"
+  },
+  "states": {
+    "empty": "Intet her endnu",
+    "loading": "Indlæser…",
+    "offline": "Offline",
+    "online": "Online",
+    "unknown": "Ukendt"
+  },
+  "units": {
+    "book_one": "{{count}} bog",
+    "book_other": "{{count}} bøger",
+    "chapter_one": "{{count}} kapitel",
+    "chapter_other": "{{count}} kapitler",
+    "dayShort": "{{count}} d",
+    "hourShort": "{{count}} t",
+    "minuteShort": "{{count}} m",
+    "secondShort": "{{count}} s",
+    "left": "{{time}} tilbage"
+  },
+  "relativeTime": {
+    "justNow": "Lige nu",
+    "minutesAgo": "{{count}} m siden",
+    "hoursAgo": "{{count}} t siden",
+    "daysAgo": "{{count}} d siden"
+  }
+}

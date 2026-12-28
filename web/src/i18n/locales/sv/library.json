@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "Hem",
+    "continueListening": "Fortsätt lyssna",
+    "recentlyAdded": "Nyligen tillagda",
+    "upNext": "Nästa på tur",
+    "upNextInSeries": "Nästa i dina serier",
+    "allLibraries": "Alla bibliotek",
+    "viewAllCount": "Visa alla ({{count}})",
+    "fullLibrary": "Hela biblioteket",
+    "fullLibraryCount": "Hela biblioteket ({{count}})",
+    "nextInSeries": "Nästa i {{series}}",
+    "finishListening": "Lyssna igen",
+    "discover": "Upptäck"
+  },
+  "library": {
+    "title": "Bibliotek",
+    "allBooks": "Alla böcker",
+    "filterPlaceholder": "Filtrera böcker…",
+    "sortBy": "Sortera efter",
+    "emptyTitle": "Inga ljudböcker hittades",
+    "emptyDescription": "Prova att justera dina filter eller skanna biblioteket."
+  },
+  "downloads": {
+    "title": "Nedladdningar",
+    "subtitle": "Offline-ljudböcker lagrade på den här enheten",
+    "groupBySeries": "Gruppera efter serie",
+    "filterStatusLabel": "Filtrera efter lyssningsstatus",
+    "filterAuthorLabel": "Filtrera efter författare",
+    "filterSyncLabel": "Filtrera efter synkroniseringsstatus",
+    "filterAll": "Alla",
+    "filterUnstarted": "Ostartade",
+    "filterInProgress": "Pågående",
+    "filterFinished": "Färdiglyssnade",
+    "allAuthors": "Alla författare",
+    "allSyncStatuses": "Alla synkroniseringsstatusar",
+    "updateAvailable": "Uppdatering tillgänglig",
+    "removedFromServer": "Borttagen från servern",
+    "clearFilters": "Rensa filter",
+    "emptyTitle": "Inga nedladdade böcker",
+    "emptyDescription": "Ladda ner böcker från deras detaljsida för att lyssna offline."
+  }
+}

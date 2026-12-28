@@ -1,0 +1,26 @@
+{
+  "title": "Inbox",
+  "status": {
+    "invalidPath": "Ongeldig pad",
+    "notConfigured": "Niet geconfigureerd"
+  },
+  "actions": {
+    "configure": "Configureren",
+    "configureAria": "Inbox configureren",
+    "scan": "Inbox scannen",
+    "scanShort": "Scannen",
+    "scanning": "Scannen…",
+    "scanningAria": "Inbox scannen",
+    "upload": "Boeken uploaden",
+    "uploading": "Uploaden…",
+    "deleteSelected": "Selectie verwijderen ({{count}})",
+    "deleteShort": "Verwijderen ({{count}})",
+    "importSelected": "Selectie importeren ({{count}})",
+    "importShort": "Importeren ({{count}})",
+    "matchAll": "Alles matchen"
+  },
+  "states": {
+    "emptyTitle": "Inbox is leeg",
+    "emptyDescription": "Plaats luisterboeken in je inbox-map of upload ze hier."
+  }
+}

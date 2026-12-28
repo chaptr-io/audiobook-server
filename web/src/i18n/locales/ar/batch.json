@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "جارٍ التشغيل…",
+    "completed": "مكتمل",
+    "failed": "فشل",
+    "cancelled": "ملغى",
+    "cancel": "إلغاء المهمة",
+    "dismiss": "إغلاق"
+  },
+  "stages": {
+    "sync_up_to_date": "محدّث • تم تخطي {{skipped}}",
+    "sync_summary": "تم إنشاء {{created}} • تم تحديث {{updated}} • تم تخطي {{skipped}}",
+    "remote_sync_pulled_pushed": "تم سحب {{pulled}} • تم دفع {{pushed}}",
+    "remote_sync_pulled_one": "تم سحب تغيير واحد ({{count}})",
+    "remote_sync_pulled_other": "تم سحب {{count}} تغييرات",
+    "remote_sync_pushed_one": "تم دفع تغيير واحد ({{count}})",
+    "remote_sync_pushed_other": "تم دفع {{count}} تغييرات",
+    "remote_sync_up_to_date": "محدّث"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "يجب تسجيل الدخول.",
+    "CONFLICT": "توجد عملية متعارضة قيد التنفيذ بالفعل.",
+    "FORBIDDEN": "ليس لديك إذن لتنفيذ هذا الإجراء.",
+    "NOT_FOUND": "لم يتم العثور على العنصر المطلوب.",
+    "PAYLOAD_TOO_LARGE": "حجم البيانات المرفوعة كبير جداً.",
+    "RATE_LIMITED": "طلبات كثيرة جداً. يرجى المحاولة مرة أخرى بعد قليل.",
+    "VALIDATION_ERROR": "يرجى التحقق من المدخلات والمحاولة مرة أخرى.",
+    "INTERNAL_ERROR": "حدث خطأ ما في الخادم."
+  }
+}

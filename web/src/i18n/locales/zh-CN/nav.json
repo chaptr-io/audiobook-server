@@ -1,0 +1,69 @@
+{
+  "brand": "有声书",
+  "sections": {
+    "browse": "浏览",
+    "library": "书库",
+    "manage": "管理",
+    "account": "账户"
+  },
+  "items": {
+    "home": "首页",
+    "library": "书库",
+    "authors": "作者",
+    "narrators": "演播者",
+    "series": "系列",
+    "collections": "合集",
+    "downloads": "下载",
+    "stats": "统计",
+    "notes": "笔记",
+    "history": "历史记录",
+    "inbox": "收件箱",
+    "issues": "问题",
+    "recycleBin": "回收站",
+    "themes": "主题",
+    "settings": "设置",
+    "admin": "管理",
+    "scanLibraries": "扫描书库",
+    "switchAccount": "切换账户",
+    "whatsNew": "最新动态",
+    "changelog": "更新日志",
+    "signOut": "退出登录"
+  },
+  "status": {
+    "liveSyncConnected": "实时同步已连接",
+    "liveSyncReconnecting": "实时同步重连中"
+  },
+  "search": {
+    "placeholder": "搜索书籍、系列、作者、演播者…",
+    "placeholderAllLibraries": "搜索全部书库…",
+    "clearLabel": "清除搜索",
+    "resultsLabel": "全局搜索结果",
+    "allLibraries": "搜索全部书库",
+    "currentLibrary": "当前书库",
+    "librariesCount": "{{count}} 个书库",
+    "ariaLabel": "搜索书库"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "自托管有声书库，畅享网页与移动端无缝同步",
+    "savedAccounts": "已保存的账户",
+    "signIn": "登录",
+    "createAccount": "创建账户",
+    "continueWith": "使用 {{provider}} 继续",
+    "adminLocalSignIn": "管理员本地登录",
+    "orContinueWithPassword": "或使用密码继续",
+    "username": "用户名",
+    "password": "密码",
+    "passwordPlaceholderNew": "至少 8 个字符",
+    "hidePassword": "隐藏密码",
+    "showPassword": "显示密码",
+    "deviceName": "设备名称",
+    "unableToReachServer": "无法连接到服务器",
+    "unableToSwitchAccount": "无法切换账户"
+  },
+  "menu": {
+    "open": "打开导航菜单",
+    "close": "关闭导航菜单",
+    "more": "更多"
+  }
+}

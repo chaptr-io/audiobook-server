@@ -1,0 +1,54 @@
+{
+  "title": "设置",
+  "subtitle": "配置您的播放、音频、外观和账户偏好。",
+  "tabs": {
+    "playback": "播放",
+    "audio": "音频",
+    "sleepTimer": "睡眠定时器",
+    "display": "显示",
+    "searchLinks": "搜索链接",
+    "hardcover": "Hardcover",
+    "devices": "设备",
+    "password": "密码"
+  },
+  "display": {
+    "languageTitle": "界面语言",
+    "languageDescription": "选择菜单、控件和日期的显示语言。有声书目录元数据和搜索区域保持独立。",
+    "languageLabel": "显示语言",
+    "languageAuto": "自动（浏览器 / 设备 — {{resolved}}）",
+    "languageEnglish": "English（英语）",
+    "languageSpanish": "Español（西班牙语）",
+    "languagePseudo": "伪语言环境（开发测试）",
+    "appearanceTitle": "外观与主题",
+    "appearanceDescription": "自定义配色、界面层级与边框风格。",
+    "openThemes": "打开主题",
+    "pageTransitionsTitle": "页面过渡动画",
+    "pageTransitionsDescription": "控制在不同视图间切换时的动画速度。",
+    "diagnosticsTitle": "诊断",
+    "diagnosticsDescription": "启用重新加载诊断日志以便排查问题。",
+    "visualThemeTitle": "视觉主题",
+    "visualThemeLabel": "视觉主题",
+    "on": "开启",
+    "off": "关闭",
+    "reloadDiagnosticsHeading": "显示重新加载与闪烁原因提示",
+    "reloadDiagnosticsBody": "当页面重新加载或 Android WebView 恢复时出现闪烁（例如系统终止渲染进程、Activity 重建、画面重绘超时或 Vite 全量重载）时显示诊断提示。仅保存在本设备本地。"
+  },
+  "devices": {
+    "title": "活跃设备",
+    "empty": "未找到活跃会话。",
+    "unnamed": "未命名设备",
+    "thisDevice": "当前设备",
+    "lastActive": "上次活跃 {{last}} • 登录于 {{created}}",
+    "revoke": "撤销"
+  },
+  "password": {
+    "title": "修改密码",
+    "currentLabel": "当前密码",
+    "newLabel": "新密码",
+    "confirmLabel": "确认新密码",
+    "newPlaceholder": "至少 8 个字符",
+    "confirmPlaceholder": "再次输入新密码",
+    "signOutNote": "修改密码将退出所有其他设备的登录状态，同时保持当前设备在线。",
+    "updateButton": "更新密码"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "title": "管理",
+  "tabs": {
+    "libraries": "书库",
+    "users": "用户",
+    "integrations": "集成",
+    "schedules": "定时任务",
+    "backups": "备份",
+    "dataSync": "数据同步",
+    "recycleBin": "回收站",
+    "system": "系统"
+  },
+  "issues": {
+    "title": "问题"
+  },
+  "history": {
+    "title": "活动历史"
+  },
+  "themes": {
+    "title": "主题"
+  },
+  "changelog": {
+    "title": "更新日志"
+  }
+}

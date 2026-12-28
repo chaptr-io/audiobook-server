@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "Odtwórz",
+    "resume": "Wznów",
+    "pause": "Wstrzymaj",
+    "download": "Pobierz",
+    "downloading": "Pobieranie…",
+    "downloaded": "Pobrano",
+    "removeDownload": "Usuń pobrane",
+    "markFinished": "Oznacz jako ukończone",
+    "markUnfinished": "Oznacz jako nieukończone",
+    "addToCollection": "Dodaj do kolekcji",
+    "editMetadata": "Edytuj metadane",
+    "matchMetadata": "Dopasuj metadane"
+  },
+  "sections": {
+    "description": "Opis",
+    "chapters": "Rozdziały",
+    "tracks": "Pliki audio",
+    "series": "Serie",
+    "details": "Szczegóły",
+    "reviews": "Recenzje",
+    "notes": "Notatki"
+  },
+  "fields": {
+    "author": "Autor",
+    "narrator": "Lektor",
+    "publisher": "Wydawca",
+    "published": "Wydano",
+    "duration": "Czas trwania",
+    "language": "Język",
+    "genres": "Gatunki",
+    "size": "Rozmiar pliku"
+  }
+}

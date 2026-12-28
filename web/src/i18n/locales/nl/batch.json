@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "Bezig…",
+    "completed": "Voltooid",
+    "failed": "Mislukt",
+    "cancelled": "Geannuleerd",
+    "cancel": "Taak annuleren",
+    "dismiss": "Sluiten"
+  },
+  "stages": {
+    "sync_up_to_date": "Up-to-date • {{skipped}} overgeslagen",
+    "sync_summary": "{{created}} aangemaakt • {{updated}} bijgewerkt • {{skipped}} overgeslagen",
+    "remote_sync_pulled_pushed": "{{pulled}} opgehaald • {{pushed}} verzonden",
+    "remote_sync_pulled_one": "{{count}} wijziging opgehaald",
+    "remote_sync_pulled_other": "{{count}} wijzigingen opgehaald",
+    "remote_sync_pushed_one": "{{count}} wijziging verzonden",
+    "remote_sync_pushed_other": "{{count}} wijzigingen verzonden",
+    "remote_sync_up_to_date": "Up-to-date"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "Inloggen is vereist.",
+    "CONFLICT": "Er wordt al een conflicterende bewerking uitgevoerd.",
+    "FORBIDDEN": "Je hebt geen toestemming om deze actie uit te voeren.",
+    "NOT_FOUND": "Het gevraagde item is niet gevonden.",
+    "PAYLOAD_TOO_LARGE": "Het geüploade bestand is te groot.",
+    "RATE_LIMITED": "Te veel verzoeken. Probeer het zo meteen opnieuw.",
+    "VALIDATION_ERROR": "Controleer je invoer en probeer het opnieuw.",
+    "INTERNAL_ERROR": "Er is iets misgegaan op de server."
+  }
+}

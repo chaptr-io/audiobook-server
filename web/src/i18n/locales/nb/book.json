@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "Spill av",
+    "resume": "Fortsett",
+    "pause": "Pause",
+    "download": "Last ned",
+    "downloading": "Laster ned…",
+    "downloaded": "Lastet ned",
+    "removeDownload": "Fjern nedlasting",
+    "markFinished": "Merk som fullført",
+    "markUnfinished": "Merk som ufullført",
+    "addToCollection": "Legg til i samling",
+    "editMetadata": "Rediger metadata",
+    "matchMetadata": "Søk etter metadata"
+  },
+  "sections": {
+    "description": "Beskrivelse",
+    "chapters": "Kapitler",
+    "tracks": "Lydfiler",
+    "series": "Serie",
+    "details": "Detaljer",
+    "reviews": "Anmeldelser",
+    "notes": "Notater"
+  },
+  "fields": {
+    "author": "Forfatter",
+    "narrator": "Oppleser",
+    "publisher": "Forlag",
+    "published": "Utgitt",
+    "duration": "Varighet",
+    "language": "Språk",
+    "genres": "Sjangre",
+    "size": "Filstørrelse"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "再生",
+    "resume": "再開",
+    "pause": "一時停止",
+    "download": "ダウンロード",
+    "downloading": "ダウンロード中…",
+    "downloaded": "ダウンロード済み",
+    "removeDownload": "ダウンロードを削除",
+    "markFinished": "聴了にする",
+    "markUnfinished": "未聴了にする",
+    "addToCollection": "コレクションに追加",
+    "editMetadata": "メタデータを編集",
+    "matchMetadata": "メタデータを照合"
+  },
+  "sections": {
+    "description": "あらすじ",
+    "chapters": "チャプター",
+    "tracks": "音声ファイル",
+    "series": "シリーズ",
+    "details": "詳細",
+    "reviews": "レビュー",
+    "notes": "メモ"
+  },
+  "fields": {
+    "author": "著者",
+    "narrator": "ナレーター",
+    "publisher": "出版社",
+    "published": "出版日",
+    "duration": "再生時間",
+    "language": "言語",
+    "genres": "ジャンル",
+    "size": "ファイルサイズ"
+  }
+}

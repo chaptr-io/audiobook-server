@@ -1,0 +1,26 @@
+{
+  "title": "받은함",
+  "status": {
+    "invalidPath": "잘못된 경로",
+    "notConfigured": "설정되지 않음"
+  },
+  "actions": {
+    "configure": "설정",
+    "configureAria": "받은함 설정",
+    "scan": "받은함 스캔",
+    "scanShort": "스캔",
+    "scanning": "스캔 중…",
+    "scanningAria": "받은함 스캔 중",
+    "upload": "도서 업로드",
+    "uploading": "업로드 중…",
+    "deleteSelected": "선택 항목 삭제 ({{count}})",
+    "deleteShort": "삭제 ({{count}})",
+    "importSelected": "선택 항목 가져오기 ({{count}})",
+    "importShort": "가져오기 ({{count}})",
+    "matchAll": "모두 매칭"
+  },
+  "states": {
+    "emptyTitle": "받은함이 비어 있습니다",
+    "emptyDescription": "받은함 폴더에 오디오북을 넣거나 여기에 직접 업로드하세요."
+  }
+}

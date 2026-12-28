@@ -1,0 +1,69 @@
+{
+  "brand": "Ljudböcker",
+  "sections": {
+    "browse": "Utforska",
+    "library": "Bibliotek",
+    "manage": "Hantera",
+    "account": "Konto"
+  },
+  "items": {
+    "home": "Hem",
+    "library": "Bibliotek",
+    "authors": "Författare",
+    "narrators": "Uppläsare",
+    "series": "Serier",
+    "collections": "Samlingar",
+    "downloads": "Nedladdningar",
+    "stats": "Statistik",
+    "notes": "Anteckningar",
+    "history": "Historik",
+    "inbox": "Inkorg",
+    "issues": "Problem",
+    "recycleBin": "Papperskorg",
+    "themes": "Teman",
+    "settings": "Inställningar",
+    "admin": "Admin",
+    "scanLibraries": "Skanna bibliotek",
+    "switchAccount": "Byt konto",
+    "whatsNew": "Nyheter",
+    "changelog": "Ändringslogg",
+    "signOut": "Logga ut"
+  },
+  "status": {
+    "liveSyncConnected": "Realtidssynk ansluten",
+    "liveSyncReconnecting": "Realtidssynk återansluter"
+  },
+  "search": {
+    "placeholder": "Sök böcker, serier, författare, uppläsare…",
+    "placeholderAllLibraries": "Sök i alla bibliotek…",
+    "clearLabel": "Rensa sökning",
+    "resultsLabel": "Globala sökresultat",
+    "allLibraries": "Sök i alla bibliotek",
+    "currentLibrary": "Aktuellt bibliotek",
+    "librariesCount": "{{count}} bibliotek",
+    "ariaLabel": "Sök i biblioteket"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Självhostat bibliotek med sömlös synkronisering för webb och mobil",
+    "savedAccounts": "Sparade konton",
+    "signIn": "Logga in",
+    "createAccount": "Skapa konto",
+    "continueWith": "Fortsätt med {{provider}}",
+    "adminLocalSignIn": "Lokal administratörsinloggning",
+    "orContinueWithPassword": "eller fortsätt med lösenord",
+    "username": "Användarnamn",
+    "password": "Lösenord",
+    "passwordPlaceholderNew": "Minst 8 tecken",
+    "hidePassword": "Dölj lösenord",
+    "showPassword": "Visa lösenord",
+    "deviceName": "Enhetsnamn",
+    "unableToReachServer": "Kunde inte nå servern",
+    "unableToSwitchAccount": "Kunde inte byta konto"
+  },
+  "menu": {
+    "open": "Öppna navigeringsmenyn",
+    "close": "Stäng navigeringsmenyn",
+    "more": "Mer"
+  }
+}

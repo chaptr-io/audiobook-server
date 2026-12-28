@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "Avbryt",
+    "clear": "Tøm",
+    "close": "Lukk",
+    "confirm": "Bekreft",
+    "delete": "Slett",
+    "done": "Ferdig",
+    "edit": "Rediger",
+    "refresh": "Oppdater",
+    "remove": "Fjern",
+    "retry": "Prøv igjen",
+    "save": "Lagre",
+    "saving": "Lagrer…",
+    "search": "Søk",
+    "showAll": "Vis alle",
+    "showLess": "Vis færre",
+    "viewAll": "Vis alle"
+  },
+  "states": {
+    "empty": "Ingenting her ennå",
+    "loading": "Laster…",
+    "offline": "Frakoblet",
+    "online": "Tilkoblet",
+    "unknown": "Ukjent"
+  },
+  "units": {
+    "book_one": "{{count}} bok",
+    "book_other": "{{count}} bøker",
+    "chapter_one": "{{count}} kapittel",
+    "chapter_other": "{{count}} kapitler",
+    "dayShort": "{{count}} d",
+    "hourShort": "{{count}} t",
+    "minuteShort": "{{count}} m",
+    "secondShort": "{{count}} s",
+    "left": "{{time}} igjen"
+  },
+  "relativeTime": {
+    "justNow": "Akkurat nå",
+    "minutesAgo": "{{count}} m siden",
+    "hoursAgo": "{{count}} t siden",
+    "daysAgo": "{{count}} d siden"
+  }
+}

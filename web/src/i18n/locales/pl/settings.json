@@ -1,0 +1,54 @@
+{
+  "title": "Ustawienia",
+  "subtitle": "Skonfiguruj preferencje odtwarzania, dźwięku, wyglądu i konta.",
+  "tabs": {
+    "playback": "Odtwarzanie",
+    "audio": "Dźwięk",
+    "sleepTimer": "Wyłącznik czasowy",
+    "display": "Wygląd",
+    "searchLinks": "Linki wyszukiwania",
+    "hardcover": "Hardcover",
+    "devices": "Urządzenia",
+    "password": "Hasło"
+  },
+  "display": {
+    "languageTitle": "Język interfejsu",
+    "languageDescription": "Wybierz język wyświetlania menu, kontrolek i dat. Metadane katalogu audiobooków i regiony wyszukiwania pozostają niezależne.",
+    "languageLabel": "Język wyświetlania",
+    "languageAuto": "Automatyczny (Przeglądarka / Urządzenie — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (Hiszpański)",
+    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "appearanceTitle": "Wygląd i motywy",
+    "appearanceDescription": "Dostosuj kolory, głębię powierzchni i styl interfejsu.",
+    "openThemes": "Otwórz motywy",
+    "pageTransitionsTitle": "Przejścia stron",
+    "pageTransitionsDescription": "Kontroluj szybkość animacji podczas przełączania widoków.",
+    "diagnosticsTitle": "Diagnostyka",
+    "diagnosticsDescription": "Włącz logowanie diagnostyki przeładowań do rozwiązywania problemów.",
+    "visualThemeTitle": "Motyw wizualny",
+    "visualThemeLabel": "Motyw wizualny",
+    "on": "Wł.",
+    "off": "Wył.",
+    "reloadDiagnosticsHeading": "Pokazuj powiadomienia o przyczynach przeładowań i migotania",
+    "reloadDiagnosticsBody": "Wyświetla powiadomienie diagnostyczne, gdy strona się przeładowuje lub Android WebView mignie po wznowieniu (np. zamknięcie renderera przez system, ponowne utworzenie Activity, przekroczenie czasu przerysowania powierzchni lub pełne przeładowanie Vite). Zapisywane lokalnie na tym urządzeniu."
+  },
+  "devices": {
+    "title": "Aktywne urządzenia",
+    "empty": "Nie znaleziono aktywnych sesji.",
+    "unnamed": "Urządzenie bez nazwy",
+    "thisDevice": "To urządzenie",
+    "lastActive": "Ostatnia aktywność {{last}} • Zalogowano {{created}}",
+    "revoke": "Odwołaj"
+  },
+  "password": {
+    "title": "Zmień hasło",
+    "currentLabel": "Aktualne hasło",
+    "newLabel": "Nowe hasło",
+    "confirmLabel": "Potwierdź nowe hasło",
+    "newPlaceholder": "Co najmniej 8 znaków",
+    "confirmPlaceholder": "Wpisz ponownie nowe hasło",
+    "signOutNote": "Zmiana hasła wyloguje wszystkie inne urządzenia, pozostawiając to urządzenie zalogowane.",
+    "updateButton": "Zaktualizuj hasło"
+  }
+}

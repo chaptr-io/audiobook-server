@@ -1,0 +1,54 @@
+{
+  "title": "Inställningar",
+  "subtitle": "Konfigurera inställningar för uppspelning, ljud, utseende och konto.",
+  "tabs": {
+    "playback": "Uppspelning",
+    "audio": "Ljud",
+    "sleepTimer": "Sovtimer",
+    "display": "Visning",
+    "searchLinks": "Söklänkar",
+    "hardcover": "Hardcover",
+    "devices": "Enheter",
+    "password": "Lösenord"
+  },
+  "display": {
+    "languageTitle": "Gränssnittsspråk",
+    "languageDescription": "Välj visningsspråk för menyer, kontroller och datum. Metadata för ljudbokskatalogen och sökregioner förblir oberoende.",
+    "languageLabel": "Visningsspråk",
+    "languageAuto": "Automatiskt (Webbläsare / Enhet — {{resolved}})",
+    "languageEnglish": "English (Engelska)",
+    "languageSpanish": "Español (Spanska)",
+    "languagePseudo": "Pseudospråk (Utvecklings-QA)",
+    "appearanceTitle": "Utseende och teman",
+    "appearanceDescription": "Anpassa färger, djup och gränssnittsstil.",
+    "openThemes": "Öppna teman",
+    "pageTransitionsTitle": "Sidövergångar",
+    "pageTransitionsDescription": "Styr animeringshastigheten vid navigering mellan vyer.",
+    "diagnosticsTitle": "Diagnostik",
+    "diagnosticsDescription": "Aktivera diagnostikloggning för omladdningar vid felsökning.",
+    "visualThemeTitle": "Visuellt tema",
+    "visualThemeLabel": "Visuellt tema",
+    "on": "På",
+    "off": "Av",
+    "reloadDiagnosticsHeading": "Visa notiser om orsak till omladdning och blinkning",
+    "reloadDiagnosticsBody": "Visar en diagnostiknotis när sidan laddas om eller när Android WebView blinkar vid återupptagning (t.ex. avslutad renderingsprocess i OS, återskapad Activity, timeout för ommålning eller fullständig Vite-omladdning). Lagras lokalt på den här enheten."
+  },
+  "devices": {
+    "title": "Aktiva enheter",
+    "empty": "Inga aktiva sessioner hittades.",
+    "unnamed": "Namnlös enhet",
+    "thisDevice": "Den här enheten",
+    "lastActive": "Senast aktiv {{last}} • Inloggad {{created}}",
+    "revoke": "Återkalla"
+  },
+  "password": {
+    "title": "Byt lösenord",
+    "currentLabel": "Nuvarande lösenord",
+    "newLabel": "Nytt lösenord",
+    "confirmLabel": "Bekräfta nytt lösenord",
+    "newPlaceholder": "Minst 8 tecken",
+    "confirmPlaceholder": "Ange nytt lösenord igen",
+    "signOutNote": "Om du byter lösenord loggas alla andra enheter ut medan den här enheten förblir inloggad.",
+    "updateButton": "Uppdatera lösenord"
+  }
+}

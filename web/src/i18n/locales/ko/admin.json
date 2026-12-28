@@ -1,0 +1,25 @@
+{
+  "title": "관리",
+  "tabs": {
+    "libraries": "라이브러리",
+    "users": "사용자",
+    "integrations": "연동",
+    "schedules": "예약 작업",
+    "backups": "백업",
+    "dataSync": "데이터 동기화",
+    "recycleBin": "휴지통",
+    "system": "시스템"
+  },
+  "issues": {
+    "title": "문제"
+  },
+  "history": {
+    "title": "활동 기록"
+  },
+  "themes": {
+    "title": "테마"
+  },
+  "changelog": {
+    "title": "변경 기록"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "title": "統計",
+  "tabs": {
+    "overview": "概要",
+    "activity": "アクティビティ",
+    "library": "ライブラリ"
+  },
+  "goals": {
+    "daily": "1日の目標",
+    "annual": "年間の目標",
+    "edit": "目標を編集"
+  }
+}

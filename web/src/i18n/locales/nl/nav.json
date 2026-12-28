@@ -1,0 +1,69 @@
+{
+  "brand": "Luisterboeken",
+  "sections": {
+    "browse": "Bladeren",
+    "library": "Bibliotheek",
+    "manage": "Beheren",
+    "account": "Account"
+  },
+  "items": {
+    "home": "Start",
+    "library": "Bibliotheek",
+    "authors": "Auteurs",
+    "narrators": "Voorlezers",
+    "series": "Series",
+    "collections": "Collecties",
+    "downloads": "Downloads",
+    "stats": "Statistieken",
+    "notes": "Notities",
+    "history": "Geschiedenis",
+    "inbox": "Inbox",
+    "issues": "Problemen",
+    "recycleBin": "Prullenbak",
+    "themes": "Thema's",
+    "settings": "Instellingen",
+    "admin": "Beheer",
+    "scanLibraries": "Bibliotheken scannen",
+    "switchAccount": "Account wisselen",
+    "whatsNew": "Wat is er nieuw",
+    "changelog": "Wijzigingslog",
+    "signOut": "Uitloggen"
+  },
+  "status": {
+    "liveSyncConnected": "Live-synchronisatie verbonden",
+    "liveSyncReconnecting": "Live-synchronisatie opnieuw verbinden"
+  },
+  "search": {
+    "placeholder": "Zoek boeken, series, auteurs, voorlezers…",
+    "placeholderAllLibraries": "Zoek in alle bibliotheken…",
+    "clearLabel": "Zoekopdracht wissen",
+    "resultsLabel": "Algemene zoekresultaten",
+    "allLibraries": "Zoek in alle bibliotheken",
+    "currentLibrary": "Huidige bibliotheek",
+    "librariesCount": "{{count}} bibliotheken",
+    "ariaLabel": "Bibliotheek doorzoeken"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Zelfgehoste bibliotheek met naadloze web- en mobiele synchronisatie",
+    "savedAccounts": "Opgeslagen accounts",
+    "signIn": "Inloggen",
+    "createAccount": "Account aanmaken",
+    "continueWith": "Doorgaan met {{provider}}",
+    "adminLocalSignIn": "Lokaal inloggen als beheerder",
+    "orContinueWithPassword": "of ga verder met wachtwoord",
+    "username": "Gebruikersnaam",
+    "password": "Wachtwoord",
+    "passwordPlaceholderNew": "Minimaal 8 tekens",
+    "hidePassword": "Wachtwoord verbergen",
+    "showPassword": "Wachtwoord tonen",
+    "deviceName": "Apparaatnaam",
+    "unableToReachServer": "Kan server niet bereiken",
+    "unableToSwitchAccount": "Kan niet van account wisselen"
+  },
+  "menu": {
+    "open": "Navigatiemenu openen",
+    "close": "Navigatiemenu sluiten",
+    "more": "Meer"
+  }
+}

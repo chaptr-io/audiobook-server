@@ -1,0 +1,54 @@
+{
+  "title": "Paramètres",
+  "subtitle": "Configurez vos préférences de lecture, d'audio, d'apparence et de compte.",
+  "tabs": {
+    "playback": "Lecture",
+    "audio": "Audio",
+    "sleepTimer": "Mise en veille",
+    "display": "Affichage",
+    "searchLinks": "Liens de recherche",
+    "hardcover": "Hardcover",
+    "devices": "Appareils",
+    "password": "Mot de passe"
+  },
+  "display": {
+    "languageTitle": "Langue de l'interface",
+    "languageDescription": "Choisissez la langue d'affichage des menus, commandes et dates. Les métadonnées du catalogue et les régions de recherche restent indépendantes.",
+    "languageLabel": "Langue d'affichage",
+    "languageAuto": "Automatique (Navigateur / Appareil — {{resolved}})",
+    "languageEnglish": "English (Anglais)",
+    "languageSpanish": "Español (Espagnol)",
+    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "appearanceTitle": "Apparence et thèmes",
+    "appearanceDescription": "Personnalisez les couleurs, le relief des surfaces et le style de l'interface.",
+    "openThemes": "Ouvrir les thèmes",
+    "pageTransitionsTitle": "Transitions de page",
+    "pageTransitionsDescription": "Contrôlez la vitesse d'animation lors de la navigation entre les vues.",
+    "diagnosticsTitle": "Diagnostics",
+    "diagnosticsDescription": "Activer la journalisation des diagnostics de rechargement pour le dépannage.",
+    "visualThemeTitle": "Thème visuel",
+    "visualThemeLabel": "Thème visuel",
+    "on": "Activé",
+    "off": "Désactivé",
+    "reloadDiagnosticsHeading": "Afficher les notifications de rechargement et de clignotement",
+    "reloadDiagnosticsBody": "Affiche une notification de diagnostic lorsque la page se recharge ou que la WebView Android clignote à la reprise (ex. arrêt du moteur de rendu par le système, recréation de l'Activity, délai de redessin de surface ou rechargement complet Vite). Enregistré localement sur cet appareil."
+  },
+  "devices": {
+    "title": "Appareils actifs",
+    "empty": "Aucune session active trouvée.",
+    "unnamed": "Appareil sans nom",
+    "thisDevice": "Cet appareil",
+    "lastActive": "Dernière activité {{last}} • Connecté {{created}}",
+    "revoke": "Révoquer"
+  },
+  "password": {
+    "title": "Changer le mot de passe",
+    "currentLabel": "Mot de passe actuel",
+    "newLabel": "Nouveau mot de passe",
+    "confirmLabel": "Confirmer le nouveau mot de passe",
+    "newPlaceholder": "Au moins 8 caractères",
+    "confirmPlaceholder": "Saisissez à nouveau le nouveau mot de passe",
+    "signOutNote": "Le changement de mot de passe déconnectera tous les autres appareils tout en maintenant cet appareil connecté.",
+    "updateButton": "Mettre à jour le mot de passe"
+  }
+}

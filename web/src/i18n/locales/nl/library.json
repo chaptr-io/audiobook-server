@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "Start",
+    "continueListening": "Verder luisteren",
+    "recentlyAdded": "Recent toegevoegd",
+    "upNext": "Hierna",
+    "upNextInSeries": "Hierna in je series",
+    "allLibraries": "Alle bibliotheken",
+    "viewAllCount": "Alles bekijken ({{count}})",
+    "fullLibrary": "Volledige bibliotheek",
+    "fullLibraryCount": "Volledige bibliotheek ({{count}})",
+    "nextInSeries": "Volgende in {{series}}",
+    "finishListening": "Opnieuw luisteren",
+    "discover": "Ontdekken"
+  },
+  "library": {
+    "title": "Bibliotheek",
+    "allBooks": "Alle boeken",
+    "filterPlaceholder": "Boeken filteren…",
+    "sortBy": "Sorteren op",
+    "emptyTitle": "Geen luisterboeken gevonden",
+    "emptyDescription": "Pas je filters aan of scan je bibliotheek."
+  },
+  "downloads": {
+    "title": "Downloads",
+    "subtitle": "Offline luisterboeken opgeslagen op dit apparaat",
+    "groupBySeries": "Groeperen op serie",
+    "filterStatusLabel": "Filteren op luisterstatus",
+    "filterAuthorLabel": "Filteren op auteur",
+    "filterSyncLabel": "Filteren op synchronisatiestatus",
+    "filterAll": "Alle",
+    "filterUnstarted": "Niet gestart",
+    "filterInProgress": "Bezig",
+    "filterFinished": "Beluisterd",
+    "allAuthors": "Alle auteurs",
+    "allSyncStatuses": "Alle synchronisatiestatussen",
+    "updateAvailable": "Update beschikbaar",
+    "removedFromServer": "Verwijderd van server",
+    "clearFilters": "Filters wissen",
+    "emptyTitle": "Geen gedownloade boeken",
+    "emptyDescription": "Download boeken vanaf hun detailpagina om offline te luisteren."
+  }
+}

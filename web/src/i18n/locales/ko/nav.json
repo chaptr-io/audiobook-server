@@ -1,0 +1,69 @@
+{
+  "brand": "오디오북",
+  "sections": {
+    "browse": "탐색",
+    "library": "라이브러리",
+    "manage": "관리",
+    "account": "계정"
+  },
+  "items": {
+    "home": "홈",
+    "library": "라이브러리",
+    "authors": "저자",
+    "narrators": "낭독자",
+    "series": "시리즈",
+    "collections": "컬렉션",
+    "downloads": "다운로드",
+    "stats": "통계",
+    "notes": "메모",
+    "history": "기록",
+    "inbox": "받은함",
+    "issues": "문제",
+    "recycleBin": "휴지통",
+    "themes": "테마",
+    "settings": "설정",
+    "admin": "관리",
+    "scanLibraries": "라이브러리 스캔",
+    "switchAccount": "계정 전환",
+    "whatsNew": "새로운 기능",
+    "changelog": "변경 기록",
+    "signOut": "로그아웃"
+  },
+  "status": {
+    "liveSyncConnected": "실시간 동기화 연결됨",
+    "liveSyncReconnecting": "실시간 동기화 재연결 중"
+  },
+  "search": {
+    "placeholder": "도서, 시리즈, 저자, 낭독자 검색…",
+    "placeholderAllLibraries": "모든 라이브러리 검색…",
+    "clearLabel": "검색어 지우기",
+    "resultsLabel": "전체 검색 결과",
+    "allLibraries": "모든 라이브러리 검색",
+    "currentLibrary": "현재 라이브러리",
+    "librariesCount": "라이브러리 {{count}}개",
+    "ariaLabel": "라이브러리 검색"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "웹과 모바일에서 매끄럽게 동기화되는 자체 호스팅 오디오북 라이브러리",
+    "savedAccounts": "저장된 계정",
+    "signIn": "로그인",
+    "createAccount": "계정 만들기",
+    "continueWith": "{{provider}}(으)로 계속하기",
+    "adminLocalSignIn": "관리자 로컬 로그인",
+    "orContinueWithPassword": "또는 비밀번호로 계속하기",
+    "username": "사용자 이름",
+    "password": "비밀번호",
+    "passwordPlaceholderNew": "8자 이상 입력",
+    "hidePassword": "비밀번호 숨기기",
+    "showPassword": "비밀번호 표시",
+    "deviceName": "기기 이름",
+    "unableToReachServer": "서버에 연결할 수 없습니다",
+    "unableToSwitchAccount": "계정을 전환할 수 없습니다"
+  },
+  "menu": {
+    "open": "탐색 메뉴 열기",
+    "close": "탐색 메뉴 닫기",
+    "more": "더보기"
+  }
+}

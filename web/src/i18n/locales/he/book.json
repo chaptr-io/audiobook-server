@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "נגן",
+    "resume": "המשך",
+    "pause": "השהה",
+    "download": "הורד",
+    "downloading": "מוריד…",
+    "downloaded": "הורד",
+    "removeDownload": "הסר הורדה",
+    "markFinished": "סמן כהושלם",
+    "markUnfinished": "סמן כלא הושלם",
+    "addToCollection": "הוסף לאוסף",
+    "editMetadata": "ערוך מטא-נתונים",
+    "matchMetadata": "התאם מטא-נתונים"
+  },
+  "sections": {
+    "description": "תיאור",
+    "chapters": "פרקים",
+    "tracks": "קובצי שמע",
+    "series": "סדרה",
+    "details": "פרטים",
+    "reviews": "ביקורות",
+    "notes": "הערות"
+  },
+  "fields": {
+    "author": "מחבר",
+    "narrator": "קריין",
+    "publisher": "הוצאה לאור",
+    "published": "פורסם",
+    "duration": "משך",
+    "language": "שפה",
+    "genres": "ז׳אנרים",
+    "size": "גודל קובץ"
+  }
+}

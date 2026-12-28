@@ -1,0 +1,25 @@
+{
+  "title": "Verwaltung",
+  "tabs": {
+    "libraries": "Bibliotheken",
+    "users": "Benutzer",
+    "integrations": "Integrationen",
+    "schedules": "Zeitpläne",
+    "backups": "Sicherungen",
+    "dataSync": "Datensynchronisierung",
+    "recycleBin": "Papierkorb",
+    "system": "System"
+  },
+  "issues": {
+    "title": "Probleme"
+  },
+  "history": {
+    "title": "Aktivitätsverlauf"
+  },
+  "themes": {
+    "title": "Designs"
+  },
+  "changelog": {
+    "title": "Änderungsprotokoll"
+  }
+}

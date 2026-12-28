@@ -1,0 +1,69 @@
+{
+  "brand": "Audiolivros",
+  "sections": {
+    "browse": "Explorar",
+    "library": "Biblioteca",
+    "manage": "Gerenciar",
+    "account": "Conta"
+  },
+  "items": {
+    "home": "Início",
+    "library": "Biblioteca",
+    "authors": "Autores",
+    "narrators": "Narradores",
+    "series": "Séries",
+    "collections": "Coleções",
+    "downloads": "Downloads",
+    "stats": "Estatísticas",
+    "notes": "Anotações",
+    "history": "Histórico",
+    "inbox": "Caixa de Entrada",
+    "issues": "Problemas",
+    "recycleBin": "Lixeira",
+    "themes": "Temas",
+    "settings": "Configurações",
+    "admin": "Administração",
+    "scanLibraries": "Escanear Bibliotecas",
+    "switchAccount": "Trocar de Conta",
+    "whatsNew": "Novidades",
+    "changelog": "Registro de Alterações",
+    "signOut": "Sair"
+  },
+  "status": {
+    "liveSyncConnected": "Sincronização ao vivo conectada",
+    "liveSyncReconnecting": "Reconectando sincronização ao vivo"
+  },
+  "search": {
+    "placeholder": "Buscar livros, séries, autores, narradores…",
+    "placeholderAllLibraries": "Buscar em todas as bibliotecas…",
+    "clearLabel": "Limpar busca",
+    "resultsLabel": "Resultados da busca global",
+    "allLibraries": "Buscar em todas as bibliotecas",
+    "currentLibrary": "Biblioteca atual",
+    "librariesCount": "{{count}} bibliotecas",
+    "ariaLabel": "Buscar na biblioteca"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Biblioteca auto-hospedada com sincronização perfeita na web e no celular",
+    "savedAccounts": "Contas Salvas",
+    "signIn": "Entrar",
+    "createAccount": "Criar Conta",
+    "continueWith": "Continuar com {{provider}}",
+    "adminLocalSignIn": "Acesso local do administrador",
+    "orContinueWithPassword": "ou continuar com senha",
+    "username": "Nome de usuário",
+    "password": "Senha",
+    "passwordPlaceholderNew": "Pelo menos 8 caracteres",
+    "hidePassword": "Ocultar senha",
+    "showPassword": "Mostrar senha",
+    "deviceName": "Nome do Dispositivo",
+    "unableToReachServer": "Não foi possível conectar ao servidor",
+    "unableToSwitchAccount": "Não foi possível trocar de conta"
+  },
+  "menu": {
+    "open": "Abrir menu de navegação",
+    "close": "Fechar menu de navegação",
+    "more": "Mais"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "取消",
+    "clear": "清除",
+    "close": "关闭",
+    "confirm": "确认",
+    "delete": "删除",
+    "done": "完成",
+    "edit": "编辑",
+    "refresh": "刷新",
+    "remove": "移除",
+    "retry": "重试",
+    "save": "保存",
+    "saving": "保存中…",
+    "search": "搜索",
+    "showAll": "显示全部",
+    "showLess": "收起",
+    "viewAll": "查看全部"
+  },
+  "states": {
+    "empty": "这里暂时空空如也",
+    "loading": "加载中…",
+    "offline": "离线",
+    "online": "在线",
+    "unknown": "未知"
+  },
+  "units": {
+    "book_one": "{{count}} 本书",
+    "book_other": "{{count}} 本书",
+    "chapter_one": "{{count}} 章",
+    "chapter_other": "{{count}} 章",
+    "dayShort": "{{count}}天",
+    "hourShort": "{{count}}小时",
+    "minuteShort": "{{count}}分",
+    "secondShort": "{{count}}秒",
+    "left": "剩余 {{time}}"
+  },
+  "relativeTime": {
+    "justNow": "刚刚",
+    "minutesAgo": "{{count}} 分钟前",
+    "hoursAgo": "{{count}} 小时前",
+    "daysAgo": "{{count}} 天前"
+  }
+}

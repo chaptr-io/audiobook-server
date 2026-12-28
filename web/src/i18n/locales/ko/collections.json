@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "컬렉션",
+    "create": "새 컬렉션",
+    "empty": "아직 컬렉션이 없습니다"
+  },
+  "authors": {
+    "title": "저자",
+    "narratorsTitle": "낭독자"
+  },
+  "notes": {
+    "title": "메모",
+    "empty": "아직 메모가 없습니다"
+  }
+}

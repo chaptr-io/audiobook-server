@@ -1,0 +1,54 @@
+{
+  "title": "הגדרות",
+  "subtitle": "התאם את העדפות ההשמעה, השמע, המראה והחשבון שלך.",
+  "tabs": {
+    "playback": "השמעה",
+    "audio": "שמע",
+    "sleepTimer": "טיימר שינה",
+    "display": "תצוגה",
+    "searchLinks": "קישורי חיפוש",
+    "hardcover": "Hardcover",
+    "devices": "מכשירים",
+    "password": "סיסמה"
+  },
+  "display": {
+    "languageTitle": "שפת ממשק",
+    "languageDescription": "בחר את שפת התצוגה עבור תפריטים, פקדים ותאריכים. מטא-נתוני קטלוג ספרי השמע ואזורי החיפוש נשארים עצמאיים.",
+    "languageLabel": "שפת תצוגה",
+    "languageAuto": "אוטומטי (דפדפן / מכשיר — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (ספרדית)",
+    "languagePseudo": "שפת דמה (Dev QA)",
+    "appearanceTitle": "מראה וערכות עיצוב",
+    "appearanceDescription": "התאם אישית צבעים, עומק משטחים וסגנון ממשק.",
+    "openThemes": "פתח ערכות עיצוב",
+    "pageTransitionsTitle": "מעברי עמודים",
+    "pageTransitionsDescription": "שלוט במהירות ההנפשה בעת ניווט בין תצוגות.",
+    "diagnosticsTitle": "אבחון",
+    "diagnosticsDescription": "הפעל תיעוד אבחון לטעינה מחדש לצורך פתרון בעיות.",
+    "visualThemeTitle": "ערכת עיצוב חזותית",
+    "visualThemeLabel": "ערכת עיצוב חזותית",
+    "on": "פעיל",
+    "off": "כבוי",
+    "reloadDiagnosticsHeading": "הצג התראות על סיבת טעינה מחדש והבהוב",
+    "reloadDiagnosticsBody": "מציג התראת אבחון כאשר העמוד נטען מחדש או ש-Android WebView מהבהב בחזרה מפעילות ברקע (למשל סיום תהליך רינדור על ידי מערכת ההפעלה, יצירה מחדש של Activity, פסק זמן בציור משטח או טעינה מלאה של Vite). נשמר מקומית במכשיר זה."
+  },
+  "devices": {
+    "title": "מכשירים פעילים",
+    "empty": "לא נמצאו הפעלות פעילות.",
+    "unnamed": "מכשיר ללא שם",
+    "thisDevice": "מכשיר זה",
+    "lastActive": "פעילות אחרונה {{last}} • התחברות {{created}}",
+    "revoke": "בטל גישה"
+  },
+  "password": {
+    "title": "שינוי סיסמה",
+    "currentLabel": "סיסמה נוכחית",
+    "newLabel": "סיסמה חדשה",
+    "confirmLabel": "אישור סיסמה חדשה",
+    "newPlaceholder": "לפחות 8 תווים",
+    "confirmPlaceholder": "הזן שוב את הסיסמה החדשה",
+    "signOutNote": "שינוי הסיסמה ינתק את כל המכשירים האחרים אך ישאיר מכשיר זה מחובר.",
+    "updateButton": "עדכן סיסמה"
+  }
+}

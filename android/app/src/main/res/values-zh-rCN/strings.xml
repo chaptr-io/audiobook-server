@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">有声书</string>
+    <string name="widget_description">Advanced Audiobooks 正在播放控件</string>
+    <string name="action_close">关闭</string>
+    <string name="action_keep">保留</string>
+    <string name="action_remove">移除</string>
+    <string name="action_set">设置</string>
+    <string name="download_cancel_title">取消下载？</string>
+    <string name="download_cancel_message">停止下载“%1$s”用于离线收听吗？</string>
+    <string name="download_cancel_confirm">取消下载</string>
+    <string name="download_remove_title">移除下载？</string>
+    <string name="download_remove_message">要从此设备移除“%1$s”的离线副本吗？</string>
+    <string name="sleep_shake_light">轻度</string>
+    <string name="sleep_shake_medium">中度</string>
+    <string name="sleep_shake_strong">重度</string>
+    <string name="sleep_turn_off_timer">关闭定时器</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">继续收听</string>
+    <string name="auto_tab_downloads">下载</string>
+    <string name="auto_tab_libraries">书库</string>
+    <string name="auto_tab_browse">浏览</string>
+    <string name="auto_tab_series">系列</string>
+    <string name="auto_tab_authors">作者</string>
+    <string name="auto_fallback_library">书库</string>
+    <string name="auto_fallback_series">系列</string>
+    <string name="auto_fallback_author">作者</string>
+    <string name="download_channel_name">有声书下载</string>
+    <string name="download_channel_description">显示离线有声书的下载进度</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_delete">删除</string>
+    <string name="offline_delete_download_title">删除下载？</string>
+    <string name="offline_delete_download_message">要从此设备移除“%1$s”吗？联网后将恢复为在线流式播放模式。</string>
+    <string name="offline_server_button">服务器</string>
+    <string name="player_dismiss_error">忽略播放错误</string>
+</resources>

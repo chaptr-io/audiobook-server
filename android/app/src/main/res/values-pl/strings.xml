@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Audiobooki</string>
+    <string name="widget_description">Sterowanie odtwarzaniem dla Advanced Audiobooks</string>
+    <string name="action_close">Zamknij</string>
+    <string name="action_keep">Zachowaj</string>
+    <string name="action_remove">Usuń</string>
+    <string name="action_set">Ustaw</string>
+    <string name="download_cancel_title">Anulować pobieranie?</string>
+    <string name="download_cancel_message">Zatrzymać pobieranie \"%1$s\" do słuchania offline?</string>
+    <string name="download_cancel_confirm">Anuluj pobieranie</string>
+    <string name="download_remove_title">Usunąć pobrane?</string>
+    <string name="download_remove_message">Usunąć kopię offline \"%1$s\" z tego urządzenia?</string>
+    <string name="sleep_shake_light">Lekkie</string>
+    <string name="sleep_shake_medium">Średnie</string>
+    <string name="sleep_shake_strong">Mocne</string>
+    <string name="sleep_turn_off_timer">Wyłącz timer</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Kontynuuj słuchanie</string>
+    <string name="auto_tab_downloads">Pobrane</string>
+    <string name="auto_tab_libraries">Biblioteki</string>
+    <string name="auto_tab_browse">Przeglądaj</string>
+    <string name="auto_tab_series">Serie</string>
+    <string name="auto_tab_authors">Autorzy</string>
+    <string name="auto_fallback_library">Biblioteka</string>
+    <string name="auto_fallback_series">Seria</string>
+    <string name="auto_fallback_author">Autor</string>
+    <string name="download_channel_name">Pobieranie audiobooków</string>
+    <string name="download_channel_description">Pokazuje postęp pobierania audiobooków offline</string>
+    <string name="action_cancel">Anuluj</string>
+    <string name="action_delete">Usuń</string>
+    <string name="offline_delete_download_title">Usunąć pobrany plik?</string>
+    <string name="offline_delete_download_message">Usunąć \"%1$s\" z tego urządzenia? Po połączeniu z siecią powróci do trybu strumieniowania.</string>
+    <string name="offline_server_button">Serwer</string>
+    <string name="player_dismiss_error">Zamknij błąd odtwarzania</string>
+</resources>

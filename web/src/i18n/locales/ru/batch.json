@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "Выполняется…",
+    "completed": "Завершено",
+    "failed": "Ошибка",
+    "cancelled": "Отменено",
+    "cancel": "Отменить задачу",
+    "dismiss": "Скрыть"
+  },
+  "stages": {
+    "sync_up_to_date": "Актуально • пропущено: {{skipped}}",
+    "sync_summary": "Создано: {{created}} • обновлено: {{updated}} • пропущено: {{skipped}}",
+    "remote_sync_pulled_pushed": "Получено: {{pulled}} • отправлено: {{pushed}}",
+    "remote_sync_pulled_one": "Получено {{count}} изменение",
+    "remote_sync_pulled_other": "Получено изменений: {{count}}",
+    "remote_sync_pushed_one": "Отправлено {{count}} изменение",
+    "remote_sync_pushed_other": "Отправлено изменений: {{count}}",
+    "remote_sync_up_to_date": "Актуально"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "Требуется вход в аккаунт.",
+    "CONFLICT": "Конфликтующая операция уже выполняется.",
+    "FORBIDDEN": "У вас нет прав для выполнения этого действия.",
+    "NOT_FOUND": "Запрошенный элемент не найден.",
+    "PAYLOAD_TOO_LARGE": "Размер загружаемых данных слишком велик.",
+    "RATE_LIMITED": "Слишком много запросов. Повторите попытку позже.",
+    "VALIDATION_ERROR": "Проверьте введённые данные и попробуйте снова.",
+    "INTERNAL_ERROR": "Произошла ошибка на сервере."
+  }
+}

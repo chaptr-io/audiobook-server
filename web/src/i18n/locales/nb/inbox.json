@@ -1,0 +1,26 @@
+{
+  "title": "Innboks",
+  "status": {
+    "invalidPath": "Ugyldig bane",
+    "notConfigured": "Ikke konfigurert"
+  },
+  "actions": {
+    "configure": "Konfigurer",
+    "configureAria": "Konfigurer innboks",
+    "scan": "Skann innboks",
+    "scanShort": "Skann",
+    "scanning": "Skanner…",
+    "scanningAria": "Skanner innboks",
+    "upload": "Last opp bøker",
+    "uploading": "Laster opp…",
+    "deleteSelected": "Slett valgte ({{count}})",
+    "deleteShort": "Slett ({{count}})",
+    "importSelected": "Importer valgte ({{count}})",
+    "importShort": "Importer ({{count}})",
+    "matchAll": "Match alle"
+  },
+  "states": {
+    "emptyTitle": "Innboksen er tom",
+    "emptyDescription": "Slipp lydbøker i innboksmappen din eller last dem opp her."
+  }
+}

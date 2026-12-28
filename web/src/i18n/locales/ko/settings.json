@@ -1,0 +1,54 @@
+{
+  "title": "설정",
+  "subtitle": "재생, 오디오, 화면 표시 및 계정 환경설정을 구성합니다.",
+  "tabs": {
+    "playback": "재생",
+    "audio": "오디오",
+    "sleepTimer": "취침 타이머",
+    "display": "화면 표시",
+    "searchLinks": "검색 링크",
+    "hardcover": "Hardcover",
+    "devices": "기기",
+    "password": "비밀번호"
+  },
+  "display": {
+    "languageTitle": "인터페이스 언어",
+    "languageDescription": "메뉴, 컨트롤 및 날짜의 표시 언어를 선택합니다. 오디오북 카탈로그 메타데이터와 검색 지역은 별도로 유지됩니다.",
+    "languageLabel": "표시 언어",
+    "languageAuto": "자동 (브라우저 / 기기 — {{resolved}})",
+    "languageEnglish": "English (영어)",
+    "languageSpanish": "Español (스페인어)",
+    "languagePseudo": "가상 로캘 (개발 QA)",
+    "appearanceTitle": "외관 및 테마",
+    "appearanceDescription": "색상, 표면 입체감 및 UI 스타일을 사용자 지정합니다.",
+    "openThemes": "테마 열기",
+    "pageTransitionsTitle": "페이지 전환 효과",
+    "pageTransitionsDescription": "화면 간 이동 시 애니메이션 속도를 제어합니다.",
+    "diagnosticsTitle": "진단",
+    "diagnosticsDescription": "문제 해결을 위해 새로고침 진단 로깅을 활성화합니다.",
+    "visualThemeTitle": "비주얼 테마",
+    "visualThemeLabel": "비주얼 테마",
+    "on": "켜짐",
+    "off": "꺼짐",
+    "reloadDiagnosticsHeading": "새로고침 및 깜빡임 원인 알림 표시",
+    "reloadDiagnosticsBody": "페이지가 새로고침되거나 Android WebView가 재개 시 깜빡일 때(예: OS 렌더러 종료, Activity 재생성, 화면 다시 그리기 시간 초과 또는 Vite 전체 새로고침) 진단 알림을 표시합니다. 이 기기에 로컬로 저장됩니다."
+  },
+  "devices": {
+    "title": "활성 기기",
+    "empty": "활성 세션을 찾을 수 없습니다.",
+    "unnamed": "이름 없는 기기",
+    "thisDevice": "이 기기",
+    "lastActive": "마지막 활동 {{last}} • 로그인 {{created}}",
+    "revoke": "해제"
+  },
+  "password": {
+    "title": "비밀번호 변경",
+    "currentLabel": "현재 비밀번호",
+    "newLabel": "새 비밀번호",
+    "confirmLabel": "새 비밀번호 확인",
+    "newPlaceholder": "8자 이상 입력",
+    "confirmPlaceholder": "새 비밀번호 다시 입력",
+    "signOutNote": "비밀번호를 변경하면 이 기기의 로그인은 유지되면서 다른 모든 기기에서 로그아웃됩니다.",
+    "updateButton": "비밀번호 업데이트"
+  }
+}

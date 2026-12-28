@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "إلغاء",
+    "clear": "مسح",
+    "close": "إغلاق",
+    "confirm": "تأكيد",
+    "delete": "حذف",
+    "done": "تم",
+    "edit": "تعديل",
+    "refresh": "تحديث",
+    "remove": "إزالة",
+    "retry": "إعادة المحاولة",
+    "save": "حفظ",
+    "saving": "جارٍ الحفظ…",
+    "search": "بحث",
+    "showAll": "عرض الكل",
+    "showLess": "عرض أقل",
+    "viewAll": "عرض الكل"
+  },
+  "states": {
+    "empty": "لا يوجد شيء هنا بعد",
+    "loading": "جارٍ التحميل…",
+    "offline": "دون اتصال",
+    "online": "متصل",
+    "unknown": "غير معروف"
+  },
+  "units": {
+    "book_one": "كتاب واحد ({{count}})",
+    "book_other": "{{count}} كتب",
+    "chapter_one": "فصل واحد ({{count}})",
+    "chapter_other": "{{count}} فصول",
+    "dayShort": "{{count}} ي",
+    "hourShort": "{{count}} س",
+    "minuteShort": "{{count}} د",
+    "secondShort": "{{count}} ث",
+    "left": "متبقي {{time}}"
+  },
+  "relativeTime": {
+    "justNow": "الآن",
+    "minutesAgo": "منذ {{count}} د",
+    "hoursAgo": "منذ {{count}} س",
+    "daysAgo": "منذ {{count}} ي"
+  }
+}

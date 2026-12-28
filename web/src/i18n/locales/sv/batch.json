@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "Körs…",
+    "completed": "Slutförd",
+    "failed": "Misslyckades",
+    "cancelled": "Avbruten",
+    "cancel": "Avbryt jobb",
+    "dismiss": "Stäng"
+  },
+  "stages": {
+    "sync_up_to_date": "Uppdaterad • {{skipped}} överhoppade",
+    "sync_summary": "{{created}} skapade • {{updated}} uppdaterade • {{skipped}} överhoppade",
+    "remote_sync_pulled_pushed": "Hämtade {{pulled}} • Skickade {{pushed}}",
+    "remote_sync_pulled_one": "Hämtade {{count}} ändring",
+    "remote_sync_pulled_other": "Hämtade {{count}} ändringar",
+    "remote_sync_pushed_one": "Skickade {{count}} ändring",
+    "remote_sync_pushed_other": "Skickade {{count}} ändringar",
+    "remote_sync_up_to_date": "Uppdaterad"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "Inloggning krävs.",
+    "CONFLICT": "En motstridig åtgärd pågår redan.",
+    "FORBIDDEN": "Du har inte behörighet att utföra den här åtgärden.",
+    "NOT_FOUND": "Det begärda objektet hittades inte.",
+    "PAYLOAD_TOO_LARGE": "Den uppladdade datamängden är för stor.",
+    "RATE_LIMITED": "För många förfrågningar. Försök igen om en stund.",
+    "VALIDATION_ERROR": "Kontrollera dina uppgifter och försök igen.",
+    "INTERNAL_ERROR": "Något gick fel på servern."
+  }
+}

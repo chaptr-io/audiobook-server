@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "ホーム",
+    "continueListening": "聴き続ける",
+    "recentlyAdded": "最近追加された作品",
+    "upNext": "次に聴く",
+    "upNextInSeries": "シリーズの続編",
+    "allLibraries": "すべてのライブラリ",
+    "viewAllCount": "すべて見る ({{count}})",
+    "fullLibrary": "すべての作品",
+    "fullLibraryCount": "すべての作品 ({{count}})",
+    "nextInSeries": "{{series}} の次巻",
+    "finishListening": "もう一度聴く",
+    "discover": "見つける"
+  },
+  "library": {
+    "title": "ライブラリ",
+    "allBooks": "すべてのブック",
+    "filterPlaceholder": "ブックを絞り込む…",
+    "sortBy": "並び替え",
+    "emptyTitle": "オーディオブックが見つかりません",
+    "emptyDescription": "絞り込み条件を変更するか、ライブラリをスキャンしてみてください。"
+  },
+  "downloads": {
+    "title": "ダウンロード",
+    "subtitle": "このデバイスに保存されたオフライン用オーディオブック",
+    "groupBySeries": "シリーズでグループ化",
+    "filterStatusLabel": "再生状況で絞り込み",
+    "filterAuthorLabel": "著者で絞り込み",
+    "filterSyncLabel": "同期状態で絞り込み",
+    "filterAll": "すべて",
+    "filterUnstarted": "未再生",
+    "filterInProgress": "再生中",
+    "filterFinished": "聴了",
+    "allAuthors": "すべての著者",
+    "allSyncStatuses": "すべての同期状態",
+    "updateAvailable": "更新あり",
+    "removedFromServer": "サーバーから削除済み",
+    "clearFilters": "絞り込みをクリア",
+    "emptyTitle": "ダウンロード済みのブックはありません",
+    "emptyDescription": "オフラインで聴くには、各ブックの詳細ページからダウンロードしてください。"
+  }
+}

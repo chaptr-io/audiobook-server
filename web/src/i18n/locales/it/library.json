@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "Home",
+    "continueListening": "Continua ad ascoltare",
+    "recentlyAdded": "Aggiunti di recente",
+    "upNext": "Prossimi",
+    "upNextInSeries": "Prossimi nelle tue serie",
+    "allLibraries": "Tutte le librerie",
+    "viewAllCount": "Vedi tutto ({{count}})",
+    "fullLibrary": "Libreria completa",
+    "fullLibraryCount": "Libreria completa ({{count}})",
+    "nextInSeries": "Prossimo in {{series}}",
+    "finishListening": "Ascolta di nuovo",
+    "discover": "Scopri"
+  },
+  "library": {
+    "title": "Libreria",
+    "allBooks": "Tutti i libri",
+    "filterPlaceholder": "Filtra libri…",
+    "sortBy": "Ordina per",
+    "emptyTitle": "Nessun audiolibro trovato",
+    "emptyDescription": "Prova a modificare i filtri o a scansionare la libreria."
+  },
+  "downloads": {
+    "title": "Download",
+    "subtitle": "Audiolibri offline salvati su questo dispositivo",
+    "groupBySeries": "Raggruppa per serie",
+    "filterStatusLabel": "Filtra per stato di ascolto",
+    "filterAuthorLabel": "Filtra per autore",
+    "filterSyncLabel": "Filtra per stato di sincronizzazione",
+    "filterAll": "Tutti",
+    "filterUnstarted": "Non iniziati",
+    "filterInProgress": "In corso",
+    "filterFinished": "Completati",
+    "allAuthors": "Tutti gli autori",
+    "allSyncStatuses": "Tutti gli stati di sincronizzazione",
+    "updateAvailable": "Aggiornamento disponibile",
+    "removedFromServer": "Rimosso dal server",
+    "clearFilters": "Cancella filtri",
+    "emptyTitle": "Nessun libro scaricato",
+    "emptyDescription": "Scarica i libri dalla loro pagina dei dettagli per ascoltarli offline."
+  }
+}

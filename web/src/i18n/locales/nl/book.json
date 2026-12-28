@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "Afspelen",
+    "resume": "Hervatten",
+    "pause": "Pauzeren",
+    "download": "Downloaden",
+    "downloading": "Downloaden…",
+    "downloaded": "Gedownload",
+    "removeDownload": "Download verwijderen",
+    "markFinished": "Markeren als beluisterd",
+    "markUnfinished": "Markeren als onbeluisterd",
+    "addToCollection": "Toevoegen aan collectie",
+    "editMetadata": "Metadata bewerken",
+    "matchMetadata": "Metadata matchen"
+  },
+  "sections": {
+    "description": "Beschrijving",
+    "chapters": "Hoofdstukken",
+    "tracks": "Audiobestanden",
+    "series": "Series",
+    "details": "Details",
+    "reviews": "Recensies",
+    "notes": "Notities"
+  },
+  "fields": {
+    "author": "Auteur",
+    "narrator": "Voorlezer",
+    "publisher": "Uitgever",
+    "published": "Uitgegeven",
+    "duration": "Duur",
+    "language": "Taal",
+    "genres": "Genres",
+    "size": "Bestandsgrootte"
+  }
+}

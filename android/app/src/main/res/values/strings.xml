@@ -27,4 +27,10 @@
     <string name="auto_fallback_author">Author</string>
     <string name="download_channel_name">Audiobook Downloads</string>
     <string name="download_channel_description">Shows progress for offline audiobook downloads</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="offline_delete_download_title">Delete Download?</string>
+    <string name="offline_delete_download_message">Remove \"%1$s\" from this device? When online, it will revert to streaming mode.</string>
+    <string name="offline_server_button">Server</string>
+    <string name="player_dismiss_error">Dismiss playback error</string>
 </resources>

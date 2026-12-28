@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "홈",
+    "continueListening": "이어서 듣기",
+    "recentlyAdded": "최근 추가됨",
+    "upNext": "다음에 들을 책",
+    "upNextInSeries": "시리즈 다음 작품",
+    "allLibraries": "모든 라이브러리",
+    "viewAllCount": "전체 보기 ({{count}})",
+    "fullLibrary": "전체 라이브러리",
+    "fullLibraryCount": "전체 라이브러리 ({{count}})",
+    "nextInSeries": "{{series}} 다음 권",
+    "finishListening": "다시 듣기",
+    "discover": "둘러보기"
+  },
+  "library": {
+    "title": "라이브러리",
+    "allBooks": "모든 도서",
+    "filterPlaceholder": "도서 필터링…",
+    "sortBy": "정렬 기준",
+    "emptyTitle": "오디오북을 찾을 수 없습니다",
+    "emptyDescription": "필터를 조정하거나 라이브러리를 스캔해 보세요."
+  },
+  "downloads": {
+    "title": "다운로드",
+    "subtitle": "이 기기에 저장된 오프라인 오디오북",
+    "groupBySeries": "시리즈별 묶기",
+    "filterStatusLabel": "청취 상태로 필터링",
+    "filterAuthorLabel": "저자로 필터링",
+    "filterSyncLabel": "동기화 상태로 필터링",
+    "filterAll": "전체",
+    "filterUnstarted": "시작 전",
+    "filterInProgress": "듣는 중",
+    "filterFinished": "완료됨",
+    "allAuthors": "모든 저자",
+    "allSyncStatuses": "모든 동기화 상태",
+    "updateAvailable": "업데이트 가능",
+    "removedFromServer": "서버에서 제거됨",
+    "clearFilters": "필터 초기화",
+    "emptyTitle": "다운로드한 도서가 없습니다",
+    "emptyDescription": "도서 상세 페이지에서 다운로드하여 오프라인으로 감상하세요."
+  }
+}

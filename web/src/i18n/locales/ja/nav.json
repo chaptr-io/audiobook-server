@@ -1,0 +1,69 @@
+{
+  "brand": "オーディオブック",
+  "sections": {
+    "browse": "探す",
+    "library": "ライブラリ",
+    "manage": "管理",
+    "account": "アカウント"
+  },
+  "items": {
+    "home": "ホーム",
+    "library": "ライブラリ",
+    "authors": "著者",
+    "narrators": "ナレーター",
+    "series": "シリーズ",
+    "collections": "コレクション",
+    "downloads": "ダウンロード",
+    "stats": "統計",
+    "notes": "メモ",
+    "history": "履歴",
+    "inbox": "受信トレイ",
+    "issues": "問題",
+    "recycleBin": "ゴミ箱",
+    "themes": "テーマ",
+    "settings": "設定",
+    "admin": "管理",
+    "scanLibraries": "ライブラリをスキャン",
+    "switchAccount": "アカウントを切り替え",
+    "whatsNew": "新着情報",
+    "changelog": "更新履歴",
+    "signOut": "サインアウト"
+  },
+  "status": {
+    "liveSyncConnected": "ライブ同期に接続済み",
+    "liveSyncReconnecting": "ライブ同期に再接続中"
+  },
+  "search": {
+    "placeholder": "ブック、シリーズ、著者、ナレーターを検索…",
+    "placeholderAllLibraries": "すべてのライブラリを検索…",
+    "clearLabel": "検索をクリア",
+    "resultsLabel": "全体の検索結果",
+    "allLibraries": "すべてのライブラリを検索",
+    "currentLibrary": "現在のライブラリ",
+    "librariesCount": "{{count}} 個のライブラリ",
+    "ariaLabel": "ライブラリを検索"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Web とモバイルでシームレスに同期できるセルフホスト型ライブラリ",
+    "savedAccounts": "保存済みのアカウント",
+    "signIn": "サインイン",
+    "createAccount": "アカウントを作成",
+    "continueWith": "{{provider}} で続行",
+    "adminLocalSignIn": "管理者ローカルサインイン",
+    "orContinueWithPassword": "またはパスワードで続行",
+    "username": "ユーザー名",
+    "password": "パスワード",
+    "passwordPlaceholderNew": "8文字以上",
+    "hidePassword": "パスワードを隠す",
+    "showPassword": "パスワードを表示",
+    "deviceName": "デバイス名",
+    "unableToReachServer": "サーバーに接続できません",
+    "unableToSwitchAccount": "アカウントを切り替えられません"
+  },
+  "menu": {
+    "open": "ナビゲーションメニューを開く",
+    "close": "ナビゲーションメニューを閉じる",
+    "more": "その他"
+  }
+}

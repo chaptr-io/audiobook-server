@@ -1,0 +1,15 @@
+{
+  "collections": {
+    "title": "Collecties",
+    "create": "Nieuwe collectie",
+    "empty": "Nog geen collecties"
+  },
+  "authors": {
+    "title": "Auteurs",
+    "narratorsTitle": "Voorlezers"
+  },
+  "notes": {
+    "title": "Notities",
+    "empty": "Nog geen notities"
+  }
+}

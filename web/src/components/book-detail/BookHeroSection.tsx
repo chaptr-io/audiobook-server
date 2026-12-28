@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   useDownloadEntry,
   useDownloadProgress,
@@ -71,6 +72,7 @@ export function BookHeroSection({
   onStatusMsg,
   metadataGrid,
 }: BookHeroSectionProps) {
+  const { t } = useTranslation('book');
   const player = usePlayerShallow((s) => ({
     isPlaying: s.isPlaying,
     togglePlay: s.togglePlay,
@@ -204,12 +206,12 @@ export function BookHeroSection({
                 {isCurrentBook && player.isPlaying ? (
                   <>
                     <Pause className="h-[18px] w-[18px] shrink-0 fill-current" />
-                    <span>Pause</span>
+                    <span>{t('actions.pause')}</span>
                   </>
                 ) : (
                   <>
                     <Play className="h-[18px] w-[18px] shrink-0 fill-current" />
-                    <span>{isInProgress ? 'Resume' : 'Play'}</span>
+                    <span>{isInProgress ? t('actions.resume') : t('actions.play')}</span>
                   </>
                 )}
               </button>

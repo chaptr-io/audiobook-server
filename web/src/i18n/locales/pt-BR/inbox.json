@@ -1,0 +1,26 @@
+{
+  "title": "Caixa de Entrada",
+  "status": {
+    "invalidPath": "Caminho Inválido",
+    "notConfigured": "Não Configurada"
+  },
+  "actions": {
+    "configure": "Configurar",
+    "configureAria": "Configurar caixa de entrada",
+    "scan": "Escanear Caixa de Entrada",
+    "scanShort": "Escanear",
+    "scanning": "Escaneando…",
+    "scanningAria": "Escaneando caixa de entrada",
+    "upload": "Enviar Livros",
+    "uploading": "Enviando…",
+    "deleteSelected": "Excluir Selecionados ({{count}})",
+    "deleteShort": "Excluir ({{count}})",
+    "importSelected": "Importar Selecionados ({{count}})",
+    "importShort": "Importar ({{count}})",
+    "matchAll": "Corresponder Todos"
+  },
+  "states": {
+    "emptyTitle": "A caixa de entrada está vazia",
+    "emptyDescription": "Solte audiolivros na pasta da caixa de entrada ou faça upload deles aqui."
+  }
+}

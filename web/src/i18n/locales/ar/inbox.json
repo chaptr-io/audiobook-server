@@ -1,0 +1,26 @@
+{
+  "title": "صندوق الوارد",
+  "status": {
+    "invalidPath": "مسار غير صالح",
+    "notConfigured": "غير مُعدّ"
+  },
+  "actions": {
+    "configure": "إعداد",
+    "configureAria": "إعداد صندوق الوارد",
+    "scan": "فحص صندوق الوارد",
+    "scanShort": "فحص",
+    "scanning": "جارٍ الفحص…",
+    "scanningAria": "جارٍ فحص صندوق الوارد",
+    "upload": "رفع كتب",
+    "uploading": "جارٍ الرفع…",
+    "deleteSelected": "حذف المحدد ({{count}})",
+    "deleteShort": "حذف ({{count}})",
+    "importSelected": "استيراد المحدد ({{count}})",
+    "importShort": "استيراد ({{count}})",
+    "matchAll": "مطابقة الكل"
+  },
+  "states": {
+    "emptyTitle": "صندوق الوارد فارغ",
+    "emptyDescription": "ضع الكتب الصوتية في مجلد صندوق الوارد أو ارفعها هنا."
+  }
+}

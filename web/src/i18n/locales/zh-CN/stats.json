@@ -1,0 +1,13 @@
+{
+  "title": "统计",
+  "tabs": {
+    "overview": "概览",
+    "activity": "活动",
+    "library": "书库"
+  },
+  "goals": {
+    "daily": "每日目标",
+    "annual": "年度目标",
+    "edit": "编辑目标"
+  }
+}

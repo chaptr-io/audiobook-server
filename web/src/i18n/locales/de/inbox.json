@@ -1,0 +1,26 @@
+{
+  "title": "Posteingang",
+  "status": {
+    "invalidPath": "Ungültiger Pfad",
+    "notConfigured": "Nicht konfiguriert"
+  },
+  "actions": {
+    "configure": "Konfigurieren",
+    "configureAria": "Posteingang konfigurieren",
+    "scan": "Posteingang scannen",
+    "scanShort": "Scannen",
+    "scanning": "Wird gescannt…",
+    "scanningAria": "Posteingang wird gescannt",
+    "upload": "Bücher hochladen",
+    "uploading": "Wird hochgeladen…",
+    "deleteSelected": "Ausgewählte löschen ({{count}})",
+    "deleteShort": "Löschen ({{count}})",
+    "importSelected": "Ausgewählte importieren ({{count}})",
+    "importShort": "Importieren ({{count}})",
+    "matchAll": "Alle abgleichen"
+  },
+  "states": {
+    "emptyTitle": "Der Posteingang ist leer",
+    "emptyDescription": "Legen Sie Hörbücher in Ihren Posteingangsordner oder laden Sie sie hier hoch."
+  }
+}

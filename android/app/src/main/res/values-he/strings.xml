@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ספרי שמע</string>
+    <string name="widget_description">פקדי מתנגן כעת עבור Advanced Audiobooks</string>
+    <string name="action_close">סגור</string>
+    <string name="action_keep">שמור</string>
+    <string name="action_remove">הסר</string>
+    <string name="action_set">הגדר</string>
+    <string name="download_cancel_title">לבטל את ההורדה?</string>
+    <string name="download_cancel_message">להפסיק את ההורדה של \"%1$s\" להאזנה לא מקוונת?</string>
+    <string name="download_cancel_confirm">בטל הורדה</string>
+    <string name="download_remove_title">להסיר את ההורדה?</string>
+    <string name="download_remove_message">להסיר את העותק הלא מקוון של \"%1$s\" ממכשיר זה?</string>
+    <string name="sleep_shake_light">קל</string>
+    <string name="sleep_shake_medium">בינוני</string>
+    <string name="sleep_shake_strong">חזק</string>
+    <string name="sleep_turn_off_timer">כבה טיימר</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">המשך האזנה</string>
+    <string name="auto_tab_downloads">הורדות</string>
+    <string name="auto_tab_libraries">ספריות</string>
+    <string name="auto_tab_browse">עיון</string>
+    <string name="auto_tab_series">סדרות</string>
+    <string name="auto_tab_authors">מחברים</string>
+    <string name="auto_fallback_library">ספרייה</string>
+    <string name="auto_fallback_series">סדרה</string>
+    <string name="auto_fallback_author">מחבר</string>
+    <string name="download_channel_name">הורדות ספרי שמע</string>
+    <string name="download_channel_description">מציג התקדמות עבור הורדות ספרי שמע להאזנה לא מקוונת</string>
+    <string name="action_cancel">ביטול</string>
+    <string name="action_delete">מחק</string>
+    <string name="offline_delete_download_title">למחוק את ההורדה?</string>
+    <string name="offline_delete_download_message">להסיר את \"%1$s\" ממכשיר זה? בעת חיבור לאינטרנט, הספר יחזור למצב הזרמה.</string>
+    <string name="offline_server_button">שרת</string>
+    <string name="player_dismiss_error">סגור שגיאת השמעה</string>
+</resources>

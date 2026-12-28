@@ -1,0 +1,26 @@
+{
+  "title": "Skrzynka odbiorcza",
+  "status": {
+    "invalidPath": "Nieprawidłowa ścieżka",
+    "notConfigured": "Nieskonfigurowano"
+  },
+  "actions": {
+    "configure": "Konfiguruj",
+    "configureAria": "Konfiguruj skrzynkę odbiorczą",
+    "scan": "Skanuj skrzynkę",
+    "scanShort": "Skanuj",
+    "scanning": "Skanowanie…",
+    "scanningAria": "Skanowanie skrzynki odbiorczej",
+    "upload": "Prześlij książki",
+    "uploading": "Przesyłanie…",
+    "deleteSelected": "Usuń zaznaczone ({{count}})",
+    "deleteShort": "Usuń ({{count}})",
+    "importSelected": "Importuj zaznaczone ({{count}})",
+    "importShort": "Importuj ({{count}})",
+    "matchAll": "Dopasuj wszystkie"
+  },
+  "states": {
+    "emptyTitle": "Skrzynka odbiorcza jest pusta",
+    "emptyDescription": "Umieść audiobooki w folderze skrzynki odbiorczej lub prześlij je tutaj."
+  }
+}

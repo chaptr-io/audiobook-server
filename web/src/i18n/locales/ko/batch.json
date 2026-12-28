@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "실행 중…",
+    "completed": "완료됨",
+    "failed": "실패함",
+    "cancelled": "취소됨",
+    "cancel": "작업 취소",
+    "dismiss": "닫기"
+  },
+  "stages": {
+    "sync_up_to_date": "최신 상태 • {{skipped}}개 건너뜀",
+    "sync_summary": "{{created}}개 생성 • {{updated}}개 업데이트 • {{skipped}}개 건너뜀",
+    "remote_sync_pulled_pushed": "{{pulled}}개 가져옴 • {{pushed}}개 보냄",
+    "remote_sync_pulled_one": "변경 사항 {{count}}개 가져옴",
+    "remote_sync_pulled_other": "변경 사항 {{count}}개 가져옴",
+    "remote_sync_pushed_one": "변경 사항 {{count}}개 보냄",
+    "remote_sync_pushed_other": "변경 사항 {{count}}개 보냄",
+    "remote_sync_up_to_date": "최신 상태"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "로그인이 필요합니다.",
+    "CONFLICT": "충돌하는 작업이 이미 진행 중입니다.",
+    "FORBIDDEN": "이 작업을 수행할 권한이 없습니다.",
+    "NOT_FOUND": "요청한 항목을 찾을 수 없습니다.",
+    "PAYLOAD_TOO_LARGE": "업로드한 파일 크기가 너무 큽니다.",
+    "RATE_LIMITED": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    "VALIDATION_ERROR": "입력 내용을 확인한 후 다시 시도해 주세요.",
+    "INTERNAL_ERROR": "서버에서 오류가 발생했습니다."
+  }
+}

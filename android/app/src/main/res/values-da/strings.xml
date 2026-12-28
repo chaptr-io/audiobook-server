@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lydbøger</string>
+    <string name="widget_description">Afspiller nu-kontroller til Advanced Audiobooks</string>
+    <string name="action_close">Luk</string>
+    <string name="action_keep">Behold</string>
+    <string name="action_remove">Fjern</string>
+    <string name="action_set">Angiv</string>
+    <string name="download_cancel_title">Annuller download?</string>
+    <string name="download_cancel_message">Vil du stoppe download af \"%1$s\" til offline lytning?</string>
+    <string name="download_cancel_confirm">Annuller download</string>
+    <string name="download_remove_title">Fjern download?</string>
+    <string name="download_remove_message">Vil du fjerne offlinekopien af \"%1$s\" fra denne enhed?</string>
+    <string name="sleep_shake_light">Let</string>
+    <string name="sleep_shake_medium">Mellem</string>
+    <string name="sleep_shake_strong">Kraftig</string>
+    <string name="sleep_turn_off_timer">Slå timer fra</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Fortsæt med at lytte</string>
+    <string name="auto_tab_downloads">Downloads</string>
+    <string name="auto_tab_libraries">Biblioteker</string>
+    <string name="auto_tab_browse">Udforsk</string>
+    <string name="auto_tab_series">Serier</string>
+    <string name="auto_tab_authors">Forfattere</string>
+    <string name="auto_fallback_library">Bibliotek</string>
+    <string name="auto_fallback_series">Serie</string>
+    <string name="auto_fallback_author">Forfatter</string>
+    <string name="download_channel_name">Lydbogsdownloads</string>
+    <string name="download_channel_description">Viser status for offline lydbogsdownloads</string>
+    <string name="action_cancel">Annuller</string>
+    <string name="action_delete">Slet</string>
+    <string name="offline_delete_download_title">Slet download?</string>
+    <string name="offline_delete_download_message">Vil du fjerne \"%1$s\" fra denne enhed? Når du er online, skifter den tilbage til streamingtilstand.</string>
+    <string name="offline_server_button">Server</string>
+    <string name="player_dismiss_error">Luk afspilningsfejl</string>
+</resources>

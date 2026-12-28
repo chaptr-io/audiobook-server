@@ -1,0 +1,54 @@
+{
+  "title": "الإعدادات",
+  "subtitle": "اضبط تفضيلات التشغيل والصوت والمظهر والحساب.",
+  "tabs": {
+    "playback": "التشغيل",
+    "audio": "الصوت",
+    "sleepTimer": "مؤقت النوم",
+    "display": "العرض",
+    "searchLinks": "روابط البحث",
+    "hardcover": "Hardcover",
+    "devices": "الأجهزة",
+    "password": "كلمة المرور"
+  },
+  "display": {
+    "languageTitle": "لغة الواجهة",
+    "languageDescription": "اختر لغة العرض للقوائم وعناصر التحكم والتواريخ. تبقى البيانات الوصفية لفهرس الكتب الصوتية ومناطق البحث مستقلة.",
+    "languageLabel": "لغة العرض",
+    "languageAuto": "تلقائي (المتصفح / الجهاز — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (الإسبانية)",
+    "languagePseudo": "لغة تجريبية (Dev QA)",
+    "appearanceTitle": "المظهر والسمات",
+    "appearanceDescription": "خصّص الألوان وبروز الأسطح ونمط الواجهة.",
+    "openThemes": "فتح السمات",
+    "pageTransitionsTitle": "انتقالات الصفحات",
+    "pageTransitionsDescription": "تحكّم في سرعة الحركة عند التنقل بين الشاشات.",
+    "diagnosticsTitle": "التشخيص",
+    "diagnosticsDescription": "فعّل تسجيل تشخيص إعادة التحميل لاستكشاف الأخطاء وإصلاحها.",
+    "visualThemeTitle": "السمة المرئية",
+    "visualThemeLabel": "السمة المرئية",
+    "on": "مفعّل",
+    "off": "معطّل",
+    "reloadDiagnosticsHeading": "إظهار إشعارات سبب إعادة التحميل والوميض",
+    "reloadDiagnosticsBody": "يعرض إشعاراً تشخيصياً عند إعادة تحميل الصفحة أو وميض Android WebView عند الاستئناف (مثل إنهاء عملية العرض من النظام، أو إعادة إنشاء Activity، أو انتهاء مهلة إعادة الرسم، أو إعادة التحميل الكاملة في Vite). يُحفظ محلياً على هذا الجهاز."
+  },
+  "devices": {
+    "title": "الأجهزة النشطة",
+    "empty": "لم يتم العثور على جلسات نشطة.",
+    "unnamed": "جهاز بدون اسم",
+    "thisDevice": "هذا الجهاز",
+    "lastActive": "آخر نشاط {{last}} • تم تسجيل الدخول {{created}}",
+    "revoke": "إلغاء الوصول"
+  },
+  "password": {
+    "title": "تغيير كلمة المرور",
+    "currentLabel": "كلمة المرور الحالية",
+    "newLabel": "كلمة المرور الجديدة",
+    "confirmLabel": "تأكيد كلمة المرور الجديدة",
+    "newPlaceholder": "8 أحرف على الأقل",
+    "confirmPlaceholder": "أعد إدخال كلمة المرور الجديدة",
+    "signOutNote": "سيؤدي تغيير كلمة المرور إلى تسجيل الخروج من جميع الأجهزة الأخرى مع بقاء هذا الجهاز مسجّلاً للدخول.",
+    "updateButton": "تحديث كلمة المرور"
+  }
+}

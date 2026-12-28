@@ -1,0 +1,25 @@
+{
+  "title": "Beheer",
+  "tabs": {
+    "libraries": "Bibliotheken",
+    "users": "Gebruikers",
+    "integrations": "Integraties",
+    "schedules": "Schema's",
+    "backups": "Back-ups",
+    "dataSync": "Gegevenssynchronisatie",
+    "recycleBin": "Prullenbak",
+    "system": "Systeem"
+  },
+  "issues": {
+    "title": "Problemen"
+  },
+  "history": {
+    "title": "Activiteitengeschiedenis"
+  },
+  "themes": {
+    "title": "Thema's"
+  },
+  "changelog": {
+    "title": "Wijzigingslog"
+  }
+}

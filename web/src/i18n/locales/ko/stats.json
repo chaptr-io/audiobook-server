@@ -1,0 +1,13 @@
+{
+  "title": "통계",
+  "tabs": {
+    "overview": "개요",
+    "activity": "활동",
+    "library": "라이브러리"
+  },
+  "goals": {
+    "daily": "일일 목표",
+    "annual": "연간 목표",
+    "edit": "목표 편집"
+  }
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Audiolibri</string>
+    <string name="widget_description">Controlli In riproduzione per Advanced Audiobooks</string>
+    <string name="action_close">Chiudi</string>
+    <string name="action_keep">Mantieni</string>
+    <string name="action_remove">Rimuovi</string>
+    <string name="action_set">Imposta</string>
+    <string name="download_cancel_title">Annullare il download?</string>
+    <string name="download_cancel_message">Interrompere il download di \"%1$s\" per l\'ascolto offline?</string>
+    <string name="download_cancel_confirm">Annulla download</string>
+    <string name="download_remove_title">Rimuovere il download?</string>
+    <string name="download_remove_message">Rimuovere la copia offline di \"%1$s\" da questo dispositivo?</string>
+    <string name="sleep_shake_light">Leggera</string>
+    <string name="sleep_shake_medium">Media</string>
+    <string name="sleep_shake_strong">Forte</string>
+    <string name="sleep_turn_off_timer">Disattiva timer</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Continua ad ascoltare</string>
+    <string name="auto_tab_downloads">Download</string>
+    <string name="auto_tab_libraries">Librerie</string>
+    <string name="auto_tab_browse">Esplora</string>
+    <string name="auto_tab_series">Serie</string>
+    <string name="auto_tab_authors">Autori</string>
+    <string name="auto_fallback_library">Libreria</string>
+    <string name="auto_fallback_series">Serie</string>
+    <string name="auto_fallback_author">Autore</string>
+    <string name="download_channel_name">Download audiolibri</string>
+    <string name="download_channel_description">Mostra l\'avanzamento dei download offline degli audiolibri</string>
+    <string name="action_cancel">Annulla</string>
+    <string name="action_delete">Elimina</string>
+    <string name="offline_delete_download_title">Eliminare il download?</string>
+    <string name="offline_delete_download_message">Rimuovere \"%1$s\" da questo dispositivo? Quando sarai online, tornerà in modalità streaming.</string>
+    <string name="offline_server_button">Server</string>
+    <string name="player_dismiss_error">Ignora errore di riproduzione</string>
+</resources>

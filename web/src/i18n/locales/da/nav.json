@@ -1,0 +1,69 @@
+{
+  "brand": "Lydbøger",
+  "sections": {
+    "browse": "Udforsk",
+    "library": "Bibliotek",
+    "manage": "Administrer",
+    "account": "Konto"
+  },
+  "items": {
+    "home": "Hjem",
+    "library": "Bibliotek",
+    "authors": "Forfattere",
+    "narrators": "Indlæsere",
+    "series": "Serier",
+    "collections": "Samlinger",
+    "downloads": "Downloads",
+    "stats": "Statistik",
+    "notes": "Noter",
+    "history": "Historik",
+    "inbox": "Indbakke",
+    "issues": "Problemer",
+    "recycleBin": "Papirkurv",
+    "themes": "Temaer",
+    "settings": "Indstillinger",
+    "admin": "Administration",
+    "scanLibraries": "Scan biblioteker",
+    "switchAccount": "Skift konto",
+    "whatsNew": "Nyheder",
+    "changelog": "Ændringslog",
+    "signOut": "Log ud"
+  },
+  "status": {
+    "liveSyncConnected": "Livesynkronisering tilsluttet",
+    "liveSyncReconnecting": "Livesynkronisering genopretter forbindelse"
+  },
+  "search": {
+    "placeholder": "Søg efter bøger, serier, forfattere, indlæsere…",
+    "placeholderAllLibraries": "Søg i alle biblioteker…",
+    "clearLabel": "Ryd søgning",
+    "resultsLabel": "Globale søgeresultater",
+    "allLibraries": "Søg i alle biblioteker",
+    "currentLibrary": "Aktuelt bibliotek",
+    "librariesCount": "{{count}} biblioteker",
+    "ariaLabel": "Søg i biblioteket"
+  },
+  "auth": {
+    "appTitle": "Advanced Audiobook Server",
+    "appSubtitle": "Selvhostet bibliotek med problemfri web- og mobilsynkronisering",
+    "savedAccounts": "Gemte konti",
+    "signIn": "Log ind",
+    "createAccount": "Opret konto",
+    "continueWith": "Fortsæt med {{provider}}",
+    "adminLocalSignIn": "Lokal administratorlogin",
+    "orContinueWithPassword": "eller fortsæt med adgangskode",
+    "username": "Brugernavn",
+    "password": "Adgangskode",
+    "passwordPlaceholderNew": "Mindst 8 tegn",
+    "hidePassword": "Skjul adgangskode",
+    "showPassword": "Vis adgangskode",
+    "deviceName": "Enhedsnavn",
+    "unableToReachServer": "Kan ikke få forbindelse til serveren",
+    "unableToSwitchAccount": "Kan ikke skifte konto"
+  },
+  "menu": {
+    "open": "Åbn navigationsmenu",
+    "close": "Luk navigationsmenu",
+    "more": "Mere"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "home": {
+    "title": "בית",
+    "continueListening": "המשך האזנה",
+    "recentlyAdded": "נוספו לאחרונה",
+    "upNext": "הבא בתור",
+    "upNextInSeries": "הבא בסדרות שלך",
+    "allLibraries": "כל הספריות",
+    "viewAllCount": "הצג הכל ({{count}})",
+    "fullLibrary": "הספרייה המלאה",
+    "fullLibraryCount": "הספרייה המלאה ({{count}})",
+    "nextInSeries": "הבא ב-{{series}}",
+    "finishListening": "האזן שוב",
+    "discover": "גלה"
+  },
+  "library": {
+    "title": "ספרייה",
+    "allBooks": "כל הספרים",
+    "filterPlaceholder": "סנן ספרים…",
+    "sortBy": "מיין לפי",
+    "emptyTitle": "לא נמצאו ספרי שמע",
+    "emptyDescription": "נסה לשנות את המסננים או לסרוק את הספרייה שלך."
+  },
+  "downloads": {
+    "title": "הורדות",
+    "subtitle": "ספרי שמע השמורים במכשיר זה להאזנה לא מקוונת",
+    "groupBySeries": "קבץ לפי סדרה",
+    "filterStatusLabel": "סנן לפי מצב האזנה",
+    "filterAuthorLabel": "סנן לפי מחבר",
+    "filterSyncLabel": "סנן לפי מצב סנכרון",
+    "filterAll": "הכל",
+    "filterUnstarted": "טרם התחיל",
+    "filterInProgress": "בהאזנה",
+    "filterFinished": "הושלם",
+    "allAuthors": "כל המחברים",
+    "allSyncStatuses": "כל מצבי הסנכרון",
+    "updateAvailable": "עדכון זמין",
+    "removedFromServer": "הוסר מהשרת",
+    "clearFilters": "נקה מסננים",
+    "emptyTitle": "אין ספרים שהורדו",
+    "emptyDescription": "הורד ספרים מדף הפרטים שלהם כדי להאזין במצב לא מקוון."
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "Spela",
+    "resume": "Fortsätt",
+    "pause": "Pausa",
+    "download": "Ladda ner",
+    "downloading": "Laddar ner…",
+    "downloaded": "Nedladdad",
+    "removeDownload": "Ta bort nedladdning",
+    "markFinished": "Markera som lyssnad",
+    "markUnfinished": "Markera som olyssnad",
+    "addToCollection": "Lägg till i samling",
+    "editMetadata": "Redigera metadata",
+    "matchMetadata": "Matcha metadata"
+  },
+  "sections": {
+    "description": "Beskrivning",
+    "chapters": "Kapitel",
+    "tracks": "Ljudfiler",
+    "series": "Serie",
+    "details": "Detaljer",
+    "reviews": "Recensioner",
+    "notes": "Anteckningar"
+  },
+  "fields": {
+    "author": "Författare",
+    "narrator": "Uppläsare",
+    "publisher": "Förlag",
+    "published": "Utgiven",
+    "duration": "Speltid",
+    "language": "Språk",
+    "genres": "Genrer",
+    "size": "Filstorlek"
+  }
+}

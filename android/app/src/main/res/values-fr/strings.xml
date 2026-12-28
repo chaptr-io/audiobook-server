@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Livres audio</string>
+    <string name="widget_description">Commandes de lecture pour Advanced Audiobooks</string>
+    <string name="action_close">Fermer</string>
+    <string name="action_keep">Conserver</string>
+    <string name="action_remove">Retirer</string>
+    <string name="action_set">Définir</string>
+    <string name="download_cancel_title">Annuler le téléchargement ?</string>
+    <string name="download_cancel_message">Arrêter le téléchargement de \"%1$s\" pour l\'écoute hors ligne ?</string>
+    <string name="download_cancel_confirm">Annuler le téléchargement</string>
+    <string name="download_remove_title">Supprimer le téléchargement ?</string>
+    <string name="download_remove_message">Retirer la copie hors ligne de \"%1$s\" de cet appareil ?</string>
+    <string name="sleep_shake_light">Léger</string>
+    <string name="sleep_shake_medium">Moyen</string>
+    <string name="sleep_shake_strong">Fort</string>
+    <string name="sleep_turn_off_timer">Désactiver la minuterie</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Reprendre l\'écoute</string>
+    <string name="auto_tab_downloads">Téléchargements</string>
+    <string name="auto_tab_libraries">Bibliothèques</string>
+    <string name="auto_tab_browse">Explorer</string>
+    <string name="auto_tab_series">Séries</string>
+    <string name="auto_tab_authors">Auteurs</string>
+    <string name="auto_fallback_library">Bibliothèque</string>
+    <string name="auto_fallback_series">Série</string>
+    <string name="auto_fallback_author">Auteur</string>
+    <string name="download_channel_name">Téléchargements de livres audio</string>
+    <string name="download_channel_description">Affiche la progression des téléchargements de livres audio hors ligne</string>
+    <string name="action_cancel">Annuler</string>
+    <string name="action_delete">Supprimer</string>
+    <string name="offline_delete_download_title">Supprimer le téléchargement ?</string>
+    <string name="offline_delete_download_message">Retirer \"%1$s\" de cet appareil ? Une fois en ligne, la lecture repassera en streaming.</string>
+    <string name="offline_server_button">Serveur</string>
+    <string name="player_dismiss_error">Ignorer l\'erreur de lecture</string>
+</resources>

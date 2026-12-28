@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.20.0',
+    date: '2026-12-28',
+    title: '17-Language Localization Pack (Tiers 1–3)',
+    changes: [
+      'Added Android strings.xml translations, localeFilters, and Android 13+ per-app locale config for 17 languages including RTL support for Arabic and Hebrew.',
+    ],
+  },
+  {
+    version: '1.19.3',
+    date: '2026-12-28',
+    title: 'Offline Library & Player Localization',
+    changes: [
+      'Localized OfflineLibraryScreen delete dialogs and OfflineNowPlayingSheet error dismissal for English and Spanish.',
+    ],
+  },
+  {
     version: '1.19.2',
     date: '2026-12-28',
     title: 'Download Notification Localization',

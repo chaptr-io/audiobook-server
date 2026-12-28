@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "play": "Воспроизвести",
+    "resume": "Продолжить",
+    "pause": "Пауза",
+    "download": "Скачать",
+    "downloading": "Скачивание…",
+    "downloaded": "Скачано",
+    "removeDownload": "Удалить загрузку",
+    "markFinished": "Отметить как прослушанную",
+    "markUnfinished": "Отметить как непрослушанную",
+    "addToCollection": "Добавить в коллекцию",
+    "editMetadata": "Редактировать метаданные",
+    "matchMetadata": "Подобрать метаданные"
+  },
+  "sections": {
+    "description": "Описание",
+    "chapters": "Главы",
+    "tracks": "Аудиофайлы",
+    "series": "Серия",
+    "details": "Подробности",
+    "reviews": "Отзывы",
+    "notes": "Заметки"
+  },
+  "fields": {
+    "author": "Автор",
+    "narrator": "Чтец",
+    "publisher": "Издательство",
+    "published": "Год издания",
+    "duration": "Длительность",
+    "language": "Язык",
+    "genres": "Жанры",
+    "size": "Размер файла"
+  }
+}

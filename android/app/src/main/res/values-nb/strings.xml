@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lydbøker</string>
+    <string name="widget_description">Spiller nå-kontroller for Advanced Audiobooks</string>
+    <string name="action_close">Lukk</string>
+    <string name="action_keep">Behold</string>
+    <string name="action_remove">Fjern</string>
+    <string name="action_set">Angi</string>
+    <string name="download_cancel_title">Avbryte nedlasting?</string>
+    <string name="download_cancel_message">Vil du stoppe nedlastingen av \"%1$s\" for frakoblet lytting?</string>
+    <string name="download_cancel_confirm">Avbryt nedlasting</string>
+    <string name="download_remove_title">Fjerne nedlasting?</string>
+    <string name="download_remove_message">Vil du fjerne den frakoblede kopien av \"%1$s\" fra denne enheten?</string>
+    <string name="sleep_shake_light">Lett</string>
+    <string name="sleep_shake_medium">Middels</string>
+    <string name="sleep_shake_strong">Sterk</string>
+    <string name="sleep_turn_off_timer">Slå av timer</string>
+    <string name="auto_root_title">Advanced Audiobooks</string>
+    <string name="auto_tab_continue">Fortsett å lytte</string>
+    <string name="auto_tab_downloads">Nedlastinger</string>
+    <string name="auto_tab_libraries">Biblioteker</string>
+    <string name="auto_tab_browse">Utforsk</string>
+    <string name="auto_tab_series">Serier</string>
+    <string name="auto_tab_authors">Forfattere</string>
+    <string name="auto_fallback_library">Bibliotek</string>
+    <string name="auto_fallback_series">Serie</string>
+    <string name="auto_fallback_author">Forfatter</string>
+    <string name="download_channel_name">Lydboknedlastinger</string>
+    <string name="download_channel_description">Viser fremdrift for frakoblede lydboknedlastinger</string>
+    <string name="action_cancel">Avbryt</string>
+    <string name="action_delete">Slett</string>
+    <string name="offline_delete_download_title">Slette nedlasting?</string>
+    <string name="offline_delete_download_message">Vil du fjerne \"%1$s\" fra denne enheten? Når du er tilkoblet, går den tilbake til strømmemodus.</string>
+    <string name="offline_server_button">Server</string>
+    <string name="player_dismiss_error">Lukk avspillingsfeil</string>
+</resources>

@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "In esecuzione…",
+    "completed": "Completato",
+    "failed": "Non riuscito",
+    "cancelled": "Annullato",
+    "cancel": "Annulla processo",
+    "dismiss": "Chiudi"
+  },
+  "stages": {
+    "sync_up_to_date": "Aggiornato • {{skipped}} ignorati",
+    "sync_summary": "{{created}} creati • {{updated}} aggiornati • {{skipped}} ignorati",
+    "remote_sync_pulled_pushed": "Ricevuti {{pulled}} • Inviati {{pushed}}",
+    "remote_sync_pulled_one": "Ricevuta {{count}} modifica",
+    "remote_sync_pulled_other": "Ricevute {{count}} modifiche",
+    "remote_sync_pushed_one": "Inviata {{count}} modifica",
+    "remote_sync_pushed_other": "Inviate {{count}} modifiche",
+    "remote_sync_up_to_date": "Aggiornato"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "Accesso richiesto.",
+    "CONFLICT": "Un'operazione in conflitto è già in corso.",
+    "FORBIDDEN": "Non hai i permessi per eseguire questa azione.",
+    "NOT_FOUND": "L'elemento richiesto non è stato trovato.",
+    "PAYLOAD_TOO_LARGE": "Il file o i dati caricati sono troppo grandi.",
+    "RATE_LIMITED": "Troppe richieste. Riprova tra poco.",
+    "VALIDATION_ERROR": "Controlla i dati inseriti e riprova.",
+    "INTERNAL_ERROR": "Si è verificato un errore sul server."
+  }
+}

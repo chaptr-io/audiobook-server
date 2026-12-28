@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "cancel": "취소",
+    "clear": "지우기",
+    "close": "닫기",
+    "confirm": "확인",
+    "delete": "삭제",
+    "done": "완료",
+    "edit": "편집",
+    "refresh": "새로고침",
+    "remove": "제거",
+    "retry": "다시 시도",
+    "save": "저장",
+    "saving": "저장 중…",
+    "search": "검색",
+    "showAll": "모두 보기",
+    "showLess": "접기",
+    "viewAll": "전체 보기"
+  },
+  "states": {
+    "empty": "아직 항목이 없습니다",
+    "loading": "불러오는 중…",
+    "offline": "오프라인",
+    "online": "온라인",
+    "unknown": "알 수 없음"
+  },
+  "units": {
+    "book_one": "{{count}}권",
+    "book_other": "{{count}}권",
+    "chapter_one": "{{count}}챕터",
+    "chapter_other": "{{count}}챕터",
+    "dayShort": "{{count}}일",
+    "hourShort": "{{count}}시간",
+    "minuteShort": "{{count}}분",
+    "secondShort": "{{count}}초",
+    "left": "{{time}} 남음"
+  },
+  "relativeTime": {
+    "justNow": "방금 전",
+    "minutesAgo": "{{count}}분 전",
+    "hoursAgo": "{{count}}시간 전",
+    "daysAgo": "{{count}}일 전"
+  }
+}

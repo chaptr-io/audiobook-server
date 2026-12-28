@@ -1,0 +1,30 @@
+{
+  "jobs": {
+    "running": "Em execução…",
+    "completed": "Concluído",
+    "failed": "Falhou",
+    "cancelled": "Cancelado",
+    "cancel": "Cancelar tarefa",
+    "dismiss": "Dispensar"
+  },
+  "stages": {
+    "sync_up_to_date": "Atualizado • {{skipped}} ignorados",
+    "sync_summary": "{{created}} criados • {{updated}} atualizados • {{skipped}} ignorados",
+    "remote_sync_pulled_pushed": "{{pulled}} recebidos • {{pushed}} enviados",
+    "remote_sync_pulled_one": "{{count}} alteração recebida",
+    "remote_sync_pulled_other": "{{count}} alterações recebidas",
+    "remote_sync_pushed_one": "{{count}} alteração enviada",
+    "remote_sync_pushed_other": "{{count}} alterações enviadas",
+    "remote_sync_up_to_date": "Atualizado"
+  },
+  "errors": {
+    "AUTH_REQUIRED": "É necessário entrar na conta.",
+    "CONFLICT": "Já existe uma operação conflitante em andamento.",
+    "FORBIDDEN": "Você não tem permissão para realizar esta ação.",
+    "NOT_FOUND": "O item solicitado não foi encontrado.",
+    "PAYLOAD_TOO_LARGE": "Os dados enviados são grandes demais.",
+    "RATE_LIMITED": "Muitas solicitações. Tente novamente em instantes.",
+    "VALIDATION_ERROR": "Verifique os dados informados e tente novamente.",
+    "INTERNAL_ERROR": "Algo deu errado no servidor."
+  }
+}
