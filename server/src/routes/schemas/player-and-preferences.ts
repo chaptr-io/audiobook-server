@@ -594,6 +594,7 @@ export const PlayerPreferencesSchema = z
     customSearchLinks: z.array(CustomSearchLinkSchema),
     searchLinksLayout: z.array(SearchLinkLayoutItemSchema).max(30).nullable(),
     searchAllLibraries: z.boolean(),
+    narratorDiscoveryIncludeHardcover: z.boolean(),
     dailyGoalMinutes: z.number().int().min(0).max(600),
     annualBooksGoal: z.number().int().min(0).max(500),
     homeLayout: z.array(HomeSectionItemSchema).max(60).nullable(),

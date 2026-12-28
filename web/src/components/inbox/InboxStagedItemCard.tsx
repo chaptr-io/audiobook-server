@@ -300,6 +300,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const isThisLoading = isThisPreview && previewLoading;
   const hasThisError = previewError?.itemId === item.id;
 
+  const controlsRowRef = useRef<HTMLDivElement | null>(null);
+  const targetLibraryRowRef = useRef<HTMLDivElement | null>(null);
   const actionRowRef = useRef<HTMLDivElement | null>(null);
   const linksSlotRef = useRef<HTMLDivElement | null>(null);
   const [compactLinks, setCompactLinks] = useState(false);
@@ -312,7 +314,36 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
     const linksSlot = linksSlotRef.current;
     if (!row || !linksSlot) return;
 
-    const availableWidth = row.clientWidth;
+    const controlsRow = controlsRowRef.current;
+    let availableWidth = row.getBoundingClientRect().width || row.clientWidth;
+
+    if (controlsRow) {
+      const containerWidth = controlsRow.getBoundingClientRect().width || controlsRow.clientWidth;
+      if (containerWidth > 0) {
+        const containerStyle = window.getComputedStyle(controlsRow);
+        if (
+          containerStyle.flexDirection === 'row' ||
+          containerStyle.flexDirection === 'row-reverse'
+        ) {
+          const sibling = targetLibraryRowRef.current;
+          if (sibling) {
+            const parsedContainerGap = Number.parseFloat(
+              containerStyle.columnGap || containerStyle.gap || '8'
+            );
+            const containerGap = Number.isFinite(parsedContainerGap) ? parsedContainerGap : 8;
+            availableWidth = Math.max(
+              0,
+              containerWidth - sibling.getBoundingClientRect().width - containerGap
+            );
+          } else {
+            availableWidth = containerWidth;
+          }
+        } else {
+          availableWidth = containerWidth;
+        }
+      }
+    }
+
     if (availableWidth <= 0) return;
 
     const children = Array.from(row.children) as HTMLElement[];
@@ -361,13 +392,17 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
   useEffect(() => {
     const row = actionRowRef.current;
+    const controlsRow = controlsRowRef.current;
+    const targetLibraryRow = targetLibraryRowRef.current;
     if (!row || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       evaluateCompactLinks();
     });
     observer.observe(row);
+    if (controlsRow) observer.observe(controlsRow);
+    if (targetLibraryRow) observer.observe(targetLibraryRow);
     return () => observer.disconnect();
-  }, [evaluateCompactLinks]);
+  }, [evaluateCompactLinks, libraryManagedByGroup, hideSuggestionBadge]);
 
   const metadataSectionId = `inbox-metadata-panel-${item.id}`;
   const filesSectionId = `inbox-files-panel-${item.id}`;
@@ -475,10 +510,13 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
         />
 
         {/* Target Library + Quick Actions */}
-        <div className="flex flex-col gap-2 border-t border-stone-800/80 pt-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div
+          ref={controlsRowRef}
+          className="flex flex-col gap-2 border-t border-stone-800/80 pt-2.5 lg:flex-row lg:items-center lg:justify-between"
+        >
           {/* Target Library Selector */}
           {(!libraryManagedByGroup || !hideSuggestionBadge) && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div ref={targetLibraryRowRef} className="flex flex-wrap items-center gap-2">
               {!libraryManagedByGroup && (
                 <>
                   <label htmlFor={`inbox-target-library-${item.id}`} className="sr-only">

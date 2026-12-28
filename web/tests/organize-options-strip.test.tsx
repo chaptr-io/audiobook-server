@@ -81,8 +81,6 @@ describe('OrganizeOptionsStrip', () => {
         onChangeFilter={onChangeFilter}
         sortBy="series"
         onChangeSortBy={() => {}}
-        pageSize={10}
-        onChangePageSize={() => {}}
         searchQuery=""
         onChangeSearchQuery={onChangeSearchQuery}
       />

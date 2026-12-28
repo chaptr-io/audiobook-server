@@ -251,3 +251,48 @@ export function getModalHistoryManager(): ModalHistoryManager | null {
   }
   return defaultManager;
 }
+
+/**
+ * Runs `callback` immediately if no modal history entry is currently active on
+ * `window.history.state`, or waits for the closing modal's `history.back()` to
+ * settle (`popstate`, with a short fallback timeout) so subsequent `navigate(-1)`
+ * or `navigate(..., { replace: true })` calls don't race with `ModalHistoryManager`.
+ */
+export function runAfterModalHistoryPop(callback: () => void): () => void {
+  if (typeof window === 'undefined' || getModalIdFromState(window.history.state) === null) {
+    callback();
+    return () => {};
+  }
+
+  let settled = false;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    window.removeEventListener('popstate', handlePopState);
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    callback();
+  };
+
+  const handlePopState = () => {
+    if (getModalIdFromState(window.history.state) === null) {
+      finish();
+    }
+  };
+
+  window.addEventListener('popstate', handlePopState);
+  timerId = setTimeout(finish, 100);
+
+  return () => {
+    settled = true;
+    window.removeEventListener('popstate', handlePopState);
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+  };
+}

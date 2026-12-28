@@ -26,6 +26,7 @@ function makeStagedItem(overrides: Partial<InboxStagedItem> = {}): InboxStagedIt
     isbn: null,
     explicit: false,
     abridged: false,
+    dramatized: false,
     durationSec: 3600,
     sizeBytes: 1024,
     trackCount: 1,

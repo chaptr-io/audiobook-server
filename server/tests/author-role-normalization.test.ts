@@ -329,4 +329,33 @@ describe('POST /api/authors/normalize-roles', () => {
       .get();
     expect(book2?.author).toBe('Solo Translator - translator');
   });
+
+  it('defaults omitted body via OpenAPI Zod schema and rejects invalid field types', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+    };
+
+    const emptyRes = await ctx.app.request('/api/authors/normalize-roles', {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    expect(emptyRes.status).toBe(200);
+    const emptyBody = (await emptyRes.json()) as {
+      dryRun: boolean;
+      renamedCount: number;
+      mergedCount: number;
+      removedCount: number;
+    };
+    expect(emptyBody.dryRun).toBe(false);
+    expect(emptyBody.renamedCount).toBe(0);
+
+    const invalidRes = await ctx.app.request('/api/authors/normalize-roles', {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dryRun: 'yes' }),
+    });
+    expect(invalidRes.status).toBe(400);
+  });
 });

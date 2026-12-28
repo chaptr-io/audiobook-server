@@ -298,7 +298,7 @@ describe('SQLite migrations foreign-key safety', () => {
 
     const journalPath = join(drizzlePre99, 'meta/_journal.json');
     const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as DrizzleJournal;
-    journal.entries = journal.entries.filter((e) => e.tag !== '0099_data_integrity_hardening');
+    journal.entries = journal.entries.filter((e) => e.idx < 99);
     writeFileSync(journalPath, JSON.stringify(journal, null, 2));
 
     const dbPath = join(rootDir, 'legacy.sqlite');

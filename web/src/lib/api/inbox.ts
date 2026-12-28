@@ -112,10 +112,11 @@ export const inboxApi = {
       author?: string | null;
       durationSec?: number;
     }>,
-    mode: 'recycle_bin' | 'permanent' = 'recycle_bin'
+    mode: 'recycle_bin' | 'permanent' = 'recycle_bin',
+    batchLabel?: string
   ) =>
     typedRequest('post', '/api/inbox/delete/start', {
-      body: { items, mode },
+      body: { items, mode, ...(batchLabel ? { batchLabel } : {}) },
     }),
   identifyInboxAudio: (
     payload: { trackRelativePaths: string[]; durationSec?: number | null },
@@ -125,6 +126,15 @@ export const inboxApi = {
       body: payload,
       ...(signal ? { signal } : {}),
       timeoutMs: 120_000,
+    }),
+  startIdentifyInboxAudio: (payload: {
+    trackRelativePaths: string[];
+    durationSec?: number | null;
+    title?: string;
+    itemKey?: string;
+  }) =>
+    typedRequest('post', '/api/inbox/identify-audio/start', {
+      body: payload,
     }),
   uploadInboxFile: async (
     file: File,

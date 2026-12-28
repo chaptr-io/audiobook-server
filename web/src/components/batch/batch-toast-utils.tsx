@@ -1,9 +1,11 @@
 import {
   AlertCircle,
   ArchiveRestore,
+  ArrowLeftRight,
   Ban,
   Clock,
   DatabaseBackup,
+  Ear,
   FileAudio,
   FileText,
   FolderInput,
@@ -34,6 +36,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   sync_sidecars: 'Sync metadata.json Sidecars',
   analyze_loudness: 'Analyze Loudness',
   detect_silence: 'Detect Silence Chapters',
+  identify_audio: 'Identify from Audio',
   organize: 'Organize Files',
   move_library: 'Move to Library',
   import: 'Import from Inbox',
@@ -41,6 +44,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   backup: 'Database Backup',
   backup_restore: 'Restore Backup',
   hardcover_sync: 'Sync to Hardcover',
+  server_sync: 'Server Sync',
   batch_delete: 'Delete Audiobooks',
   recycle_restore: 'Restore from Recycle Bin',
   recycle_delete: 'Delete from Recycle Bin',
@@ -76,6 +80,9 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
   ) {
     return <Sparkles className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
+  if (kind === 'identify_audio') {
+    return <Ear className="h-4 w-4 shrink-0 theme-accent-2-text" />;
+  }
   if (
     kind === 'embed' ||
     kind === 'import_file_metadata' ||
@@ -103,6 +110,9 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
   }
   if (kind === 'backup' || kind === 'backup_restore') {
     return <DatabaseBackup className="h-4 w-4 shrink-0 theme-accent-2-text" />;
+  }
+  if (kind === 'server_sync') {
+    return <ArrowLeftRight className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'recycle_restore') {
     return <ArchiveRestore className="h-4 w-4 shrink-0 theme-accent-2-text" />;

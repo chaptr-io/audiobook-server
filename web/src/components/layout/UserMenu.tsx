@@ -212,6 +212,7 @@ export function UserMenu({
                 }}
                 role="menu"
                 aria-label="Account menu"
+                initialFocus={menuRef}
                 style={scrollMaskStyle}
                 onKeyDown={(e) => handleMenuItemsKeyDown(e, menuRef.current)}
                 className="animate-popover-in flex max-h-[var(--available-height)] w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl outline-none"

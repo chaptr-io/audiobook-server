@@ -16,11 +16,13 @@ export interface LibraryOrganizationConfig {
 }
 
 export const DEFAULT_LIBRARY_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
-  seriesFolderTemplate: '{author}/{series}/[{series} {book_number}][ - {distinct_title}]',
-  standaloneFolderTemplate: '{author}/{title}',
+  seriesFolderTemplate:
+    '{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]',
+  standaloneFolderTemplate: '{author}/{title}[ ({edition})]',
   renameAudioFiles: true,
-  singleFileTemplate: '{parent_folder}',
-  multiFileTemplate: '{parent_folder} - Part {track_number}',
+  singleFileTemplate: '[{series} {book_number}][ - {distinct_title}][ ({edition})]',
+  multiFileTemplate:
+    '[{series} {book_number}][ - {distinct_title}][ ({edition})] - Part {track_number}',
   bookNumberPadding: 'auto',
   groupMultiAuthorSeries: true,
   cleanEmptyFolders: true,
@@ -42,7 +44,8 @@ export type FolderTemplateToken =
   | 'narrators'
   | 'asin'
   | 'publisher'
-  | 'library';
+  | 'library'
+  | 'edition';
 
 export type SingleFileTemplateToken = FolderTemplateToken | 'parent_folder';
 
@@ -72,6 +75,7 @@ const FOLDER_TOKENS = new Set<string>([
   'asin',
   'publisher',
   'library',
+  'edition',
 ]);
 
 const FILE_ONLY_TOKENS = new Set<string>(['parent_folder']);
@@ -120,6 +124,7 @@ export interface OrganizeBookTemplateContext {
   asin?: string | null;
   publisher?: string | null;
   libraryName?: string | null;
+  dramatized?: boolean;
 }
 
 export interface OrganizeTrackTemplateContext {
@@ -375,24 +380,25 @@ export function mergeLibraryOrganizationConfig(
 }
 
 export function parseLibraryOrganizationConfig(
-  rawJson: string | null | undefined
+  rawJson: string | null | undefined,
+  fallback: LibraryOrganizationConfig = DEFAULT_LIBRARY_ORGANIZATION_CONFIG
 ): LibraryOrganizationConfig {
-  if (!rawJson) return { ...DEFAULT_LIBRARY_ORGANIZATION_CONFIG };
+  if (!rawJson) return { ...fallback };
   try {
     const parsed = JSON.parse(rawJson) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { ...DEFAULT_LIBRARY_ORGANIZATION_CONFIG };
+      return { ...fallback };
     }
     const merged = mergeLibraryOrganizationConfig(
-      DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
+      fallback,
       parsed as Partial<LibraryOrganizationConfig>
     );
     if (validateLibraryOrganizationConfig(merged) !== null) {
-      return { ...DEFAULT_LIBRARY_ORGANIZATION_CONFIG };
+      return { ...fallback };
     }
     return merged;
   } catch {
-    return { ...DEFAULT_LIBRARY_ORGANIZATION_CONFIG };
+    return { ...fallback };
   }
 }
 
@@ -1172,6 +1178,7 @@ function buildBookTokenMap(
     asin: sanitizeTokenValue(ctx.asin ?? ''),
     publisher: sanitizeTokenValue(ctx.publisher ?? ''),
     library: sanitizeTokenValue(ctx.libraryName ?? ''),
+    edition: sanitizeTokenValue(ctx.dramatized ? 'Dramatized' : ''),
   };
 
   return { values, missingAuthor };

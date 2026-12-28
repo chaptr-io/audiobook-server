@@ -229,6 +229,7 @@ export function IssuesPage({
   return (
     <section className="space-y-5">
       <PageHeader
+        innerClassName="mx-auto max-w-6xl"
         left={
           <>
             <div className="flex items-center gap-2">
@@ -288,284 +289,289 @@ export function IssuesPage({
         }
       />
 
-      {error && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            aria-label="Dismiss error"
-            className="text-rose-300 hover:text-rose-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {hasAnyMissing && (
-        <p className="text-xs text-stone-400">
-          These audiobooks were soft-deleted because their audio files were not found during the
-          last scan. Restore the files on disk and run a scan to recover them with listening
-          progress intact, or purge them permanently from the database.
-        </p>
-      )}
-
-      {orphanedTracksCount > 0 && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-          <p>
-            There {orphanedTracksCount === 1 ? 'is' : 'are'}{' '}
-            <span className="font-semibold">{orphanedTracksCount}</span> soft-deleted audio{' '}
-            {orphanedTracksCount === 1 ? 'track' : 'tracks'} belonging to otherwise active
-            audiobooks. Purging all missing items will clean up those missing track entries and
-            recalculate book durations.
-          </p>
-        </div>
-      )}
-
-      {booksWithMissingTracks.length > 0 && (
-        <section className="space-y-2.5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
-            Active Books with Missing Tracks ({booksWithMissingTracks.length})
-          </h2>
-          <div
-            ref={missingTracksContainerRef}
-            className="relative overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40"
-            style={{ height: missingTracksVirtual.totalSize }}
-          >
-            {missingTracksVirtual.virtualItems.map((virtualRow) => {
-              const item = booksWithMissingTracks[virtualRow.index];
-              if (!item) return null;
-              const bookHref = `/books/${item.bookId}`;
-              return (
-                <div
-                  key={virtualRow.key}
-                  ref={missingTracksVirtual.measureElement}
-                  data-index={virtualRow.index}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    transform: `translateY(${virtualRow.start - missingTracksVirtual.scrollMargin}px)`,
-                  }}
-                  className={`flex items-start gap-3 px-4 py-3 ${
-                    virtualRow.index > 0 ? 'border-t border-stone-800/80' : ''
-                  }`}
-                >
-                  <Link
-                    to={bookHref}
-                    className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900"
-                  >
-                    <BookCover
-                      coverUrl={item.coverUrl}
-                      title={item.title}
-                      author={item.author}
-                      coverVersion={coverVersions[item.bookId] ?? 0}
-                      className="h-full w-full"
-                    />
-                  </Link>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <Link
-                        to={bookHref}
-                        className="truncate text-sm font-semibold text-stone-100 hover:underline"
-                      >
-                        {item.title}
-                      </Link>
-                      <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                        {item.missingTracks.length}{' '}
-                        {item.missingTracks.length === 1 ? 'missing track' : 'missing tracks'}
-                      </span>
-                    </div>
-                    {item.author && (
-                      <p className="truncate text-xs text-stone-400">{item.author}</p>
-                    )}
-                    <ul className="mt-1.5 space-y-0.5">
-                      {item.missingTracks.map((t) => (
-                        <li
-                          key={t.id}
-                          className="truncate font-mono text-[11px] text-stone-400"
-                          title={t.relativePath}
-                        >
-                          {t.filename}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Content */}
-      {books.length === 0 ? (
-        booksWithMissingTracks.length > 0 ? null : (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-20 text-center">
-            {orphanedTracksCount === 0 ? (
-              <>
-                <CheckCircle2 className="mb-3 h-10 w-10 theme-accent-2-text opacity-80" />
-                <h3 className="text-base font-semibold text-stone-200">No library issues</h3>
-                <p className="mt-1 max-w-md text-sm text-stone-400">
-                  All indexed audiobooks are present on disk. Deleted or unreachable books will
-                  appear here after a library scan.
-                </p>
-              </>
-            ) : (
-              <>
-                <FolderX className="mb-3 h-10 w-10 text-amber-400/80" />
-                <h3 className="text-base font-semibold text-stone-200">No missing audiobooks</h3>
-                <p className="mt-1 max-w-md text-sm text-stone-400">
-                  Only individual missing tracks remain in active books. Use the purge button above
-                  to clean them up.
-                </p>
-              </>
-            )}
-          </div>
-        )
-      ) : filteredBooks.length === 0 ? (
-        <div className="rounded-2xl border border-stone-800/80 bg-stone-900/30 py-14 text-center text-sm text-stone-400">
-          No missing audiobooks match your search.
-        </div>
-      ) : (
-        <div
-          ref={gridContainerRef}
-          style={{
-            paddingTop: virtual.topPadding,
-            paddingBottom: virtual.bottomPadding,
-          }}
-        >
-          {Array.from(
-            { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
-            (_, offset) => {
-              const rowIdx = virtual.startIndex + offset;
-              const rowItems = filteredBooks.slice(
-                rowIdx * columnCount,
-                (rowIdx + 1) * columnCount
-              );
-              const rowKey = rowItems[0]?.id ?? `row-${rowIdx}`;
-              return (
-                <div
-                  key={rowKey}
-                  style={{
-                    gridTemplateColumns: isDesktop
-                      ? `repeat(${columnCount}, 192px)`
-                      : 'repeat(2, minmax(0, 1fr))',
-                  }}
-                  className={
-                    rowIdx < rowCount - 1
-                      ? 'mb-4 grid gap-4 overflow-visible'
-                      : 'grid gap-4 overflow-visible'
-                  }
-                >
-                  {rowItems.map((book) => (
-                    <MissingBookCard
-                      key={book.id}
-                      book={book}
-                      coverVersion={coverVersions[book.id] ?? 0}
-                      purging={purging}
-                      onRequestPurge={handleRequestPurge}
-                    />
-                  ))}
-                </div>
-              );
-            }
-          )}
-        </div>
-      )}
-
-      {/* Confirmation modal */}
-      {confirmTarget && (
-        <Modal
-          onClose={() => setConfirmTarget(null)}
-          disableClose={purging}
-          ariaLabel={
-            confirmTarget.kind === 'all' ? 'Purge All Missing Items?' : 'Purge Missing Audiobook?'
-          }
-          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-        >
-          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-rose-400" />
-              <h3 className="text-sm font-semibold text-stone-100">
-                {confirmTarget.kind === 'all'
-                  ? 'Purge All Missing Items?'
-                  : 'Purge Missing Audiobook?'}
-              </h3>
-            </div>
+      <div className="mx-auto max-w-6xl space-y-5">
+        {error && (
+          <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+            <span>{error}</span>
             <button
               type="button"
-              disabled={purging}
-              onClick={() => setConfirmTarget(null)}
-              aria-label="Close modal"
-              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+              className="text-rose-300 hover:text-rose-100"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
+        )}
 
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-stone-300">
-            {confirmTarget.kind === 'all' ? (
-              <p>
-                This will permanently delete{' '}
-                <span className="font-semibold text-stone-100">
-                  {books.length} missing {books.length === 1 ? 'audiobook' : 'audiobooks'}
-                </span>
-                {orphanedTracksCount > 0 && (
-                  <>
-                    {' '}
-                    and{' '}
-                    <span className="font-semibold text-stone-100">
-                      {orphanedTracksCount} missing {orphanedTracksCount === 1 ? 'track' : 'tracks'}
-                    </span>
-                  </>
-                )}{' '}
-                from the database, along with their cached covers and listening progress.
-              </p>
-            ) : (
-              <>
-                <p>
-                  This will permanently delete{' '}
-                  <span className="font-semibold text-stone-100">"{confirmTarget.book.title}"</span>{' '}
-                  from the database, along with its cached cover and any listening progress.
-                </p>
-                <p className="truncate rounded-lg border border-stone-800 bg-stone-900/70 px-3 py-2 font-mono text-xs text-stone-400">
-                  {confirmTarget.book.relativePath}
-                </p>
-              </>
-            )}
-            <p className="text-xs text-stone-500">
-              This action cannot be undone. No files on disk are affected.
+        {hasAnyMissing && (
+          <p className="text-xs text-stone-400">
+            These audiobooks were soft-deleted because their audio files were not found during the
+            last scan. Restore the files on disk and run a scan to recover them with listening
+            progress intact, or purge them permanently from the database.
+          </p>
+        )}
+
+        {orphanedTracksCount > 0 && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <p>
+              There {orphanedTracksCount === 1 ? 'is' : 'are'}{' '}
+              <span className="font-semibold">{orphanedTracksCount}</span> soft-deleted audio{' '}
+              {orphanedTracksCount === 1 ? 'track' : 'tracks'} belonging to otherwise active
+              audiobooks. Purging all missing items will clean up those missing track entries and
+              recalculate book durations.
             </p>
           </div>
+        )}
 
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
-            <button
-              type="button"
-              disabled={purging}
-              onClick={() => setConfirmTarget(null)}
-              className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+        {booksWithMissingTracks.length > 0 && (
+          <section className="space-y-2.5">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+              Active Books with Missing Tracks ({booksWithMissingTracks.length})
+            </h2>
+            <div
+              ref={missingTracksContainerRef}
+              className="relative overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40"
+              style={{ height: missingTracksVirtual.totalSize }}
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={purging}
-              onClick={() => void handleConfirmPurge()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-            >
-              {purging ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {missingTracksVirtual.virtualItems.map((virtualRow) => {
+                const item = booksWithMissingTracks[virtualRow.index];
+                if (!item) return null;
+                const bookHref = `/books/${item.bookId}`;
+                return (
+                  <div
+                    key={virtualRow.key}
+                    ref={missingTracksVirtual.measureElement}
+                    data-index={virtualRow.index}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${virtualRow.start - missingTracksVirtual.scrollMargin}px)`,
+                    }}
+                    className={`flex items-start gap-3 px-4 py-3 ${
+                      virtualRow.index > 0 ? 'border-t border-stone-800/80' : ''
+                    }`}
+                  >
+                    <Link
+                      to={bookHref}
+                      className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900"
+                    >
+                      <BookCover
+                        coverUrl={item.coverUrl}
+                        title={item.title}
+                        author={item.author}
+                        coverVersion={coverVersions[item.bookId] ?? 0}
+                        className="h-full w-full"
+                      />
+                    </Link>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <Link
+                          to={bookHref}
+                          className="truncate text-sm font-semibold text-stone-100 hover:underline"
+                        >
+                          {item.title}
+                        </Link>
+                        <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                          {item.missingTracks.length}{' '}
+                          {item.missingTracks.length === 1 ? 'missing track' : 'missing tracks'}
+                        </span>
+                      </div>
+                      {item.author && (
+                        <p className="truncate text-xs text-stone-400">{item.author}</p>
+                      )}
+                      <ul className="mt-1.5 space-y-0.5">
+                        {item.missingTracks.map((t) => (
+                          <li
+                            key={t.id}
+                            className="truncate font-mono text-[11px] text-stone-400"
+                            title={t.relativePath}
+                          >
+                            {t.filename}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Content */}
+        {books.length === 0 ? (
+          booksWithMissingTracks.length > 0 ? null : (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-20 text-center">
+              {orphanedTracksCount === 0 ? (
+                <>
+                  <CheckCircle2 className="mb-3 h-10 w-10 theme-accent-2-text opacity-80" />
+                  <h3 className="text-base font-semibold text-stone-200">No library issues</h3>
+                  <p className="mt-1 max-w-md text-sm text-stone-400">
+                    All indexed audiobooks are present on disk. Deleted or unreachable books will
+                    appear here after a library scan.
+                  </p>
+                </>
               ) : (
-                <Trash2 className="h-3.5 w-3.5" />
+                <>
+                  <FolderX className="mb-3 h-10 w-10 text-amber-400/80" />
+                  <h3 className="text-base font-semibold text-stone-200">No missing audiobooks</h3>
+                  <p className="mt-1 max-w-md text-sm text-stone-400">
+                    Only individual missing tracks remain in active books. Use the purge button
+                    above to clean them up.
+                  </p>
+                </>
               )}
-              {purging ? 'Purging…' : 'Purge Permanently'}
-            </button>
+            </div>
+          )
+        ) : filteredBooks.length === 0 ? (
+          <div className="rounded-2xl border border-stone-800/80 bg-stone-900/30 py-14 text-center text-sm text-stone-400">
+            No missing audiobooks match your search.
           </div>
-        </Modal>
-      )}
+        ) : (
+          <div
+            ref={gridContainerRef}
+            style={{
+              paddingTop: virtual.topPadding,
+              paddingBottom: virtual.bottomPadding,
+            }}
+          >
+            {Array.from(
+              { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
+              (_, offset) => {
+                const rowIdx = virtual.startIndex + offset;
+                const rowItems = filteredBooks.slice(
+                  rowIdx * columnCount,
+                  (rowIdx + 1) * columnCount
+                );
+                const rowKey = rowItems[0]?.id ?? `row-${rowIdx}`;
+                return (
+                  <div
+                    key={rowKey}
+                    style={{
+                      gridTemplateColumns: isDesktop
+                        ? `repeat(${columnCount}, 192px)`
+                        : 'repeat(2, minmax(0, 1fr))',
+                    }}
+                    className={
+                      rowIdx < rowCount - 1
+                        ? 'mb-4 grid gap-4 overflow-visible'
+                        : 'grid gap-4 overflow-visible'
+                    }
+                  >
+                    {rowItems.map((book) => (
+                      <MissingBookCard
+                        key={book.id}
+                        book={book}
+                        coverVersion={coverVersions[book.id] ?? 0}
+                        purging={purging}
+                        onRequestPurge={handleRequestPurge}
+                      />
+                    ))}
+                  </div>
+                );
+              }
+            )}
+          </div>
+        )}
+
+        {/* Confirmation modal */}
+        {confirmTarget && (
+          <Modal
+            onClose={() => setConfirmTarget(null)}
+            disableClose={purging}
+            ariaLabel={
+              confirmTarget.kind === 'all' ? 'Purge All Missing Items?' : 'Purge Missing Audiobook?'
+            }
+            panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-400" />
+                <h3 className="text-sm font-semibold text-stone-100">
+                  {confirmTarget.kind === 'all'
+                    ? 'Purge All Missing Items?'
+                    : 'Purge Missing Audiobook?'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => setConfirmTarget(null)}
+                aria-label="Close modal"
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-stone-300">
+              {confirmTarget.kind === 'all' ? (
+                <p>
+                  This will permanently delete{' '}
+                  <span className="font-semibold text-stone-100">
+                    {books.length} missing {books.length === 1 ? 'audiobook' : 'audiobooks'}
+                  </span>
+                  {orphanedTracksCount > 0 && (
+                    <>
+                      {' '}
+                      and{' '}
+                      <span className="font-semibold text-stone-100">
+                        {orphanedTracksCount} missing{' '}
+                        {orphanedTracksCount === 1 ? 'track' : 'tracks'}
+                      </span>
+                    </>
+                  )}{' '}
+                  from the database, along with their cached covers and listening progress.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    This will permanently delete{' '}
+                    <span className="font-semibold text-stone-100">
+                      "{confirmTarget.book.title}"
+                    </span>{' '}
+                    from the database, along with its cached cover and any listening progress.
+                  </p>
+                  <p className="truncate rounded-lg border border-stone-800 bg-stone-900/70 px-3 py-2 font-mono text-xs text-stone-400">
+                    {confirmTarget.book.relativePath}
+                  </p>
+                </>
+              )}
+              <p className="text-xs text-stone-500">
+                This action cannot be undone. No files on disk are affected.
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => setConfirmTarget(null)}
+                className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => void handleConfirmPurge()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+              >
+                {purging ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                {purging ? 'Purging…' : 'Purge Permanently'}
+              </button>
+            </div>
+          </Modal>
+        )}
+      </div>
     </section>
   );
 }

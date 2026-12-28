@@ -18,7 +18,8 @@ describe('parseAdminTab', () => {
     expect(parseAdminTab('logs')).toBe('system');
   });
 
-  it('defaults unknown or missing values to libraries', () => {
+  it('defaults unknown, removed, or missing values to libraries', () => {
+    expect(parseAdminTab('scans')).toBe('libraries');
     expect(parseAdminTab(null)).toBe('libraries');
     expect(parseAdminTab('')).toBe('libraries');
     expect(parseAdminTab('unknown')).toBe('libraries');

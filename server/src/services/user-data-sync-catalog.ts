@@ -11,12 +11,14 @@ import {
   archivedUserHardcoverBooks,
   authors,
   bookAuthors,
+  bookNarrators,
   bookSeries,
   books,
   bookVersions,
   chapters,
   collections,
   libraries,
+  narrators,
   series,
   ssoProviders,
   trackedBooks,
@@ -35,6 +37,7 @@ import {
 import { mapBookChaptersToTracks } from '../lib/chapters';
 import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/book-discovery';
 import { generateId } from '../lib/crypto';
+import { normalizeMatchSourceUrl } from '../lib/match-status';
 import { queryInChunks } from '../lib/sql-chunks';
 import type { AppDependencies } from '../types';
 import {
@@ -1040,6 +1043,111 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       }
     }
 
+    // Narrators
+    const srcNarrators = snapshot.missingAndUpcoming.narrators ?? [];
+    if (srcNarrators.length > 0) {
+      const allNarrators = deps.db.select().from(narrators).all();
+      const narratorByNameLower = new Map(allNarrators.map((n) => [n.nameLower, n]));
+      const narratorOwnedRows = deps.db
+        .select({
+          narratorId: bookNarrators.narratorId,
+          bookId: books.id,
+          asin: books.asin,
+          title: books.title,
+        })
+        .from(bookNarrators)
+        .innerJoin(books, eq(books.id, bookNarrators.bookId))
+        .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
+        .all();
+      const narratorOwnedMap = new Map<
+        string,
+        Array<{ bookId: string; asin: string | null; title: string }>
+      >();
+      const narratorBookIds = new Set<string>();
+      for (const r of narratorOwnedRows) {
+        narratorBookIds.add(r.bookId);
+        const arr = narratorOwnedMap.get(r.narratorId);
+        if (arr) arr.push({ bookId: r.bookId, asin: r.asin, title: r.title });
+        else
+          narratorOwnedMap.set(r.narratorId, [{ bookId: r.bookId, asin: r.asin, title: r.title }]);
+      }
+      const narratorRelMap =
+        narratorBookIds.size > 0
+          ? loadBookRelationsMap(deps.db, Array.from(narratorBookIds), {
+              includeMediaStats: false,
+            })
+          : new Map();
+
+      for (const srcNarrator of srcNarrators) {
+        const target = narratorByNameLower.get(srcNarrator.nameLower);
+        if (!target) {
+          stats.missingAndUpcoming.unmatched++;
+          continue;
+        }
+
+        const srcCheckedMs = parseIsoMs(srcNarrator.audibleCheckedAt);
+        const dstCheckedMs = parseIsoMs(target.audibleCheckedAt);
+        const shouldUpdate =
+          Boolean(srcNarrator.audibleCheckedAt) &&
+          (mode === 'overwrite' || !target.audibleCheckedAt || srcCheckedMs > dstCheckedMs);
+
+        if (!shouldUpdate) {
+          stats.missingAndUpcoming.skipped++;
+          continue;
+        }
+
+        let nextJson = srcNarrator.audibleMissingJson ?? null;
+        let nextCount = srcNarrator.audibleMissingCount ?? null;
+        if (srcNarrator.audibleMissingJson) {
+          try {
+            const parsed = JSON.parse(srcNarrator.audibleMissingJson) as AudibleAuthorBookItem[];
+            if (Array.isArray(parsed)) {
+              const owned = (narratorOwnedMap.get(target.id) ?? []).map((b) => ({
+                asin: b.asin,
+                title: b.title,
+                series: (narratorRelMap.get(b.bookId)?.seriesList ?? []).map(
+                  (s: { name: string; sequence: string | null }) => ({
+                    name: s.name,
+                    sequence: s.sequence,
+                  })
+                ),
+              }));
+              const filtered = filterMissingAudibleAuthorBooks(parsed, owned);
+              nextJson = JSON.stringify(filtered);
+              nextCount = countReleasedMissingBooks(filtered);
+            }
+          } catch {
+            // keep source json/count
+          }
+        }
+
+        const isCreated = !target.audibleCheckedAt;
+        if (isCreated) stats.missingAndUpcoming.created++;
+        else stats.missingAndUpcoming.updated++;
+
+        pushChange({
+          category: 'missingAndUpcoming',
+          action: isCreated ? 'created' : 'updated',
+          label: `Narrator: ${target.name}`,
+          detail: nextCount !== null ? `${nextCount} missing released` : 'Updated check',
+        });
+
+        if (!dryRun) {
+          deps.db
+            .update(narrators)
+            .set({
+              audibleMissingCount: nextCount,
+              audibleMissingJson: nextJson,
+              audibleCheckedAt: srcNarrator.audibleCheckedAt ?? null,
+              audibleCheckedRegion: srcNarrator.audibleCheckedRegion ?? null,
+              audibleIncludeHardcover: srcNarrator.audibleIncludeHardcover ?? null,
+            })
+            .where(eq(narrators.id, target.id))
+            .run();
+        }
+      }
+    }
+
     // Unmonitored missing books
     const existingUnmonitored = deps.db.select().from(unmonitoredMissingBooks).all();
     const existingUnmonitoredKeys = new Set(existingUnmonitored.map((u) => u.key));
@@ -1426,6 +1534,17 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         .join('|');
       const nextSeriesKey = entry.series.map((s) => `${s.name}::${s.sequence ?? ''}`).join('|');
 
+      const incomingMatchedSourceUrl =
+        entry.matchedSourceUrl !== undefined
+          ? normalizeMatchSourceUrl(entry.matchedSourceUrl)
+          : undefined;
+      const nextMatchedSourceUrl =
+        incomingMatchedSourceUrl !== undefined
+          ? incomingMatchedSourceUrl
+          : mode === 'overwrite' || (target.matchedSource ?? null) !== (entry.matchedSource ?? null)
+            ? null
+            : (target.matchedSourceUrl ?? null);
+
       const differs =
         target.title !== entry.title ||
         (target.subtitle ?? null) !== (entry.subtitle ?? null) ||
@@ -1440,7 +1559,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         (target.isbn ?? null) !== (entry.isbn ?? null) ||
         Boolean(target.explicit) !== entry.explicit ||
         Boolean(target.abridged) !== entry.abridged ||
+        Boolean(target.dramatized) !== entry.dramatized ||
         (target.matchedSource ?? null) !== (entry.matchedSource ?? null) ||
+        (target.matchedSourceUrl ?? null) !== nextMatchedSourceUrl ||
         (target.matchedMethod ?? null) !== (entry.matchedMethod ?? null) ||
         (target.matchedAt ?? null) !== (entry.matchedAt ?? null) ||
         ((entry.audioTranscript !== undefined || mode === 'overwrite') &&
@@ -1507,7 +1628,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             isbn: entry.isbn ?? null,
             explicit: entry.explicit,
             abridged: entry.abridged,
+            dramatized: entry.dramatized,
             matchedSource: entry.matchedSource ?? null,
+            matchedSourceUrl: nextMatchedSourceUrl,
             matchedMethod: entry.matchedMethod ?? null,
             matchedAt: entry.matchedAt ?? null,
             audioTranscript:

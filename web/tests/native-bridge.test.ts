@@ -6,6 +6,7 @@ import {
   consumePendingNativeExpandPlayer,
   consumePendingNativeReloadDiagnostic,
   ensureNativeCallbacksRegistered,
+  getNativeDownloadsSnapshot,
   getNativeOfflineBookDetail,
   getUseNativeAndroidPlayer,
   hasNativeBottomChrome,
@@ -24,8 +25,10 @@ import {
   type NativeReloadDiagnosticPayload,
   nativeDismissBooksWithoutSync,
   nativeOpenImageExternally,
+  nativePlayBook,
   nativePlayTonePreview,
   nativeRefreshAuthDetailed,
+  nativeResetBookAudioOverride,
   setUseNativeAndroidPlayer,
   supportsNativeBottomChrome,
   syncNativeAudioLeveling,
@@ -731,5 +734,56 @@ describe('untagged native bridge compat fallbacks & auth sync helpers', () => {
 
     clearNativeAuth();
     expect(clearAuth).toHaveBeenCalledTimes(1);
+  });
+
+  test('nativePlayBook uses playBookWithVersion when available and falls back to 4-arg playBook on older APKs', () => {
+    const playBook = mock(() => {});
+    const playBookWithVersion = mock(() => {});
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: { isAndroid: () => true, playBook, playBookWithVersion },
+    };
+
+    expect(nativePlayBook('book-1', 't-1', 42, true, 'ver-2')).toBe(true);
+    expect(playBookWithVersion).toHaveBeenCalledWith('book-1', 't-1', 42, true, 'ver-2');
+    expect(playBook).not.toHaveBeenCalled();
+
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: { isAndroid: () => true, playBook },
+    };
+    expect(nativePlayBook('book-1', 't-1', 42, true, 'ver-2')).toBe(true);
+    expect(playBook).toHaveBeenCalledWith('book-1', 't-1', 42, true);
+  });
+
+  test('nativeResetBookAudioOverride feature-detects resetBookAudioOverride cleanly', () => {
+    const resetBookAudioOverride = mock(() => {});
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: { isAndroid: () => true, resetBookAudioOverride },
+    };
+    expect(nativeResetBookAudioOverride('rate')).toBe(true);
+    expect(resetBookAudioOverride).toHaveBeenCalledWith('rate');
+
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: { isAndroid: () => true },
+    };
+    expect(nativeResetBookAudioOverride('rate')).toBe(false);
+  });
+
+  test('getNativeDownloadsSnapshot rejects malformed empty object JSON instead of throwing on items iteration', () => {
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        getDownloadsJson: () => '{}',
+      },
+    };
+    expect(getNativeDownloadsSnapshot()).toBeNull();
+
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        getDownloadsJson: () =>
+          JSON.stringify({ items: [], totalBytes: 0, availableBytes: 1000, pendingSyncCount: 0 }),
+      },
+    };
+    expect(getNativeDownloadsSnapshot()?.items).toEqual([]);
   });
 });

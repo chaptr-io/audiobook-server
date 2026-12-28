@@ -13,7 +13,7 @@ export const librariesApi = {
     name: string;
     icon: LibraryIconName;
     usePathFallback?: boolean;
-    organization?: Partial<LibraryOrganizationConfig>;
+    organization?: Partial<LibraryOrganizationConfig> | null;
     folders: Array<{ fullPath: string; clientPath?: string | null }>;
   }) => typedRequest('post', '/api/libraries', { body: data }),
   updateLibrary: (
@@ -22,7 +22,7 @@ export const librariesApi = {
       name?: string;
       icon?: LibraryIconName;
       usePathFallback?: boolean;
-      organization?: Partial<LibraryOrganizationConfig>;
+      organization?: Partial<LibraryOrganizationConfig> | null;
       folders?: Array<{ id?: string; fullPath: string; clientPath?: string | null }>;
     }
   ) => typedRequest('patch', '/api/libraries/{id}', { params: { id }, body: data }),

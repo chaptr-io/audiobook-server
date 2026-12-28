@@ -14,6 +14,7 @@ interface UseTaskSonnerNotificationsOptions extends TaskNotificationInput {
   /** Keep seeding the baseline snapshot until initial server/IDB hydration settles. */
   hydrated?: boolean;
   onOpenTask: (taskKey: string) => void;
+  onUndoRecycleBatch?: (batchId: string) => void;
 }
 
 /**
@@ -31,12 +32,15 @@ export function useTaskSonnerNotifications({
   tasksTrayOpen,
   hydrated = true,
   onOpenTask,
+  onUndoRecycleBatch,
 }: UseTaskSonnerNotificationsOptions): void {
   const snapshotRef = useRef<TaskNotificationSnapshot | null>(null);
   const userIdRef = useRef<string | null>(userId);
   const wasHydratedRef = useRef<boolean>(hydrated);
   const onOpenTaskRef = useRef(onOpenTask);
   onOpenTaskRef.current = onOpenTask;
+  const onUndoRecycleBatchRef = useRef(onUndoRecycleBatch);
+  onUndoRecycleBatchRef.current = onUndoRecycleBatch;
 
   // Dismiss any active Sonner toasts when the Tasks tray opens so they do not linger behind it.
   useEffect(() => {
@@ -97,7 +101,13 @@ export function useTaskSonnerNotifications({
     }
 
     for (const event of events) {
-      showTaskSonnerToast(event, (taskKey) => onOpenTaskRef.current(taskKey));
+      showTaskSonnerToast(
+        event,
+        (taskKey) => onOpenTaskRef.current(taskKey),
+        onUndoRecycleBatchRef.current
+          ? (batchId) => onUndoRecycleBatchRef.current?.(batchId)
+          : undefined
+      );
     }
   }, [userId, jobs, scans, embeds, downloadSummary, uploadSummary, tasksTrayOpen, hydrated]);
 }

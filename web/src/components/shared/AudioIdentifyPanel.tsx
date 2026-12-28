@@ -9,14 +9,16 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { parseSavedAudioTranscript } from '../../lib/audio-transcript-parser';
-import type { AudioIdentifyResult } from '../../types/api';
+import type { AudioIdentifyResult, BatchJob } from '../../types/api';
 import { hasDetectedAudioDetails } from './AudioTranscriptMatchCard';
 
 interface AudioIdentifyPanelProps {
   initialTranscript?: string | null;
-  onIdentify: (signal: AbortSignal) => Promise<AudioIdentifyResult>;
+  onIdentify?: (signal: AbortSignal) => Promise<AudioIdentifyResult>;
+  onStartIdentifyJob?: () => Promise<BatchJob>;
+  onBatchJobStarted?: (job: BatchJob) => void;
   onUseForSearch: (result: AudioIdentifyResult) => void;
   onResultChange?: (result: AudioIdentifyResult | null) => void;
   preserveEditionCredits?: boolean;
@@ -24,9 +26,20 @@ interface AudioIdentifyPanelProps {
   disabled?: boolean;
 }
 
+const MAX_POLL_RETRIES = 6;
+
+function isRetryablePollError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500;
+  }
+  return true;
+}
+
 export function AudioIdentifyPanel({
   initialTranscript,
   onIdentify,
+  onStartIdentifyJob,
+  onBatchJobStarted,
   onUseForSearch,
   onResultChange,
   preserveEditionCredits = true,
@@ -34,11 +47,18 @@ export function AudioIdentifyPanel({
   disabled = false,
 }: AudioIdentifyPanelProps) {
   const [running, setRunning] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [liveStage, setLiveStage] = useState<string | null>(null);
+  const [livePercent, setLivePercent] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AudioIdentifyResult | null>(null);
   const [fromSaved, setFromSaved] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const onBatchJobStartedRef = useRef(onBatchJobStarted);
+  onBatchJobStartedRef.current = onBatchJobStarted;
+  const onResultChangeRef = useRef(onResultChange);
+  onResultChangeRef.current = onResultChange;
 
   useEffect(() => {
     return () => {
@@ -46,6 +66,78 @@ export function AudioIdentifyPanel({
       abortControllerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (!activeJobId) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    let consecutiveFailures = 0;
+
+    const poll = async () => {
+      try {
+        const job = await api.getBatchJob(activeJobId);
+        if (cancelled) return;
+        consecutiveFailures = 0;
+        onBatchJobStartedRef.current?.(job);
+        setLiveStage(job.stage ?? null);
+        setLivePercent(job.percent ?? 0);
+
+        if (job.status === 'queued' || job.status === 'running' || job.status === 'cancelling') {
+          timer = window.setTimeout(() => void poll(), 400);
+          return;
+        }
+
+        if (job.status === 'completed') {
+          const res = await api.getAudioIdentifyJobResult(job.jobId);
+          if (cancelled) return;
+          setActiveJobId(null);
+          setRunning(false);
+          setLiveStage(null);
+          setLivePercent(0);
+          setError(null);
+          setResult(res);
+          setFromSaved(false);
+          onResultChangeRef.current?.(res);
+          return;
+        }
+
+        setActiveJobId(null);
+        setRunning(false);
+        setLiveStage(null);
+        setLivePercent(0);
+
+        if (job.status === 'cancelled') {
+          setError(null);
+        } else {
+          setError(job.error || 'Audio identification failed');
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (isRetryablePollError(err) && consecutiveFailures < MAX_POLL_RETRIES) {
+          consecutiveFailures += 1;
+          timer = window.setTimeout(() => void poll(), Math.min(4000, 500 * consecutiveFailures));
+          return;
+        }
+        setActiveJobId(null);
+        setRunning(false);
+        setLiveStage(null);
+        setLivePercent(0);
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Audio identification failed'
+        );
+      }
+    };
+
+    timer = window.setTimeout(() => void poll(), 250);
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [activeJobId]);
 
   const savedTranscript = initialTranscript?.trim() || null;
 
@@ -65,6 +157,34 @@ export function AudioIdentifyPanel({
       onResultChange?.(parsed);
       return;
     }
+
+    if (onStartIdentifyJob) {
+      setRunning(true);
+      setError(null);
+      setLiveStage('Starting audio identification…');
+      setLivePercent(0);
+      try {
+        const job = await onStartIdentifyJob();
+        onBatchJobStarted?.(job);
+        setLiveStage(job.stage ?? 'Starting audio identification…');
+        setLivePercent(job.percent ?? 0);
+        setActiveJobId(job.jobId);
+      } catch (err) {
+        setRunning(false);
+        setLiveStage(null);
+        setLivePercent(0);
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Audio identification failed'
+        );
+      }
+      return;
+    }
+
+    if (!onIdentify) return;
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -94,29 +214,36 @@ export function AudioIdentifyPanel({
   };
 
   const hasAnyDetails = hasDetectedAudioDetails(result);
+  const runningLabel = liveStage
+    ? livePercent > 0
+      ? `${liveStage} (${livePercent}%)`
+      : liveStage
+    : 'Listening to intro…';
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="min-w-0 space-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={disabled || running}
           onClick={() => void handleRun(false)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-300 disabled:opacity-50"
+          className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-300 disabled:opacity-50"
           title={
-            savedTranscript && !result
-              ? 'Show the saved intro transcript (no API call)'
-              : 'Slice intro/outro audio clips and identify spoken title, author, and narrator credits'
+            running
+              ? runningLabel
+              : savedTranscript && !result
+                ? 'Show the saved intro transcript (no API call)'
+                : 'Slice intro/outro audio clips and identify spoken title, author, and narrator credits'
           }
         >
           {running ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-400" />
           ) : (
-            <Ear className="h-3.5 w-3.5 text-amber-400" />
+            <Ear className="h-3.5 w-3.5 shrink-0 text-amber-400" />
           )}
-          <span>
+          <span className="min-w-0 truncate">
             {running
-              ? 'Listening to intro…'
+              ? runningLabel
               : savedTranscript
                 ? result && fromSaved
                   ? 'Hide Saved Transcript'
@@ -243,7 +370,7 @@ export function AudioIdentifyPanel({
                   ]
                     .filter(Boolean)
                     .join(' & ')}{' '}
-                  when applying a store match
+                  when applying a provider match
                 </span>
               </label>
             )}

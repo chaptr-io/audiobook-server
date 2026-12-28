@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import type { OpenAPIHono } from '@hono/zod-openapi';
@@ -41,7 +42,12 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
     try {
       if (effectiveMode === 'recycle_bin') {
-        const res = moveBooksToRecycleBin(deps, uniqueIds, auth.userId, auth.username);
+        const trashedBatchId = uniqueIds.length > 0 ? randomUUID() : null;
+        const trashedBatchLabel = body.batchLabel?.trim().slice(0, 120) || null;
+        const res = moveBooksToRecycleBin(deps, uniqueIds, auth.userId, auth.username, {
+          trashedBatchId,
+          trashedBatchLabel,
+        });
         return c.json(
           {
             deletedCount: res.trashedCount,
@@ -237,6 +243,7 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       mode,
       actorUserId: auth?.userId ?? null,
       actorUsername: auth?.username ?? null,
+      batchLabel: body.batchLabel ?? null,
     });
     return c.json(job, 202);
   });

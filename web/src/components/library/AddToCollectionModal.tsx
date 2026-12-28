@@ -1,7 +1,7 @@
 import { Check, Folders, Globe, Loader2, Plus, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
-import { useAppQueryClient } from '../../lib/query-client';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/query-keys';
 import type { CollectionSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -25,35 +25,38 @@ export function AddToCollectionModal({
   onChanged,
 }: AddToCollectionModalProps) {
   const queryClient = useAppQueryClient();
-  const [collections, setCollections] = useState<CollectionSummary[]>([]);
-  const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [newShared, setNewShared] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const isBusy = creating || busyId !== null;
 
-  const loadCollections = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.getCollections();
-      setCollections(res.items.filter((c) => c.canEdit));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load collections');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const collectionsQuery = useAppQuery({
+    queryKey: queryKeys.collections.list(),
+    queryFn: () => api.getCollections().then((res) => res.items),
+    enabled: isOpen,
+  });
+
+  const collections = useMemo(
+    () => (collectionsQuery.data ?? []).filter((c) => c.canEdit),
+    [collectionsQuery.data]
+  );
+  const loading = collectionsQuery.isPending;
+  const queryError = collectionsQuery.isError
+    ? collectionsQuery.error instanceof ApiError
+      ? collectionsQuery.error.message
+      : 'Failed to load collections'
+    : null;
+  const error = actionError ?? queryError;
 
   useEffect(() => {
     if (!isOpen) return;
     setNewName('');
     setNewShared(false);
-    void loadCollections();
-  }, [isOpen, loadCollections]);
+    setActionError(null);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -63,37 +66,41 @@ export function AddToCollectionModal({
   const handleToggle = async (col: CollectionSummary) => {
     if (busyId) return;
     setBusyId(col.id);
-    setError(null);
+    setActionError(null);
     try {
       const hasAll = bookIds.every((id) => col.bookIds.includes(id));
       if (isSingleBook && singleBookId && hasAll) {
         await api.removeBookFromCollection(col.id, singleBookId);
-        setCollections((prev) =>
-          prev.map((c) =>
-            c.id === col.id
-              ? {
-                  ...c,
-                  bookIds: c.bookIds.filter((id) => id !== singleBookId),
-                  bookCount: Math.max(0, c.bookCount - 1),
-                }
-              : c
-          )
+        queryClient.setQueryData<CollectionSummary[]>(queryKeys.collections.list(), (prev) =>
+          prev
+            ? prev.map((c) =>
+                c.id === col.id
+                  ? {
+                      ...c,
+                      bookIds: c.bookIds.filter((id) => id !== singleBookId),
+                      bookCount: Math.max(0, c.bookCount - 1),
+                    }
+                  : c
+              )
+            : prev
         );
       } else {
         await api.addBooksToCollection(col.id, bookIds);
-        setCollections((prev) =>
-          prev.map((c) => {
-            if (c.id !== col.id) return c;
-            const merged = Array.from(new Set([...c.bookIds, ...bookIds]));
-            return { ...c, bookIds: merged, bookCount: merged.length };
-          })
+        queryClient.setQueryData<CollectionSummary[]>(queryKeys.collections.list(), (prev) =>
+          prev
+            ? prev.map((c) => {
+                if (c.id !== col.id) return c;
+                const merged = Array.from(new Set([...c.bookIds, ...bookIds]));
+                return { ...c, bookIds: merged, bookCount: merged.length };
+              })
+            : prev
         );
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
       onChanged?.();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to update collection');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to update collection');
     } finally {
       setBusyId(null);
     }
@@ -104,7 +111,7 @@ export function AddToCollectionModal({
     const trimmed = newName.trim();
     if (!trimmed || creating) return;
     setCreating(true);
-    setError(null);
+    setActionError(null);
     try {
       const { collection } = await api.createCollection({
         name: trimmed,
@@ -115,12 +122,11 @@ export function AddToCollectionModal({
       }
       setNewName('');
       setNewShared(false);
-      await loadCollections();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
       onChanged?.();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to create collection');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to create collection');
     } finally {
       setCreating(false);
     }

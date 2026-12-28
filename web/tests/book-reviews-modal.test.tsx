@@ -251,4 +251,86 @@ describe('BookReviewsModal', () => {
     expect(within(dialog).queryByText('Stale helpful page 2')).toBeNull();
     expect(within(dialog).getByText('Newest review')).toBeTruthy();
   });
+
+  it('adjusts review font size with A+/A− controls and persists the selection', async () => {
+    window.localStorage.removeItem('audiobook_review_font_size');
+    api.getBookReviews = mock(async () => makeReviewsResponse());
+
+    const { unmount } = render(
+      <BookReviewsModal
+        isOpen={true}
+        bookId="book-1"
+        bookTitle="Reborn: Apocalypse, Volume 4"
+        region="us"
+        onClose={mock(() => {})}
+      />
+    );
+
+    const dialog = within(document.body).getByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText('Worth the wait')).toBeTruthy();
+    });
+
+    const decreaseBtn = within(dialog).getByRole('button', {
+      name: 'Decrease review font size',
+    }) as HTMLButtonElement;
+    const increaseBtn = within(dialog).getByRole('button', {
+      name: 'Increase review font size',
+    }) as HTMLButtonElement;
+
+    expect(decreaseBtn.disabled).toBe(true);
+    expect(increaseBtn.disabled).toBe(false);
+    expect(within(dialog).getByText('Great continuation of the series.').className).toContain(
+      'text-xs'
+    );
+
+    // Step up: sm -> md -> lg -> xl
+    fireEvent.click(increaseBtn);
+    expect(decreaseBtn.disabled).toBe(false);
+    expect(within(dialog).getByText('Great continuation of the series.').className).toContain(
+      'text-sm'
+    );
+    expect(within(dialog).getByText('Worth the wait').className).toContain('text-base');
+
+    fireEvent.click(increaseBtn);
+    expect(within(dialog).getByText('Great continuation of the series.').className).toContain(
+      'text-base'
+    );
+
+    fireEvent.click(increaseBtn);
+    expect(increaseBtn.disabled).toBe(true);
+    expect(within(dialog).getByText('Great continuation of the series.').className).toContain(
+      'text-lg'
+    );
+    expect(window.localStorage.getItem('audiobook_review_font_size')).toBe('xl');
+
+    // Persists across remounts
+    unmount();
+    render(
+      <BookReviewsModal
+        isOpen={true}
+        bookId="book-1"
+        bookTitle="Reborn: Apocalypse, Volume 4"
+        region="us"
+        onClose={mock(() => {})}
+      />
+    );
+
+    const reopenedDialog = within(document.body).getByRole('dialog');
+    await waitFor(() => {
+      expect(within(reopenedDialog).getByText('Great continuation of the series.')).toBeTruthy();
+    });
+    expect(
+      within(reopenedDialog).getByText('Great continuation of the series.').className
+    ).toContain('text-lg');
+
+    // Step back down
+    fireEvent.click(
+      within(reopenedDialog).getByRole('button', { name: 'Decrease review font size' })
+    );
+    expect(
+      within(reopenedDialog).getByText('Great continuation of the series.').className
+    ).toContain('text-base');
+    expect(window.localStorage.getItem('audiobook_review_font_size')).toBe('lg');
+  });
 });

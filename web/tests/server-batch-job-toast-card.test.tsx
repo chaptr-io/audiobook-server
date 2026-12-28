@@ -642,4 +642,375 @@ describe('ServerBatchJobToastCard', () => {
     expect(scrollContainer.scrollTop).toBe(24);
     expect(container.querySelectorAll('li').length).toBeLessThan(30);
   });
+
+  it('renders server_sync running, completed, cancelled, and failed states with expandable phase details', () => {
+    const runningJob: BatchJob = {
+      jobId: 'job-server-sync-1',
+      kind: 'server_sync',
+      ownerUserId: 'user-1',
+      status: 'running',
+      totalBooks: 48,
+      completedBooks: 12,
+      succeededCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 42,
+      stage: 'Downloading covers & portraits (12/48)…',
+      currentBookId: null,
+      currentBookTitle: 'Bi-directional · absprod.lawriet.duckdns.org',
+      transferredBytes: 4 * 1024 * 1024,
+      totalBytes: null,
+      transferBytesPerSec: 1024 * 1024,
+      error: null,
+      startedAt: '2026-12-26T22:50:00.000Z',
+      finishedAt: null,
+      results: [],
+    };
+
+    const { getByRole, getByText, queryByRole, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={runningJob}
+          nowMs={Date.parse('2026-12-26T22:50:10.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onCancelJob={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByText('Server Sync · Bi-directional · absprod.lawriet.duckdns.org')).toBeTruthy();
+    expect(getByText('Downloading covers & portraits (12/48)…')).toBeTruthy();
+    expect(getByRole('button', { name: 'Cancel' })).toBeTruthy();
+
+    // Completed state with expandable Pull/Push phase details and no book links
+    const completedJob: BatchJob = {
+      ...runningJob,
+      status: 'completed',
+      totalBooks: 2,
+      completedBooks: 2,
+      succeededCount: 2,
+      percent: 100,
+      stage: 'Pulled 2,687 • Pushed 976',
+      transferredBytes: null,
+      transferBytesPerSec: null,
+      finishedAt: '2026-12-26T22:50:25.000Z',
+      results: [
+        {
+          bookId: 'server-sync-pull',
+          title: 'Pull ← absprod.lawriet.duckdns.org (@admin)',
+          status: 'succeeded',
+          message: '0 created • 2,687 updated • 10,012 skipped',
+          details: [
+            { label: 'Books matched', value: '1,815 / 1,815', mono: true },
+            {
+              label: 'Match methods',
+              value: 'Fingerprint: 1,805 · Path: 3 · ASIN: 6 · Title & Author: 1',
+              fullWidth: true,
+            },
+          ],
+        },
+      ],
+    };
+
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={completedJob}
+          nowMs={Date.parse('2026-12-26T22:50:30.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByText('Pulled 2,687 • Pushed 976')).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: /Pull ← absprod\.lawriet\.duckdns\.org/i }));
+    expect(getByText('1,815 / 1,815')).toBeTruthy();
+    expect(queryByRole('link')).toBeNull();
+
+    // Cancelled & failed subtitles
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{ ...runningJob, status: 'cancelled', finishedAt: '2026-12-26T22:50:12.000Z' }}
+          nowMs={Date.parse('2026-12-26T22:50:15.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(getByText('Server Sync Cancelled')).toBeTruthy();
+    expect(getByText('Server sync cancelled')).toBeTruthy();
+
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={{
+            ...runningJob,
+            status: 'failed',
+            error: 'Remote server unreachable',
+            finishedAt: '2026-12-26T22:50:12.000Z',
+          }}
+          nowMs={Date.parse('2026-12-26T22:50:15.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    expect(getByText('Server sync failed')).toBeTruthy();
+  });
+
+  it('wraps long identify_audio stage, audio byte progress, and filename without single-line truncation when expanded', () => {
+    const longStage =
+      'Transcribing intro clip (5s / 5s) (1/2) · "and skeletal lattices until the brickwork..."';
+    const longFilename =
+      'John Bierce - [More Gods Than Stars #1] The City That Would Eat the World.m4b';
+    const runningIdentifyJob: BatchJob = {
+      jobId: 'job-identify-1',
+      kind: 'identify_audio',
+      ownerUserId: 'user-1',
+      status: 'running',
+      totalBooks: 1,
+      completedBooks: 0,
+      succeededCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 70,
+      stage: longStage,
+      currentBookId: 'book-42',
+      currentBookTitle: 'The City That Would Eat the World',
+      currentFile: longFilename,
+      transferredBytes: 475546,
+      totalBytes: 804454,
+      transferBytesPerSec: null,
+      error: null,
+      startedAt: '2026-12-26T23:34:00.000Z',
+      finishedAt: null,
+      results: [],
+    };
+
+    const { getAllByText, getByText, queryByText, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={runningIdentifyJob}
+          nowMs={Date.parse('2026-12-26T23:34:29.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onCancelJob={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    // Expanded view shows the full stage once (not duplicated above the progress bar) and wraps it
+    const stageMatches = getAllByText(longStage);
+    expect(stageMatches).toHaveLength(1);
+    expect(stageMatches[0]!.className).toContain('break-words');
+    expect(stageMatches[0]!.className).not.toContain('truncate');
+
+    // Audio metric stacks label above value so full byte progress fits without truncation
+    expect(getByText('Audio')).toBeTruthy();
+    expect(getByText('Clip progress')).toBeTruthy();
+    expect(queryByText('Calculating speed…')).toBeNull();
+    const byteValue = getByText('464.4 KB / 785.6 KB');
+    expect(byteValue.className).toContain('break-words');
+    expect(byteValue.className).not.toContain('truncate');
+
+    // Expanded current filename wraps instead of truncating
+    const filenameEl = getByText(longFilename);
+    expect(filenameEl.className).toContain('break-words');
+    expect(filenameEl.className).not.toContain('truncate');
+
+    // Header subtitle omits redundant "0/1 • " for single-book identify_audio
+    expect(queryByText(/0\/1 •/)).toBeNull();
+
+    // Collapsed view still shows stage telemetry (with multi-line clamping, not single-line truncate)
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={runningIdentifyJob}
+          nowMs={Date.parse('2026-12-26T23:34:29.000Z')}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onCancelJob={() => {}}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+    const collapsedTelemetry = getByText(
+      new RegExp(longStage.slice(0, 32).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    );
+    expect(collapsedTelemetry.className).toContain('line-clamp-2');
+    expect(collapsedTelemetry.className).not.toContain('truncate');
+  });
+
+  it('uses a compact completed summary bar and supports both expanding details and direct book navigation', () => {
+    let navigatedCount = 0;
+    const completedIdentifyJob: BatchJob = {
+      jobId: 'job-identify-done',
+      kind: 'identify_audio',
+      ownerUserId: 'user-1',
+      status: 'completed',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 100,
+      currentBookId: null,
+      currentBookTitle: null,
+      error: null,
+      startedAt: '2026-12-26T23:34:00.000Z',
+      finishedAt: '2026-12-26T23:34:59.000Z',
+      results: [
+        {
+          bookId: 'book-42',
+          title: 'The City That Would Eat the World',
+          status: 'succeeded',
+          message:
+            'Detected "The City That Would Eat The World" · John Bierce · Narrated by Robin Miles',
+          details: [
+            { label: 'Provider', value: 'Whisper · faster-whisper-small', mono: true },
+            {
+              label: 'Detected title',
+              value: 'The City That Would Eat The World',
+              fullWidth: true,
+            },
+            { label: 'Transcript', value: 'Podium Audio presents...', fullWidth: true },
+          ],
+        },
+      ],
+    };
+
+    const { getByRole, getByText, queryByText } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={completedIdentifyJob}
+          nowMs={Date.parse('2026-12-26T23:35:10.000Z')}
+          isAdmin={true}
+          isExpanded={true}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onDismiss={() => {}}
+          onNavigate={() => {
+            navigatedCount += 1;
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    // Compact completed summary bar instead of a full-width ITEMS metric card
+    expect(getByText('Completed · 1/1')).toBeTruthy();
+    expect(getByText('Duration 0:59')).toBeTruthy();
+    expect(queryByText('Items')).toBeNull();
+
+    // Direct book link is immediately clickable from the row without expanding
+    const directLink = getByRole('link', { name: /The City That Would Eat the World/i });
+    expect(directLink.getAttribute('href')).toBe('/books/book-42');
+    fireEvent.click(directLink);
+    expect(navigatedCount).toBe(1);
+
+    // Clicking the row itself expands structured details and full transcript
+    expect(queryByText('Podium Audio presents...')).toBeNull();
+    fireEvent.click(getByRole('button', { name: /The City That Would Eat the World/i }));
+    expect(getByText('Whisper · faster-whisper-small')).toBeTruthy();
+    expect(getByText('Podium Audio presents...')).toBeTruthy();
+  });
+
+  it('renders neutral disabled Unavailable state when recycle batch undo is no longer available', () => {
+    const undoneBatchIds: string[] = [];
+    const deleteJob: BatchJob = {
+      jobId: 'job-batch-delete-1',
+      kind: 'batch_delete',
+      status: 'completed',
+      totalBooks: 2,
+      completedBooks: 2,
+      succeededCount: 2,
+      skippedCount: 0,
+      failedCount: 0,
+      percent: 100,
+      currentBookId: null,
+      currentBookTitle: null,
+      error: null,
+      startedAt: '2026-12-27T10:00:00.000Z',
+      finishedAt: '2026-12-27T10:00:02.000Z',
+      recycleBatchId: 'batch-123',
+      results: [
+        {
+          bookId: 'book-1',
+          title: 'Book One',
+          status: 'succeeded',
+          message: 'Moved to Recycle Bin',
+        },
+        {
+          bookId: 'book-2',
+          title: 'Book Two',
+          status: 'succeeded',
+          message: 'Moved to Recycle Bin',
+        },
+      ],
+    };
+
+    const { getByRole, queryByRole, rerender } = render(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={deleteJob}
+          nowMs={0}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          onToggleExpand={() => {}}
+          onUndoRecycleBatch={(batchId) => undoneBatchIds.push(batchId)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const undoBtn = getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
+    expect(undoBtn.disabled).toBe(false);
+    fireEvent.click(undoBtn);
+    expect(undoneBatchIds).toEqual(['batch-123']);
+
+    rerender(
+      <MemoryRouter>
+        <ServerBatchJobToastCard
+          job={deleteJob}
+          nowMs={0}
+          isAdmin={true}
+          isExpanded={false}
+          isCancelling={false}
+          undoStatus="unavailable"
+          onToggleExpand={() => {}}
+          onUndoRecycleBatch={(batchId) => undoneBatchIds.push(batchId)}
+          onDismiss={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(queryByRole('button', { name: 'Restored' })).toBeNull();
+    const unavailableBtn = getByRole('button', { name: 'Unavailable' }) as HTMLButtonElement;
+    expect(unavailableBtn.disabled).toBe(true);
+    expect(unavailableBtn.getAttribute('title')).toBe(
+      'Already restored or permanently deleted from Recycle Bin'
+    );
+    expect(unavailableBtn.className).toContain('text-stone-400');
+    expect(unavailableBtn.className).not.toContain('text-emerald-300');
+  });
 });

@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tests.tsbuildinfo",
     "types": ["bun", "node"],
     "noUnusedLocals": false,
     "noUnusedParameters": false

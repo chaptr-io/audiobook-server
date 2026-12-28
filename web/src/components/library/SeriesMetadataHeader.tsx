@@ -80,6 +80,10 @@ export interface SeriesMetadataHeaderProps {
   activeFilter: SeriesBookFilter;
   onFilterChange: (filter: SeriesBookFilter) => void;
   filterCounts: SeriesGridFilterCounts;
+  editionFilter?: 'all' | 'standard' | 'dramatized';
+  onEditionFilterChange?: (edition: 'all' | 'standard' | 'dramatized') => void;
+  standardBookCount?: number;
+  dramatizedBookCount?: number;
   audibleRegion: AudibleRegion;
   onAudibleRegionChange: (region: AudibleRegion) => void;
   customSearchLinks: CustomSearchLink[];
@@ -145,6 +149,10 @@ export function SeriesMetadataHeader({
   activeFilter,
   onFilterChange,
   filterCounts,
+  editionFilter = 'all',
+  onEditionFilterChange,
+  standardBookCount = 0,
+  dramatizedBookCount = 0,
   audibleRegion,
   onAudibleRegionChange,
   customSearchLinks,
@@ -1005,8 +1013,10 @@ export function SeriesMetadataHeader({
         const displayedMissingCount = Math.max(filterCounts.missing, fallbackAudibleMissingCount);
         const missingBookDetailsUnavailable =
           filterCounts.missing === 0 && fallbackAudibleMissingCount > 0;
+        const hasMixedEditions = standardBookCount > 0 && dramatizedBookCount > 0;
         const hasStatusOrFilterPills =
           showFilterBar ||
+          hasMixedEditions ||
           detail.ignoreMissingReleased ||
           missingCount > 0 ||
           upcomingCount > 0 ||
@@ -1042,6 +1052,41 @@ export function SeriesMetadataHeader({
                 <span>All</span>
                 <span className="opacity-75">{filterCounts.all}</span>
               </button>
+            )}
+
+            {hasMixedEditions && onEditionFilterChange && (
+              <div
+                className="inline-flex items-center rounded-full border border-stone-700/80 bg-stone-900/80 p-0.5 text-xs"
+                role="group"
+                aria-label="Filter by edition"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All Editions' },
+                    { id: 'standard', label: `Standard (${standardBookCount})` },
+                    { id: 'dramatized', label: `Dramatized (${dramatizedBookCount})` },
+                  ] as const
+                ).map((opt) => {
+                  const active = editionFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onEditionFilterChange(opt.id)}
+                      className={`rounded-full px-2 py-0.5 font-medium transition ${
+                        active
+                          ? opt.id === 'dramatized'
+                            ? 'bg-violet-500/25 text-violet-200'
+                            : 'bg-amber-400/20 text-amber-200'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
             {detail.ignoreMissingReleased ? (

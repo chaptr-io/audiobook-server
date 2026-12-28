@@ -7,6 +7,7 @@ import {
   isBookMatched,
   normalizeMatchMethod,
   normalizeMatchSource,
+  normalizeMatchSourceUrl,
   normalizeMatchTimestamp,
 } from './match-status';
 import { parseStringListJson } from './metadata-utils';
@@ -119,6 +120,7 @@ export function serializeBookSummary(
     isbn: b.isbn,
     explicit: b.explicit,
     abridged: b.abridged,
+    dramatized: b.dramatized,
     durationSec: b.durationSec,
     sizeBytes: rel?.sizeBytes ?? 0,
     chapterCount: rel?.chapterCount ?? 0,
@@ -133,6 +135,7 @@ export function serializeBookSummary(
     coverPalette: hasCover ? parseCoverPaletteJson(b.coverPaletteJson) : null,
     isMatched: isBookMatched(b),
     matchedSource: normalizeMatchSource(b.matchedSource),
+    matchedSourceUrl: normalizeMatchSourceUrl(b.matchedSourceUrl),
     matchedMethod: normalizeMatchMethod(b.matchedMethod),
     matchedAt: normalizeMatchTimestamp(b.matchedAt),
     audioTranscript: b.audioTranscript ?? null,

@@ -337,4 +337,8 @@ export const booksApi = {
       ...(signal ? { signal } : {}),
       timeoutMs: 120_000,
     }),
+  startIdentifyBookAudio: (id: string) =>
+    typedRequest('post', '/api/books/{id}/identify-audio/start', {
+      params: { id },
+    }),
 };

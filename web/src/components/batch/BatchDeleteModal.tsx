@@ -4,15 +4,23 @@ import { releaseActivePlayerIfTargetingBooks } from '../../context/player/releas
 import { ApiError, api } from '../../lib/api';
 import type { BatchDeleteMode, BatchJob, BookSummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { RadioButtonOption, RadioGroup, RadioIndicator } from '../ui/RadioGroup';
 
 interface BatchDeleteModalProps {
   books: BookSummary[];
   title?: string;
+  batchLabel?: string;
   onClose: () => void;
   onJobStarted: (job: BatchJob) => void;
 }
 
-export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchDeleteModalProps) {
+export function BatchDeleteModal({
+  books,
+  title,
+  batchLabel,
+  onClose,
+  onJobStarted,
+}: BatchDeleteModalProps) {
   const [mode, setMode] = useState<BatchDeleteMode>('recycle_bin');
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +31,10 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
     try {
       const targetBookIds = books.map((b) => b.id);
       await releaseActivePlayerIfTargetingBooks(targetBookIds);
-      const job = await api.startBatchDelete(targetBookIds, { mode });
+      const job = await api.startBatchDelete(targetBookIds, {
+        mode,
+        ...(batchLabel ? { batchLabel } : {}),
+      });
       onJobStarted(job);
     } catch (err) {
       setError(
@@ -96,22 +107,22 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
           </ul>
         </div>
 
-        <div className="space-y-2" role="radiogroup" aria-label="Deletion mode">
-          <label
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+        <RadioGroup<BatchDeleteMode>
+          value={mode}
+          onValueChange={setMode}
+          disabled={deleting}
+          ariaLabel="Deletion mode"
+          className="space-y-2"
+        >
+          <RadioButtonOption<BatchDeleteMode>
+            value="recycle_bin"
+            className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
               mode === 'recycle_bin'
                 ? 'border-amber-500/50 bg-amber-500/10'
                 : 'border-stone-800 bg-stone-950/40 hover:border-stone-700'
             }`}
           >
-            <input
-              type="radio"
-              name="deleteMode"
-              value="recycle_bin"
-              checked={mode === 'recycle_bin'}
-              onChange={() => setMode('recycle_bin')}
-              className="mt-0.5 h-4 w-4 border-stone-700 bg-stone-900 accent-amber-500"
-            />
+            <RadioIndicator checked={mode === 'recycle_bin'} tone="amber" className="mt-0.5" />
             <div className="space-y-1 text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-stone-100">
                 <ArchiveRestore className="h-3.5 w-3.5 text-amber-400" />
@@ -126,23 +137,17 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
                 Recycle Bin.
               </span>
             </div>
-          </label>
+          </RadioButtonOption>
 
-          <label
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+          <RadioButtonOption<BatchDeleteMode>
+            value="permanent"
+            className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
               mode === 'permanent'
                 ? 'border-rose-500/50 bg-rose-500/10'
                 : 'border-stone-800 bg-stone-950/40 hover:border-stone-700'
             }`}
           >
-            <input
-              type="radio"
-              name="deleteMode"
-              value="permanent"
-              checked={mode === 'permanent'}
-              onChange={() => setMode('permanent')}
-              className="mt-0.5 h-4 w-4 border-stone-700 bg-stone-900 accent-rose-500"
-            />
+            <RadioIndicator checked={mode === 'permanent'} tone="rose" className="mt-0.5" />
             <div className="space-y-1 text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-stone-100">
                 <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
@@ -153,23 +158,17 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
                 database records. This cannot be undone.
               </span>
             </div>
-          </label>
+          </RadioButtonOption>
 
-          <label
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+          <RadioButtonOption<BatchDeleteMode>
+            value="db_only"
+            className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
               mode === 'db_only'
                 ? 'border-stone-600 bg-stone-800/60'
                 : 'border-stone-800 bg-stone-950/40 hover:border-stone-700'
             }`}
           >
-            <input
-              type="radio"
-              name="deleteMode"
-              value="db_only"
-              checked={mode === 'db_only'}
-              onChange={() => setMode('db_only')}
-              className="mt-0.5 h-4 w-4 border-stone-700 bg-stone-900 accent-stone-400"
-            />
+            <RadioIndicator checked={mode === 'db_only'} tone="stone" className="mt-0.5" />
             <div className="space-y-1 text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-stone-100">
                 <Database className="h-3.5 w-3.5 text-stone-400" />
@@ -180,8 +179,8 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
                 on disk. Files will be re-imported on the next scan.
               </span>
             </div>
-          </label>
-        </div>
+          </RadioButtonOption>
+        </RadioGroup>
       </div>
 
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">

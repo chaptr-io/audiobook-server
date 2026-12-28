@@ -1,13 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Modal } from '../src/components/ui/Modal';
-import { RadioButtonOption, RadioGroup } from '../src/components/ui/RadioGroup';
+import { RadioButtonOption, RadioGroup, RadioIndicator } from '../src/components/ui/RadioGroup';
+import { ReloadDiagnosticToast } from '../src/components/ui/ReloadDiagnosticToast';
 import { SegmentedTabs } from '../src/components/ui/SegmentedTabs';
 import { Select } from '../src/components/ui/Select';
 import { SettingSwitch } from '../src/components/ui/SettingSwitch';
-import { Tooltip } from '../src/components/ui/Tooltip';
+import { NATIVE_RELOAD_DIAGNOSTIC_EVENT } from '../src/lib/native-bridge';
+import { RELOAD_DIAGNOSTICS_ENABLED_KEY } from '../src/lib/reload-diagnostics';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 describe('Base UI shared primitives', () => {
@@ -97,18 +99,71 @@ describe('Base UI shared primitives', () => {
     expect(pill.getAttribute('aria-checked')).toBe('false');
   });
 
-  it('Tooltip renders trigger cleanly and displays popup on focus', () => {
-    const { getByRole } = render(
-      <BaseTooltip.Provider delay={0} closeDelay={0}>
-        <Tooltip content="Refresh library">
-          <button type="button">Refresh</button>
-        </Tooltip>
-      </BaseTooltip.Provider>
-    );
+  it('RadioGroup supports nullable initial value with RadioIndicator and disabled options', () => {
+    function NullableRadioHarness() {
+      const [value, setValue] = useState<'all' | 'current' | null>(null);
+      return (
+        <RadioGroup<'all' | 'current'> value={value} onValueChange={setValue} ariaLabel="Scope">
+          <RadioButtonOption value="all">
+            <RadioIndicator checked={value === 'all'} />
+            All
+          </RadioButtonOption>
+          <RadioButtonOption value="current" disabled>
+            <RadioIndicator checked={value === 'current'} />
+            Current
+          </RadioButtonOption>
+        </RadioGroup>
+      );
+    }
 
-    const btn = getByRole('button', { name: 'Refresh' });
-    fireEvent.focus(btn);
-    expect(within(document.body).getByText('Refresh library')).toBeTruthy();
+    const { getByRole } = render(<NullableRadioHarness />);
+    const allRadio = getByRole('radio', { name: 'All' });
+    const currentRadio = getByRole('radio', { name: 'Current' });
+
+    expect(allRadio.getAttribute('aria-checked')).toBe('false');
+    expect(currentRadio.getAttribute('aria-checked')).toBe('false');
+    expect(currentRadio.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.click(currentRadio);
+    expect(currentRadio.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(allRadio);
+    expect(allRadio.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('ReloadDiagnosticToast dispatches events through sonner toast.custom and dismisses on unmount', () => {
+    window.localStorage.setItem(RELOAD_DIAGNOSTICS_ENABLED_KEY, '1');
+    const customSpy = spyOn(toast, 'custom').mockImplementation(() => 'diag-1');
+    const dismissSpy = spyOn(toast, 'dismiss').mockImplementation(() => '');
+
+    try {
+      const { unmount } = render(<ReloadDiagnosticToast />);
+      act(() => {
+        window.dispatchEvent(
+          new window.CustomEvent(NATIVE_RELOAD_DIAGNOSTIC_EVENT, {
+            detail: {
+              id: 'diag-1',
+              source: 'android',
+              cause: 'WebView reload',
+              detail: 'Page reloaded after resume',
+              timestampMs: Date.now(),
+            },
+          })
+        );
+      });
+
+      expect(customSpy).toHaveBeenCalledTimes(1);
+      const [, options] = customSpy.mock.calls[0]!;
+      expect(typeof options?.id).toBe('string');
+      expect(options?.duration).toBe(10_000);
+
+      unmount();
+      expect(dismissSpy).toHaveBeenCalledWith(options?.id);
+    } finally {
+      window.localStorage.removeItem(RELOAD_DIAGNOSTICS_ENABLED_KEY);
+      customSpy.mockRestore();
+      dismissSpy.mockRestore();
+    }
   });
 
   it('Select inside a Base UI Modal closes on Escape without dismissing the parent Modal', () => {

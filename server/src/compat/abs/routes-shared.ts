@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { Context } from 'hono';
+import { z } from 'zod';
 import {
   authors,
   bookAuthors,
@@ -591,4 +593,21 @@ export function upsertBookProgress(
 
 export function filterAccessibleBooks(auth: AuthContext, rows: (typeof books.$inferSelect)[]) {
   return rows.filter((b) => canAccessBook(auth, b));
+}
+
+export async function parseAbsJsonBody<T extends z.ZodTypeAny>(
+  c: Context,
+  schema: T
+): Promise<{ ok: true; data: z.infer<T> } | { ok: false }> {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    return { ok: false };
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false };
+  }
+  return { ok: true, data: parsed.data };
 }

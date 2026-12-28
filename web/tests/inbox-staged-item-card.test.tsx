@@ -876,6 +876,115 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
     rerender(renderCard(null, false, 0));
     expect(queryByText('Links')).not.toBeNull();
   });
+
+  it('keeps the Links label visible on desktop flex-row when Play widens the shrink-wrapped action row', () => {
+    const item = makeStagedItem();
+    const renderCard = (
+      previewItemId: string | null,
+      previewPlaying: boolean,
+      previewTimeSec: number
+    ) => (
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={previewItemId}
+          previewPlaying={previewPlaying}
+          previewLoading={false}
+          previewTimeSec={previewTimeSec}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onSeekItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const { getByRole, queryByText, rerender } = render(renderCard(null, false, 0));
+
+    const linksBtn = getByRole('button', { name: 'External links' });
+    const linksSlot = linksBtn.parentElement?.parentElement as HTMLElement;
+    const actionRow = linksSlot.parentElement as HTMLElement;
+    const controlsRow = actionRow.parentElement as HTMLElement;
+    const targetLibraryRow = controlsRow.firstElementChild as HTMLElement;
+    const children = Array.from(actionRow.children) as HTMLElement[];
+    const [previewGroup, matchBtn, , deleteBtn] = children;
+    if (!previewGroup || !matchBtn || !deleteBtn) {
+      throw new Error('Expected action row to render preview, match, links, and delete controls');
+    }
+
+    const makeRect = (width: number): DOMRect =>
+      ({
+        width,
+        height: 26,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 26,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      }) as DOMRect;
+
+    // Desktop lg:flex-row: controlsRow is 1000px wide, left target library group is 260px,
+    // and actionRow is shrink-wrapped to its content (even rounding down slightly via clientWidth).
+    controlsRow.style.flexDirection = 'row';
+    controlsRow.style.columnGap = '8px';
+    controlsRow.getBoundingClientRect = () => makeRect(1000);
+    targetLibraryRow.getBoundingClientRect = () => makeRect(260);
+
+    let previewWidth = 115.4;
+    const matchWidth = 110.4;
+    const deleteWidth = 72.4;
+    const currentLinksWidth = () => (queryByText('Links') ? 82.4 : 40.4);
+    const shrinkWrappedRowWidth = () =>
+      previewWidth + matchWidth + currentLinksWidth() + deleteWidth + 18;
+
+    Object.defineProperty(actionRow, 'clientWidth', {
+      configurable: true,
+      get: () => Math.floor(shrinkWrappedRowWidth()),
+    });
+    actionRow.getBoundingClientRect = () => makeRect(shrinkWrappedRowWidth());
+    previewGroup.getBoundingClientRect = () => makeRect(previewWidth);
+    matchBtn.getBoundingClientRect = () => makeRect(matchWidth);
+    linksSlot.getBoundingClientRect = () => makeRect(currentLinksWidth());
+    deleteBtn.getBoundingClientRect = () => makeRect(deleteWidth);
+
+    // Idle state: plenty of room in controlsRow (1000 - 260 - 8 = 732px available)
+    rerender(renderCard(null, false, 0));
+    expect(queryByText('Links')).not.toBeNull();
+
+    // Hitting Play widens the preview pill with a timestamp; "Links" text must stay visible
+    previewWidth = 162.4;
+    rerender(renderCard(item.id, true, 12));
+    expect(queryByText('Links')).not.toBeNull();
+
+    // If the desktop card narrows so controlsRow no longer has room (e.g. 640 - 260 - 8 = 372px),
+    // "Links" compacts, and then restores once playback stops or the card widens again.
+    controlsRow.getBoundingClientRect = () => makeRect(640);
+    rerender(renderCard(item.id, true, 3600));
+    expect(queryByText('Links')).toBeNull();
+
+    controlsRow.getBoundingClientRect = () => makeRect(1000);
+    previewWidth = 115.4;
+    rerender(renderCard(null, false, 0));
+    expect(queryByText('Links')).not.toBeNull();
+  });
 });
 
 describe('InboxStagedItemCard series sync follows groupMode', () => {

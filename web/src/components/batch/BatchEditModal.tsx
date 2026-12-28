@@ -62,6 +62,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
   const [enableAbridged, setEnableAbridged] = useState(false);
   const [abridged, setAbridged] = useState(false);
 
+  const [enableDramatized, setEnableDramatized] = useState(false);
+  const [dramatized, setDramatized] = useState(false);
+
   const [writeSidecar, setWriteSidecar] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +80,7 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
     enableTags,
     enableExplicit,
     enableAbridged,
+    enableDramatized,
   ].filter(Boolean).length;
 
   const handleSubmit = async (e: FormEvent) => {
@@ -125,6 +129,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
     }
     if (enableAbridged) {
       fields.abridged = abridged;
+    }
+    if (enableDramatized) {
+      fields.dramatized = dramatized;
     }
 
     setSaving(true);
@@ -351,8 +358,8 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
             />
           </FieldRow>
 
-          {/* Explicit & Abridged */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Explicit, Abridged & Dramatized */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <FieldRow checked={enableExplicit} onToggle={setEnableExplicit} label="Explicit">
               <Select
                 id="batch-edit-explicit"
@@ -381,6 +388,22 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
                 options={[
                   { value: 'false', label: 'Unabridged' },
                   { value: 'true', label: 'Abridged' },
+                ]}
+              />
+            </FieldRow>
+
+            <FieldRow checked={enableDramatized} onToggle={setEnableDramatized} label="Dramatized">
+              <Select
+                id="batch-edit-dramatized"
+                disabled={!enableDramatized}
+                value={dramatized ? 'true' : 'false'}
+                onChange={(v) => setDramatized(v === 'true')}
+                size="md"
+                className="w-full"
+                triggerClassName="rounded-lg disabled:opacity-40"
+                options={[
+                  { value: 'false', label: 'Standard' },
+                  { value: 'true', label: 'Dramatized' },
                 ]}
               />
             </FieldRow>

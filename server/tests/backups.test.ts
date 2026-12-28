@@ -3,12 +3,15 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { activityLog } from '../src/db/schema';
 import { streamBodyToFile } from '../src/routes/backups';
@@ -1199,5 +1202,41 @@ describe('Admin Backups & Restore API', () => {
     expect(textBodyRes.status).toBe(202);
     expect(emptyJsonJob.jobId).toBeTruthy();
     await new Promise((r) => setTimeout(r, 150));
+  });
+
+  test('validateBackupArchiveEntries allows covers/authors/* and blocks symlinks & deep nesting', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ab-backup-inspect-'));
+    try {
+      // Valid archive with covers/authors/*
+      const validSrc = join(dir, 'valid');
+      mkdirSync(join(validSrc, 'covers', 'authors'), { recursive: true });
+      writeFileSync(join(validSrc, 'audiobooks.sqlite'), 'sqlite-stub');
+      writeFileSync(join(validSrc, 'covers', 'book-1.jpg'), 'jpg-stub');
+      writeFileSync(join(validSrc, 'covers', 'authors', 'author-1.jpg'), 'author-stub');
+      const validTar = join(dir, 'valid.tar.gz');
+      const p1 = Bun.spawnSync(['tar', '-czf', validTar, '-C', validSrc, '.']);
+      expect(p1.exitCode).toBe(0);
+      await expect(validateBackupArchiveEntries(validTar)).resolves.toBeUndefined();
+
+      // Nested covers/authors/sub/evil.jpg must be rejected
+      const nestedSrc = join(dir, 'nested');
+      mkdirSync(join(nestedSrc, 'covers', 'authors', 'sub'), { recursive: true });
+      writeFileSync(join(nestedSrc, 'audiobooks.sqlite'), 'sqlite-stub');
+      writeFileSync(join(nestedSrc, 'covers', 'authors', 'sub', 'evil.jpg'), 'evil');
+      const nestedTar = join(dir, 'nested.tar.gz');
+      Bun.spawnSync(['tar', '-czf', nestedTar, '-C', nestedSrc, '.']);
+      await expect(validateBackupArchiveEntries(nestedTar)).rejects.toThrow(/nested/i);
+
+      // Symlink inside archive must be rejected
+      const symlinkSrc = join(dir, 'symlink');
+      mkdirSync(join(symlinkSrc, 'covers'), { recursive: true });
+      writeFileSync(join(symlinkSrc, 'audiobooks.sqlite'), 'sqlite-stub');
+      symlinkSync('/etc/passwd', join(symlinkSrc, 'covers', 'evil-link.jpg'));
+      const symlinkTar = join(dir, 'symlink.tar.gz');
+      Bun.spawnSync(['tar', '-czf', symlinkTar, '-C', symlinkSrc, '.']);
+      await expect(validateBackupArchiveEntries(symlinkTar)).rejects.toThrow(/unsupported/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

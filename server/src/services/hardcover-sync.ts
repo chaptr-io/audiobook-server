@@ -24,6 +24,7 @@ import {
   type HardcoverEdition,
   type HardcoverStatusId,
   isAudioEdition,
+  isHardcoverBookNotFoundError,
   normalizeHardcoverSearchQuery,
   normalizeHardcoverToken,
   normalizeIdentifier,
@@ -810,8 +811,7 @@ export class HardcoverSyncService {
     }
   }
 
-  private async resolveOrCreateMapping(
-    userId: string,
+  private async findAutoMatch(
     client: HardcoverClient,
     book: {
       id: string;
@@ -826,14 +826,11 @@ export class HardcoverSyncService {
       signal?: AbortSignal;
       onStage?: (stage: string) => void;
     }
-  ): Promise<UserHardcoverBookRow | null> {
-    const existing = this.db
-      .select()
-      .from(userHardcoverBooks)
-      .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, book.id)))
-      .get();
-    if (existing) return existing;
-
+  ): Promise<{
+    matchedBook: HardcoverBookCandidate;
+    matchedEdition: HardcoverEdition | null;
+    matchMethod: 'asin' | 'isbn' | 'title_author';
+  } | null> {
     let matchedBook: HardcoverBookCandidate | null = null;
     let matchedEdition: HardcoverEdition | null = null;
     let matchMethod: 'asin' | 'isbn' | 'title_author' | null = null;
@@ -984,6 +981,39 @@ export class HardcoverSyncService {
       return null;
     }
 
+    return { matchedBook, matchedEdition, matchMethod };
+  }
+
+  private async resolveOrCreateMapping(
+    userId: string,
+    client: HardcoverClient,
+    book: {
+      id: string;
+      title: string;
+      author: string | null;
+      asin: string | null;
+      isbn: string | null;
+      durationSec: number;
+    },
+    opts?: {
+      minMatchConfidence?: number;
+      signal?: AbortSignal;
+      onStage?: (stage: string) => void;
+    }
+  ): Promise<UserHardcoverBookRow | null> {
+    const existing = this.db
+      .select()
+      .from(userHardcoverBooks)
+      .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, book.id)))
+      .get();
+    if (existing) return existing;
+
+    const found = await this.findAutoMatch(client, book, opts);
+    if (!found) {
+      return null;
+    }
+    const { matchedBook, matchedEdition, matchMethod } = found;
+
     const nowIso = new Date().toISOString();
     const row: UserHardcoverBookRow = {
       id: generateId(),
@@ -1015,6 +1045,100 @@ export class HardcoverSyncService {
         .from(userHardcoverBooks)
         .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, book.id)))
         .get() ?? row
+    );
+  }
+
+  private async recoverDeletedHardcoverMapping(
+    userId: string,
+    client: HardcoverClient,
+    book: {
+      id: string;
+      title: string;
+      author: string | null;
+      asin: string | null;
+      isbn: string | null;
+      durationSec: number;
+    },
+    mapping: UserHardcoverBookRow,
+    opts?: {
+      minMatchConfidence?: number;
+      signal?: AbortSignal;
+      onStage?: (stage: string) => void;
+    }
+  ): Promise<UserHardcoverBookRow | null> {
+    let replacementBook: HardcoverBookCandidate | null = null;
+    let replacementEdition: HardcoverEdition | null = null;
+    let replacementMethod: string = mapping.matchMethod;
+
+    // 1. Follow Hardcover's canonical_id pointer first (exact, safe even for manual matches)
+    opts?.onStage?.('Checking if Hardcover book was merged…');
+    const canonicalId = await client.getCanonicalBookId(mapping.hardcoverBookId, {
+      signal: opts?.signal,
+      onStatus: opts?.onStage,
+      stepLabel: 'Checking merged Hardcover book',
+    });
+    if (canonicalId != null && canonicalId !== mapping.hardcoverBookId) {
+      const enriched = await client.getBooksWithEditions([canonicalId], {
+        signal: opts?.signal,
+        onStatus: opts?.onStage,
+        stepLabel: 'Loading canonical Hardcover book',
+      });
+      const canonicalBook = enriched.find((cand) => cand.id === canonicalId);
+      if (canonicalBook) {
+        replacementBook = canonicalBook;
+        replacementEdition = pickBestEdition(canonicalBook.editions, {
+          localDurationSec: book.durationSec,
+          asin: book.asin,
+          isbn: book.isbn,
+        });
+      }
+    }
+
+    // 2. Fallback: for auto-matched books only, re-run strict auto-match to find the canonical book
+    if (!replacementBook && mapping.matchMethod !== 'manual') {
+      opts?.onStage?.('Re-matching merged Hardcover book…');
+      const found = await this.findAutoMatch(client, book, opts);
+      if (found && found.matchedBook.id !== mapping.hardcoverBookId) {
+        replacementBook = found.matchedBook;
+        replacementEdition = found.matchedEdition;
+        replacementMethod = found.matchMethod;
+      }
+    }
+
+    if (!replacementBook || replacementBook.id === mapping.hardcoverBookId) {
+      return null;
+    }
+
+    const nowIso = new Date().toISOString();
+    this.db
+      .update(userHardcoverBooks)
+      .set({
+        hardcoverBookId: replacementBook.id,
+        hardcoverEditionId: replacementEdition?.id ?? null,
+        hardcoverSlug: replacementBook.slug,
+        hardcoverTitle: replacementBook.title,
+        hardcoverUserBookId: null,
+        hardcoverReadId: null,
+        matchMethod: replacementMethod,
+        editionAudioSeconds: replacementEdition?.audioSeconds ?? null,
+        editionPages: replacementEdition?.pages ?? null,
+        lastError: null,
+        updatedAt: nowIso,
+      })
+      .where(
+        and(
+          eq(userHardcoverBooks.id, mapping.id),
+          eq(userHardcoverBooks.hardcoverBookId, mapping.hardcoverBookId)
+        )
+      )
+      .run();
+
+    return (
+      this.db
+        .select()
+        .from(userHardcoverBooks)
+        .where(and(eq(userHardcoverBooks.userId, userId), eq(userHardcoverBooks.bookId, book.id)))
+        .get() ?? null
     );
   }
 
@@ -1155,253 +1279,281 @@ export class HardcoverSyncService {
           };
         }
 
-        const hadCachedIds = Boolean(mapping.hardcoverUserBookId || mapping.hardcoverReadId);
+        let attemptedBookRecovery = false;
+        while (true) {
+          const activeMapping = mapping;
+          const hadCachedIds = Boolean(
+            activeMapping.hardcoverUserBookId || activeMapping.hardcoverReadId
+          );
 
-        // Always inspect remote user_book state before writing to preserve DNF status,
-        // avoid regressing higher remote progress, and create new re-reads for completed books.
-        opts?.onStage?.('Checking Hardcover shelf…');
-        const remote = await client.getUserBook(mapping.hardcoverBookId, {
-          signal: opts?.signal,
-          onStatus: opts?.onStage,
-          stepLabel: 'Checking Hardcover shelf',
-        });
+          // Always inspect remote user_book state before writing to preserve DNF status,
+          // avoid regressing higher remote progress, and create new re-reads for completed books.
+          opts?.onStage?.('Checking Hardcover shelf…');
+          const remote = await client.getUserBook(activeMapping.hardcoverBookId, {
+            signal: opts?.signal,
+            onStatus: opts?.onStage,
+            stepLabel: 'Checking Hardcover shelf',
+          });
 
-        let remoteUserBookId: number | null = remote ? remote.id : null;
-        let remoteReadId: number | null = null;
+          let remoteUserBookId: number | null = remote ? remote.id : null;
+          let remoteReadId: number | null = null;
 
-        const REREAD_GRACE_MS = 24 * 60 * 60 * 1000;
-        const isRereadOfCompletedBook = (
-          remoteBook: NonNullable<typeof remote> | null | undefined
-        ): boolean => {
-          if (!remoteBook || prog.isFinished) return false;
-          const completed =
-            remoteBook.latestRead?.finishedAt != null ||
-            remoteBook.statusId === HARDCOVER_STATUS.READ;
-          if (!completed) return false;
-          if (!mapping!.lastSyncedFinished) return true;
-          // Finished through this server: treat restarting >24h later as a re-read,
-          // and within 24h as undoing an accidental finish.
-          if (mapping!.lastSyncedAt) {
-            const syncedMs = Date.parse(mapping!.lastSyncedAt);
-            if (Number.isFinite(syncedMs)) {
-              return Date.now() - syncedMs > REREAD_GRACE_MS;
+          const REREAD_GRACE_MS = 24 * 60 * 60 * 1000;
+          const isRereadOfCompletedBook = (
+            remoteBook: NonNullable<typeof remote> | null | undefined
+          ): boolean => {
+            if (!remoteBook || prog.isFinished) return false;
+            const completed =
+              remoteBook.latestRead?.finishedAt != null ||
+              remoteBook.statusId === HARDCOVER_STATUS.READ;
+            if (!completed) return false;
+            if (!activeMapping.lastSyncedFinished) return true;
+            // Finished through this server: treat restarting >24h later as a re-read,
+            // and within 24h as undoing an accidental finish.
+            if (activeMapping.lastSyncedAt) {
+              const syncedMs = Date.parse(activeMapping.lastSyncedAt);
+              if (Number.isFinite(syncedMs)) {
+                return Date.now() - syncedMs > REREAD_GRACE_MS;
+              }
             }
-          }
-          if (remoteBook.latestRead?.finishedAt) {
-            const finishedMs = Date.parse(`${remoteBook.latestRead.finishedAt}T23:59:59Z`);
-            if (Number.isFinite(finishedMs)) {
-              return Date.now() - finishedMs > REREAD_GRACE_MS;
+            if (remoteBook.latestRead?.finishedAt) {
+              const finishedMs = Date.parse(`${remoteBook.latestRead.finishedAt}T23:59:59Z`);
+              if (Number.isFinite(finishedMs)) {
+                return Date.now() - finishedMs > REREAD_GRACE_MS;
+              }
             }
-          }
-          return false;
-        };
+            return false;
+          };
 
-        let isReread = false;
-        if (remote) {
-          if (remote.statusId === HARDCOVER_STATUS.DNF && !opts?.force) {
-            return {
-              status: 'skipped',
-              message: 'Book is marked Did Not Finish on Hardcover (use force sync to override)',
-              mapping: serializeHardcoverMapping(mapping),
-            };
-          }
-
-          if (isRereadOfCompletedBook(remote)) {
-            // Re-read policy: do NOT overwrite a historical completed read; insert a new read row.
-            isReread = true;
-            remoteReadId = null;
-          } else if (
-            !opts?.force &&
-            !prog.isFinished &&
-            remote.latestRead &&
-            !remote.latestRead.finishedAt
-          ) {
-            let remotePct: number | null = null;
-            const audioDenom =
-              mapping.editionAudioSeconds && mapping.editionAudioSeconds > 0
-                ? mapping.editionAudioSeconds
-                : durationSec;
-            if (remote.latestRead.progressSeconds != null && audioDenom > 0) {
-              remotePct = (remote.latestRead.progressSeconds / audioDenom) * 100;
-            } else if (
-              remote.latestRead.progressPages != null &&
-              mapping.editionPages &&
-              mapping.editionPages > 0
-            ) {
-              remotePct = (remote.latestRead.progressPages / mapping.editionPages) * 100;
-            }
-            if (remotePct !== null && remotePct > percent + 1) {
+          let isReread = false;
+          if (remote) {
+            if (remote.statusId === HARDCOVER_STATUS.DNF && !opts?.force) {
               return {
                 status: 'skipped',
-                message: 'Remote Hardcover progress is further ahead (use force sync to override)',
-                mapping: serializeHardcoverMapping(mapping),
+                message: 'Book is marked Did Not Finish on Hardcover (use force sync to override)',
+                mapping: serializeHardcoverMapping(activeMapping),
               };
             }
-            remoteReadId = remote.latestRead.id;
-          } else if (remote.latestRead) {
-            remoteReadId = remote.latestRead.id;
-          }
-        }
 
-        const payload = computeHardcoverProgressPayload({
-          overallPositionSec,
-          durationSec,
-          isFinished: prog.isFinished,
-          finishedAt: prog.finishedAt,
-          editionAudioSeconds: mapping.editionAudioSeconds,
-          editionPages: mapping.editionPages,
-        });
-
-        const buildProgressMetrics = (
-          latestRead: NonNullable<typeof remote>['latestRead'] | undefined
-        ): { progressSeconds?: number | null; progressPages?: number | null } => {
-          const metrics: { progressSeconds?: number | null; progressPages?: number | null } = {
-            ...(payload.progressSeconds !== undefined
-              ? { progressSeconds: payload.progressSeconds }
-              : {}),
-            ...(payload.progressPages !== undefined
-              ? { progressPages: payload.progressPages }
-              : {}),
-          };
-          if (remoteReadId != null && latestRead) {
-            if (payload.progressSeconds !== undefined && latestRead.progressPages != null) {
-              metrics.progressPages = null;
-            } else if (payload.progressPages !== undefined && latestRead.progressSeconds != null) {
-              metrics.progressSeconds = null;
+            if (isRereadOfCompletedBook(remote)) {
+              // Re-read policy: do NOT overwrite a historical completed read; insert a new read row.
+              isReread = true;
+              remoteReadId = null;
+            } else if (
+              !opts?.force &&
+              !prog.isFinished &&
+              remote.latestRead &&
+              !remote.latestRead.finishedAt
+            ) {
+              let remotePct: number | null = null;
+              const audioDenom =
+                activeMapping.editionAudioSeconds && activeMapping.editionAudioSeconds > 0
+                  ? activeMapping.editionAudioSeconds
+                  : durationSec;
+              if (remote.latestRead.progressSeconds != null && audioDenom > 0) {
+                remotePct = (remote.latestRead.progressSeconds / audioDenom) * 100;
+              } else if (
+                remote.latestRead.progressPages != null &&
+                activeMapping.editionPages &&
+                activeMapping.editionPages > 0
+              ) {
+                remotePct = (remote.latestRead.progressPages / activeMapping.editionPages) * 100;
+              }
+              if (remotePct !== null && remotePct > percent + 1) {
+                return {
+                  status: 'skipped',
+                  message:
+                    'Remote Hardcover progress is further ahead (use force sync to override)',
+                  mapping: serializeHardcoverMapping(activeMapping),
+                };
+              }
+              remoteReadId = remote.latestRead.id;
+            } else if (remote.latestRead) {
+              remoteReadId = remote.latestRead.id;
             }
           }
-          return metrics;
-        };
 
-        const resolveNewReadStartedAt = (
-          reread: boolean,
-          previousFinishedAt?: string | null
-        ): string => {
-          const todayIso = new Date().toISOString().slice(0, 10);
-          const rereadAfter = reread
-            ? (mapping!.lastSyncedAt ??
-              (previousFinishedAt ? `${previousFinishedAt}T23:59:59.999Z` : null))
-            : null;
-          const earliest = this.db
-            .select({ startedAt: listeningSessions.startedAt })
-            .from(listeningSessions)
-            .where(
-              rereadAfter
-                ? and(
-                    eq(listeningSessions.userId, userId),
-                    eq(listeningSessions.bookId, bookId),
-                    gt(listeningSessions.startedAt, rereadAfter)
-                  )
-                : and(eq(listeningSessions.userId, userId), eq(listeningSessions.bookId, bookId))
-            )
-            .orderBy(asc(listeningSessions.startedAt))
+          const payload = computeHardcoverProgressPayload({
+            overallPositionSec,
+            durationSec,
+            isFinished: prog.isFinished,
+            finishedAt: prog.finishedAt,
+            editionAudioSeconds: activeMapping.editionAudioSeconds,
+            editionPages: activeMapping.editionPages,
+          });
+
+          const buildProgressMetrics = (
+            latestRead: NonNullable<typeof remote>['latestRead'] | undefined
+          ): { progressSeconds?: number | null; progressPages?: number | null } => {
+            const metrics: { progressSeconds?: number | null; progressPages?: number | null } = {
+              ...(payload.progressSeconds !== undefined
+                ? { progressSeconds: payload.progressSeconds }
+                : {}),
+              ...(payload.progressPages !== undefined
+                ? { progressPages: payload.progressPages }
+                : {}),
+            };
+            if (remoteReadId != null && latestRead) {
+              if (payload.progressSeconds !== undefined && latestRead.progressPages != null) {
+                metrics.progressPages = null;
+              } else if (
+                payload.progressPages !== undefined &&
+                latestRead.progressSeconds != null
+              ) {
+                metrics.progressSeconds = null;
+              }
+            }
+            return metrics;
+          };
+
+          const resolveNewReadStartedAt = (
+            reread: boolean,
+            previousFinishedAt?: string | null
+          ): string => {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const rereadAfter = reread
+              ? (activeMapping.lastSyncedAt ??
+                (previousFinishedAt ? `${previousFinishedAt}T23:59:59.999Z` : null))
+              : null;
+            const earliest = this.db
+              .select({ startedAt: listeningSessions.startedAt })
+              .from(listeningSessions)
+              .where(
+                rereadAfter
+                  ? and(
+                      eq(listeningSessions.userId, userId),
+                      eq(listeningSessions.bookId, bookId),
+                      gt(listeningSessions.startedAt, rereadAfter)
+                    )
+                  : and(eq(listeningSessions.userId, userId), eq(listeningSessions.bookId, bookId))
+              )
+              .orderBy(asc(listeningSessions.startedAt))
+              .get();
+            const candidate =
+              earliest?.startedAt && /^\d{4}-\d{2}-\d{2}/.test(earliest.startedAt)
+                ? earliest.startedAt.slice(0, 10)
+                : todayIso;
+            if (payload.finishedAt && candidate > payload.finishedAt) {
+              return payload.finishedAt;
+            }
+            return candidate;
+          };
+
+          const localRatingRow = this.db
+            .select()
+            .from(userBookRatings)
+            .where(and(eq(userBookRatings.userId, userId), eq(userBookRatings.bookId, bookId)))
             .get();
-          const candidate =
-            earliest?.startedAt && /^\d{4}-\d{2}-\d{2}/.test(earliest.startedAt)
-              ? earliest.startedAt.slice(0, 10)
-              : todayIso;
-          if (payload.finishedAt && candidate > payload.finishedAt) {
-            return payload.finishedAt;
-          }
-          return candidate;
-        };
+          let effectiveLocalRating: number | null = localRatingRow?.rating ?? null;
+          let effectiveLocalReview: string | null = localRatingRow?.review ?? null;
 
-        const localRatingRow = this.db
-          .select()
-          .from(userBookRatings)
-          .where(and(eq(userBookRatings.userId, userId), eq(userBookRatings.bookId, bookId)))
-          .get();
-        let effectiveLocalRating: number | null = localRatingRow?.rating ?? null;
-        let effectiveLocalReview: string | null = localRatingRow?.review ?? null;
+          const shouldPullRemoteRating =
+            remote?.rating != null &&
+            (effectiveLocalRating === null ||
+              (remote.rating !== activeMapping.lastSyncedRating &&
+                effectiveLocalRating === activeMapping.lastSyncedRating));
 
-        const shouldPullRemoteRating =
-          remote?.rating != null &&
-          (effectiveLocalRating === null ||
-            (remote.rating !== mapping.lastSyncedRating &&
-              effectiveLocalRating === mapping.lastSyncedRating));
+          const shouldPullRemoteReview =
+            Boolean(settings.syncReviews) &&
+            remote?.reviewRaw != null &&
+            (effectiveLocalReview === null ||
+              (remote.reviewRaw !== activeMapping.lastSyncedReview &&
+                effectiveLocalReview === activeMapping.lastSyncedReview));
 
-        const shouldPullRemoteReview =
-          Boolean(settings.syncReviews) &&
-          remote?.reviewRaw != null &&
-          (effectiveLocalReview === null ||
-            (remote.reviewRaw !== mapping.lastSyncedReview &&
-              effectiveLocalReview === mapping.lastSyncedReview));
-
-        if (shouldPullRemoteRating || shouldPullRemoteReview) {
-          const pullNowIso = new Date().toISOString();
-          const nextPulledRating = shouldPullRemoteRating ? remote!.rating : effectiveLocalRating;
-          const nextPulledReview = shouldPullRemoteReview
-            ? remote!.reviewRaw
-            : effectiveLocalReview;
-          this.db
-            .insert(userBookRatings)
-            .values({
-              userId,
-              bookId,
-              rating: nextPulledRating,
-              review: nextPulledReview,
-              createdAt: localRatingRow?.createdAt ?? pullNowIso,
-              updatedAt: pullNowIso,
-            })
-            .onConflictDoUpdate({
-              target: [userBookRatings.userId, userBookRatings.bookId],
-              set: {
+          if (shouldPullRemoteRating || shouldPullRemoteReview) {
+            const pullNowIso = new Date().toISOString();
+            const nextPulledRating = shouldPullRemoteRating ? remote!.rating : effectiveLocalRating;
+            const nextPulledReview = shouldPullRemoteReview
+              ? remote!.reviewRaw
+              : effectiveLocalReview;
+            this.db
+              .insert(userBookRatings)
+              .values({
+                userId,
+                bookId,
                 rating: nextPulledRating,
                 review: nextPulledReview,
+                createdAt: localRatingRow?.createdAt ?? pullNowIso,
                 updatedAt: pullNowIso,
-              },
-            })
-            .run();
-          effectiveLocalRating = nextPulledRating;
-          effectiveLocalReview = nextPulledReview;
-        }
+              })
+              .onConflictDoUpdate({
+                target: [userBookRatings.userId, userBookRatings.bookId],
+                set: {
+                  rating: nextPulledRating,
+                  review: nextPulledReview,
+                  updatedAt: pullNowIso,
+                },
+              })
+              .run();
+            effectiveLocalRating = nextPulledRating;
+            effectiveLocalReview = nextPulledReview;
+          }
 
-        const ratingToPush =
-          effectiveLocalRating !== mapping.lastSyncedRating &&
-          (effectiveLocalRating !== null || mapping.lastSyncedRating !== null)
-            ? effectiveLocalRating
-            : undefined;
+          const ratingToPush =
+            effectiveLocalRating !== activeMapping.lastSyncedRating &&
+            (effectiveLocalRating !== null || activeMapping.lastSyncedRating !== null)
+              ? effectiveLocalRating
+              : undefined;
 
-        const reviewToPush =
-          Boolean(settings.syncReviews) &&
-          effectiveLocalReview !== mapping.lastSyncedReview &&
-          (effectiveLocalReview !== null || mapping.lastSyncedReview !== null)
-            ? effectiveLocalReview
-            : undefined;
+          const reviewToPush =
+            Boolean(settings.syncReviews) &&
+            effectiveLocalReview !== activeMapping.lastSyncedReview &&
+            (effectiveLocalReview !== null || activeMapping.lastSyncedReview !== null)
+              ? effectiveLocalReview
+              : undefined;
 
-        const performUpsert = async (
-          targetUserBookId: number | null,
-          targetReadId: number | null,
-          latestRead: NonNullable<typeof remote>['latestRead'] | undefined
-        ) => {
-          const metrics = buildProgressMetrics(latestRead);
+          const performUpsert = async (
+            targetUserBookId: number | null,
+            targetReadId: number | null,
+            latestRead: NonNullable<typeof remote>['latestRead'] | undefined
+          ) => {
+            const metrics = buildProgressMetrics(latestRead);
 
-          if (targetUserBookId != null && targetReadId != null) {
-            // Update the existing read first (including finished_at) before updating
-            // user_book status_id so transitioning to READ does not cause Hardcover
-            // to auto-create a duplicate finished read.
-            opts?.onStage?.('Updating reading progress…');
-            const readId = await client.upsertUserBookRead(
-              {
-                userBookId: targetUserBookId,
-                existingReadId: targetReadId,
-                editionId: mapping!.hardcoverEditionId,
-                ...metrics,
-                finishedAt: payload.finishedAt ?? null,
-              },
-              {
-                signal: opts?.signal,
-                onStatus: opts?.onStage,
-                stepLabel: 'Updating reading progress',
-              }
-            );
+            if (targetUserBookId != null && targetReadId != null) {
+              // Update the existing read first (including finished_at) before updating
+              // user_book status_id so transitioning to READ does not cause Hardcover
+              // to auto-create a duplicate finished read.
+              opts?.onStage?.('Updating reading progress…');
+              const readId = await client.upsertUserBookRead(
+                {
+                  userBookId: targetUserBookId,
+                  existingReadId: targetReadId,
+                  editionId: activeMapping.hardcoverEditionId,
+                  ...metrics,
+                  finishedAt: payload.finishedAt ?? null,
+                },
+                {
+                  signal: opts?.signal,
+                  onStatus: opts?.onStage,
+                  stepLabel: 'Updating reading progress',
+                }
+              );
+
+              opts?.onStage?.('Updating Hardcover status…');
+              const userBookId = await client.upsertUserBook(
+                {
+                  existingUserBookId: targetUserBookId,
+                  bookId: activeMapping.hardcoverBookId,
+                  editionId: activeMapping.hardcoverEditionId,
+                  statusId: payload.statusId,
+                  ...(ratingToPush !== undefined ? { rating: ratingToPush } : {}),
+                  ...(reviewToPush !== undefined ? { reviewRaw: reviewToPush } : {}),
+                },
+                {
+                  signal: opts?.signal,
+                  onStatus: opts?.onStage,
+                  stepLabel: 'Updating Hardcover status',
+                }
+              );
+              return { userBookId, readId };
+            }
 
             opts?.onStage?.('Updating Hardcover status…');
             const userBookId = await client.upsertUserBook(
               {
                 existingUserBookId: targetUserBookId,
-                bookId: mapping!.hardcoverBookId,
-                editionId: mapping!.hardcoverEditionId,
+                bookId: activeMapping.hardcoverBookId,
+                editionId: activeMapping.hardcoverEditionId,
                 statusId: payload.statusId,
                 ...(ratingToPush !== undefined ? { rating: ratingToPush } : {}),
                 ...(reviewToPush !== undefined ? { reviewRaw: reviewToPush } : {}),
@@ -1412,136 +1564,142 @@ export class HardcoverSyncService {
                 stepLabel: 'Updating Hardcover status',
               }
             );
+
+            // Hardcover's insert_user_book / update_user_book automatically creates a
+            // user_book_read row when setting status_id to CURRENTLY_READING or READ.
+            // Re-fetch to adopt any newly auto-created read instead of inserting a duplicate.
+            let effectiveReadId: number | null = targetReadId;
+            if (effectiveReadId == null) {
+              const afterUpsert = await client.getUserBook(activeMapping.hardcoverBookId, {
+                signal: opts?.signal,
+                onStatus: opts?.onStage,
+                stepLabel: 'Checking Hardcover shelf',
+              });
+              const autoCreatedRead = afterUpsert?.latestRead;
+              if (autoCreatedRead && autoCreatedRead.id !== latestRead?.id) {
+                effectiveReadId = autoCreatedRead.id;
+              }
+            }
+
+            const startedAtForWrite = resolveNewReadStartedAt(isReread, latestRead?.finishedAt);
+            opts?.onStage?.('Updating reading progress…');
+            const readId = await client.upsertUserBookRead(
+              {
+                userBookId,
+                existingReadId: effectiveReadId,
+                editionId: activeMapping.hardcoverEditionId,
+                ...metrics,
+                startedAt: startedAtForWrite,
+                finishedAt: payload.finishedAt ?? null,
+              },
+              {
+                signal: opts?.signal,
+                onStatus: opts?.onStage,
+                stepLabel: 'Updating reading progress',
+              }
+            );
             return { userBookId, readId };
-          }
+          };
 
-          opts?.onStage?.('Updating Hardcover status…');
-          const userBookId = await client.upsertUserBook(
-            {
-              existingUserBookId: targetUserBookId,
-              bookId: mapping!.hardcoverBookId,
-              editionId: mapping!.hardcoverEditionId,
-              statusId: payload.statusId,
-              ...(ratingToPush !== undefined ? { rating: ratingToPush } : {}),
-              ...(reviewToPush !== undefined ? { reviewRaw: reviewToPush } : {}),
-            },
-            {
-              signal: opts?.signal,
-              onStatus: opts?.onStage,
-              stepLabel: 'Updating Hardcover status',
+          let userBookId: number;
+          let readId: number;
+          try {
+            const result = await performUpsert(remoteUserBookId, remoteReadId, remote?.latestRead);
+            userBookId = result.userBookId;
+            readId = result.readId;
+          } catch (upsertErr) {
+            if (isHardcoverBookNotFoundError(upsertErr)) {
+              if (!attemptedBookRecovery) {
+                attemptedBookRecovery = true;
+                const recovered = await this.recoverDeletedHardcoverMapping(
+                  userId,
+                  client,
+                  book,
+                  activeMapping,
+                  {
+                    minMatchConfidence: settings.minMatchConfidence,
+                    signal: opts?.signal,
+                    onStage: opts?.onStage,
+                  }
+                );
+                if (recovered) {
+                  mapping = recovered;
+                  continue;
+                }
+              }
+              throw new HardcoverApiError(
+                'This Hardcover book appears to have been merged or deleted — use Change match to relink.'
+              );
             }
-          );
 
-          // Hardcover's insert_user_book / update_user_book automatically creates a
-          // user_book_read row when setting status_id to CURRENTLY_READING or READ.
-          // Re-fetch to adopt any newly auto-created read instead of inserting a duplicate.
-          let effectiveReadId: number | null = targetReadId;
-          if (effectiveReadId == null) {
-            const afterUpsert = await client.getUserBook(mapping!.hardcoverBookId, {
+            const canRetryStaleIds =
+              upsertErr instanceof HardcoverApiError &&
+              !upsertErr.isAuthError &&
+              !upsertErr.isRateLimited &&
+              !upsertErr.isTransient &&
+              (hadCachedIds || remoteUserBookId != null || remoteReadId != null);
+            if (!canRetryStaleIds) throw upsertErr;
+
+            opts?.onStage?.('Refreshing Hardcover shelf state…');
+            const refreshed = await client.getUserBook(activeMapping.hardcoverBookId, {
               signal: opts?.signal,
               onStatus: opts?.onStage,
-              stepLabel: 'Checking Hardcover shelf',
+              stepLabel: 'Refreshing Hardcover shelf',
             });
-            const autoCreatedRead = afterUpsert?.latestRead;
-            if (autoCreatedRead && autoCreatedRead.id !== latestRead?.id) {
-              effectiveReadId = autoCreatedRead.id;
-            }
+            remoteUserBookId = refreshed ? refreshed.id : null;
+            isReread = isRereadOfCompletedBook(refreshed);
+            remoteReadId = refreshed && !isReread ? (refreshed.latestRead?.id ?? null) : null;
+            const retried = await performUpsert(
+              remoteUserBookId,
+              remoteReadId,
+              refreshed?.latestRead
+            );
+            userBookId = retried.userBookId;
+            readId = retried.readId;
           }
 
-          const startedAtForWrite = resolveNewReadStartedAt(isReread, latestRead?.finishedAt);
-          opts?.onStage?.('Updating reading progress…');
-          const readId = await client.upsertUserBookRead(
-            {
-              userBookId,
-              existingReadId: effectiveReadId,
-              editionId: mapping!.hardcoverEditionId,
-              ...metrics,
-              startedAt: startedAtForWrite,
-              finishedAt: payload.finishedAt ?? null,
-            },
-            {
-              signal: opts?.signal,
-              onStatus: opts?.onStage,
-              stepLabel: 'Updating reading progress',
-            }
-          );
-          return { userBookId, readId };
-        };
-
-        let userBookId: number;
-        let readId: number;
-        try {
-          const result = await performUpsert(remoteUserBookId, remoteReadId, remote?.latestRead);
-          userBookId = result.userBookId;
-          readId = result.readId;
-        } catch (upsertErr) {
-          const canRetryStaleIds =
-            upsertErr instanceof HardcoverApiError &&
-            !upsertErr.isAuthError &&
-            !upsertErr.isRateLimited &&
-            !upsertErr.isTransient &&
-            (hadCachedIds || remoteUserBookId != null || remoteReadId != null);
-          if (!canRetryStaleIds) throw upsertErr;
-
-          opts?.onStage?.('Refreshing Hardcover shelf state…');
-          const refreshed = await client.getUserBook(mapping.hardcoverBookId, {
-            signal: opts?.signal,
-            onStatus: opts?.onStage,
-            stepLabel: 'Refreshing Hardcover shelf',
-          });
-          remoteUserBookId = refreshed ? refreshed.id : null;
-          isReread = isRereadOfCompletedBook(refreshed);
-          remoteReadId = refreshed && !isReread ? (refreshed.latestRead?.id ?? null) : null;
-          const retried = await performUpsert(
-            remoteUserBookId,
-            remoteReadId,
-            refreshed?.latestRead
-          );
-          userBookId = retried.userBookId;
-          readId = retried.readId;
-        }
-
-        const nowIso = new Date().toISOString();
-        const mappingId = mapping.id;
-        const expectedHardcoverBookId = mapping.hardcoverBookId;
-        this.db.transaction((tx) => {
-          tx.update(userHardcoverBooks)
-            .set({
-              hardcoverUserBookId: userBookId,
-              hardcoverReadId: readId,
-              lastSyncedPositionSec: overallPositionSec,
-              lastSyncedFinished: prog.isFinished,
-              ...(ratingToPush !== undefined || shouldPullRemoteRating
-                ? { lastSyncedRating: effectiveLocalRating }
-                : {}),
-              ...(reviewToPush !== undefined || shouldPullRemoteReview
-                ? { lastSyncedReview: effectiveLocalReview }
-                : {}),
-              lastSyncedAt: nowIso,
-              lastError: null,
-            })
-            .where(
-              and(
-                eq(userHardcoverBooks.id, mappingId),
-                eq(userHardcoverBooks.hardcoverBookId, expectedHardcoverBookId)
+          const nowIso = new Date().toISOString();
+          const mappingId = activeMapping.id;
+          const expectedHardcoverBookId = activeMapping.hardcoverBookId;
+          this.db.transaction((tx) => {
+            tx.update(userHardcoverBooks)
+              .set({
+                hardcoverUserBookId: userBookId,
+                hardcoverReadId: readId,
+                lastSyncedPositionSec: overallPositionSec,
+                lastSyncedFinished: prog.isFinished,
+                ...(ratingToPush !== undefined || shouldPullRemoteRating
+                  ? { lastSyncedRating: effectiveLocalRating }
+                  : {}),
+                ...(reviewToPush !== undefined || shouldPullRemoteReview
+                  ? { lastSyncedReview: effectiveLocalReview }
+                  : {}),
+                lastSyncedAt: nowIso,
+                lastError: null,
+              })
+              .where(
+                and(
+                  eq(userHardcoverBooks.id, mappingId),
+                  eq(userHardcoverBooks.hardcoverBookId, expectedHardcoverBookId)
+                )
               )
-            )
-            .run();
+              .run();
 
-          tx.update(userHardcoverSettings)
-            .set({
-              lastSyncedAt: nowIso,
-              lastError: null,
-            })
-            .where(eq(userHardcoverSettings.userId, userId))
-            .run();
-        });
+            tx.update(userHardcoverSettings)
+              .set({
+                lastSyncedAt: nowIso,
+                lastError: null,
+              })
+              .where(eq(userHardcoverSettings.userId, userId))
+              .run();
+          });
 
-        const updated = this.getBookMapping(userId, bookId);
-        const label = prog.isFinished
-          ? 'Marked as Read on Hardcover'
-          : `Synced ${Math.round(percent)}% to Hardcover`;
-        return { status: 'succeeded', message: label, mapping: updated };
+          const updated = this.getBookMapping(userId, bookId);
+          const label = prog.isFinished
+            ? 'Marked as Read on Hardcover'
+            : `Synced ${Math.round(percent)}% to Hardcover`;
+          return { status: 'succeeded', message: label, mapping: updated };
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           throw err;

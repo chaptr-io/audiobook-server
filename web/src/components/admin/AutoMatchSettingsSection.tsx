@@ -2,11 +2,17 @@ import { ArrowDown, ArrowUp, CheckCircle2, Info, Loader2, RotateCcw } from 'luci
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
-import { useAppQueryClient } from '../../lib/query-client';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/query-keys';
 import { LockableSlider } from '../settings/LockableSlider';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { SettingSwitch } from '../ui/SettingSwitch';
+import {
+  arrayMove,
+  SortableDragHandle,
+  SortableListContext,
+  SortableRow,
+} from '../ui/SortableList';
 
 const AUTO_SAVE_DEBOUNCE_MS = 300;
 
@@ -27,7 +33,6 @@ interface AutoMatchProviderEntry {
 interface AutoMatchSettingsState {
   providers: AutoMatchProviderEntry[];
   enrichAudibleWithAudnexus: boolean;
-  dramatizedInSeries: boolean;
   minConfidence: number;
   confidentMatchThreshold: number;
 }
@@ -43,7 +48,6 @@ const DEFAULT_STATE: AutoMatchSettingsState = {
     { id: 'internet_archive', enabled: false },
   ],
   enrichAudibleWithAudnexus: true,
-  dramatizedInSeries: false,
   minConfidence: 60,
   confidentMatchThreshold: 85,
 };
@@ -105,8 +109,7 @@ export function AutoMatchSettingsSection({
   const minConfidenceId = useId();
   const confidentThresholdId = useId();
   const [loading, setLoading] = useState(true);
-  const [activeSaveAction, setActiveSaveAction] = useState<'autosave' | 'reset' | null>(null);
-  const resetting = activeSaveAction === 'reset';
+  const [saving, setSaving] = useState(false);
   const [state, setState] = useState<AutoMatchSettingsState>(DEFAULT_STATE);
   const [openInfoId, setOpenInfoId] = useState<AutoMatchProviderId | null>(null);
   const [minConfidenceInput, setMinConfidenceInput] = useState<string>(
@@ -155,42 +158,38 @@ export function AutoMatchSettingsSection({
     };
   }, [queryClient]);
 
+  const settingsQuery = useAppQuery({
+    queryKey: queryKeys.inbox.autoMatchSettings(),
+    queryFn: () => api.getAutoMatchSettings(),
+  });
+
   useEffect(() => {
-    let active = true;
-    void api
-      .getAutoMatchSettings()
-      .then((res) => {
-        if (!active) return;
-        stateRef.current = res;
-        setState(res);
-        setMinConfidenceInput(String(res.minConfidence));
-        setConfidentThresholdInput(String(res.confidentMatchThreshold));
-      })
-      .catch((err) => {
-        if (!active) return;
-        setStatusMessage({
-          kind: 'error',
-          text: err instanceof ApiError ? err.message : 'Failed to load Auto Match settings',
-        });
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!settingsQuery.data) return;
+    if (pendingPayloadRef.current || saveVersionRef.current > 0) return;
+    stateRef.current = settingsQuery.data;
+    setState(settingsQuery.data);
+    setMinConfidenceInput(String(settingsQuery.data.minConfidence));
+    setConfidentThresholdInput(String(settingsQuery.data.confidentMatchThreshold));
+    setLoading(false);
+  }, [settingsQuery.data]);
+
+  useEffect(() => {
+    if (!settingsQuery.isError) return;
+    setStatusMessage({
+      kind: 'error',
+      text:
+        settingsQuery.error instanceof ApiError
+          ? settingsQuery.error.message
+          : 'Failed to load Auto Match settings',
+    });
+    setLoading(false);
+  }, [settingsQuery.isError, settingsQuery.error]);
 
   const enabledCount = state.providers.filter((p) => p.enabled).length;
 
   const persistSettings = useCallback(
-    async (
-      nextState: AutoMatchSettingsState,
-      version: number,
-      successText: string,
-      mode: 'autosave' | 'reset'
-    ) => {
-      setActiveSaveAction(mode);
+    async (nextState: AutoMatchSettingsState, version: number, successText: string) => {
+      setSaving(true);
       try {
         const saved = await api.updateAutoMatchSettings(nextState);
         queryClient.setQueryData(queryKeys.inbox.autoMatchSettings(), saved);
@@ -213,7 +212,7 @@ export function AutoMatchSettingsSection({
         }
       } finally {
         if (mountedRef.current && saveVersionRef.current === version) {
-          setActiveSaveAction(null);
+          setSaving(false);
         }
       }
     },
@@ -229,7 +228,7 @@ export function AutoMatchSettingsSection({
 
       if (options?.immediate) {
         pendingPayloadRef.current = null;
-        void persistSettings(nextState, version, 'Saved', 'autosave');
+        void persistSettings(nextState, version, 'Saved');
         return;
       }
 
@@ -239,7 +238,7 @@ export function AutoMatchSettingsSection({
         const payload = pendingPayloadRef.current;
         pendingPayloadRef.current = null;
         if (!payload) return;
-        void persistSettings(payload, version, 'Saved', 'autosave');
+        void persistSettings(payload, version, 'Saved');
       }, AUTO_SAVE_DEBOUNCE_MS);
     },
     [clearDebounceTimer, persistSettings]
@@ -253,6 +252,21 @@ export function AutoMatchSettingsSection({
     if (!nextState) return;
     setState(nextState);
     scheduleAutoSave(nextState, options);
+  }
+
+  function reorderProvider(fromIndex: number, toIndex: number) {
+    updateAndAutoSave((prev) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.providers.length ||
+        toIndex >= prev.providers.length
+      ) {
+        return null;
+      }
+      return { ...prev, providers: arrayMove(prev.providers, fromIndex, toIndex) };
+    });
   }
 
   function moveProvider(index: number, direction: -1 | 1) {
@@ -309,16 +323,25 @@ export function AutoMatchSettingsSection({
     }
   }
 
-  async function handleReset() {
-    clearDebounceTimer();
-    pendingPayloadRef.current = null;
-    const version = ++saveVersionRef.current;
-    setStatusMessage(null);
-    await persistSettings(
-      DEFAULT_STATE,
-      version,
-      'Auto Match settings reset to defaults.',
-      'reset'
+  function resetMinConfidence() {
+    const defaultValue = DEFAULT_STATE.minConfidence;
+    setMinConfidenceInput(String(defaultValue));
+    updateAndAutoSave(
+      (prev) =>
+        prev.minConfidence === defaultValue ? null : { ...prev, minConfidence: defaultValue },
+      { immediate: true }
+    );
+  }
+
+  function resetConfidentThreshold() {
+    const defaultValue = DEFAULT_STATE.confidentMatchThreshold;
+    setConfidentThresholdInput(String(defaultValue));
+    updateAndAutoSave(
+      (prev) =>
+        prev.confidentMatchThreshold === defaultValue
+          ? null
+          : { ...prev, confidentMatchThreshold: defaultValue },
+      { immediate: true }
     );
   }
 
@@ -335,111 +358,134 @@ export function AutoMatchSettingsSection({
           is found.
         </p>
 
-        <div className="space-y-1.5">
-          {state.providers.map((entry, idx) => {
-            const meta = PROVIDER_META[entry.id];
-            const isLastEnabled = entry.enabled && enabledCount <= 1;
-            const isInfoOpen = openInfoId === entry.id;
-            return (
-              <div
-                key={entry.id}
-                className={`rounded-lg border px-3 py-2 transition ${
-                  entry.enabled
-                    ? 'border-stone-800 bg-stone-900/60'
-                    : 'border-stone-800/60 bg-stone-950/40 opacity-65'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="w-5 text-center font-mono text-xs text-stone-500">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-medium text-stone-200">{meta.label}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenInfoId((prev) => (prev === entry.id ? null : entry.id))
-                          }
-                          aria-expanded={isInfoOpen}
-                          aria-label={`${meta.label} info`}
-                          className={`rounded-full p-0.5 transition ${
-                            isInfoOpen ? 'text-amber-400' : 'text-stone-400 hover:text-stone-200'
-                          }`}
-                        >
-                          <Info className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <div className="truncate text-xs text-stone-500">{meta.hint}</div>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => moveProvider(idx, -1)}
-                      disabled={loading || resetting || idx === 0}
-                      aria-label={`Move ${meta.label} up`}
-                      className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveProvider(idx, 1)}
-                      disabled={loading || resetting || idx === state.providers.length - 1}
-                      aria-label={`Move ${meta.label} down`}
-                      className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                    <SettingSwitch
-                      checked={entry.enabled}
-                      label={`Toggle ${meta.label}`}
-                      disabled={loading || resetting || isLastEnabled}
-                      onToggle={() => toggleProvider(entry.id)}
-                      title={
-                        isLastEnabled
-                          ? 'At least one provider must remain enabled'
+        <SortableListContext
+          items={state.providers.map((p) => p.id)}
+          disabled={loading}
+          onReorder={reorderProvider}
+        >
+          <div className="space-y-1.5">
+            {state.providers.map((entry, idx) => {
+              const meta = PROVIDER_META[entry.id];
+              const isLastEnabled = entry.enabled && enabledCount <= 1;
+              const isInfoOpen = openInfoId === entry.id;
+              return (
+                <SortableRow key={entry.id} id={entry.id} disabled={loading}>
+                  {(row) => (
+                    <div
+                      ref={row.setNodeRef}
+                      style={row.style}
+                      className={`rounded-lg border px-3 py-2 transition ${
+                        row.isDragging
+                          ? 'border-amber-500/60 bg-stone-900 shadow-lg'
                           : entry.enabled
-                            ? `Disable ${meta.label}`
-                            : `Enable ${meta.label}`
-                      }
-                      className="ml-1 mt-0"
-                    />
-                  </div>
-                </div>
+                            ? 'border-stone-800 bg-stone-900/60'
+                            : 'border-stone-800/60 bg-stone-950/40 opacity-65'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <SortableDragHandle
+                            label={`Drag to reorder ${meta.label}`}
+                            disabled={loading}
+                            activatorRef={row.setActivatorNodeRef}
+                            handleProps={row.handleProps}
+                          />
+                          <span className="w-5 text-center font-mono text-xs text-stone-500">
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-medium text-stone-200">
+                                {meta.label}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenInfoId((prev) => (prev === entry.id ? null : entry.id))
+                                }
+                                aria-expanded={isInfoOpen}
+                                aria-label={`${meta.label} info`}
+                                className={`rounded-full p-0.5 transition ${
+                                  isInfoOpen
+                                    ? 'text-amber-400'
+                                    : 'text-stone-400 hover:text-stone-200'
+                                }`}
+                              >
+                                <Info className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <div className="truncate text-xs text-stone-500">{meta.hint}</div>
+                          </div>
+                        </div>
 
-                {isInfoOpen && (
-                  <div className="mt-2 rounded-md border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs text-stone-300">
-                    <p>{meta.details}</p>
-                    {entry.id === 'hardcover' && (
-                      <Link
-                        to="/settings?tab=hardcover"
-                        className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
-                      >
-                        Configure Hardcover API token →
-                      </Link>
-                    )}
-                    {entry.id === 'google_books' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenInfoId(null);
-                          onOpenGoogleBooksSettings?.();
-                        }}
-                        className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
-                      >
-                        Configure Google Books API key →
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => moveProvider(idx, -1)}
+                            disabled={loading || idx === 0}
+                            aria-label={`Move ${meta.label} up`}
+                            className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveProvider(idx, 1)}
+                            disabled={loading || idx === state.providers.length - 1}
+                            aria-label={`Move ${meta.label} down`}
+                            className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <SettingSwitch
+                            checked={entry.enabled}
+                            label={`Toggle ${meta.label}`}
+                            disabled={loading || isLastEnabled}
+                            onToggle={() => toggleProvider(entry.id)}
+                            title={
+                              isLastEnabled
+                                ? 'At least one provider must remain enabled'
+                                : entry.enabled
+                                  ? `Disable ${meta.label}`
+                                  : `Enable ${meta.label}`
+                            }
+                            className="ml-1 mt-0"
+                          />
+                        </div>
+                      </div>
+
+                      {isInfoOpen && (
+                        <div className="mt-2 rounded-md border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs text-stone-300">
+                          <p>{meta.details}</p>
+                          {entry.id === 'hardcover' && (
+                            <Link
+                              to="/settings?tab=hardcover"
+                              className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
+                            >
+                              Configure Hardcover API token →
+                            </Link>
+                          )}
+                          {entry.id === 'google_books' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenInfoId(null);
+                                onOpenGoogleBooksSettings?.();
+                              }}
+                              className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
+                            >
+                              Configure Google Books API key →
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </SortableRow>
+              );
+            })}
+          </div>
+        </SortableListContext>
 
         <div className="space-y-3 rounded-lg border border-stone-800/80 bg-stone-900/40 p-3">
           <div className="flex items-center justify-between gap-4">
@@ -455,7 +501,7 @@ export function AutoMatchSettingsSection({
             <SettingSwitch
               checked={state.enrichAudibleWithAudnexus}
               label="Toggle Audnexus enrichment"
-              disabled={loading || resetting}
+              disabled={loading}
               onToggle={() => {
                 updateAndAutoSave((prev) => ({
                   ...prev,
@@ -466,160 +512,152 @@ export function AutoMatchSettingsSection({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-4 border-t border-stone-800/70 pt-3">
-            <div>
-              <div className="text-sm font-medium text-stone-200">
-                Move dramatized tag to series name
-              </div>
-              <p className="text-xs text-stone-400">
-                Strip dramatized tags (e.g. [Dramatized Adaptation]) from matched titles and append
-                &ldquo;(Dramatized)&rdquo; to the series name so dramatized editions stay separated
-                from standard narrations. Standalones without a series are left unchanged.
-              </p>
+          <div className="space-y-2 border-t border-stone-800/70 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={minConfidenceId} className="text-sm font-medium text-stone-200">
+                Quick Match acceptance floor
+              </label>
+              <button
+                type="button"
+                disabled={loading || state.minConfidence === DEFAULT_STATE.minConfidence}
+                onClick={resetMinConfidence}
+                aria-label="Reset Quick Match acceptance floor to default"
+                title={`Reset to default (${DEFAULT_STATE.minConfidence}%)`}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset
+              </button>
             </div>
-            <SettingSwitch
-              checked={state.dramatizedInSeries}
-              label="Toggle moving dramatized tag to series name"
-              disabled={loading || resetting}
-              onToggle={() => {
-                updateAndAutoSave((prev) => ({
-                  ...prev,
-                  dramatizedInSeries: !prev.dramatizedInSeries,
-                }));
-              }}
-              className="mt-0"
-            />
-          </div>
-
-          <div className="border-t border-stone-800/70 pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <label htmlFor={minConfidenceId} className="text-sm font-medium text-stone-200">
-                  Quick Match acceptance floor
-                </label>
-                <p className="text-xs text-stone-400">
-                  Skips Quick Match results below this score (default 60%), except exact ASIN
-                  matches. Quick Match continues searching your enabled providers in order until it
-                  finds a match at or above the confident threshold, falling back to the
-                  highest-scoring match above this floor. Does not filter Manual Match results.
-                </p>
-              </div>
-              <div className="flex w-full items-center gap-3 sm:w-auto">
-                <LockableSlider
-                  id={`${minConfidenceId}-slider`}
-                  min={40}
-                  max={95}
-                  step={5}
-                  lockLabel="Quick Match acceptance floor"
-                  aria-label="Quick Match acceptance floor slider"
-                  disabled={loading || resetting}
-                  value={state.minConfidence}
+            <p className="text-xs text-stone-400">
+              Skips Quick Match results below this score (default 60%), except exact ASIN matches.
+              Quick Match continues searching your enabled providers in order until it finds a match
+              at or above the confident threshold, falling back to the highest-scoring match above
+              this floor. Does not filter Manual Match results.
+            </p>
+            <div className="flex w-full items-center gap-3 sm:w-auto">
+              <LockableSlider
+                id={`${minConfidenceId}-slider`}
+                min={40}
+                max={95}
+                step={5}
+                lockLabel="Quick Match acceptance floor"
+                aria-label="Quick Match acceptance floor slider"
+                disabled={loading}
+                value={state.minConfidence}
+                onChange={(e) => {
+                  const next = Number.parseInt(e.target.value, 10);
+                  setMinConfidenceInput(String(next));
+                  updateAndAutoSave((prev) => ({ ...prev, minConfidence: next }));
+                }}
+                wrapperClassName="sm:w-44 sm:flex-none"
+              />
+              <div className="flex shrink-0 items-center gap-1.5">
+                <input
+                  id={minConfidenceId}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  disabled={loading}
+                  value={minConfidenceInput}
                   onChange={(e) => {
-                    const next = Number.parseInt(e.target.value, 10);
-                    setMinConfidenceInput(String(next));
-                    updateAndAutoSave((prev) => ({ ...prev, minConfidence: next }));
+                    const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
+                    setMinConfidenceInput(digits);
+                    const parsed = Number.parseInt(digits, 10);
+                    if (!Number.isNaN(parsed) && parsed >= 40 && parsed <= 95) {
+                      updateAndAutoSave((prev) =>
+                        prev.minConfidence === parsed ? null : { ...prev, minConfidence: parsed }
+                      );
+                    }
                   }}
-                  wrapperClassName="sm:w-44 sm:flex-none"
-                />
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <input
-                    id={minConfidenceId}
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    disabled={loading || resetting}
-                    value={minConfidenceInput}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
-                      setMinConfidenceInput(digits);
-                      const parsed = Number.parseInt(digits, 10);
-                      if (!Number.isNaN(parsed) && parsed >= 40 && parsed <= 95) {
-                        updateAndAutoSave((prev) =>
-                          prev.minConfidence === parsed ? null : { ...prev, minConfidence: parsed }
-                        );
-                      }
-                    }}
-                    onBlur={() => {
+                  onBlur={() => {
+                    commitMinConfidenceInput(minConfidenceInput);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
                       commitMinConfidenceInput(minConfidenceInput);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        commitMinConfidenceInput(minConfidenceInput);
-                      }
-                    }}
-                    className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                  />
-                  <span className="text-xs text-stone-400">%</span>
-                </div>
+                    }
+                  }}
+                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                />
+                <span className="text-xs text-stone-400">%</span>
               </div>
             </div>
           </div>
 
-          <div className="border-t border-stone-800/70 pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <label
-                  htmlFor={confidentThresholdId}
-                  className="text-sm font-medium text-stone-200"
-                >
-                  Confident match threshold
-                </label>
-                <p className="text-xs text-stone-400">
-                  Stop checking remaining providers once a match reaches this score (default 85%),
-                  for both Quick Match and Manual Match. If all Quick Match results fall between the
-                  acceptance floor and confident threshold, every enabled provider is checked and
-                  the highest-scoring match is applied.
-                </p>
-              </div>
-              <div className="flex w-full items-center gap-3 sm:w-auto">
-                <LockableSlider
-                  id={`${confidentThresholdId}-slider`}
-                  min={50}
-                  max={95}
-                  step={5}
-                  lockLabel="Confident match threshold"
-                  aria-label="Confident match threshold slider"
-                  disabled={loading || resetting}
-                  value={state.confidentMatchThreshold}
+          <div className="space-y-2 border-t border-stone-800/70 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={confidentThresholdId} className="text-sm font-medium text-stone-200">
+                Confident match threshold
+              </label>
+              <button
+                type="button"
+                disabled={
+                  loading || state.confidentMatchThreshold === DEFAULT_STATE.confidentMatchThreshold
+                }
+                onClick={resetConfidentThreshold}
+                aria-label="Reset Confident match threshold to default"
+                title={`Reset to default (${DEFAULT_STATE.confidentMatchThreshold}%)`}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset
+              </button>
+            </div>
+            <p className="text-xs text-stone-400">
+              Stop checking remaining providers once a match reaches this score (default 85%), for
+              both Quick Match and Manual Match. If all Quick Match results fall between the
+              acceptance floor and confident threshold, every enabled provider is checked and the
+              highest-scoring match is applied.
+            </p>
+            <div className="flex w-full items-center gap-3 sm:w-auto">
+              <LockableSlider
+                id={`${confidentThresholdId}-slider`}
+                min={50}
+                max={95}
+                step={5}
+                lockLabel="Confident match threshold"
+                aria-label="Confident match threshold slider"
+                disabled={loading}
+                value={state.confidentMatchThreshold}
+                onChange={(e) => {
+                  const next = Number.parseInt(e.target.value, 10);
+                  setConfidentThresholdInput(String(next));
+                  updateAndAutoSave((prev) => ({ ...prev, confidentMatchThreshold: next }));
+                }}
+                wrapperClassName="sm:w-44 sm:flex-none"
+              />
+              <div className="flex shrink-0 items-center gap-1.5">
+                <input
+                  id={confidentThresholdId}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  disabled={loading}
+                  value={confidentThresholdInput}
                   onChange={(e) => {
-                    const next = Number.parseInt(e.target.value, 10);
-                    setConfidentThresholdInput(String(next));
-                    updateAndAutoSave((prev) => ({ ...prev, confidentMatchThreshold: next }));
+                    const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
+                    setConfidentThresholdInput(digits);
+                    const parsed = Number.parseInt(digits, 10);
+                    if (!Number.isNaN(parsed) && parsed >= 50 && parsed <= 95) {
+                      updateAndAutoSave((prev) =>
+                        prev.confidentMatchThreshold === parsed
+                          ? null
+                          : { ...prev, confidentMatchThreshold: parsed }
+                      );
+                    }
                   }}
-                  wrapperClassName="sm:w-44 sm:flex-none"
-                />
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <input
-                    id={confidentThresholdId}
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    disabled={loading || resetting}
-                    value={confidentThresholdInput}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
-                      setConfidentThresholdInput(digits);
-                      const parsed = Number.parseInt(digits, 10);
-                      if (!Number.isNaN(parsed) && parsed >= 50 && parsed <= 95) {
-                        updateAndAutoSave((prev) =>
-                          prev.confidentMatchThreshold === parsed
-                            ? null
-                            : { ...prev, confidentMatchThreshold: parsed }
-                        );
-                      }
-                    }}
-                    onBlur={() => {
+                  onBlur={() => {
+                    commitConfidentThresholdInput(confidentThresholdInput);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
                       commitConfidentThresholdInput(confidentThresholdInput);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        commitConfidentThresholdInput(confidentThresholdInput);
-                      }
-                    }}
-                    className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                  />
-                  <span className="text-xs text-stone-400">%</span>
-                </div>
+                    }
+                  }}
+                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                />
+                <span className="text-xs text-stone-400">%</span>
               </div>
             </div>
           </div>
@@ -679,19 +717,9 @@ export function AutoMatchSettingsSection({
           </details>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={loading || resetting}
-            onClick={() => void handleReset()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-300 transition hover:border-stone-600 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <RotateCcw className={`h-3.5 w-3.5 ${resetting ? 'animate-spin' : ''}`} />
-            Reset to Defaults
-          </button>
-
-          <div className="min-h-5" aria-live="polite">
-            {activeSaveAction === 'autosave' ? (
+        {(saving || statusMessage) && (
+          <div className="flex items-center justify-end" aria-live="polite">
+            {saving ? (
               <div className="flex items-center gap-1.5 text-xs text-stone-400">
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                 <span>Saving…</span>
@@ -711,7 +739,7 @@ export function AutoMatchSettingsSection({
               )
             )}
           </div>
-        </div>
+        )}
       </div>
     </SettingsPanel>
   );

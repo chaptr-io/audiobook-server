@@ -1,6 +1,13 @@
 import { basename } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
+import type { AudioIdentifyResolvedConfig } from '../../../lib/app-settings';
+import {
+  AudioIdentifyError,
+  type AudioIdentifyStats,
+  identifyAudiobookFromAudio,
+  MAX_AUDIO_TRANSCRIPT_CHARS,
+} from '../../../lib/audio-identify';
 import { detectSilenceChapters, type SilenceDetectOptions } from '../../../lib/chapters';
 import { createConcurrencyLimiter } from '../../../lib/concurrency';
 import { createAbortError, isAbortError } from '../../../lib/ffprobe';
@@ -18,6 +25,7 @@ import {
   isBookMatched,
   normalizeMatchMethod,
   normalizeMatchSource,
+  normalizeMatchSourceUrl,
   normalizeMatchTimestamp,
 } from '../../../lib/match-status';
 import { parseStringListJson } from '../../../lib/metadata-utils';
@@ -516,14 +524,17 @@ export function startBatchSyncSidecars(
             const existing = await readSidecarMetadataAsync(sidecarPath);
             if (existing !== null) {
               const existingSource = normalizeMatchSource(existing.matchedSource);
+              const existingSourceUrl = normalizeMatchSourceUrl(existing.matchedSourceUrl);
               const existingMethod = normalizeMatchMethod(existing.matchedMethod);
               const existingAt = normalizeMatchTimestamp(existing.matchedAt);
               const bookSource = normalizeMatchSource(book.matchedSource);
+              const bookSourceUrl = normalizeMatchSourceUrl(book.matchedSourceUrl);
               const bookMethod = normalizeMatchMethod(book.matchedMethod);
               const bookAt = normalizeMatchTimestamp(book.matchedAt);
 
               const matchInSync =
                 existingSource === bookSource &&
+                existingSourceUrl === bookSourceUrl &&
                 existingMethod === bookMethod &&
                 existingAt === bookAt;
               const loudnessInSync = areSidecarLoudnessEqual(existing.loudness, bookLoudness);
@@ -628,7 +639,9 @@ export function startBatchSyncSidecars(
             isbn: book.isbn,
             explicit: book.explicit,
             abridged: book.abridged,
+            dramatized: book.dramatized,
             matchedSource: book.matchedSource,
+            matchedSourceUrl: book.matchedSourceUrl,
             matchedMethod: book.matchedMethod,
             matchedAt: book.matchedAt,
             audioTranscript: book.audioTranscript,
@@ -1497,4 +1510,260 @@ export function startDetectSilenceJob(
       requiresNoAnyScan: true,
     }
   );
+}
+
+export interface StartIdentifyAudioJobInput {
+  targetId: string;
+  bookId: string | null;
+  title: string;
+  trackPaths: string[];
+  totalDurationSec?: number | null;
+  settings: AudioIdentifyResolvedConfig;
+  onTranscriptSaved?: () => void;
+}
+
+function formatAudioSampleSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+export function startIdentifyAudioJob(
+  host: BatchJobHost,
+  input: StartIdentifyAudioJobInput
+): BatchJobState {
+  for (const activeJob of host.getActiveJobs()) {
+    if (activeJob.kind === 'identify_audio' && activeJob.currentBookId === input.targetId) {
+      return activeJob;
+    }
+  }
+
+  const providerName = input.settings.provider === 'gemini' ? 'Gemini' : 'Whisper';
+  const configuredModel =
+    input.settings.provider === 'gemini'
+      ? input.settings.geminiModel || 'gemini-3.5-flash-lite'
+      : input.settings.openaiModel || 'whisper-1';
+
+  return host.launchJob('identify_audio', 1, async (jobId, signal) => {
+    const initial = host.getJobRef(jobId)!;
+    initial.currentBookId = input.targetId;
+    initial.currentBookTitle = input.title;
+    initial.stage = `Preparing audio identification (${providerName})…`;
+    initial.percent = 2;
+    host.events.emitBatchProgress(initial);
+
+    let latestStats: AudioIdentifyStats | null = null;
+    const startedMs = Date.now();
+
+    try {
+      const result = await identifyAudiobookFromAudio({
+        trackPaths: input.trackPaths,
+        totalDurationSec: input.totalDurationSec ?? null,
+        settings: input.settings,
+        fetchFn: host.getFetchFn(),
+        signal,
+        onStats: (stats) => {
+          latestStats = stats;
+        },
+        onProgress: (update) => {
+          const current = host.getJobRef(jobId);
+          if (!current) return;
+          const stageChanged = current.stage !== update.stage;
+          current.stage = update.stage;
+          if (update.currentFile !== undefined) {
+            current.currentFile = update.currentFile;
+          }
+          if (update.transferredBytes !== undefined) {
+            current.transferredBytes = update.transferredBytes;
+          }
+          if (update.totalBytes !== undefined) {
+            current.totalBytes = update.totalBytes;
+          }
+          current.percent = Math.max(current.percent, Math.min(95, update.percent));
+
+          const now = Date.now();
+          const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
+          if (stageChanged || now - lastEmit >= 150) {
+            host.lastTelemetryEmitMs.set(jobId, now);
+            host.events.emitBatchProgress(current);
+          }
+        },
+      });
+
+      if (input.bookId && result.transcript.trim().length > 0) {
+        const saving = host.getJobRef(jobId);
+        if (saving) {
+          saving.stage = 'Saving transcript & syncing sidecar…';
+          saving.percent = Math.max(saving.percent, 96);
+          host.events.emitBatchProgress(saving);
+        }
+        const nowIso = new Date().toISOString();
+        host.db
+          .update(books)
+          .set({
+            audioTranscript: result.transcript.trim().slice(0, MAX_AUDIO_TRANSCRIPT_CHARS),
+            metadataUpdatedAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .where(eq(books.id, input.bookId))
+          .run();
+        input.onTranscriptSaved?.();
+      }
+
+      host.audioIdentifyResults.set(jobId, { targetId: input.targetId, result });
+      while (host.audioIdentifyResults.size > 20) {
+        const oldestKey = host.audioIdentifyResults.keys().next().value;
+        if (!oldestKey || oldestKey === jobId) break;
+        host.audioIdentifyResults.delete(oldestKey);
+      }
+
+      const totalElapsedMs = Math.max(result.elapsedMs, Date.now() - startedMs);
+      const clipSummaryParts: string[] = [];
+      if (latestStats) {
+        const stats: AudioIdentifyStats = latestStats;
+        const roles = stats.clipRoles
+          .map((role) =>
+            role === 'intro' ? `Intro (${stats.introSeconds}s)` : `Outro (${stats.outroSeconds}s)`
+          )
+          .join(' + ');
+        clipSummaryParts.push(`${roles} · ${formatAudioSampleSize(stats.totalSampleBytes)}`);
+      }
+
+      const editionFlags: string[] = [];
+      if (result.dramatized) editionFlags.push('Dramatized / GraphicAudio');
+      if (result.abridged === true) editionFlags.push('Abridged');
+      else if (result.abridged === false) editionFlags.push('Unabridged');
+
+      const detectedSummaryParts: string[] = [];
+      if (result.title) detectedSummaryParts.push(`"${result.title}"`);
+      if (result.authors.length > 0) detectedSummaryParts.push(result.authors.join(', '));
+      if (result.narrators.length > 0) {
+        detectedSummaryParts.push(`Narrated by ${result.narrators.join(', ')}`);
+      }
+      const hasDetected =
+        detectedSummaryParts.length > 0 ||
+        Boolean(result.series) ||
+        Boolean(result.publisher) ||
+        Boolean(result.dramatized);
+
+      const trimmedTranscript = result.transcript.trim();
+      const transcriptPreview =
+        trimmedTranscript.length > 280 ? `${trimmedTranscript.slice(0, 277)}…` : trimmedTranscript;
+
+      const itemDetails = buildItemDetails([
+        {
+          label: 'Provider',
+          value: `${providerName} · ${result.model}${latestStats && (latestStats as AudioIdentifyStats).modelDownloaded ? ' (downloaded)' : ''}`,
+          mono: true,
+        },
+        {
+          label: 'Elapsed',
+          value: `${(totalElapsedMs / 1000).toFixed(1)}s`,
+        },
+        clipSummaryParts.length > 0 && {
+          label: 'Audio clips',
+          value: clipSummaryParts.join(' '),
+          fullWidth: true,
+        },
+        result.title && {
+          label: 'Detected title',
+          value: result.subtitle ? `${result.title}: ${result.subtitle}` : result.title,
+          tone: 'positive',
+          fullWidth: true,
+        },
+        result.authors.length > 0 && {
+          label: 'Author',
+          value: result.authors.join(', '),
+          tone: 'positive',
+        },
+        result.narrators.length > 0 && {
+          label: 'Narrator',
+          value: result.narrators.join(', '),
+          tone: 'positive',
+        },
+        result.series && {
+          label: 'Series',
+          value: result.seriesIndex ? `${result.series} #${result.seriesIndex}` : result.series,
+        },
+        (result.publisher || result.publishedYear) && {
+          label: 'Publisher',
+          value: [result.publisher, result.publishedYear ? String(result.publishedYear) : null]
+            .filter(Boolean)
+            .join(' · '),
+        },
+        editionFlags.length > 0 && {
+          label: 'Edition',
+          value: editionFlags.join(' · '),
+        },
+        transcriptPreview && {
+          label: 'Transcript',
+          value: transcriptPreview,
+          fullWidth: true,
+        },
+      ]);
+
+      const done = host.getJobRef(jobId)!;
+      done.status = 'completed';
+      done.completedBooks = 1;
+      done.succeededCount = 1;
+      done.skippedCount = 0;
+      done.failedCount = 0;
+      done.currentBookId = null;
+      done.currentBookTitle = null;
+      host.clearJobTelemetry(done);
+      done.percent = 100;
+      done.results = [
+        {
+          bookId: input.targetId,
+          title: input.title,
+          status: 'succeeded',
+          message: hasDetected
+            ? `Detected ${detectedSummaryParts.join(' · ') || result.series || result.publisher || 'credits'}`
+            : 'No spoken credits detected in intro/outro clips',
+          ...(itemDetails ? { details: itemDetails } : {}),
+        },
+      ];
+      done.finishedAt = new Date().toISOString();
+      host.events.emitBatchProgress(done);
+      return host.cloneJob(done);
+    } catch (err) {
+      const current = host.getJobRef(jobId)!;
+      current.currentBookId = null;
+      current.currentBookTitle = null;
+      host.clearJobTelemetry(current);
+      current.finishedAt = new Date().toISOString();
+      if (isAbortError(err) || signal.aborted) {
+        current.status = 'cancelled';
+      } else {
+        current.status = 'failed';
+        const msg =
+          err instanceof AudioIdentifyError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Audio intro identification failed';
+        current.error = msg;
+        current.failedCount = 1;
+        current.completedBooks = 1;
+        const failDetails = buildItemDetails([
+          { label: 'Provider', value: `${providerName} · ${configuredModel}`, mono: true },
+          { label: 'Elapsed', value: `${((Date.now() - startedMs) / 1000).toFixed(1)}s` },
+        ]);
+        current.results = [
+          {
+            bookId: input.targetId,
+            title: input.title,
+            status: 'failed',
+            message: msg,
+            ...(failDetails ? { details: failDetails } : {}),
+          },
+        ];
+      }
+      host.events.emitBatchProgress(current);
+      return host.cloneJob(current);
+    } finally {
+      host.cleanupActiveJob(jobId);
+    }
+  });
 }

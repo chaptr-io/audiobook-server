@@ -47,6 +47,7 @@ describe('parseAudiobookCreditsTranscript', () => {
       'GraphicAudio, a movie in your mind. The Way of Kings, Book One of the Stormlight Archive, written by Brandon Sanderson, performed by Dylan Lynch and a full cast.'
     );
     expect(parsed.dramatized).toBe(true);
+    expect(parsed.title).toBe('The Way of Kings');
     expect(parsed.authors).toEqual(['Brandon Sanderson']);
     expect(parsed.narrators).toEqual(['Dylan Lynch', 'Full Cast']);
     expect(parsed.series).toBe('Stormlight Archive');
@@ -61,6 +62,81 @@ describe('parseAudiobookCreditsTranscript', () => {
     expect(parsed.authors).toEqual(['Frank Herbert']);
     expect(parsed.narrators).toEqual(['Scott Brick']);
     expect(parsed.abridged).toBe(true);
+  });
+
+  it('strips series clauses from title, normalizes lowercase fields to title case, and stops narrator before unpunctuated headings or prose', () => {
+    const parsed = parseAudiobookCreditsTranscript(
+      'podium audio presents the city that would eat the world book one of more gods than stars written by John Beers performed by Robin Miles act one the map devours the territory chapter one the murdered god Thea was chiseling a particularly bitey mimic off the side of a bakery'
+    );
+    expect(parsed.publisher).toBe('Podium Audio');
+    expect(parsed.title).toBe('The City That Would Eat the World');
+    expect(parsed.authors).toEqual(['John Beers']);
+    expect(parsed.narrators).toEqual(['Robin Miles']);
+    expect(parsed.series).toBe('More Gods Than Stars');
+    expect(parsed.seriesIndex).toBe('1');
+  });
+
+  it('normalizes all-caps titles while preserving mixed-case branding and short acronyms', () => {
+    const allCaps = parseAudiobookCreditsTranscript(
+      'PODIUM AUDIO presents THE WAY OF KINGS: A TALE OF TWO CITIES, written by Brandon Sanderson.'
+    );
+    expect(allCaps.publisher).toBe('Podium Audio');
+    expect(allCaps.title).toBe('The Way of Kings');
+    expect(allCaps.subtitle).toBe('A Tale of Two Cities');
+
+    const mixedCase = parseAudiobookCreditsTranscript(
+      'GraphicAudio presents iRobot, written by Isaac Asimov.'
+    );
+    expect(mixedCase.publisher).toBe('GraphicAudio');
+    expect(mixedCase.title).toBe('iRobot');
+  });
+
+  it('stops narrator before capitalized unpunctuated headings, prose, and preserves nobiliary particles', () => {
+    const capitalizedHeading = parseAudiobookCreditsTranscript(
+      'Podium Audio presents The City That Would Eat the World Book One of More Gods Than Stars written by John Bierce performed by Robin Miles Act One The Map Devours The Territory Chapter One'
+    );
+    expect(capitalizedHeading.title).toBe('The City That Would Eat the World');
+    expect(capitalizedHeading.narrators).toEqual(['Robin Miles']);
+    expect(capitalizedHeading.series).toBe('More Gods Than Stars');
+    expect(capitalizedHeading.seriesIndex).toBe('1');
+
+    const proseAfterNarrator = parseAudiobookCreditsTranscript(
+      'Tantor Audio presents Mistborn written by Brandon Sanderson narrated by Michael Kramer and Kate Reading she walked quietly across the courtyard'
+    );
+    expect(proseAfterNarrator.narrators).toEqual(['Michael Kramer', 'Kate Reading']);
+
+    const particleName = parseAudiobookCreditsTranscript(
+      'Audible presents The Experiment written by Willem van der Waals read by Jean-Luc de la Croix Part One The Beginning'
+    );
+    expect(particleName.authors).toEqual(['Willem van der Waals']);
+    expect(particleName.narrators).toEqual(['Jean-Luc de la Croix']);
+  });
+
+  it('strips outro lead-in phrases from title and extracts sign-off narrator and production copyright publisher', () => {
+    const parsed = parseAudiobookCreditsTranscript(
+      "Lies of the Beholder. A Stephen Leed story. CHAPTER I So, JC said, hands on hips. This is Oliver Wyman. We hope you've enjoyed Legion, the many lives of Stephen Leeds by Brandon Sanderson, a Macmillan audio production from Tor Books, post-production by John Marshall Media, text copyright 2018 by Dragonsteel Entertainment LLC, production copyright 2018 by Macmillan Audio. All rights reserved. Audible hopes you've enjoyed this program."
+    );
+    expect(parsed.title).toBe('Legion, the many lives of Stephen Leeds');
+    expect(parsed.authors).toEqual(['Brandon Sanderson']);
+    expect(parsed.narrators).toEqual(['Oliver Wyman']);
+    expect(parsed.publisher).toBe('Macmillan Audio');
+    expect(parsed.publishedYear).toBe(2018);
+
+    const thankYouOutro = parseAudiobookCreditsTranscript(
+      'Thank you for listening to the unabridged audiobook of Warbreaker by Brandon Sanderson, a Recorded Books production.'
+    );
+    expect(thankYouOutro.title).toBe('Warbreaker');
+    expect(thankYouOutro.authors).toEqual(['Brandon Sanderson']);
+    expect(thankYouOutro.publisher).toBe('Recorded Books');
+    expect(thankYouOutro.abridged).toBe(false);
+
+    const audibleSignoff = parseAudiobookCreditsTranscript(
+      "This is Audible. We hope you've enjoyed Mistborn by Brandon Sanderson."
+    );
+    expect(audibleSignoff.title).toBe('Mistborn');
+    expect(audibleSignoff.authors).toEqual(['Brandon Sanderson']);
+    expect(audibleSignoff.narrators).toEqual([]);
+    expect(audibleSignoff.publisher).toBe('Audible');
   });
 });
 
@@ -301,6 +377,93 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
+  });
+
+  it('streams SSE verbose_json segments from Speaches with incremental progress and falls back on 400', async () => {
+    const encoder = new TextEncoder();
+    const sseChunks = [
+      `data: ${JSON.stringify({
+        duration: 60,
+        text: 'Podium Audio presents The City That Would Eat the World',
+        segments: [
+          { start: 0, end: 15, text: 'Podium Audio presents The City That Would Eat the World' },
+        ],
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        duration: 60,
+        text: 'written by John Bierce',
+        segments: [{ start: 15, end: 32, text: 'written by John Bierce' }],
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        duration: 60,
+        text: 'narrated by Robin Miles.',
+        segments: [{ start: 32, end: 52, text: 'narrated by Robin Miles.' }],
+      })}\n\n`,
+    ];
+
+    const sseFetch: FetchLike = async (_url, init) => {
+      const form = init?.body as FormData;
+      expect(form.get('stream')).toBe('true');
+      expect(form.get('response_format')).toBe('verbose_json');
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of sseChunks) {
+            controller.enqueue(encoder.encode(chunk));
+          }
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    };
+
+    const progressUpdates: Array<{
+      percent: number;
+      stage: string;
+      transferredBytes?: number | null;
+    }> = [];
+    const result = await identifyWithOpenAICompatible({
+      samples: [{ ...SAMPLE_CLIP, durationSec: 60 }],
+      baseUrl: 'http://whisper:8000/v1',
+      model: 'Systran/faster-whisper-small',
+      fetchFn: sseFetch,
+      onProgress: (u) => progressUpdates.push(u),
+    });
+
+    expect(result.title).toBe('The City That Would Eat the World');
+    expect(result.authors).toEqual(['John Bierce']);
+    expect(result.narrators).toEqual(['Robin Miles']);
+    expect(progressUpdates.some((u) => u.stage.includes('15s / 60s'))).toBe(true);
+    expect(progressUpdates.some((u) => u.stage.includes('32s / 60s'))).toBe(true);
+    expect(progressUpdates.some((u) => u.stage.includes('52s / 60s'))).toBe(true);
+    const percents = progressUpdates.map((u) => u.percent);
+    expect(percents[percents.length - 1]).toBeGreaterThan(percents[0]!);
+
+    // Fallback when an endpoint rejects stream=true with HTTP 400
+    let attempts = 0;
+    const fallbackFetch: FetchLike = async (_url, init) => {
+      attempts += 1;
+      const form = init?.body as FormData;
+      if (form.get('stream') === 'true') {
+        return jsonResponse({ error: 'stream not supported' }, 400);
+      }
+      expect(form.get('response_format')).toBe('json');
+      return jsonResponse({ text: 'This is Dune, by Frank Herbert, read by Scott Brick.' });
+    };
+
+    const fallbackRes = await identifyWithOpenAICompatible({
+      samples: [{ ...SAMPLE_CLIP, durationSec: 60 }],
+      baseUrl: 'http://whisper:8000/v1',
+      model: 'whisper-1',
+      fetchFn: fallbackFetch,
+      onProgress: () => {},
+    });
+    expect(attempts).toBe(2);
+    expect(fallbackRes.title).toBe('Dune');
+    expect(fallbackRes.authors).toEqual(['Frank Herbert']);
+    expect(fallbackRes.narrators).toEqual(['Scott Brick']);
   });
 });
 

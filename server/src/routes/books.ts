@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   getTableColumns,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -499,7 +500,7 @@ export function createBookRoutes(deps: AppDependencies) {
     const inProgressCondition = and(
       eq(progress.userId, auth.userId),
       eq(progress.isFinished, false),
-      or(sql`${progress.positionSec} > 0`, isNotNull(progress.trackId))
+      or(gt(progress.positionSec, 0), isNotNull(progress.trackId))
     );
 
     let inProgressRankMap: Map<string, number> | null = null;
@@ -1101,6 +1102,7 @@ export function createBookRoutes(deps: AppDependencies) {
       updatedAt: string;
       durationSec: number;
       sequence: string | null;
+      dramatized: boolean;
     };
 
     let currentSequence: string | null = null;
@@ -1137,6 +1139,7 @@ export function createBookRoutes(deps: AppDependencies) {
           updatedAt: row.book.updatedAt,
           durationSec: row.book.durationSec,
           sequence: row.sequence ?? row.book.seriesIndex,
+          dramatized: row.book.dramatized,
         }));
     } else if (book.series && book.series.trim()) {
       currentSequence = book.seriesIndex;
@@ -1166,11 +1169,13 @@ export function createBookRoutes(deps: AppDependencies) {
           updatedAt: b.updatedAt,
           durationSec: b.durationSec,
           sequence: b.seriesIndex,
+          dramatized: b.dramatized,
         }));
     }
 
     const nextBook = findNextConsecutiveSeriesBook(book.id, currentSequence, candidates, {
       includeDecimals,
+      preferredDramatized: book.dramatized,
     });
     if (!nextBook) {
       return c.json({ book: null }, 200);
@@ -1221,7 +1226,8 @@ export function createBookRoutes(deps: AppDependencies) {
       .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, book.id)))
       .get();
 
-    const requestedVersionId = c.req.query('versionId') || null;
+    const { versionId } = c.req.valid('query');
+    const requestedVersionId = versionId ?? null;
     const allVersions = allowTrashedTracks
       ? []
       : listBookVersions(deps.db, book.id, { includeTrashed: isAdmin });
@@ -1535,6 +1541,7 @@ export function createBookRoutes(deps: AppDependencies) {
           isbn: body.isbn !== undefined ? body.isbn : existing.isbn,
           explicit: body.explicit !== undefined ? body.explicit : existing.explicit,
           abridged: body.abridged !== undefined ? body.abridged : existing.abridged,
+          dramatized: body.dramatized !== undefined ? body.dramatized : existing.dramatized,
           metadataUpdatedAt: nowIso,
           updatedAt: nowIso,
         })

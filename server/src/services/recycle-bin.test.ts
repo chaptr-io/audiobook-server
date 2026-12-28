@@ -30,6 +30,7 @@ import {
   permanentlyDeleteRecycledBooks,
   purgeExpiredRecycledBooks,
   RECYCLE_BIN_DIR_NAME,
+  resolveRecycleBatchItemIds,
   resolveRecycledInboxCover,
   resolveRecycledInboxPreviewFile,
   resolveRecycledVersionPreviewFile,
@@ -936,5 +937,108 @@ describe('recycle-bin service', () => {
     expect(purgeRes.deletedCount).toBe(1);
     expect(existsSync(join(audioDir, '.recycle-bin', bookId))).toBe(false);
     expect(existsSync(altFile)).toBe(false);
+  });
+
+  test('persists trashedBatchId and trashedBatchLabel for library and inbox batch deletes, resolves by batchId, and clears on restore', async () => {
+    const deps = makeDeps();
+    const now = new Date().toISOString();
+    const bookBatchId = crypto.randomUUID();
+
+    // Seed two library books
+    const b1Id = crypto.randomUUID();
+    const b2Id = crypto.randomUUID();
+    for (const [id, title, rel] of [
+      [b1Id, 'Mistborn 1', 'Brandon Sanderson/Mistborn 1'],
+      [b2Id, 'Mistborn 2', 'Brandon Sanderson/Mistborn 2'],
+    ] as const) {
+      const dir = join(audioDir, rel);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'part1.mp3'), 'audio');
+      deps.db
+        .insert(books)
+        .values({
+          id,
+          libraryId: libId,
+          folderId,
+          title,
+          author: 'Brandon Sanderson',
+          relativePath: rel,
+          durationSec: 120,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      deps.db
+        .insert(tracks)
+        .values({
+          id: crypto.randomUUID(),
+          bookId: id,
+          folderId,
+          trackIndex: 0,
+          filename: 'part1.mp3',
+          relativePath: `${rel}/part1.mp3`,
+          mimeType: 'audio/mpeg',
+          durationSec: 120,
+          sizeBytes: 5,
+          mtimeMs: Date.now(),
+          fingerprint: `fp-${id}`,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    const trashRes = moveBooksToRecycleBin(deps, [b1Id, b2Id], userId, 'admin', {
+      trashedBatchId: bookBatchId,
+      trashedBatchLabel: 'Author: Brandon Sanderson',
+    });
+    expect(trashRes.trashedCount).toBe(2);
+
+    const listedBooks = listRecycledBooks(deps, { source: 'library' });
+    expect(listedBooks.items).toHaveLength(2);
+    expect(listedBooks.items.every((i) => i.trashedBatchId === bookBatchId)).toBe(true);
+    expect(
+      listedBooks.items.every((i) => i.trashedBatchLabel === 'Author: Brandon Sanderson')
+    ).toBe(true);
+    expect(resolveRecycleBatchItemIds(deps, bookBatchId).sort()).toEqual([b1Id, b2Id].sort());
+
+    // Restore one book -> batch shrinks to 1 remaining, restored book clears batch columns
+    const partialRestore = await restoreRecycledBooks(deps, [b1Id]);
+    expect(partialRestore.restoredCount).toBe(1);
+    const restoredRow = deps.db.select().from(books).where(eq(books.id, b1Id)).get();
+    expect(restoredRow?.trashedBatchId).toBeNull();
+    expect(restoredRow?.trashedBatchLabel).toBeNull();
+    expect(resolveRecycleBatchItemIds(deps, bookBatchId)).toEqual([b2Id]);
+
+    // Inbox batch delete
+    const inboxDir = join(tmpRoot, 'inbox');
+    mkdirSync(join(inboxDir, 'Inbox Book A'), { recursive: true });
+    mkdirSync(join(inboxDir, 'Inbox Book B'), { recursive: true });
+    writeFileSync(join(inboxDir, 'Inbox Book A', 'a.mp3'), 'a');
+    writeFileSync(join(inboxDir, 'Inbox Book B', 'b.mp3'), 'b');
+    setInboxConfig(deps.db, deps.config, { inboxPath: inboxDir });
+
+    const inboxBatchId = crypto.randomUUID();
+    const inboxDel = deleteInboxItems(
+      { config: deps.config, db: deps.db },
+      [
+        { sourceRelativePath: 'Inbox Book A', sourceKind: 'folder', title: 'Inbox Book A' },
+        { sourceRelativePath: 'Inbox Book B', sourceKind: 'folder', title: 'Inbox Book B' },
+      ],
+      {
+        mode: 'recycle_bin',
+        actorUserId: userId,
+        trashedBatchId: inboxBatchId,
+        trashedBatchLabel: 'Inbox batch',
+      }
+    );
+    expect(inboxDel.recycledIds).toHaveLength(2);
+    const listedInbox = listRecycledBooks(deps, { source: 'inbox' });
+    expect(listedInbox.items).toHaveLength(2);
+    expect(listedInbox.items.every((i) => i.trashedBatchId === inboxBatchId)).toBe(true);
+    expect(listedInbox.items.every((i) => i.trashedBatchLabel === 'Inbox batch')).toBe(true);
+    expect(resolveRecycleBatchItemIds(deps, inboxBatchId).sort()).toEqual(
+      [...inboxDel.recycledIds].sort()
+    );
   });
 });

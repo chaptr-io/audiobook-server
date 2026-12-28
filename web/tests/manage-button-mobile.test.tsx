@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   type SelectionBatchActions,
@@ -226,5 +227,35 @@ describe('Manage menu item labels', () => {
     for (const title of titles) {
       expect(title).not.toMatch(/(?:…|\.\.\.)$/);
     }
+  });
+
+  it('focuses the menu container rather than auto-focusing the first item on open', async () => {
+    function ControlledToolbarMenu() {
+      const [open, setOpen] = useState(false);
+      return (
+        <ToolbarMenu open={open} onOpenChange={setOpen} title="Manage narrator">
+          <button type="button" role="menuitem">
+            Download for Offline
+          </button>
+          <button type="button" role="menuitem">
+            Rename Narrator
+          </button>
+        </ToolbarMenu>
+      );
+    }
+
+    const { getByRole } = render(<ControlledToolbarMenu />);
+
+    fireEvent.click(getByRole('button', { name: 'Manage narrator' }));
+    const menu = getByRole('menu', { name: 'Manage narrator' });
+    const firstItem = getByRole('menuitem', { name: 'Download for Offline' });
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(menu);
+    });
+    expect(document.activeElement).not.toBe(firstItem);
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(firstItem);
   });
 });

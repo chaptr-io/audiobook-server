@@ -160,6 +160,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
                   ref={popupRef}
                   role="menu"
                   aria-label="Change cover options"
+                  initialFocus={popupRef}
                   onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
                   className="animate-popover-in max-h-[var(--available-height)] min-w-[10.5rem] overflow-y-auto rounded-xl border border-stone-700 bg-stone-950/95 p-1 theme-popover-shadow backdrop-blur outline-none"
                 >

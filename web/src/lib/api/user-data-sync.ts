@@ -56,6 +56,24 @@ export const userDataSyncApi = {
     });
   },
 
+  runAutoSyncAsync(input?: RunAutoSyncInput) {
+    return typedRequest('post', '/api/user-data/auto-sync/run-async', {
+      body: input ?? {},
+    });
+  },
+
+  remoteSyncUserDataAsync(input: RemoteUserDataSyncInput) {
+    return typedRequest('post', '/api/user-data/remote-sync/async', {
+      body: input,
+    });
+  },
+
+  getServerSyncJobResult(jobId: string) {
+    return typedRequest('get', '/api/user-data/sync-jobs/{jobId}/result', {
+      params: { jobId },
+    });
+  },
+
   disconnectAutoSync() {
     return typedRequest('delete', '/api/user-data/auto-sync');
   },

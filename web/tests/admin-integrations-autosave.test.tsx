@@ -16,7 +16,6 @@ const INITIAL_AUTO_MATCH = {
     { id: 'internet_archive', enabled: false },
   ],
   enrichAudibleWithAudnexus: true,
-  dramatizedInSeries: false,
   minConfidence: 60,
   confidentMatchThreshold: 85,
 };
@@ -80,9 +79,11 @@ describe('Admin Integrations Tab Auto-Save', () => {
 
       expandPanel(container, 'Auto Match Providers & Rules');
 
-      // Manual save button is gone, Reset to Defaults remains
+      // Manual save and full-section Reset to Defaults buttons are gone
       expect(queryByText('Save Auto Match Settings')).toBeNull();
-      expect(getByText('Reset to Defaults')).toBeTruthy();
+      expect(queryByText('Reset to Defaults')).toBeNull();
+      expect(getByLabelText('Reset Quick Match acceptance floor to default')).toBeTruthy();
+      expect(getByLabelText('Reset Confident match threshold to default')).toBeTruthy();
 
       // Move Apple Books / iTunes up twice rapidly (index 2 -> 1 -> 0)
       fireEvent.click(getByLabelText('Move Apple Books / iTunes up'));
@@ -101,7 +102,7 @@ describe('Admin Integrations Tab Auto-Save', () => {
       });
     });
 
-    it('auto-saves toggle switches, clamps and saves numeric input on blur, and supports Reset to Defaults', async () => {
+    it('auto-saves toggle switches, clamps and saves numeric input on blur, and resets each slider independently', async () => {
       const putPayloads: unknown[] = [];
       let serverState = structuredClone(INITIAL_AUTO_MATCH);
 
@@ -138,12 +139,21 @@ describe('Admin Integrations Tab Auto-Save', () => {
 
       expandPanel(container, 'Auto Match Providers & Rules');
 
-      // Toggle dramatized switch
-      fireEvent.click(getByLabelText('Toggle moving dramatized tag to series name'));
+      const resetMinBtn = getByLabelText(
+        'Reset Quick Match acceptance floor to default'
+      ) as HTMLButtonElement;
+      const resetConfidentBtn = getByLabelText(
+        'Reset Confident match threshold to default'
+      ) as HTMLButtonElement;
+      expect(resetMinBtn.disabled).toBe(true);
+      expect(resetConfidentBtn.disabled).toBe(true);
+
+      // Toggle Audnexus enrichment switch
+      fireEvent.click(getByLabelText('Toggle Audnexus enrichment'));
       await waitFor(() => {
         expect(putPayloads.length).toBe(1);
       });
-      expect((putPayloads[0] as typeof INITIAL_AUTO_MATCH).dramatizedInSeries).toBe(true);
+      expect((putPayloads[0] as typeof INITIAL_AUTO_MATCH).enrichAudibleWithAudnexus).toBe(false);
 
       // Enter out-of-range acceptance floor and blur -> clamps to 95 and saves immediately
       const minInput = getByLabelText('Quick Match acceptance floor') as HTMLInputElement;
@@ -155,17 +165,39 @@ describe('Admin Integrations Tab Auto-Save', () => {
       });
       expect(minInput.value).toBe('95');
       expect((putPayloads[1] as typeof INITIAL_AUTO_MATCH).minConfidence).toBe(95);
+      expect(resetMinBtn.disabled).toBe(false);
 
-      // Reset to Defaults immediately restores defaults
-      fireEvent.click(getByText('Reset to Defaults'));
+      // Change confident threshold -> saves immediately on blur
+      const confidentInput = getByLabelText('Confident match threshold') as HTMLInputElement;
+      fireEvent.change(confidentInput, { target: { value: '75' } });
+      fireEvent.blur(confidentInput);
+
       await waitFor(() => {
         expect(putPayloads.length).toBe(3);
       });
-      expect((putPayloads[2] as typeof INITIAL_AUTO_MATCH).dramatizedInSeries).toBe(false);
-      expect((putPayloads[2] as typeof INITIAL_AUTO_MATCH).minConfidence).toBe(60);
+      expect((putPayloads[2] as typeof INITIAL_AUTO_MATCH).confidentMatchThreshold).toBe(75);
+      expect(resetConfidentBtn.disabled).toBe(false);
+
+      // Reset acceptance floor only — preserves enrichAudibleWithAudnexus and confidentMatchThreshold
+      fireEvent.click(resetMinBtn);
       await waitFor(() => {
-        expect(getByText('Auto Match settings reset to defaults.')).toBeTruthy();
+        expect(putPayloads.length).toBe(4);
       });
+      expect((putPayloads[3] as typeof INITIAL_AUTO_MATCH).minConfidence).toBe(60);
+      expect((putPayloads[3] as typeof INITIAL_AUTO_MATCH).confidentMatchThreshold).toBe(75);
+      expect((putPayloads[3] as typeof INITIAL_AUTO_MATCH).enrichAudibleWithAudnexus).toBe(false);
+      expect(minInput.value).toBe('60');
+      expect(resetMinBtn.disabled).toBe(true);
+
+      // Reset confident threshold only — preserves enrichAudibleWithAudnexus
+      fireEvent.click(resetConfidentBtn);
+      await waitFor(() => {
+        expect(putPayloads.length).toBe(5);
+      });
+      expect((putPayloads[4] as typeof INITIAL_AUTO_MATCH).confidentMatchThreshold).toBe(85);
+      expect((putPayloads[4] as typeof INITIAL_AUTO_MATCH).enrichAudibleWithAudnexus).toBe(false);
+      expect(confidentInput.value).toBe('85');
+      expect(resetConfidentBtn.disabled).toBe(true);
     });
 
     it('surfaces an error message when auto-save fails', async () => {

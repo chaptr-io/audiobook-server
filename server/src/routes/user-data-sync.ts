@@ -22,19 +22,23 @@ import {
 } from '../services/user-data-sync-assets';
 import {
   createPinnedRemoteSyncFetch,
+  type ExecuteRemoteSyncOutput,
   executeRemoteSyncWithToken,
   extractRemoteError,
   formatRemoteSyncFetchError,
   REMOTE_SYNC_MAX_AUTH_BYTES,
+  RemoteSyncAlreadyRunningError,
   RemoteSyncError,
+  type RemoteSyncProgressUpdate,
   type ResolvedRemoteSyncTarget,
   readJsonSafe,
   resolveRemoteSyncTarget,
+  type UserDataRemoteDirection,
   UserDataRemoteDirectionSchema,
   UserRemoteSyncService,
 } from '../services/user-remote-sync';
 import type { AppDependencies, HonoEnv } from '../types';
-import { ErrorSchema } from './schemas';
+import { BatchJobSchema, ErrorSchema } from './schemas';
 
 const MAX_IMPORT_DECOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MiB cap against gzip bombs
 
@@ -206,6 +210,102 @@ const UserAutoSyncSettingsSchema = z
 const RunAutoSyncResponseSchema = RemoteUserDataSyncResponseSchema.extend({
   settings: UserAutoSyncSettingsSchema,
 }).openapi('RunAutoSyncResponse');
+
+const ServerSyncJobResultResponseSchema = RemoteUserDataSyncResponseSchema.extend({
+  settings: UserAutoSyncSettingsSchema.optional(),
+}).openapi('ServerSyncJobResultResponse');
+
+function formatSyncDirectionShort(direction: UserDataRemoteDirection): string {
+  if (direction === 'bidirectional') return 'Bi-directional';
+  if (direction === 'push') return 'Push';
+  return 'Pull';
+}
+
+function formatSyncHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return rawUrl;
+  }
+}
+
+function recordOneOffRemoteSyncActivity(
+  deps: AppDependencies,
+  params: {
+    userId: string;
+    username: string;
+    baseUrl: string;
+    remoteUsername: string;
+    direction: UserDataRemoteDirection;
+    mode: 'merge' | 'overwrite';
+    categories: UserDataSyncCategory[];
+    durationMs: number;
+    syncOut: ExecuteRemoteSyncOutput;
+  }
+): void {
+  const { syncOut, direction, baseUrl, remoteUsername, mode, categories, durationMs } = params;
+  const pulledChanges = Object.values(syncOut.pullResult?.stats ?? {}).reduce(
+    (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
+    0
+  );
+  const pushedChanges = Object.values(syncOut.pushResult?.stats ?? {}).reduce(
+    (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
+    0
+  );
+  const totalChanges = pulledChanges + pushedChanges;
+  const action =
+    direction === 'bidirectional'
+      ? 'user_data_remote_bidirectional'
+      : direction === 'pull'
+        ? 'user_data_remote_pull'
+        : 'user_data_remote_push';
+  const summaryVerb =
+    direction === 'bidirectional'
+      ? `Bi-directionally synced user data with ${baseUrl} (@${remoteUsername}) (${pulledChanges} pulled, ${pushedChanges} pushed)`
+      : direction === 'pull'
+        ? `Pulled user data from ${baseUrl} (@${remoteUsername}) (${mode}, ${pulledChanges} changes)`
+        : `Pushed user data to ${baseUrl} (@${remoteUsername}) (${mode}, ${pushedChanges} changes)`;
+
+  recordActivity(deps.db, {
+    category: 'sync',
+    action,
+    status: totalChanges > 0 ? 'completed' : 'info',
+    summary: summaryVerb,
+    actorUserId: params.userId,
+    actorUsername: params.username,
+    details: {
+      trigger: 'manual',
+      remoteUrl: baseUrl,
+      remoteUsername,
+      direction,
+      mode,
+      categories,
+      durationMs,
+      pulledChanges,
+      pushedChanges,
+      ...(syncOut.pullResult
+        ? {
+            pull: {
+              bookMatching: syncOut.pullResult.bookMatching,
+              stats: syncOut.pullResult.stats,
+              changes: syncOut.pullResult.changes ?? [],
+              totalChangeItems: syncOut.pullResult.totalChangeItems ?? 0,
+            },
+          }
+        : {}),
+      ...(syncOut.pushResult
+        ? {
+            push: {
+              bookMatching: syncOut.pushResult.bookMatching,
+              stats: syncOut.pushResult.stats,
+              changes: syncOut.pushResult.changes ?? [],
+              totalChangeItems: syncOut.pushResult.totalChangeItems ?? 0,
+            },
+          }
+        : {}),
+    },
+  });
+}
 
 function parseCategoriesParam(raw: string | undefined): {
   categories: UserDataSyncCategory[] | undefined;
@@ -443,6 +543,99 @@ const disconnectAutoSyncRoute = createRoute({
     200: {
       description: 'Disconnected auto-sync settings',
       content: { 'application/json': { schema: UserAutoSyncSettingsSchema } },
+    },
+  },
+});
+
+const runAutoSyncAsyncRoute = createRoute({
+  method: 'post',
+  path: '/auto-sync/run-async',
+  tags: ['User Data Sync'],
+  summary:
+    'Start a background server sync job using the saved connection (streams via BatchJobToast)',
+  security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
+  request: {
+    body: {
+      required: false,
+      content: { 'application/json': { schema: RunAutoSyncBodySchema } },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Server sync batch job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'Invalid request body',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'No saved connection found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Sync already in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    503: {
+      description: 'Background jobs unavailable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const remoteSyncAsyncRoute = createRoute({
+  method: 'post',
+  path: '/remote-sync/async',
+  tags: ['User Data Sync'],
+  summary: 'Start a background one-off server-to-server sync job (streams via BatchJobToast)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: RemoteSyncBodySchema } },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Server sync batch job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'Invalid remote URL or options',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Sync already in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    503: {
+      description: 'Background jobs unavailable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getServerSyncJobResultRoute = createRoute({
+  method: 'get',
+  path: '/sync-jobs/{jobId}/result',
+  tags: ['User Data Sync'],
+  summary: 'Retrieve detailed sync summary for a completed manual server sync job',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().min(1).max(128),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Detailed server sync result',
+      content: { 'application/json': { schema: ServerSyncJobResultResponseSchema } },
+    },
+    404: {
+      description: 'Sync job result not found or expired',
+      content: { 'application/json': { schema: ErrorSchema } },
     },
   },
 });
@@ -763,67 +956,16 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
       });
 
       if (!body.dryRun) {
-        const pulledChanges = Object.values(syncOut.pullResult?.stats ?? {}).reduce(
-          (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
-          0
-        );
-        const pushedChanges = Object.values(syncOut.pushResult?.stats ?? {}).reduce(
-          (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
-          0
-        );
-        const totalChanges = pulledChanges + pushedChanges;
-        const durationMs = Date.now() - startedAtMs;
-        const action =
-          body.direction === 'bidirectional'
-            ? 'user_data_remote_bidirectional'
-            : body.direction === 'pull'
-              ? 'user_data_remote_pull'
-              : 'user_data_remote_push';
-        const summaryVerb =
-          body.direction === 'bidirectional'
-            ? `Bi-directionally synced user data with ${baseUrl} (@${remoteUsername}) (${pulledChanges} pulled, ${pushedChanges} pushed)`
-            : body.direction === 'pull'
-              ? `Pulled user data from ${baseUrl} (@${remoteUsername}) (${effectiveMode}, ${pulledChanges} changes)`
-              : `Pushed user data to ${baseUrl} (@${remoteUsername}) (${effectiveMode}, ${pushedChanges} changes)`;
-
-        recordActivity(deps.db, {
-          category: 'sync',
-          action,
-          status: totalChanges > 0 ? 'completed' : 'info',
-          summary: summaryVerb,
-          actorUserId: auth.userId,
-          actorUsername: auth.username,
-          details: {
-            trigger: 'manual',
-            remoteUrl: baseUrl,
-            remoteUsername,
-            direction: body.direction,
-            mode: effectiveMode,
-            categories,
-            durationMs,
-            pulledChanges,
-            pushedChanges,
-            ...(syncOut.pullResult
-              ? {
-                  pull: {
-                    bookMatching: syncOut.pullResult.bookMatching,
-                    stats: syncOut.pullResult.stats,
-                    changes: syncOut.pullResult.changes ?? [],
-                    totalChangeItems: syncOut.pullResult.totalChangeItems ?? 0,
-                  },
-                }
-              : {}),
-            ...(syncOut.pushResult
-              ? {
-                  push: {
-                    bookMatching: syncOut.pushResult.bookMatching,
-                    stats: syncOut.pushResult.stats,
-                    changes: syncOut.pushResult.changes ?? [],
-                    totalChangeItems: syncOut.pushResult.totalChangeItems ?? 0,
-                  },
-                }
-              : {}),
-          },
+        recordOneOffRemoteSyncActivity(deps, {
+          userId: auth.userId,
+          username: auth.username,
+          baseUrl,
+          remoteUsername,
+          direction: body.direction,
+          mode: effectiveMode,
+          categories,
+          durationMs: Date.now() - startedAtMs,
+          syncOut,
         });
       }
 
@@ -917,21 +1059,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
 
   router.openapi(runAutoSyncRoute, async (c) => {
     const auth = c.get('auth');
-    let parsedBody: z.infer<typeof RunAutoSyncBodySchema> = { dryRun: false };
-    const rawText = await c.req.text();
-    if (rawText.trim().length > 0) {
-      let rawJson: unknown;
-      try {
-        rawJson = JSON.parse(rawText);
-      } catch {
-        return c.json({ error: 'Invalid JSON request body' }, 400);
-      }
-      const parsed = RunAutoSyncBodySchema.safeParse(rawJson);
-      if (!parsed.success) {
-        return c.json({ error: 'Invalid auto-sync run parameters' }, 400);
-      }
-      parsedBody = parsed.data;
-    }
+    const parsedBody = c.req.valid('json') ?? { dryRun: false };
 
     try {
       const result = await getRemoteSyncService().runSavedSync(auth.userId, {
@@ -974,6 +1102,239 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     const auth = c.get('auth');
     const settings = await getRemoteSyncService().disconnect(auth.userId);
     return c.json(settings, 200);
+  });
+
+  router.openapi(runAutoSyncAsyncRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!deps.batchJobs) {
+      return c.json({ error: 'Background jobs are not available on this server.' }, 503);
+    }
+
+    const parsedBody = c.req.valid('json') ?? { dryRun: false };
+
+    const remoteSync = getRemoteSyncService();
+    const currentSettings = remoteSync.getSettings(auth.userId);
+    if (!currentSettings.connected || !currentSettings.remoteUrl) {
+      return c.json({ error: 'No saved remote sync connection found. Connect first.' }, 404);
+    }
+    if (currentSettings.isRunning) {
+      return c.json({ error: 'A remote sync is already running for your account.' }, 409);
+    }
+
+    const effectiveDirection = parsedBody.direction ?? currentSettings.direction;
+    const label = `${formatSyncDirectionShort(effectiveDirection)} · ${formatSyncHost(currentSettings.remoteUrl)}`;
+
+    try {
+      const job = deps.batchJobs.startServerSyncJob({
+        userId: auth.userId,
+        label,
+        executor: async ({ signal, onProgress }) => {
+          const runResult = await remoteSync.runSavedSync(auth.userId, {
+            dryRun: false,
+            trigger: 'manual',
+            directionOverride: parsedBody.direction,
+            categoriesOverride: parsedBody.categories,
+            sessionId: auth.sessionId,
+            actorUsername: auth.username,
+            signal,
+            onProgress,
+          });
+          const { settings, ...output } = runResult;
+          return { output, settings };
+        },
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof RemoteSyncAlreadyRunningError) {
+        return c.json({ error: err.message }, 409);
+      }
+      return c.json(
+        {
+          error: safeClientError(err, 'Failed to start server sync job', {
+            logContext: 'user-data-auto-sync-run-async',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
+    }
+  });
+
+  router.openapi(remoteSyncAsyncRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!deps.batchJobs) {
+      return c.json({ error: 'Background jobs are not available on this server.' }, 503);
+    }
+
+    const body = c.req.valid('json');
+    let target: ResolvedRemoteSyncTarget;
+    try {
+      target = await resolveRemoteSyncTarget(deps, body.remoteUrl);
+    } catch (err) {
+      return c.json(
+        {
+          error:
+            err instanceof RemoteSyncError
+              ? err.message
+              : 'Remote server URL must be a valid http:// or https:// URL.',
+        },
+        400
+      );
+    }
+
+    const baseUrl = target.baseUrl;
+    const hostLabel = formatSyncHost(baseUrl);
+    const categories = body.categories ?? [...USER_DATA_SYNC_CATEGORIES];
+    const effectiveMode = body.direction === 'bidirectional' ? 'merge' : body.mode;
+    const label = `${formatSyncDirectionShort(body.direction)} · ${hostLabel}`;
+
+    try {
+      const job = deps.batchJobs.startServerSyncJob({
+        userId: auth.userId,
+        label,
+        executor: async ({ signal, onProgress }) => {
+          const fetchImpl = createPinnedRemoteSyncFetch(deps, target.resolvedAddresses);
+          const emit = (update: RemoteSyncProgressUpdate) => onProgress(update);
+
+          emit({ stage: `Connecting to ${hostLabel}…`, percent: 3 });
+
+          let loginRes: Response;
+          try {
+            loginRes = await fetchImpl(`${baseUrl}/api/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: body.username.trim(),
+                password: body.password,
+                deviceName: 'Advanced Audiobook Server Sync',
+                setCookies: false,
+              }),
+              redirect: 'error',
+              signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+            });
+          } catch (err) {
+            if (signal.aborted) {
+              throw new RemoteSyncError('Remote sync cancelled.', 499);
+            }
+            throw new RemoteSyncError(
+              formatRemoteSyncFetchError(err, 'Could not reach remote server'),
+              502
+            );
+          }
+
+          if (loginRes.status >= 300 && loginRes.status < 400) {
+            throw new RemoteSyncError(
+              'Could not reach remote server: remote server returned a disallowed redirect.',
+              502
+            );
+          }
+
+          const loginJson = await readJsonSafe(loginRes, REMOTE_SYNC_MAX_AUTH_BYTES, signal);
+          if (!loginRes.ok) {
+            const msg = extractRemoteError(
+              loginJson,
+              `Remote login failed with HTTP ${loginRes.status}`
+            );
+            throw new RemoteSyncError(`Remote server authentication failed: ${msg}`, 401);
+          }
+
+          const loginParsed = z
+            .object({
+              accessToken: z.string().min(1),
+              refreshToken: z.string().min(1).optional(),
+              user: z.object({ username: z.string() }).optional(),
+            })
+            .safeParse(loginJson);
+          if (!loginParsed.success) {
+            throw new RemoteSyncError(
+              'Remote server returned an unexpected login response. Verify the URL.',
+              502
+            );
+          }
+
+          const { accessToken, refreshToken } = loginParsed.data;
+          const remoteUsername = loginParsed.data.user?.username ?? body.username.trim();
+          const startedAtMs = Date.now();
+
+          try {
+            const syncOut = await executeRemoteSyncWithToken(deps, auth.userId, {
+              baseUrl,
+              accessToken,
+              remoteUsername,
+              direction: body.direction,
+              mode: effectiveMode,
+              categories,
+              dryRun: false,
+              sessionId: auth.sessionId,
+              actorUsername: auth.username,
+              signal,
+              onProgress: emit,
+            });
+
+            recordOneOffRemoteSyncActivity(deps, {
+              userId: auth.userId,
+              username: auth.username,
+              baseUrl,
+              remoteUsername,
+              direction: body.direction,
+              mode: effectiveMode,
+              categories,
+              durationMs: Date.now() - startedAtMs,
+              syncOut,
+            });
+
+            return { output: syncOut };
+          } finally {
+            if (refreshToken) {
+              try {
+                await fetchImpl(`${baseUrl}/api/auth/logout`, {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify({ refreshToken }),
+                  redirect: 'error',
+                  signal: AbortSignal.timeout(5_000),
+                });
+              } catch {
+                // Ignore logout cleanup failure
+              }
+            }
+          }
+        },
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof RemoteSyncAlreadyRunningError) {
+        return c.json({ error: err.message }, 409);
+      }
+      return c.json(
+        {
+          error: safeClientError(err, 'Failed to start remote sync job', {
+            logContext: 'user-data-remote-sync-async',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        400
+      );
+    }
+  });
+
+  router.openapi(getServerSyncJobResultRoute, (c) => {
+    const auth = c.get('auth');
+    const { jobId } = c.req.valid('param');
+    const entry = deps.batchJobs?.getServerSyncResult(jobId, auth.userId) ?? null;
+    if (!entry) {
+      return c.json({ error: 'Server sync job result not found or expired.' }, 404);
+    }
+    return c.json(
+      {
+        ...entry.output,
+        ...(entry.settings ? { settings: entry.settings } : {}),
+      },
+      200
+    );
   });
 
   // Binary asset sync routes (book covers & author portraits)

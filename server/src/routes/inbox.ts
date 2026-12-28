@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
@@ -180,6 +181,7 @@ const InboxStagedItemSchema = z
     isbn: z.string().nullable(),
     explicit: z.boolean(),
     abridged: z.boolean(),
+    dramatized: z.boolean().optional(),
     durationSec: z.number().nonnegative(),
     sizeBytes: z.number().int().nonnegative(),
     trackCount: z.number().int().nonnegative(),
@@ -189,6 +191,7 @@ const InboxStagedItemSchema = z
     matchConfidence: z.number().int().min(0).max(100).nullable(),
     matchBreakdown: z.string().nullable(),
     matchedSource: z.string().nullable(),
+    matchedSourceUrl: z.string().nullable().optional(),
     matchedMethod: nullableRef(MatchMethodSchema),
     matchedAt: z.string().nullable(),
     audioTranscript: z.string().nullable().optional(),
@@ -233,6 +236,7 @@ const InboxPreviewItemInputSchema = z
     isbn: z.string().nullable().optional(),
     explicit: z.boolean().optional(),
     abridged: z.boolean().optional(),
+    dramatized: z.boolean().optional(),
     durationSec: z.number().nonnegative().optional(),
     sizeBytes: z.number().int().nonnegative().optional(),
     hasLocalCover: z.boolean().optional(),
@@ -241,6 +245,7 @@ const InboxPreviewItemInputSchema = z
     matchConfidence: z.number().int().min(0).max(100).nullable().optional(),
     matchBreakdown: z.string().nullable().optional(),
     matchedSource: z.string().nullable().optional(),
+    matchedSourceUrl: z.string().nullable().optional(),
     matchedMethod: nullableRef(MatchMethodSchema).optional(),
     matchedAt: z.string().nullable().optional(),
     audioTranscript: z.string().nullable().optional(),
@@ -345,6 +350,7 @@ const InboxDeleteRequestSchema = z
   .object({
     items: z.array(InboxDeleteItemInputSchema).min(1).max(500),
     mode: z.enum(['recycle_bin', 'permanent']).optional().default('recycle_bin'),
+    batchLabel: z.string().trim().min(1).max(120).optional(),
   })
   .openapi('InboxDeleteRequest');
 
@@ -820,20 +826,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       }
     }
 
-    let body: {
-      region?: z.infer<typeof AudibleRegionSchema>;
-      autoQuickMatch?: boolean;
-      force?: boolean;
-      skipMatched?: boolean;
-    } = {};
-    try {
-      const rawText = await c.req.text();
-      if (rawText.trim()) {
-        body = InboxScanRequestSchema.parse(JSON.parse(rawText));
-      }
-    } catch {
-      return c.json({ error: 'Invalid scan request body' }, 400);
-    }
+    const body = c.req.valid('json') ?? {};
 
     try {
       const hardcoverToken =
@@ -858,20 +851,7 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(startInboxScanRoute, async (c) => {
-    let body: {
-      region?: z.infer<typeof AudibleRegionSchema>;
-      autoQuickMatch?: boolean;
-      force?: boolean;
-      skipMatched?: boolean;
-    } = {};
-    try {
-      const rawText = await c.req.text();
-      if (rawText.trim()) {
-        body = InboxScanRequestSchema.parse(JSON.parse(rawText));
-      }
-    } catch {
-      return c.json({ error: 'Invalid scan request body' }, 400);
-    }
+    const body = c.req.valid('json') ?? {};
 
     try {
       const hardcoverToken =
@@ -1314,9 +1294,14 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     try {
       const auth = c.get('auth');
+      const trashedBatchId = body.mode === 'recycle_bin' ? randomUUID() : null;
+      const trashedBatchLabel =
+        body.mode === 'recycle_bin' ? body.batchLabel?.trim().slice(0, 120) || null : null;
       const result = deleteInboxItems({ config: deps.config, db: deps.db }, body.items, {
         mode: body.mode,
         actorUserId: auth?.userId ?? null,
+        trashedBatchId,
+        trashedBatchLabel,
       });
       deps.batchJobs.pruneInboxScanResults(result.deletedPaths);
       return c.json(result, 200);
@@ -1354,6 +1339,7 @@ export function createInboxRoutes(deps: AppDependencies) {
                 .min(1)
                 .max(2000),
               mode: z.enum(['recycle_bin', 'permanent']).optional(),
+              batchLabel: z.string().trim().min(1).max(120).optional(),
             }),
           },
         },
@@ -1385,6 +1371,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     const job = deps.batchJobs.startInboxDeleteJob(body.items, {
       mode: body.mode ?? 'recycle_bin',
       actorUserId: auth?.userId ?? null,
+      batchLabel: body.batchLabel ?? null,
       onDeletedPaths: (deletedPaths) => deps.batchJobs.pruneInboxScanResults(deletedPaths),
     });
     return c.json(job, 202);
@@ -1678,14 +1665,136 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
   });
 
-  router.get('/cover', async (c) => {
+  const startIdentifyInboxAudioRoute = createRoute({
+    method: 'post',
+    path: '/identify-audio/start',
+    tags: ['Inbox'],
+    summary:
+      'Start a background job to identify an inbox item from intro/outro audio clips with live progress (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              trackRelativePaths: z.array(z.string().min(1)).min(1).max(200),
+              durationSec: z.number().nonnegative().nullable().optional(),
+              title: z.string().trim().max(300).optional(),
+              itemKey: z.string().trim().max(300).optional(),
+            }),
+          },
+        },
+        required: true,
+      },
+    },
+    responses: {
+      202: {
+        description: 'Audio identification job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
+      400: {
+        description: 'Invalid request or audio identification disabled',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(startIdentifyInboxAudioRoute, async (c) => {
+    const audioSettings = getAudioIdentifyResolvedConfig(deps.db, deps.config);
+    if (!audioSettings.enabled || !audioSettings.configured) {
+      return c.json(
+        {
+          error:
+            'Audio intro identification is not enabled or configured. Configure it in Admin → Integrations.',
+        },
+        400
+      );
+    }
+
     const inboxConfig = getInboxConfig(deps.db, deps.config);
     const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
     if (!validation.valid || !inboxConfig.inboxPath) {
       return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
     }
 
-    const rawSourceRel = (c.req.query('sourceRelativePath') ?? '').replace(/^\/+/, '');
+    const { trackRelativePaths, durationSec, title, itemKey } = c.req.valid('json');
+    const safePaths: string[] = [];
+    for (const rawRel of trackRelativePaths) {
+      const cleanedRel = rawRel.replace(/^\/+/, '');
+      if (!cleanedRel || cleanedRel.includes('\0')) continue;
+      const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
+      if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) continue;
+      const ext = extname(fullPath).toLowerCase();
+      if (!INBOX_AUDIO_MIME_TYPES[ext]) continue;
+      try {
+        if (statSync(fullPath).isFile()) {
+          safePaths.push(fullPath);
+        }
+      } catch {
+        // skip unreadable track
+      }
+    }
+
+    if (safePaths.length === 0) {
+      return c.json({ error: 'No readable inbox audio tracks found for identification' }, 400);
+    }
+
+    const fallbackName = basename(safePaths[0]!).replace(/\.[^.]+$/, '') || 'Inbox audiobook';
+    const targetId = `inbox:${itemKey?.trim() || trackRelativePaths[0]}`;
+    const job = deps.batchJobs.startIdentifyAudioJob({
+      targetId,
+      bookId: null,
+      title: title?.trim() || fallbackName,
+      trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
+      totalDurationSec: durationSec ?? null,
+      settings: audioSettings,
+    });
+    return c.json(job, 202);
+  });
+
+  const getInboxCoverRoute = createRoute({
+    method: 'get',
+    path: '/cover',
+    tags: ['Inbox'],
+    summary: 'Get local cover art for a staged inbox item (sidecar or embedded, admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: z.object({
+        sourceRelativePath: z.string().optional(),
+        trackRelativePath: z.string().optional(),
+      }),
+    },
+    responses: {
+      200: { description: 'Cover image bytes' },
+      400: {
+        description: 'Inbox not configured or invalid path',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Inbox item or local cover not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getInboxCoverRoute, async (c) => {
+    const inboxConfig = getInboxConfig(deps.db, deps.config);
+    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    if (!validation.valid || !inboxConfig.inboxPath) {
+      return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
+    }
+
+    const { sourceRelativePath, trackRelativePath } = c.req.valid('query');
+    const rawSourceRel = (sourceRelativePath ?? '').replace(/^\/+/, '');
     if (!rawSourceRel || rawSourceRel.includes('\0')) {
       return c.json({ error: 'Invalid sourceRelativePath' }, 400);
     }
@@ -1745,7 +1854,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       return c.json({ error: 'No local cover found' }, 404);
     }
 
-    const rawTrackRel = (c.req.query('trackRelativePath') ?? '').replace(/^\/+/, '');
+    const rawTrackRel = (trackRelativePath ?? '').replace(/^\/+/, '');
     if (rawTrackRel && !rawTrackRel.includes('\0')) {
       const trackAbsPath = resolvePathInsideRoot(inboxConfig.inboxPath, rawTrackRel);
       if (

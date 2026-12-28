@@ -23,6 +23,7 @@ export const QUICK_MATCH_FIELD_OPTIONS: readonly QuickMatchFieldOption[] = [
   { key: 'isbn', label: 'ISBN' },
   { key: 'explicit', label: 'Explicit' },
   { key: 'abridged', label: 'Abridged' },
+  { key: 'dramatized', label: 'Dramatized' },
   { key: 'description', label: 'Description' },
 ] as const;
 

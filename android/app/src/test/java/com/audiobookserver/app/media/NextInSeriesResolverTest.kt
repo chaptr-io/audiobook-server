@@ -51,4 +51,45 @@ class NextInSeriesResolverTest {
             NextInSeriesResolver.findNextConsecutiveSeriesBook("b2", "2", books, includeDecimals = false)
         )
     }
+
+    @Test
+    fun prefersMatchingDramatizedEditionAndFallsBackWhenUnavailable() {
+        val mixed = listOf(
+            SeriesBookCandidate(id = "std-1", title = "Book 1", sequence = "1", dramatized = false),
+            SeriesBookCandidate(id = "dram-1", title = "Book 1", sequence = "1", dramatized = true),
+            SeriesBookCandidate(id = "std-2", title = "Book 2", sequence = "2", dramatized = false),
+            SeriesBookCandidate(id = "dram-2", title = "Book 2", sequence = "2", dramatized = true),
+            SeriesBookCandidate(id = "std-3", title = "Book 3", sequence = "3", dramatized = false),
+        )
+        assertEquals(
+            "dram-2",
+            NextInSeriesResolver.findNextConsecutiveSeriesBook(
+                "dram-1",
+                "1",
+                mixed,
+                includeDecimals = true,
+                preferredDramatized = true,
+            )?.id
+        )
+        assertEquals(
+            "std-2",
+            NextInSeriesResolver.findNextConsecutiveSeriesBook(
+                "std-1",
+                "1",
+                mixed,
+                includeDecimals = true,
+                preferredDramatized = false,
+            )?.id
+        )
+        assertEquals(
+            "std-3",
+            NextInSeriesResolver.findNextConsecutiveSeriesBook(
+                "dram-2",
+                "2",
+                mixed,
+                includeDecimals = true,
+                preferredDramatized = true,
+            )?.id
+        )
+    }
 }

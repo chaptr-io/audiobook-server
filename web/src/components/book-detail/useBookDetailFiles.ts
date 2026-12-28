@@ -2,13 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { buildAudioTracksTreeRows, buildLibraryFilesTreeRows } from '../../lib/library-files-tree';
-import type {
-  BookDetail,
-  BookLibraryFiles,
-  BookSummary,
-  LibraryDirectoryEntry,
-  LibraryFile,
-} from '../../types/api';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
+import type { BookDetail, BookSummary, LibraryDirectoryEntry, LibraryFile } from '../../types/api';
 
 interface UseBookDetailFilesOptions {
   bookId: string | undefined;
@@ -33,12 +29,9 @@ export function useBookDetailFiles({
   onStatusMsg,
   onCloseMenu,
 }: UseBookDetailFilesOptions) {
+  const queryClient = useAppQueryClient();
   const [tracksOpen, setTracksOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
-  const [bookFiles, setBookFiles] = useState<BookLibraryFiles | null>(null);
-  const [bookFilesLoading, setBookFilesLoading] = useState(false);
-  const [bookFilesError, setBookFilesError] = useState<string | null>(null);
-  const bookFilesReqIdRef = useRef(0);
   const filesRefreshInitRef = useRef(false);
   const activeBookIdRef = useRef<string | undefined>(bookId);
   activeBookIdRef.current = bookId;
@@ -54,42 +47,38 @@ export function useBookDetailFiles({
   const [deletingFilePath, setDeletingFilePath] = useState<string | null>(null);
   const [pendingDeleteFile, setPendingDeleteFile] = useState<LibraryFile | null>(null);
 
-  const loadBookFiles = useCallback(async (targetBookId: string) => {
-    const reqId = ++bookFilesReqIdRef.current;
-    setBookFilesLoading(true);
-    setBookFilesError(null);
-    try {
-      const files = await api.getBookFiles(targetBookId);
-      if (bookFilesReqIdRef.current !== reqId) return;
-      setBookFiles(files);
-    } catch (err) {
-      if (bookFilesReqIdRef.current !== reqId) return;
-      setBookFilesError(err instanceof ApiError ? err.message : 'Failed to load library files');
-    } finally {
-      if (bookFilesReqIdRef.current === reqId) {
-        setBookFilesLoading(false);
-      }
-    }
-  }, []);
+  const filesTargetBookId = detail?.id ?? bookId ?? '';
+  const bookFilesQuery = useAppQuery({
+    queryKey: queryKeys.books.files(filesTargetBookId),
+    enabled: filesOpen && Boolean(detail) && Boolean(filesTargetBookId),
+    queryFn: () => api.getBookFiles(filesTargetBookId),
+  });
+
+  const bookFiles = bookFilesQuery.data ?? null;
+  const bookFilesLoading = filesOpen && bookFilesQuery.isPending;
+  const bookFilesError = bookFilesQuery.isError
+    ? bookFilesQuery.error instanceof ApiError
+      ? bookFilesQuery.error.message
+      : 'Failed to load library files'
+    : null;
+
+  const loadBookFiles = useCallback(
+    async (targetBookId: string) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.books.files(targetBookId) });
+    },
+    [queryClient]
+  );
 
   const refreshOrInvalidateBookFiles = useCallback(
     (targetBookId: string) => {
-      if (filesOpen) {
-        void loadBookFiles(targetBookId);
-      } else {
-        setBookFiles(null);
-      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.books.files(targetBookId) });
     },
-    [filesOpen, loadBookFiles]
+    [queryClient]
   );
 
   const resetFilesState = useCallback(() => {
     setTracksOpen(false);
     setFilesOpen(false);
-    bookFilesReqIdRef.current += 1;
-    setBookFiles(null);
-    setBookFilesLoading(false);
-    setBookFilesError(null);
     setCollapsedTrackDirs(new Set());
     setCollapsedLibraryDirs(new Set());
     setExpandedSiblingDirs(new Set());
@@ -104,21 +93,8 @@ export function useBookDetailFiles({
       return;
     }
     if (!bookId) return;
-    if (filesOpen) {
-      void loadBookFiles(bookId);
-    } else {
-      bookFilesReqIdRef.current += 1;
-      setBookFiles(null);
-      setBookFilesLoading(false);
-      setBookFilesError(null);
-    }
-  }, [refreshKey]);
-
-  useEffect(() => {
-    if (filesOpen && detail && bookFiles === null && !bookFilesLoading && !bookFilesError) {
-      void loadBookFiles(detail.id);
-    }
-  }, [filesOpen, detail, bookFiles, bookFilesLoading, bookFilesError, loadBookFiles]);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.books.files(bookId) });
+  }, [refreshKey, bookId, queryClient]);
 
   const toggleTrackDir = useCallback((relativePath: string) => {
     setCollapsedTrackDirs((prev) => {

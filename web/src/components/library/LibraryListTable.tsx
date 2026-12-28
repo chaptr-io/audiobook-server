@@ -68,6 +68,7 @@ interface LibraryListTableProps {
   isAdmin?: boolean;
   togglingKey?: string | null;
   removingTrackedBookId?: string | null;
+  libraryNameMap?: ReadonlyMap<string, string>;
   onToggleUnmonitor?: (
     item: MissingSeriesBookItem,
     meta: { seriesId: string | null; seriesName: string | null }
@@ -84,6 +85,7 @@ function LibraryListBookRow({
   checkboxCellClass,
   coverVersion,
   paths,
+  libraryLabel,
   onToggleSelect,
   anchorId,
   indented,
@@ -97,6 +99,7 @@ function LibraryListBookRow({
   checkboxCellClass: string;
   coverVersion: number;
   paths: ReturnType<typeof libraryPaths>;
+  libraryLabel?: string;
   onToggleSelect: (book: BookSummary, orderedBooks: BookSummary[], shiftKey: boolean) => void;
   anchorId?: string;
   indented?: boolean;
@@ -218,6 +221,14 @@ function LibraryListBookRow({
               </Link>
             </div>
             <div className="mt-0.5 flex min-w-0 items-center gap-x-2 text-xs text-stone-400">
+              {libraryLabel && (
+                <span
+                  title={`Library: ${libraryLabel}`}
+                  className="shrink-0 rounded-full border border-stone-700/80 bg-stone-900/90 px-1.5 py-0.5 text-[10px] font-medium text-stone-300"
+                >
+                  {libraryLabel}
+                </span>
+              )}
               {book.author && <span className="truncate sm:hidden">{book.author}</span>}
               {book.subtitle && (
                 <span className="hidden truncate text-[11px] text-stone-500 sm:inline">
@@ -855,6 +866,7 @@ export function LibraryListTable({
   isAdmin = false,
   togglingKey = null,
   removingTrackedBookId = null,
+  libraryNameMap,
   onToggleUnmonitor,
   onRemoveTrackedBook,
 }: LibraryListTableProps) {
@@ -953,6 +965,9 @@ export function LibraryListTable({
           {listRows.slice(listVirtual.startIndex, listVirtual.endIndex + 1).map((row, offset) => {
             const rowIdx = listVirtual.startIndex + offset;
             if (row.kind === 'book') {
+              const libraryLabel = row.book.libraryId
+                ? libraryNameMap?.get(row.book.libraryId)
+                : undefined;
               return (
                 <LibraryListBookRow
                   key={row.book.id}
@@ -964,6 +979,7 @@ export function LibraryListTable({
                   checkboxCellClass={checkboxCellClass}
                   coverVersion={coverVersions[row.book.id] ?? 0}
                   paths={paths}
+                  libraryLabel={libraryLabel}
                   onToggleSelect={onToggleSelect}
                   indented={row.indented}
                   priority={rowIdx < 12}

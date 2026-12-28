@@ -17,7 +17,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import {
@@ -27,12 +27,9 @@ import {
   formatShortDate,
   formatStorageSize,
 } from '../../lib/format';
-import type {
-  LibraryCountItem,
-  PersonalYearInReview,
-  RankedStatItem,
-  ServerYearInReview,
-} from '../../types/api';
+import { useAppQuery } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
+import type { LibraryCountItem, RankedStatItem } from '../../types/api';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
 import { BookCover } from '../library/BookCover';
 import { Select } from '../ui/Select';
@@ -238,10 +235,7 @@ export function YearInReviewSection({
     [onModeChange]
   );
 
-  const [personalData, setPersonalData] = useState<PersonalYearInReview | null>(null);
-  const [serverData, setServerData] = useState<ServerYearInReview | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const prevRefreshTokenRef = useRef(refreshToken);
 
   useEffect(() => {
     if (
@@ -257,33 +251,45 @@ export function YearInReviewSection({
     setShowAllFinished(false);
   }, [selectedYear, libraryId]);
 
-  const loadReview = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      if (mode === 'personal') {
-        const res = await api.getPersonalYearInReview(selectedYear, {
-          tz: timeZone,
-          libraryId,
-        });
-        setPersonalData(res);
-      } else if (isAdmin) {
-        const res = await api.getServerYearInReview(selectedYear, {
-          tz: timeZone,
-          libraryId,
-        });
-        setServerData(res);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Year in Review');
-    } finally {
-      setLoading(false);
-    }
-  }, [isAdmin, libraryId, mode, selectedYear, timeZone]);
+  const personalQuery = useAppQuery({
+    queryKey: queryKeys.stats.yearInReview('personal', selectedYear, libraryId ?? null, timeZone),
+    enabled: mode === 'personal',
+    queryFn: () =>
+      api.getPersonalYearInReview(selectedYear, {
+        tz: timeZone,
+        libraryId,
+      }),
+  });
+
+  const serverQuery = useAppQuery({
+    queryKey: queryKeys.stats.yearInReview('server', selectedYear, libraryId ?? null, timeZone),
+    enabled: mode === 'server' && isAdmin,
+    queryFn: () =>
+      api.getServerYearInReview(selectedYear, {
+        tz: timeZone,
+        libraryId,
+      }),
+  });
 
   useEffect(() => {
-    void loadReview();
-  }, [loadReview, refreshToken]);
+    if (prevRefreshTokenRef.current === refreshToken) return;
+    prevRefreshTokenRef.current = refreshToken;
+    if (mode === 'personal') {
+      void personalQuery.refetch();
+    } else if (isAdmin) {
+      void serverQuery.refetch();
+    }
+  }, [isAdmin, mode, personalQuery.refetch, refreshToken, serverQuery.refetch]);
+
+  const activeQuery = mode === 'personal' ? personalQuery : serverQuery;
+  const personalData = personalQuery.data ?? null;
+  const serverData = serverQuery.data ?? null;
+  const loading = activeQuery.isPending;
+  const error = activeQuery.isError
+    ? activeQuery.error instanceof Error
+      ? activeQuery.error.message
+      : 'Failed to load Year in Review'
+    : null;
 
   const sortedFinishedBooks = useMemo(() => {
     if (!personalData) return [];

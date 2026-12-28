@@ -712,6 +712,7 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     isbn: raw.isbn ?? null,
     explicit: Boolean(raw.explicit),
     abridged: Boolean(raw.abridged),
+    dramatized: Boolean(raw.dramatized),
     durationSec:
       typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) ? raw.durationSec : 0,
     sizeBytes:
@@ -729,6 +730,7 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     coverUrl,
     isMatched: Boolean(raw.isMatched),
     matchedSource: raw.matchedSource ?? null,
+    matchedSourceUrl: raw.matchedSourceUrl ?? null,
     matchedMethod: raw.matchedMethod ?? null,
     matchedAt: raw.matchedAt ?? null,
     rating: raw.rating ?? null,

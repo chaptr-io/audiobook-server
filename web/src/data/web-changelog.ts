@@ -7,6 +7,411 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.80.7',
+    date: '2026-12-27',
+    title: 'Add body padding to Default Folder & File Organization panel',
+    changes: [
+      'Added bodyClassName="p-4" to the SettingsPanel in ServerOrganizationSettingsSection so content aligns with other Admin panels.',
+    ],
+  },
+  {
+    version: '1.80.6',
+    date: '2026-12-27',
+    title: 'Flatten Default Folder & File Organization panel',
+    changes: [
+      'Removed the nested collapsible panel inside Default Folder & File Organization in Admin → Libraries.',
+    ],
+  },
+  {
+    version: '1.80.5',
+    date: '2026-12-27',
+    title: 'Simplify organization UI to Naming Template',
+    changes: [
+      'Removed the Presets / Custom Templates tab switcher in LibraryOrganizationSchemaSection so Naming Template fields are shown directly.',
+    ],
+  },
+  {
+    version: '1.80.4',
+    date: '2026-12-27',
+    title: 'Remove redundant Live Preview in organization settings',
+    changes: [
+      'Removed the separate Live Preview block from LibraryOrganizationSchemaSection now that each template field displays its own inline Result and Dramatized preview.',
+    ],
+  },
+  {
+    version: '1.80.3',
+    date: '2026-12-27',
+    title: 'Show dramatized result preview per organization template',
+    changes: [
+      'Added a live Dramatized result line beneath each custom folder and audio file template field whenever {edition} changes the rendered output.',
+    ],
+  },
+  {
+    version: '1.80.2',
+    date: '2026-12-27',
+    title: 'Explicit variables in audio file naming templates',
+    changes: [
+      'Replaced {parent_folder} in default and preset audio file naming templates with explicit variables (e.g. [{series} {book_number}][ - {distinct_title}][ ({edition})]) so folder and audio filename rules are clearly separated.',
+    ],
+  },
+  {
+    version: '1.80.1',
+    date: '2026-12-27',
+    title: 'Explicit {edition} in default organization templates',
+    changes: [
+      'Included [ ({edition})] in the built-in default and preset organization templates (series folder for series books, book folder for standalones) and removed silent (Dramatized) folder auto-appending.',
+    ],
+  },
+  {
+    version: '1.80.0',
+    date: '2026-12-27',
+    title: 'Server-level default file organization',
+    changes: [
+      'Added Default Folder & File Organization settings in Admin → Libraries so all libraries inherit one shared schema by default, with an optional per-library override toggle in Edit Library.',
+      'Added {edition} file-template token chips and a live Dramatized Edition preview example in organization settings.',
+    ],
+  },
+  {
+    version: '1.79.5',
+    date: '2026-12-27',
+    title: 'Virtualize standalone missing books grid in AuthorMissingBooksSection',
+    changes: [
+      'Use useWindowVirtualizer for the standalone missing books grid on Author and Narrator detail pages',
+    ],
+  },
+  {
+    version: '1.79.4',
+    date: '2026-12-27',
+    title:
+      'Clean up optional JSON route parsing, ABS Zod validation, and web SortableList/virtualizer',
+    changes: [
+      "Use c.req.valid('json') across 7 tolerateOptionalJsonBody routes and shared Zod body parsing in /abs compat routes",
+      'Add SortableList drag-and-drop to AutoMatchSettingsSection and useWindowVirtualizer to BookLibraryFilesAccordion',
+    ],
+  },
+  {
+    version: '1.79.3',
+    date: '2026-12-27',
+    title:
+      'Complete TanStack Query migration for remaining admin, settings, and book-files fetches',
+    changes: [
+      'Migrate useBookDetailFiles, BackupsTab, SsoSettingsSection, AndroidClientsCard, GoogleBooksSettingsSection, AudioIdentifySettingsSection, and AutoSyncPanel to useAppQuery',
+    ],
+  },
+  {
+    version: '1.79.2',
+    date: '2026-12-27',
+    title: 'Migrate remaining paginated lists and settings fetches to TanStack Query',
+    changes: [
+      'Migrate SessionsTab, BookHistoryModal, and InboxHistorySection offset pagination to useAppInfiniteQuery',
+      'Migrate AddToCollectionModal, AutoMatchSettingsSection, YearInReviewSection, and RecycleBinSection to useAppQuery with shared cache keys and race-condition protection',
+    ],
+  },
+  {
+    version: '1.79.1',
+    date: '2026-12-27',
+    title: 'Library adoption cleanup for server probing, OpenAPI schemas, and web UI primitives',
+    changes: [
+      'Use fast in-process MP3 probing across inbox scan, split, and recycle bin previews',
+      'Align inbox cover, author role normalization, and book detail routes with OpenAPI Zod validation and typed Drizzle queries',
+      'Migrate remaining custom switch, radio groups, reload diagnostic toasts, and mobile player controls to Base UI and Sonner',
+    ],
+  },
+  {
+    version: '1.79.0',
+    date: '2026-12-27',
+    title: 'First-class Dramatized edition field',
+    changes: [
+      'Replaced the dramatized-in-series Auto Match workaround with a first-class dramatized field on books, automatic startup migration for legacy (Dramatized) series, and Dramatized badges across cards and book details.',
+      'Added All / Standard / Dramatized edition filtering and per-edition Audible Missing Books checks on Series pages, plus automatic (Dramatized) folder disambiguation and {edition} token support in the Library Organizer.',
+    ],
+  },
+  {
+    version: '1.78.5',
+    date: '2026-12-27',
+    title: 'Match Metadata Modal',
+    changes: [
+      'Moved the book detail Match Metadata workflow from an inline page panel into a modal dialog with mobile and Android safe-area support.',
+    ],
+  },
+  {
+    version: '1.78.4',
+    date: '2026-12-27',
+    title: 'Sync Auto metadata provider dropdown with Integration settings',
+    changes: [
+      'Quick Match and Book Match metadata provider dropdowns now display the configured Auto provider order from Integration settings instead of the hardcoded default list.',
+    ],
+  },
+  {
+    version: '1.78.3',
+    date: '2026-12-27',
+    title: 'Recycle Bin Undo Toast UX',
+    changes: [
+      "Show a neutral disabled 'Unavailable' state and a feedback toast when undoing a Recycle Bin delete whose items were already restored or permanently deleted, and proactively mark completed library delete batches as unavailable after subsequent Recycle Bin jobs consume them.",
+    ],
+  },
+  {
+    version: '1.78.2',
+    date: '2026-12-27',
+    title: 'Faster Batch Quick Match',
+    changes: [
+      'Process up to 3 books concurrently during Batch Quick Match with a shared Audible rate-limit cooldown gate and live active-book status.',
+    ],
+  },
+  {
+    version: '1.78.1',
+    date: '2026-12-27',
+    title: 'Per-Slider Reset in Auto Match Settings',
+    changes: [
+      'Replaced the panel-wide Reset to Defaults button in Auto Match Providers & Rules with individual Reset buttons for the Quick Match acceptance floor and Confident match threshold sliders.',
+    ],
+  },
+  {
+    version: '1.78.0',
+    date: '2026-12-27',
+    title: 'Clickable Matched Provider Links',
+    changes: [
+      "Link the matched provider name on the Book Detail page directly to the provider's web page for that book, with a separate clock toggle for the match timestamp",
+      'Persist matchedSourceUrl across manual match, quick match, Inbox imports, metadata.json sidecars, and server-to-server sync, with Audible ASIN and Hardcover mapping fallbacks for existing matches',
+    ],
+  },
+  {
+    version: '1.77.7',
+    date: '2026-12-27',
+    title: 'Center book detail layout',
+    changes: [
+      'Constrained the book detail page header and content to a centered max-w-6xl container.',
+    ],
+  },
+  {
+    version: '1.77.6',
+    date: '2026-12-27',
+    title: 'Infinite Scroll Migration',
+    changes: [
+      'Replaced Prev/Next pagination on Organize Files, Admin Recycle Bin, and Stats Sessions with virtualized infinite scrolling',
+      'Added scroll-triggered auto-loading to Admin Import History, Book Change History, and Book Customer Reviews',
+    ],
+  },
+  {
+    version: '1.77.5',
+    date: '2026-12-27',
+    title: 'Inbox Links Button Label Fix',
+    changes: [
+      'Fixed the Links button label disappearing on desktop Inbox cards when starting audio preview playback.',
+    ],
+  },
+  {
+    version: '1.77.4',
+    date: '2026-12-27',
+    title: 'Recycle Bin Header Layout',
+    changes: [
+      'Aligned Recycle Bin source filter, auto-purge selector, and action buttons into a uniform-height toolbar row.',
+    ],
+  },
+  {
+    version: '1.77.3',
+    date: '2026-12-27',
+    title: 'Standardize page widths and header alignment',
+    changes: [
+      'Standardized all non-browse pages (Inbox, History, Stats, Downloads, Settings, Admin, Themes, Changelog, Notes, Issues, Organize Files, Convert Audio, Libraries, Add Series, and Missing details) to a consistent centered max-w-6xl layout while keeping media browse grids full-width',
+      'Added optional innerClassName to PageHeader so sticky bars stay full-bleed while aligning page titles and top-right controls with centered page content',
+    ],
+  },
+  {
+    version: '1.77.2',
+    date: '2026-12-27',
+    title: 'Clean up Audible review formatting',
+    changes: [
+      'Parse legacy Audible Q&A JSON review bodies into readable sections and skip unanswered prompts',
+      'Strip HTML-encoded line breaks and tags (such as <br/>) from Audible review text and titles',
+    ],
+  },
+  {
+    version: '1.77.1',
+    date: '2026-12-27',
+    title: 'Inbox page layout centering',
+    changes: [
+      'Centered the Inbox page within a max-w-6xl container so action controls stay closer to book metadata on wide screens',
+    ],
+  },
+  {
+    version: '1.77.0',
+    date: '2026-12-27',
+    title: 'Adjustable Review Font Size',
+    changes: [
+      'Added A−/A+ text size controls (S, M, L, XL) to the Customer Reviews modal with local persistence.',
+    ],
+  },
+  {
+    version: '1.76.3',
+    date: '2026-12-27',
+    title: 'Constrain Home hero width on desktop',
+    changes: [
+      'Capped the Home hero card and paired Hero + Listening Pulse row widths on wide desktop screens so metric tiles and actions stay compact and balanced instead of stretching edge-to-edge.',
+    ],
+  },
+  {
+    version: '1.76.2',
+    date: '2026-12-27',
+    title: 'Return to Previous Page After Deleting a Series',
+    changes: [
+      'Deleting a series from the Series Detail Manage menu now returns to the previous page instead of always navigating back to the Library page (falling back to the Library series list when opened directly).',
+    ],
+  },
+  {
+    version: '1.76.1',
+    date: '2026-12-27',
+    title: 'Author detail layout & biography accordion',
+    changes: [
+      'Moved the library scope toggle, sort direction, and summary bar directly above the book covers on Author Detail pages',
+      'Collapsed the author biography into a Book Detail-style accordion (closed by default)',
+    ],
+  },
+  {
+    version: '1.76.0',
+    date: '2026-12-27',
+    title: 'Recycle Bin batch restore & toast Undo',
+    changes: [
+      'Group multi-item library and Inbox batch deletes into collapsible Recycle Bin batch cards with one-click Restore All and Delete All',
+      'Add an Undo button to completed recycle-bin delete notifications and task cards to restore the whole batch immediately',
+    ],
+  },
+  {
+    version: '1.75.2',
+    date: '2026-12-27',
+    title: 'Speed Up Dev Page Reloads',
+    changes: [
+      'Stopped Vite dev server from restarting twice on version bumps and added hot-file warmup',
+      'Skipped speculative route preloading and eager React Query Devtools loading during dev startup',
+    ],
+  },
+  {
+    version: '1.75.1',
+    date: '2026-12-27',
+    title: 'Improve Audio Transcript Outro Parsing',
+    changes: [
+      'Strip spoken outro and intro lead-in phrases (such as "We hope you\'ve enjoyed") from audio-identified titles',
+      'Extract outro sign-off narrators ("This is <Narrator>") and production copyright publishers from Whisper transcripts',
+    ],
+  },
+  {
+    version: '1.75.0',
+    date: '2026-12-27',
+    title: 'Delete All Books from Author & Narrator Pages',
+    changes: [
+      'Added an admin-only Delete All Books option under Danger Zone in the Author and Narrator detail Manage dropdowns, opening the standard batch delete modal.',
+    ],
+  },
+  {
+    version: '1.74.1',
+    date: '2026-12-27',
+    title: 'Hide duplicate gap placeholders for tracked series books',
+    changes: [
+      'Fixed Series and Library missing-book views leaving behind synthetic Book #N gap placeholders when a tracked book already covers that sequence number.',
+    ],
+  },
+  {
+    version: '1.74.0',
+    date: '2026-12-27',
+    title: 'All Libraries Toggle on Narrator & Author Pages',
+    changes: [
+      'Added a persisted Current Library / All Libraries toggle to Narrator and Author detail pages when you have access to multiple libraries',
+      'Displayed library badges on book cards and list rows when viewing a narrator or author across all libraries',
+    ],
+  },
+  {
+    version: '1.73.1',
+    date: '2026-12-27',
+    title: 'Fix Manage menu initial item highlight',
+    changes: [
+      'Prevent the first item (such as Download for Offline) from being auto-focused and highlighted when opening Manage and action dropdown menus, while keeping keyboard navigation intact.',
+    ],
+  },
+  {
+    version: '1.73.0',
+    date: '2026-12-26',
+    title: 'Narrator Discovery Providers & Persistence',
+    changes: [
+      'Added optional Hardcover narrator discovery (default off, remembered per user) in a detailed provider selection modal',
+      'Persisted narrator discovery results in the database across refreshes with automatic reconciliation and server-to-server sync',
+      'Renamed narrator discovery menu actions to generic Check for Books / Refresh Missing Books labels',
+    ],
+  },
+  {
+    version: '1.72.8',
+    date: '2026-12-26',
+    title: 'Bayesian Missing Books Rating Sort',
+    changes: [
+      'Updated Sort: Highest Rated in Missing & Upcoming discovery lists to use the same Bayesian weighted rating sort as the Library page',
+    ],
+  },
+  {
+    version: '1.72.6',
+    date: '2026-12-26',
+    title: 'Hardcover Merged Book Recovery',
+    changes: [
+      'Automatically recover when a saved Hardcover book ID has been merged or deleted by following canonical_id or re-matching auto-linked books, while protecting manual matches with an actionable relink prompt.',
+    ],
+  },
+  {
+    version: '1.72.5',
+    date: '2026-12-26',
+    title: 'Compact Completed Toasts & Expandable Result Details',
+    changes: [
+      'Replaced the tall completed ITEMS metric box in expanded task toasts with a single compact Completed · count / Duration summary bar.',
+      'Allowed task result rows with structured details (like Identify from Audio) to expand inline while adding a direct arrow button on each row to jump straight to the book.',
+    ],
+  },
+  {
+    version: '1.72.4',
+    date: '2026-12-26',
+    title: 'Resilient Audio Identify Polling',
+    changes: [
+      'Retry transient timeout and network errors while polling background Identify from Audio jobs so the panel displays completed results instead of failing prematurely.',
+    ],
+  },
+  {
+    version: '1.72.3',
+    date: '2026-12-26',
+    title: 'Fix Truncated Identify from Audio Toast Text',
+    changes: [
+      'Wrapped long stage descriptions, audio byte progress, book titles, and filenames in expanded task toasts instead of cutting them off on mobile.',
+      'Hid the duplicate summary telemetry line when a task card is expanded and labeled Identify from Audio byte progress as Audio / Clip progress.',
+    ],
+  },
+  {
+    version: '1.72.2',
+    date: '2026-12-26',
+    title: 'Fix Whisper transcript credit parsing',
+    changes: [
+      "Strip extracted series clauses (such as 'Book One of ...') from detected audio titles.",
+      "Stop narrator and author extraction at structural headings (such as 'Act One', 'Part One', 'Chapter One') and unpunctuated story prose.",
+    ],
+  },
+  {
+    version: '1.72.1',
+    date: '2026-12-26',
+    title: 'Audio Identify Progress Toast & Placement',
+    changes: [
+      'Moved Identify from Audio below the file path card in the Book Detail Match Metadata panel.',
+      'Run Identify from Audio as a cancellable background job with live progress, stages, clip info, and expandable credit details in the task toast.',
+    ],
+  },
+  {
+    version: '1.72.0',
+    date: '2026-12-26',
+    title: 'Manual Server Sync Progress Toast',
+    changes: [
+      'Manually initiated server-to-server syncs (saved and one-off) now stream live phase, asset transfer, and expandable Pull/Push breakdown details in the task toast tray with cancel support.',
+    ],
+  },
+  {
+    version: '1.71.17',
+    date: '2026-12-26',
+    title: 'Remove manual verify button from book match panel',
+    changes: ["Removed the 'Mark as Manually Verified' button from the Book Match panel."],
+  },
+  {
     version: '1.71.16',
     date: '2026-12-26',
     title: 'Audio Identification Settings Scroll Fix',

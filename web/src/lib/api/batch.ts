@@ -28,17 +28,21 @@ export const batchApi = {
     typedRequest('post', '/api/books/batch/manual-match', {
       body: { bookIds, ...options },
     }),
-  batchDelete: (bookIds: string[], options?: { mode?: BatchDeleteMode; deleteFiles?: boolean }) =>
+  batchDelete: (
+    bookIds: string[],
+    options?: { mode?: BatchDeleteMode; deleteFiles?: boolean; batchLabel?: string }
+  ) =>
     typedRequest('post', '/api/books/batch/delete', {
       body: {
         bookIds,
         mode: options?.mode,
         deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
+        ...(options?.batchLabel ? { batchLabel: options.batchLabel } : {}),
       },
     }),
   startBatchDelete: (
     bookIds: string[],
-    options?: { mode?: BatchDeleteMode; deleteFiles?: boolean }
+    options?: { mode?: BatchDeleteMode; deleteFiles?: boolean; batchLabel?: string }
   ) =>
     typedRequest('post', '/api/books/batch/delete/start', {
       body: {
@@ -48,6 +52,7 @@ export const batchApi = {
             ? 'delete_files'
             : (options?.mode ?? (options?.deleteFiles ? 'delete_files' : 'recycle_bin')),
         deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
+        ...(options?.batchLabel ? { batchLabel: options.batchLabel } : {}),
       },
     }),
   batchEmbed: (bookIds: string[], embedCover = true) =>
@@ -118,6 +123,10 @@ export const batchApi = {
   listBatchJobs: () => typedRequest('get', '/api/books/batch/jobs'),
   getBatchJob: (jobId: string) =>
     typedRequest('get', '/api/books/batch/jobs/{jobId}', { params: { jobId } }),
+  getAudioIdentifyJobResult: (jobId: string) =>
+    typedRequest('get', '/api/books/batch/jobs/{jobId}/audio-identify-result', {
+      params: { jobId },
+    }),
   cancelBatchJob: (jobId: string) =>
     typedRequest('post', '/api/books/batch/jobs/{jobId}/cancel', { params: { jobId } }),
   pauseBatchJob: (jobId: string) =>

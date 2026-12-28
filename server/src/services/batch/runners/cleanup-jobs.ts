@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
@@ -39,6 +40,7 @@ export interface BatchDeleteJobOptions {
   mode: 'recycle_bin' | 'db_only' | 'delete_files';
   actorUserId?: string | null;
   actorUsername?: string | null;
+  batchLabel?: string | null;
 }
 
 export function startBatchDeleteJob(
@@ -64,6 +66,9 @@ export function startBatchDeleteJob(
         )
       : [];
   const mode = options.mode;
+  const recycleBatchId = mode === 'recycle_bin' ? randomUUID() : null;
+  const recycleBatchLabel =
+    mode === 'recycle_bin' ? options.batchLabel?.trim().slice(0, 120) || null : null;
 
   return host.launchJob(
     'batch_delete',
@@ -79,6 +84,10 @@ export function startBatchDeleteJob(
 
         const job = host.getJobRef(jobId)!;
         job.totalBooks = targetBooks.length;
+        if (recycleBatchId) {
+          job.recycleBatchId = recycleBatchId;
+          job.recycleBatchLabel = recycleBatchLabel;
+        }
         host.events.emitBatchProgress(job);
 
         if (targetBooks.length === 0) {
@@ -166,6 +175,8 @@ export function startBatchDeleteJob(
                   folderRootMap,
                   sortedOtherActiveBookPaths: sortedNonSelectedPaths,
                   skipEmitEvent: true,
+                  trashedBatchId: recycleBatchId,
+                  trashedBatchLabel: recycleBatchLabel,
                 }
               );
               const deleteDetails = buildItemDetails([
@@ -747,6 +758,7 @@ export function startInboxDeleteJob(
   options: {
     mode: 'recycle_bin' | 'permanent';
     actorUserId?: string | null;
+    batchLabel?: string | null;
     onDeletedPaths?: (paths: string[]) => void;
   }
 ): BatchJobState {
@@ -757,12 +769,21 @@ export function startInboxDeleteJob(
     seen.add(item.sourceRelativePath);
     uniqueItems.push(item);
   }
+  const recycleBatchId = options.mode === 'recycle_bin' ? randomUUID() : null;
+  const recycleBatchLabel =
+    options.mode === 'recycle_bin' ? options.batchLabel?.trim().slice(0, 120) || null : null;
 
   return host.launchJob(
     'inbox_delete',
     uniqueItems.length,
     async (jobId, signal) => {
       try {
+        const job = host.getJobRef(jobId)!;
+        if (recycleBatchId) {
+          job.recycleBatchId = recycleBatchId;
+          job.recycleBatchLabel = recycleBatchLabel;
+          host.events.emitBatchProgress(job);
+        }
         const deletedPaths: string[] = [];
         let cancelled = false;
 
@@ -790,6 +811,8 @@ export function startInboxDeleteJob(
             const res = deleteInboxItems({ config: host.config, db: host.db }, [item], {
               mode: options.mode,
               actorUserId: options.actorUserId ?? null,
+              trashedBatchId: recycleBatchId,
+              trashedBatchLabel: recycleBatchLabel,
             });
             const inboxDeleteDetails = buildItemDetails([
               {

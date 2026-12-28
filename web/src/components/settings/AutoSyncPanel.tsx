@@ -12,11 +12,15 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/format';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
+import { isBatchJobRunning } from '../../lib/toast-stack';
 import type {
+  BatchJob,
   RunAutoSyncResponse,
   UserAutoSyncSettings,
   UserDataRemoteDirection,
@@ -52,9 +56,16 @@ function formatFutureRelative(iso: string | null): string {
 export interface AutoSyncPanelProps {
   selectedCategories: UserDataSyncCategory[];
   onConnectedChange?: (connected: boolean) => void;
+  batchJobs?: BatchJob[];
+  onBatchJobStarted?: (job: BatchJob) => void;
 }
 
-export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyncPanelProps) {
+export function AutoSyncPanel({
+  selectedCategories,
+  onConnectedChange,
+  batchJobs = [],
+  onBatchJobStarted,
+}: AutoSyncPanelProps) {
   const { user } = useAuth();
   const urlId = useId();
   const usernameId = useId();
@@ -85,28 +96,88 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [runResult, setRunResult] = useState<RunAutoSyncResponse | null>(null);
 
-  const loadSettings = useCallback(async () => {
-    setLoadError(null);
-    try {
-      const data = await api.getAutoSyncSettings();
-      setSettings(data);
-      onConnectedChange?.(data.connected);
-      if (!data.connected && data.remoteUrl) {
-        setRemoteUrl(data.remoteUrl);
-      }
-      if (!data.connected && data.remoteUsername) {
-        setRemoteUsername(data.remoteUsername);
-      }
-    } catch (err) {
-      setLoadError(err instanceof ApiError ? err.message : 'Failed to load auto-sync settings.');
-    } finally {
-      setLoading(false);
-    }
-  }, [onConnectedChange]);
+  const activeSyncJob =
+    batchJobs.find((job) => job.kind === 'server_sync' && isBatchJobRunning(job.status)) ?? null;
+  const isAnySyncRunning = running !== null || activeSyncJob !== null;
+  const trackedJobIdRef = useRef<string | null>(null);
+  const handledTerminalJobIdsRef = useRef<Set<string>>(
+    new Set(
+      batchJobs
+        .filter((job) => job.kind === 'server_sync' && !isBatchJobRunning(job.status))
+        .map((job) => job.jobId)
+    )
+  );
+
+  const queryClient = useAppQueryClient();
+  const autoSyncQuery = useAppQuery({
+    queryKey: queryKeys.settings.autoSync(),
+    queryFn: () => api.getAutoSyncSettings(),
+  });
 
   useEffect(() => {
-    void loadSettings();
-  }, [loadSettings]);
+    if (!autoSyncQuery.data) return;
+    const data = autoSyncQuery.data;
+    setSettings(data);
+    setLoading(false);
+    setLoadError(null);
+    onConnectedChange?.(data.connected);
+    if (!data.connected && data.remoteUrl) {
+      setRemoteUrl(data.remoteUrl);
+    }
+    if (!data.connected && data.remoteUsername) {
+      setRemoteUsername(data.remoteUsername);
+    }
+  }, [autoSyncQuery.data, onConnectedChange]);
+
+  useEffect(() => {
+    if (!autoSyncQuery.isError) return;
+    setLoadError(
+      autoSyncQuery.error instanceof ApiError
+        ? autoSyncQuery.error.message
+        : 'Failed to load auto-sync settings.'
+    );
+    setLoading(false);
+  }, [autoSyncQuery.isError, autoSyncQuery.error]);
+
+  const loadSettings = useCallback(async () => {
+    setLoadError(null);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.settings.autoSync() });
+  }, [queryClient]);
+
+  useEffect(() => {
+    for (const job of batchJobs) {
+      if (job.kind !== 'server_sync' || isBatchJobRunning(job.status)) continue;
+      if (handledTerminalJobIdsRef.current.has(job.jobId)) continue;
+      handledTerminalJobIdsRef.current.add(job.jobId);
+
+      const isTrackedHere = trackedJobIdRef.current === job.jobId;
+      if (isTrackedHere) {
+        trackedJobIdRef.current = null;
+      }
+
+      if (job.status === 'completed') {
+        void api
+          .getServerSyncJobResult(job.jobId)
+          .then((res) => {
+            if (res.settings) {
+              setRunResult({ ...res, settings: res.settings });
+              setSettings(res.settings);
+              onConnectedChange?.(res.settings.connected);
+            } else if (isTrackedHere) {
+              void loadSettings();
+            }
+          })
+          .catch(() => {
+            void loadSettings();
+          });
+      } else if (isTrackedHere) {
+        if (job.status === 'failed' && job.error) {
+          setErrorMsg(job.error);
+        }
+        void loadSettings();
+      }
+    }
+  }, [batchJobs, loadSettings, onConnectedChange]);
 
   const handleConnect = async (e: FormEvent) => {
     e.preventDefault();
@@ -170,13 +241,22 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
     setRunning(dryRun ? 'preview' : 'apply');
     setErrorMsg(null);
     try {
-      const res = await api.runAutoSync({
-        dryRun,
-        categories: selectedCategories,
-      });
-      setRunResult(res);
-      setSettings(res.settings);
-      onConnectedChange?.(res.settings.connected);
+      if (dryRun) {
+        const res = await api.runAutoSync({
+          dryRun: true,
+          categories: selectedCategories,
+        });
+        setRunResult(res);
+        setSettings(res.settings);
+        onConnectedChange?.(res.settings.connected);
+      } else {
+        const job = await api.runAutoSyncAsync({
+          dryRun: false,
+          categories: selectedCategories,
+        });
+        trackedJobIdRef.current = job.jobId;
+        onBatchJobStarted?.(job);
+      }
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Sync failed.');
       void loadSettings();
@@ -448,7 +528,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
 
             <button
               type="button"
-              disabled={disconnecting || running !== null}
+              disabled={disconnecting || isAnySyncRunning}
               onClick={() => setDisconnectModalOpen(true)}
               className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:text-red-300 disabled:opacity-50"
             >
@@ -555,7 +635,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={running !== null || selectedCategories.length === 0}
+              disabled={isAnySyncRunning || selectedCategories.length === 0}
               onClick={() => void handleRun(true)}
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-stone-700 bg-stone-800 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-stone-700 disabled:opacity-50"
             >
@@ -568,11 +648,11 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
             </button>
             <button
               type="button"
-              disabled={running !== null || selectedCategories.length === 0}
+              disabled={isAnySyncRunning || selectedCategories.length === 0}
               onClick={() => void handleRun(false)}
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
             >
-              {running === 'apply' ? (
+              {running === 'apply' || activeSyncJob !== null ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : settings.direction === 'bidirectional' ? (
                 <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -581,7 +661,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
               ) : (
                 <ArrowDownToLine className="h-3.5 w-3.5" />
               )}
-              {running === 'apply'
+              {running === 'apply' || activeSyncJob !== null
                 ? 'Syncing...'
                 : getSyncDirectionLabels(settings.direction).runLabel}
             </button>
@@ -598,7 +678,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
                       ? () => void handleRun(false)
                       : undefined
                   }
-                  applying={running === 'apply'}
+                  applying={running === 'apply' || activeSyncJob !== null}
                   applyLabel={getSyncDirectionLabels('pull').applyLabel}
                 />
               )}
@@ -607,7 +687,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
                   title={`Push → ${runResult.remoteUrl} (@${runResult.remoteUser.username})`}
                   result={runResult.pushResult}
                   onApply={runResult.pushResult.dryRun ? () => void handleRun(false) : undefined}
-                  applying={running === 'apply'}
+                  applying={running === 'apply' || activeSyncJob !== null}
                   applyLabel={
                     getSyncDirectionLabels(runResult.pullResult ? 'bidirectional' : 'push')
                       .applyLabel

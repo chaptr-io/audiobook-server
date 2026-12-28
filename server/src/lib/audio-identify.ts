@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { AudioIdentifyProvider, AudioIdentifyResolvedConfig } from './app-settings';
 import type { FetchLike } from './audible';
 import { createConcurrencyLimiter } from './concurrency';
@@ -19,6 +19,7 @@ export interface AudioIdentifySample {
   role: 'intro' | 'outro';
   mimeType: 'audio/mpeg';
   bytes: Uint8Array;
+  durationSec?: number;
 }
 
 export class AudioIdentifyError extends Error {
@@ -50,12 +51,30 @@ export interface AudioIdentifyResult {
   elapsedMs: number;
 }
 
+export interface AudioIdentifyProgressUpdate {
+  percent: number;
+  stage: string;
+  currentFile?: string | null;
+  transferredBytes?: number | null;
+  totalBytes?: number | null;
+}
+
+export interface AudioIdentifyStats {
+  clipCount: number;
+  clipRoles: Array<'intro' | 'outro'>;
+  totalSampleBytes: number;
+  introSeconds: number;
+  outroSeconds: number;
+  modelDownloaded?: boolean;
+}
+
 export interface ExtractAudioSamplesOptions {
   introSeconds: number;
   outroSeconds: number;
   totalDurationSec?: number | null;
   signal?: AbortSignal;
   timeoutMs?: number;
+  onProgress?: (update: AudioIdentifyProgressUpdate) => void;
 }
 
 const FFMPEG_TIMEOUT_MS = 25_000;
@@ -246,10 +265,18 @@ async function fetchOpenAICompatibleSafe(
   });
 }
 
+function formatSampleSizeKb(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 function runFfmpegSlice(
   args: string[],
   signal?: AbortSignal,
-  timeoutMs = FFMPEG_TIMEOUT_MS
+  timeoutMs = FFMPEG_TIMEOUT_MS,
+  onOutTimeSec?: (sec: number) => void
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -257,9 +284,33 @@ function runFfmpegSlice(
       return;
     }
 
-    const child = spawn('ffmpeg', args, {
-      stdio: ['ignore', 'ignore', 'pipe'],
+    const ffmpegArgs = onOutTimeSec ? ['-progress', 'pipe:1', '-nostats', ...args] : args;
+    const child = spawn('ffmpeg', ffmpegArgs, {
+      stdio: ['ignore', onOutTimeSec ? 'pipe' : 'ignore', 'pipe'],
     });
+
+    if (onOutTimeSec && child.stdout) {
+      let stdoutBuf = '';
+      child.stdout.on('data', (chunk: Buffer) => {
+        stdoutBuf += chunk.toString('utf8');
+        const lines = stdoutBuf.split('\n');
+        stdoutBuf = lines.pop() ?? '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (line.startsWith('out_time_us=')) {
+            const us = Number.parseInt(line.slice('out_time_us='.length), 10);
+            if (Number.isFinite(us) && us >= 0) {
+              onOutTimeSec(us / 1_000_000);
+            }
+          } else if (line.startsWith('out_time_ms=')) {
+            const us = Number.parseInt(line.slice('out_time_ms='.length), 10);
+            if (Number.isFinite(us) && us >= 0) {
+              onOutTimeSec(us / 1_000_000);
+            }
+          }
+        }
+      });
+    }
 
     let stderr = '';
     child.stderr?.on('data', (chunk: Buffer) => {
@@ -336,6 +387,16 @@ export async function extractAudioIntroOutroSamples(
   try {
     const samples: AudioIdentifySample[] = [];
     const introOut = join(tmpDir, 'intro.mp3');
+    const firstFileName = basename(firstTrack);
+    const introStartPct = 8;
+    const introEndPct = includeOutro ? 30 : 48;
+
+    opts.onProgress?.({
+      percent: introStartPct,
+      stage: `Extracting intro clip (${introSec}s)…`,
+      currentFile: firstFileName,
+    });
+
     await runFfmpegSlice(
       [
         '-y',
@@ -358,18 +419,45 @@ export async function extractAudioIntroOutroSamples(
         introOut,
       ],
       opts.signal,
-      opts.timeoutMs
+      opts.timeoutMs,
+      opts.onProgress
+        ? (outSec) => {
+            const frac = Math.max(0, Math.min(1, outSec / Math.max(1, introSec)));
+            const pct = Math.round(introStartPct + frac * (introEndPct - introStartPct));
+            opts.onProgress?.({
+              percent: pct,
+              stage: `Extracting intro clip (${Math.min(introSec, Math.round(outSec))}s / ${introSec}s)…`,
+              currentFile: firstFileName,
+            });
+          }
+        : undefined
     );
     if (statSync(introOut).size > 0) {
+      const introBytes = new Uint8Array(readFileSync(introOut));
       samples.push({
         role: 'intro',
         mimeType: 'audio/mpeg',
-        bytes: new Uint8Array(readFileSync(introOut)),
+        bytes: introBytes,
+        durationSec: introSec,
+      });
+      opts.onProgress?.({
+        percent: introEndPct,
+        stage: `Extracted intro clip (${formatSampleSizeKb(introBytes.byteLength)})`,
+        currentFile: firstFileName,
+        transferredBytes: introBytes.byteLength,
       });
     }
 
     if (includeOutro) {
       const outroOut = join(tmpDir, 'outro.mp3');
+      const lastFileName = basename(lastTrack);
+      const outroStartPct = 32;
+      const outroEndPct = 48;
+      opts.onProgress?.({
+        percent: outroStartPct,
+        stage: `Extracting outro clip (${outroSec}s)…`,
+        currentFile: lastFileName,
+      });
       try {
         await runFfmpegSlice(
           [
@@ -391,13 +479,34 @@ export async function extractAudioIntroOutroSamples(
             outroOut,
           ],
           opts.signal,
-          opts.timeoutMs
+          opts.timeoutMs,
+          opts.onProgress
+            ? (outSec) => {
+                const frac = Math.max(0, Math.min(1, outSec / Math.max(1, outroSec)));
+                const pct = Math.round(outroStartPct + frac * (outroEndPct - outroStartPct));
+                opts.onProgress?.({
+                  percent: pct,
+                  stage: `Extracting outro clip (${Math.min(outroSec, Math.round(outSec))}s / ${outroSec}s)…`,
+                  currentFile: lastFileName,
+                });
+              }
+            : undefined
         );
         if (statSync(outroOut).size > 0) {
+          const outroBytes = new Uint8Array(readFileSync(outroOut));
           samples.push({
             role: 'outro',
             mimeType: 'audio/mpeg',
-            bytes: new Uint8Array(readFileSync(outroOut)),
+            bytes: outroBytes,
+            durationSec: outroSec,
+          });
+          const totalSampleBytes = samples.reduce((sum, s) => sum + s.bytes.byteLength, 0);
+          opts.onProgress?.({
+            percent: outroEndPct,
+            stage: `Extracted ${samples.length} audio clips (${formatSampleSizeKb(totalSampleBytes)})`,
+            currentFile: lastFileName,
+            transferredBytes: totalSampleBytes,
+            totalBytes: totalSampleBytes,
           });
         }
       } catch (err) {
@@ -431,11 +540,239 @@ function cleanParsedField(raw: string | null | undefined): string | null {
   return cleaned.length >= 2 ? cleaned : null;
 }
 
+const TITLE_CASE_MINOR_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'and',
+  'but',
+  'or',
+  'nor',
+  'for',
+  'so',
+  'yet',
+  'as',
+  'at',
+  'by',
+  'in',
+  'of',
+  'off',
+  'on',
+  'per',
+  'to',
+  'up',
+  'via',
+]);
+
+function capitalizeWordToken(word: string, forceCapitalize: boolean): string {
+  const lower = word.toLowerCase();
+  if (!forceCapitalize && TITLE_CASE_MINOR_WORDS.has(lower)) {
+    return lower;
+  }
+  return lower.replace(/^([^a-zA-Z]*)([a-zA-Z])/, (_, prefix: string, first: string) => {
+    return `${prefix}${first.toUpperCase()}`;
+  });
+}
+
+function normalizeParsedTitleCase(value: string | null): string | null {
+  if (!value) return null;
+  const hasLower = /[a-z]/.test(value);
+  const hasUpper = /[A-Z]/.test(value);
+  // Preserve mixed-case values (e.g. GraphicAudio, McGraw-Hill, iRobot, RBmedia).
+  if (hasLower && hasUpper) return value;
+  // Preserve short all-caps acronyms (e.g. BBC, NPR, HBO).
+  if (hasUpper && !hasLower && value.length <= 4 && !/\s/.test(value)) return value;
+  if (!hasLower && !hasUpper) return value;
+
+  const words = value.split(/\s+/);
+  let forceNext = true;
+  return words
+    .map((word, index) => {
+      const isEdge = index === 0 || index === words.length - 1;
+      const force = isEdge || forceNext;
+      const formatted = word.includes('-')
+        ? word
+            .split('-')
+            .map((part, partIdx) => capitalizeWordToken(part, force || partIdx === 0))
+            .join('-')
+        : capitalizeWordToken(word, force);
+      forceNext = /[:—–?!]$/.test(word);
+      return formatted;
+    })
+    .join(' ');
+}
+
+const NUMBER_WORD_MAP: Record<string, string> = {
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  ten: '10',
+  eleven: '11',
+  twelve: '12',
+  thirteen: '13',
+  fourteen: '14',
+  fifteen: '15',
+  sixteen: '16',
+  seventeen: '17',
+  eighteen: '18',
+  nineteen: '19',
+  twenty: '20',
+};
+
+const SERIES_NUMBER_PATTERN =
+  '\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty';
+
+const STRUCTURAL_NUMBER_PATTERN = `(?:${SERIES_NUMBER_PATTERN}|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|i|ii|iii|iv|v|vi|vii|viii|ix|x)`;
+
+const STRUCTURAL_HEADING_STOP = `(?:chapter|prologue|epilogue|interlude|prelude|preface|foreword|introduction|dedication|acknowledgments|acknowledgements|author's\\s+note|afterword|appendix|glossary|dramatis\\s+personae|cast\\s+of\\s+characters|(?:act|part|book|volume|vol\\.?|section|disc|disk|track|side)\\s+${STRUCTURAL_NUMBER_PATTERN})`;
+
+const PERSON_STOP_TERMS = `(?:and\\s+(?:directed|produced|published|adapted|edited|engineered|recorded|mastered)\\s+by|(?:directed|written|narrated|read|performed|produced|published|adapted|translated|illustrated|edited|recorded|engineered|mastered|music)\\s+by|sound\\s+design|executive\\s+producer|with\\s+a\\s+foreword|with\\s+an\\s+introduction|featuring|starring|copyright|published|produced|unabridged|abridged|this\\s+(?:audiobook|recording|unabridged)|audible|all\\s+rights|for\\s+more|visit|thank\\s+you|thanks\\s+for|hope\\s+you\\s+enjoyed|end\\s+of|opening\\s+credits|end\\s+credits|credits|${STRUCTURAL_HEADING_STOP})`;
+
+const KNOWN_PUBLISHERS_RE =
+  /^(?:audible|recorded books|macmillan|penguin|harper|brilliance|tantor|podium|blackstone|graphicaudio|graphic audio|soundbooth|dreamscape|hachette|simon|random house|oasis|highbridge|bolinda|rbmedia|wf howes)\b/i;
+
+const NAME_PARTICLES = new Set([
+  'de',
+  'del',
+  'della',
+  'di',
+  'da',
+  'van',
+  'von',
+  'der',
+  'den',
+  'la',
+  'le',
+  'du',
+  'des',
+  'dos',
+  'das',
+  'st',
+  'st.',
+  'al',
+  'bin',
+  'ibn',
+]);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripTitleLeadIns(raw: string): string {
+  let current = raw.trim();
+  for (let i = 0; i < 3; i++) {
+    const next = current
+      .replace(
+        /^(?:(?:audible|recorded books|graphicaudio)\s+presents[:,]?\s*|(?:we\s+|[A-Za-z][A-Za-z&'.]+(?:\s+[A-Za-z][A-Za-z&'.]+){0,2}\s+)?hopes?\s+you(?:'ve|\s+have)?\s+enjoyed\s+(?:listening\s+to\s+)?|(?:thank\s+you|thanks)\s+for\s+listening\s+to\s+|you(?:'ve|\s+have)\s+been\s+listening\s+to\s+|you\s+(?:have\s+)?just\s+(?:finished\s+)?listening\s+to\s+|(?:this|that)\s+(?:has\s+been|was|concludes)\s+|(?:this\s+is\s+)?(?:the\s+)?end\s+of\s+|welcome\s+to\s+|(?:now\s+)?presenting\s+|this\s+is\s+)/i,
+        ''
+      )
+      .replace(
+        /^(?:(?:the|an?|this)\s+)?(?:(?:un)?abridged\s+)?(?:audiobook|audio\s+book|recording|production|presentation|edition)\s+of\s+/i,
+        ''
+      )
+      .trim();
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+function trimPersonNameClause(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^[A-Z]/.test(trimmed)) return trimmed;
+
+  const tokens = trimmed.split(/\s+/);
+  const kept: string[] = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const stripped = token.replace(/^[,;&]+|[,;&]+$/g, '');
+    const lower = stripped.toLowerCase();
+
+    if (
+      (lower === 'and' || lower === 'with' || token === '&') &&
+      tokens[i + 1]?.toLowerCase() === 'a' &&
+      tokens[i + 2]?.toLowerCase() === 'full' &&
+      tokens[i + 3]?.replace(/[,;]+$/, '').toLowerCase() === 'cast'
+    ) {
+      kept.push(token, tokens[i + 1]!, tokens[i + 2]!, tokens[i + 3]!);
+      i += 3;
+      continue;
+    }
+    if (
+      (lower === 'and' || lower === 'with' || token === '&') &&
+      tokens[i + 1]?.toLowerCase() === 'full' &&
+      tokens[i + 2]?.replace(/[,;]+$/, '').toLowerCase() === 'cast'
+    ) {
+      kept.push(token, tokens[i + 1]!, tokens[i + 2]!);
+      i += 2;
+      continue;
+    }
+    if (lower === 'full' && tokens[i + 1]?.replace(/[,;]+$/, '').toLowerCase() === 'cast') {
+      kept.push(token, tokens[i + 1]!);
+      i += 1;
+      continue;
+    }
+
+    if (token === '&' || /^[A-Z]/.test(stripped)) {
+      kept.push(token);
+      continue;
+    }
+
+    if (lower === 'and' || lower === 'with') {
+      const next = tokens[i + 1]?.replace(/^[,;&]+|[,;&]+$/g, '') ?? '';
+      if (/^[A-Z]/.test(next) || NAME_PARTICLES.has(next.toLowerCase())) {
+        kept.push(token);
+        continue;
+      }
+      break;
+    }
+
+    if (NAME_PARTICLES.has(lower)) {
+      let j = i + 1;
+      while (
+        j < tokens.length &&
+        NAME_PARTICLES.has((tokens[j] ?? '').replace(/^[,;&]+|[,;&]+$/g, '').toLowerCase())
+      ) {
+        j += 1;
+      }
+      const afterParticles = (tokens[j] ?? '').replace(/^[,;&]+|[,;&]+$/g, '');
+      if (/^[A-Z]/.test(afterParticles)) {
+        kept.push(token);
+        continue;
+      }
+      break;
+    }
+
+    break;
+  }
+
+  return kept.join(' ').replace(/[\s,;&]+$/, '');
+}
+
+function matchFirstCreditClause(text: string, regex: RegExp): RegExpMatchArray | null {
+  for (const match of text.matchAll(regex)) {
+    const candidate = match[1]?.trim() ?? '';
+    if (/^[A-Z]/.test(candidate) || /^(?:a\s+)?full\s+cast\b/i.test(candidate)) {
+      return match;
+    }
+  }
+  return null;
+}
+
 function splitPersonNames(raw: string | null | undefined): string[] {
   if (!raw) return [];
-  const parts = raw
-    .replace(/\band\s+a\s+full\s+cast\b/gi, ', Full Cast')
-    .split(/\s*(?:,|;|&|\band\b)\s*/i)
+  const trimmed = trimPersonNameClause(raw);
+  const parts = trimmed
+    .replace(/\b(?:and|with)\s+(?:a\s+)?full\s+cast\b/gi, ', Full Cast')
+    .replace(/^a\s+full\s+cast$/i, 'Full Cast')
+    .split(/\s*(?:,|;|&|\band\b|\bwith\b)\s*/i)
     .map((p) => cleanParsedField(p))
     .filter((p): p is string => p !== null && p.length <= 60);
   return normalizeStringList(parts);
@@ -492,30 +829,46 @@ export function parseAudiobookCreditsTranscript(
     abridged = true;
   }
 
-  // Publisher via "<Publisher> presents" or "published by <Publisher>"
+  // Publisher via "<Publisher> presents" / "This is Audible." / "published/produced by <Publisher>"
   const presentsMatch = normalized.match(
-    /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Z][A-Za-z0-9&'.\s]{1,40}?)\s+presents\b/
+    /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Za-z][A-Za-z0-9&'.\s]{1,40}?)\s+presents\b/i
   );
   if (presentsMatch?.[1]) {
     const pub = cleanParsedField(presentsMatch[1]);
     if (
       pub &&
-      !/^(?:audible|recorded books|macmillan|pengu|harper|brilliance|tantor|podium|blackstone|graphicaudio)/i.test(
-        pub
-      ) === false
+      (KNOWN_PUBLISHERS_RE.test(pub) || (/^[A-Z]/.test(pub) && pub.split(/\s+/).length <= 4))
     ) {
-      publisher = pub;
-    } else if (pub && pub.split(/\s+/).length <= 4) {
       publisher = pub;
     }
   }
   if (!publisher) {
     const pubByMatch = normalized.match(
-      /\b(?:published|produced)\s+by\s+([A-Z][A-Za-z0-9&'.\s]{1,45}?)(?=[.,;!?]|\s+(?:in|copyright|\d{4}|all\s+rights)\b|$)/i
+      /\b(?:published|produced)\s+by\s+([A-Z][A-Za-z0-9&'.\s]{1,45}?)(?=[.,;!?]|\s+(?:in|copyright|\d{4}|all\s+rights|and\s+(?:directed|produced|published))\b|$)/i
     );
     if (pubByMatch?.[1]) {
       publisher = cleanParsedField(pubByMatch[1]);
     }
+  }
+  if (!publisher) {
+    const prodCopyrightMatch = normalized.match(
+      /\b(?:production|recording|audio)\s+copyright\s+(?:©\s*|℗\s*)?(?:(?:19|20)\d{2}\s+)?by\s+([A-Z][A-Za-z0-9&'.\s]{1,45}?)(?=[.,;!?]|\s+(?:all\s+rights|and\s+(?:directed|produced|published))\b|$)/i
+    );
+    if (prodCopyrightMatch?.[1]) {
+      publisher = cleanParsedField(prodCopyrightMatch[1]);
+    }
+  }
+  if (!publisher) {
+    const aProdMatch = normalized.match(/\ban?\s+([A-Z][A-Za-z0-9&'.\s]{1,40}?)\s+production\b/i);
+    if (aProdMatch?.[1]) {
+      const pub = cleanParsedField(aProdMatch[1]);
+      if (pub && KNOWN_PUBLISHERS_RE.test(pub)) {
+        publisher = pub;
+      }
+    }
+  }
+  if (!publisher && /\bthis\s+is\s+audible\b/i.test(normalized)) {
+    publisher = 'Audible';
   }
 
   // Copyright / published year
@@ -527,28 +880,45 @@ export function parseAudiobookCreditsTranscript(
   }
 
   // Narrator: "narrated by ...", "read by ...", "performed by ..."
-  const narratorMatch = normalized.match(
-    /\b(?:[Nn]arrated|[Rr]ead|[Pp]erformed)\s+by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:copyright|published|produced|unabridged|abridged|chapter|prologue|book\s+\d|part\s+\d|this\s+audiobook|audible|all\s+rights)\b|$)/
+  const narratorRegex = new RegExp(
+    `\\b(?:narrated|read|performed)\\s+by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`,
+    'gi'
   );
+  const narratorMatch = matchFirstCreditClause(normalized, narratorRegex);
   if (narratorMatch?.[1]) {
     narrators = splitPersonNames(narratorMatch[1]);
   }
+  if (narrators.length === 0) {
+    const outroSignoffNarrator = normalized.match(
+      /(?:^|[.!?]\s+)[Tt]his\s+is\s+([A-Z][A-Za-z.'-]+(?:\s+[A-Za-z.'-]+){1,4})(?=[.,!]\s+(?:(?:[Ww]e\s+)?[Hh]opes?\s+you(?:'ve|\s+have)?\s+enjoyed|[Tt]hank(?:s|\s+you)\s+for\s+listening|[Yy]ou(?:'ve|\s+have)\s+been\s+listening)|,\s+thanking\s+you\s+for\s+listening)/
+    );
+    if (outroSignoffNarrator?.[1]) {
+      const candidate = cleanParsedField(outroSignoffNarrator[1]);
+      if (candidate && !KNOWN_PUBLISHERS_RE.test(candidate)) {
+        narrators = splitPersonNames(candidate);
+      }
+    }
+  }
 
   // Author: "written by ..." or "<Title>, by <Author>"
-  const writtenByMatch = normalized.match(
-    /\bwritten\s+by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged|book\s+\d|part\s+\d)\b|$)/
+  const writtenByRegex = new RegExp(
+    `\\bwritten\\s+by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`,
+    'gi'
   );
+  const writtenByMatch = matchFirstCreditClause(normalized, writtenByRegex);
   if (writtenByMatch?.[1]) {
     authors = splitPersonNames(writtenByMatch[1]);
   }
 
   // Title + Author from "<Publisher> presents <Title>, written by / by <Author>"
-  const presentsTitleAuthor = normalized.match(
-    /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)(?<!\b(?:narrated|read|performed|directed|published|produced))[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/i
+  const presentsTitleAuthorRegex = new RegExp(
+    `\\bpresents(?:\\s+(?:the|an?)\\s+(?:un)?abridged\\s+(?:audiobook\\s+|recording\\s+)?(?:edition\\s+)?(?:of)?)?[:,]?\\s+(.+?)(?<!\\b(?:narrated|read|performed|directed|published|produced))[,.]?\\s+(?:written\\s+)?by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`,
+    'i'
   );
+  const presentsTitleAuthor = normalized.match(presentsTitleAuthorRegex);
   if (presentsTitleAuthor?.[1]) {
     title = cleanParsedField(presentsTitleAuthor[1]);
-    if (authors.length === 0 && presentsTitleAuthor[2]) {
+    if (authors.length === 0 && presentsTitleAuthor[2] && /^[A-Z]/.test(presentsTitleAuthor[2])) {
       authors = splitPersonNames(presentsTitleAuthor[2]);
     }
   }
@@ -556,7 +926,7 @@ export function parseAudiobookCreditsTranscript(
   // Fallback: "<Publisher> presents <Title>, narrated/read/performed by <Narrator>" (no author credit)
   if (!title) {
     const presentsTitleNarrator = normalized.match(
-      /\bpresents(?:\s+the\s+unabridged\s+(?:audiobook\s+)?(?:edition\s+of)?)?[:,]?\s+(.+?)[,.]?\s+(?:narrated|read|performed)\s+by\b/i
+      /\bpresents(?:\s+(?:the|an?)\s+(?:un)?abridged\s+(?:audiobook\s+|recording\s+)?(?:edition\s+)?(?:of)?)?[:,]?\s+(.+?)[,.]?\s+(?:narrated|read|performed)\s+by\b/i
     );
     if (presentsTitleNarrator?.[1]) {
       title = cleanParsedField(presentsTitleNarrator[1]);
@@ -565,18 +935,17 @@ export function parseAudiobookCreditsTranscript(
 
   // Fallback: "This is <Title>, by <Author>" or "<Title>, by <Author>, narrated by <Narrator>"
   if (!title) {
-    const genericTitleAuthor = normalized.match(
-      /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Z][^.,;!?]{1,90}?)(?<!\b(?:narrated|read|performed|directed|published|produced))[,.]?\s+(?:written\s+)?by\s+([A-Z][A-Za-z.'\-\s,&]+?)(?=[.,;!?]|\s+(?:narrated|read|performed|copyright|published|unabridged|abridged)\b|$)/
+    const genericTitleAuthorRegex = new RegExp(
+      `(?:^|[.!?]\\s+)(?:this\\s+is\\s+)?([A-Z][^.;!?]{1,120}?)(?<!\\b(?:narrated|read|performed|directed|published|produced))[,.]?\\s+(?:written\\s+)?by\\s+([A-Z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`
     );
+    const genericTitleAuthor = normalized.match(genericTitleAuthorRegex);
     if (genericTitleAuthor?.[1]) {
-      const candidateTitle = cleanParsedField(
-        genericTitleAuthor[1]
-          .replace(/^(?:audible|recorded books|graphicaudio)\s+presents[:,]?\s*/i, '')
-          .replace(/^this\s+is\s+/i, '')
-      );
+      const candidateTitle = cleanParsedField(stripTitleLeadIns(genericTitleAuthor[1]));
       if (
         candidateTitle &&
-        !/^(?:audible|recorded books|copyright|this\s+audiobook)/i.test(candidateTitle)
+        !/^(?:audible|recorded books|copyright|this\s+program|this\s+audiobook|this\s+unabridged)/i.test(
+          candidateTitle
+        )
       ) {
         title = candidateTitle;
       }
@@ -586,26 +955,39 @@ export function parseAudiobookCreditsTranscript(
     }
   }
 
-  // Series + Book number: "Book 1 of the Stormlight Archive" / "Mistborn, Book 2"
-  const bookOfMatch = normalized.match(
-    /\bbook\s+(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:of|in)\s+(?:the\s+)?([A-Z][A-Za-z0-9'\-\s]{2,50}?)(?=[.,;!?]|\s+(?:by|written|narrated|read|performed)\b|$)/i
+  // Series + Book number: "Book 1 of the Stormlight Archive" / "Book One of More Gods Than Stars"
+  const bookOfRegex = new RegExp(
+    `\\b(?:book|volume|vol\\.?)\\s+(${SERIES_NUMBER_PATTERN})\\s+(?:of|in)\\s+(?:the\\s+)?([A-Za-z][A-Za-z0-9'\\-\\s]{1,50}?)(?=[.,;!?]|\\s+(?:by|written|narrated|read|performed|unabridged|abridged|copyright|published|produced)\\b|$)`,
+    'i'
   );
+  const bookOfMatch = normalized.match(bookOfRegex);
   if (bookOfMatch?.[1] && bookOfMatch[2]) {
-    const wordMap: Record<string, string> = {
-      one: '1',
-      two: '2',
-      three: '3',
-      four: '4',
-      five: '5',
-      six: '6',
-      seven: '7',
-      eight: '8',
-      nine: '9',
-      ten: '10',
-    };
     const rawSeq = bookOfMatch[1].toLowerCase();
-    seriesIndex = wordMap[rawSeq] ?? rawSeq;
+    seriesIndex = NUMBER_WORD_MAP[rawSeq] ?? rawSeq;
     series = cleanParsedField(bookOfMatch[2].replace(/\s+series$/i, ''));
+
+    // Strip the extracted series clause when it leaked into the end of title
+    if (title && bookOfMatch[0]) {
+      const strippedTitle = cleanParsedField(
+        title.replace(new RegExp(`[,:;\\s—–-]*${escapeRegExp(bookOfMatch[0].trim())}$`, 'i'), '')
+      );
+      if (strippedTitle) {
+        title = strippedTitle;
+      }
+    }
+  }
+
+  // Strip trailing edition noise from title (e.g. ", unabridged", "an unabridged audiobook")
+  if (title) {
+    const strippedEdition = cleanParsedField(
+      title.replace(
+        /[,:;\s—–-]+(?:an?\s+)?(?:(?:un)?abridged\s+(?:audiobook|recording|edition)|(?:un)?abridged)$/i,
+        ''
+      )
+    );
+    if (strippedEdition) {
+      title = strippedEdition;
+    }
   }
 
   // Split "Title: Subtitle" if present
@@ -620,13 +1002,13 @@ export function parseAudiobookCreditsTranscript(
   }
 
   return {
-    title,
-    subtitle,
+    title: normalizeParsedTitleCase(title),
+    subtitle: normalizeParsedTitleCase(subtitle),
     authors,
     narrators,
-    series,
+    series: normalizeParsedTitleCase(series),
     seriesIndex,
-    publisher,
+    publisher: normalizeParsedTitleCase(publisher),
     publishedYear,
     abridged,
     dramatized,
@@ -715,11 +1097,24 @@ export async function identifyWithGemini(params: {
   model: string;
   fetchFn?: FetchLike;
   signal?: AbortSignal;
+  onProgress?: (update: AudioIdentifyProgressUpdate) => void;
 }): Promise<AudioIdentifyResult> {
   const startMs = Date.now();
   const fetchFn = params.fetchFn ?? fetch;
   const model = params.model.trim() || 'gemini-3.5-flash-lite';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const totalSampleBytes = params.samples.reduce((sum, s) => sum + s.bytes.byteLength, 0);
+  const clipLabel =
+    params.samples.length === 1
+      ? `${params.samples[0]!.role} clip`
+      : `${params.samples.length} clips`;
+
+  params.onProgress?.({
+    percent: 54,
+    stage: `Analyzing ${clipLabel} (${formatSampleSizeKb(totalSampleBytes)}) with Gemini (${model})…`,
+    transferredBytes: totalSampleBytes,
+    totalBytes: totalSampleBytes,
+  });
 
   const parts: Array<Record<string, unknown>> = [{ text: GEMINI_IDENTIFY_PROMPT }];
   for (const sample of params.samples) {
@@ -781,6 +1176,12 @@ export async function identifyWithGemini(params: {
     }
 
     const parsed = extractJsonObject(rawText);
+    params.onProgress?.({
+      percent: 92,
+      stage: 'Parsing detected credits from Gemini response…',
+      transferredBytes: totalSampleBytes,
+      totalBytes: totalSampleBytes,
+    });
     const transcript = (toStringOrNull(parsed.transcript) ?? '').slice(
       0,
       MAX_AUDIO_TRANSCRIPT_CHARS
@@ -814,6 +1215,119 @@ export async function identifyWithGemini(params: {
   }
 }
 
+interface WhisperSseSegmentUpdate {
+  segmentIndex: number;
+  endSec: number | null;
+  clipDurationSec: number | null;
+  latestText: string;
+}
+
+async function readWhisperSseStream(
+  res: Response,
+  fallbackDurationSec: number | null,
+  onSegment?: (update: WhisperSseSegmentUpdate) => void
+): Promise<string> {
+  if (!res.body) {
+    return '';
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let totalBytesRead = 0;
+  let segmentIndex = 0;
+  let knownDurationSec: number | null =
+    fallbackDurationSec && fallbackDurationSec > 0 ? fallbackDurationSec : null;
+  const textParts: string[] = [];
+
+  const handleDataLine = (rawData: string) => {
+    const trimmed = rawData.trim();
+    if (!trimmed || trimmed === '[DONE]') return;
+
+    let textChunk = '';
+    let endSec: number | null = null;
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        type?: unknown;
+        delta?: unknown;
+        text?: unknown;
+        duration?: unknown;
+        segments?: Array<{ start?: unknown; end?: unknown; text?: unknown }>;
+      };
+      if (
+        typeof parsed.duration === 'number' &&
+        Number.isFinite(parsed.duration) &&
+        parsed.duration > 0
+      ) {
+        knownDurationSec = parsed.duration;
+      }
+      if (Array.isArray(parsed.segments) && parsed.segments.length > 0) {
+        const lastSeg = parsed.segments[parsed.segments.length - 1];
+        if (typeof lastSeg?.end === 'number' && Number.isFinite(lastSeg.end) && lastSeg.end >= 0) {
+          endSec = lastSeg.end;
+        }
+      }
+      if (parsed.type === 'transcript.text.done') {
+        // OpenAI streaming sends a final summary event after all deltas; skip duplicating text
+        return;
+      }
+      if (typeof parsed.delta === 'string') {
+        textChunk = parsed.delta;
+      } else if (typeof parsed.text === 'string') {
+        textChunk = parsed.text;
+      }
+    } catch {
+      // Plain text SSE chunk
+      textChunk = trimmed;
+    }
+
+    const cleanedChunk = textChunk.trim();
+    if (cleanedChunk) {
+      textParts.push(cleanedChunk);
+    }
+    if (cleanedChunk || endSec !== null) {
+      segmentIndex += 1;
+      onSegment?.({
+        segmentIndex,
+        endSec,
+        clipDurationSec: knownDurationSec,
+        latestText: cleanedChunk,
+      });
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        totalBytesRead += value.byteLength;
+        if (totalBytesRead > MAX_API_RESPONSE_BYTES) {
+          throw new AudioIdentifyError('Upstream streaming response exceeded maximum allowed size');
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.startsWith('data:')) {
+            handleDataLine(line.slice('data:'.length));
+          }
+        }
+      }
+    }
+    const tail = buffer + decoder.decode();
+    for (const line of tail.split(/\r?\n/)) {
+      if (line.startsWith('data:')) {
+        handleDataLine(line.slice('data:'.length));
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return textParts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
 export async function identifyWithOpenAICompatible(params: {
   samples: AudioIdentifySample[];
   baseUrl: string;
@@ -821,6 +1335,8 @@ export async function identifyWithOpenAICompatible(params: {
   model: string;
   fetchFn?: FetchLike;
   signal?: AbortSignal;
+  onProgress?: (update: AudioIdentifyProgressUpdate) => void;
+  onModelDownloaded?: () => void;
 }): Promise<AudioIdentifyResult> {
   const startMs = Date.now();
   const trimmedBase = params.baseUrl.trim().replace(/\/+$/, '');
@@ -835,15 +1351,36 @@ export async function identifyWithOpenAICompatible(params: {
 
   const transcripts: string[] = [];
   const modelsUrl = endpoint.replace(/\/audio\/transcriptions$/, '/models');
-  for (const sample of params.samples) {
-    const buildForm = () => {
+  const totalSampleBytes = params.samples.reduce((sum, s) => sum + s.bytes.byteLength, 0);
+  let completedBytes = 0;
+  let streamSupported = Boolean(params.onProgress);
+
+  for (let sampleIdx = 0; sampleIdx < params.samples.length; sampleIdx++) {
+    const sample = params.samples[sampleIdx]!;
+    const clipStartPct = params.samples.length > 1 ? (sampleIdx === 0 ? 50 : 71) : 50;
+    const clipEndPct = params.samples.length > 1 ? (sampleIdx === 0 ? 70 : 91) : 91;
+    const stepSuffix =
+      params.samples.length > 1 ? ` (${sampleIdx + 1}/${params.samples.length})` : '';
+    params.onProgress?.({
+      percent: clipStartPct,
+      stage: `Transcribing ${sample.role} clip (${formatSampleSizeKb(sample.bytes.byteLength)}) with ${model}${stepSuffix}…`,
+      transferredBytes: completedBytes,
+      totalBytes: totalSampleBytes,
+    });
+
+    const buildForm = (streaming: boolean) => {
       const form = new FormData();
       const copy = new Uint8Array(sample.bytes.byteLength);
       copy.set(sample.bytes);
       const blob = new Blob([copy.buffer], { type: sample.mimeType });
       form.append('file', blob, `${sample.role}.mp3`);
       form.append('model', model);
-      form.append('response_format', 'json');
+      if (streaming) {
+        form.append('response_format', 'verbose_json');
+        form.append('stream', 'true');
+      } else {
+        form.append('response_format', 'json');
+      }
       return form;
     };
 
@@ -853,7 +1390,9 @@ export async function identifyWithOpenAICompatible(params: {
     }
 
     let retriedAfterModelDownload = false;
+    let retriedWithoutStream = false;
     while (true) {
+      const useStream = streamSupported && !retriedWithoutStream;
       const { signal, cleanup } = buildCombinedSignal(params.signal);
       try {
         const res = await fetchOpenAICompatibleSafe(
@@ -861,7 +1400,7 @@ export async function identifyWithOpenAICompatible(params: {
           {
             method: 'POST',
             headers,
-            body: buildForm(),
+            body: buildForm(useStream),
             signal,
           },
           params.fetchFn
@@ -875,6 +1414,12 @@ export async function identifyWithOpenAICompatible(params: {
             /not installed locally|POST\s+\/v1\/models/i.test(errText)
           ) {
             retriedAfterModelDownload = true;
+            params.onProgress?.({
+              percent: Math.min(clipStartPct + 3, 65),
+              stage: `Downloading Whisper model '${model}' on first use…`,
+              transferredBytes: completedBytes,
+              totalBytes: totalSampleBytes,
+            });
             await ensureSpeachesModelInstalled({
               modelsUrl,
               model,
@@ -882,6 +1427,18 @@ export async function identifyWithOpenAICompatible(params: {
               fetchFn: params.fetchFn,
               signal: params.signal,
             });
+            params.onModelDownloaded?.();
+            params.onProgress?.({
+              percent: Math.min(clipStartPct + 6, 70),
+              stage: `Model ready — transcribing ${sample.role} clip with ${model}${stepSuffix}…`,
+              transferredBytes: completedBytes,
+              totalBytes: totalSampleBytes,
+            });
+            continue;
+          }
+          if (useStream && (res.status === 400 || res.status === 422)) {
+            streamSupported = false;
+            retriedWithoutStream = true;
             continue;
           }
           throw new AudioIdentifyError(
@@ -889,9 +1446,33 @@ export async function identifyWithOpenAICompatible(params: {
           );
         }
 
-        const contentType = res.headers.get('content-type') ?? '';
+        const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
         let text = '';
-        if (contentType.includes('application/json')) {
+        if (contentType.includes('text/event-stream')) {
+          text = await readWhisperSseStream(res, sample.durationSec ?? null, (seg) => {
+            const frac =
+              seg.endSec !== null && seg.clipDurationSec && seg.clipDurationSec > 0
+                ? Math.max(0.05, Math.min(0.98, seg.endSec / seg.clipDurationSec))
+                : Math.min(0.95, 1 - Math.exp(-seg.segmentIndex * 0.25));
+            const nextPct = Math.round(clipStartPct + frac * (clipEndPct - clipStartPct));
+            const estimatedBytes = completedBytes + Math.round(sample.bytes.byteLength * frac);
+            const timeLabel =
+              seg.endSec !== null && seg.clipDurationSec && seg.clipDurationSec > 0
+                ? `${Math.min(Math.round(seg.clipDurationSec), Math.round(seg.endSec))}s / ${Math.round(seg.clipDurationSec)}s`
+                : `${seg.segmentIndex} ${seg.segmentIndex === 1 ? 'segment' : 'segments'}`;
+            const snippet = seg.latestText
+              ? seg.latestText.length > 44
+                ? ` · "${seg.latestText.slice(0, 41)}…"`
+                : ` · "${seg.latestText}"`
+              : '';
+            params.onProgress?.({
+              percent: nextPct,
+              stage: `Transcribing ${sample.role} clip (${timeLabel})${stepSuffix}${snippet}`,
+              transferredBytes: estimatedBytes,
+              totalBytes: totalSampleBytes,
+            });
+          });
+        } else if (contentType.includes('application/json')) {
           const data = await readBoundedJson<{ text?: string }>(res);
           text = typeof data.text === 'string' ? data.text.trim() : '';
         } else {
@@ -900,12 +1481,26 @@ export async function identifyWithOpenAICompatible(params: {
         if (text) {
           transcripts.push(text);
         }
+        completedBytes += sample.bytes.byteLength;
+        params.onProgress?.({
+          percent: clipEndPct,
+          stage: `Finished ${sample.role} clip${stepSuffix}`,
+          transferredBytes: completedBytes,
+          totalBytes: totalSampleBytes,
+        });
         break;
       } finally {
         cleanup();
       }
     }
   }
+
+  params.onProgress?.({
+    percent: 92,
+    stage: 'Parsing spoken credits from transcript…',
+    transferredBytes: totalSampleBytes,
+    totalBytes: totalSampleBytes,
+  });
 
   const combinedTranscript = transcripts.join('\n\n').trim().slice(0, MAX_AUDIO_TRANSCRIPT_CHARS);
   const parsed = parseAudiobookCreditsTranscript(combinedTranscript);
@@ -1107,11 +1702,18 @@ export async function identifyAudiobookFromAudio(params: {
   settings: AudioIdentifyResolvedConfig;
   fetchFn?: FetchLike;
   signal?: AbortSignal;
+  onProgress?: (update: AudioIdentifyProgressUpdate) => void;
+  onStats?: (stats: AudioIdentifyStats) => void;
 }): Promise<AudioIdentifyResult> {
   const { settings } = params;
   if (!settings.enabled) {
     throw new Error('Audio intro identification is disabled. Enable it in Admin → Integrations.');
   }
+
+  params.onProgress?.({
+    percent: 2,
+    stage: 'Preparing audio identification…',
+  });
 
   return audioIdentifyLimiter.run(async () => {
     const samples = await extractAudioIntroOutroSamples(params.trackPaths, {
@@ -1119,7 +1721,18 @@ export async function identifyAudiobookFromAudio(params: {
       outroSeconds: settings.outroSeconds,
       totalDurationSec: params.totalDurationSec,
       signal: params.signal,
+      onProgress: params.onProgress,
     });
+
+    const totalSampleBytes = samples.reduce((sum, s) => sum + s.bytes.byteLength, 0);
+    const stats: AudioIdentifyStats = {
+      clipCount: samples.length,
+      clipRoles: samples.map((s) => s.role),
+      totalSampleBytes,
+      introSeconds: Math.max(15, Math.min(180, Math.round(settings.introSeconds || 60))),
+      outroSeconds: Math.max(0, Math.min(120, Math.round(settings.outroSeconds || 0))),
+    };
+    params.onStats?.(stats);
 
     if (settings.provider === 'gemini') {
       if (!settings.apiKey) {
@@ -1131,6 +1744,7 @@ export async function identifyAudiobookFromAudio(params: {
         model: settings.geminiModel,
         fetchFn: params.fetchFn,
         signal: params.signal,
+        onProgress: params.onProgress,
       });
     }
 
@@ -1141,6 +1755,11 @@ export async function identifyAudiobookFromAudio(params: {
       model: settings.openaiModel,
       fetchFn: params.fetchFn,
       signal: params.signal,
+      onProgress: params.onProgress,
+      onModelDownloaded: () => {
+        stats.modelDownloaded = true;
+        params.onStats?.({ ...stats });
+      },
     });
   }, params.signal);
 }

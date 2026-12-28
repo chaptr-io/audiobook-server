@@ -156,9 +156,12 @@ export function mergeAudnexusWithAudible(
   audible: AudibleBookMatch | null | undefined
 ): AudibleBookMatch {
   if (!audible) return audnexus;
+  const dramatized = Boolean(audnexus.dramatized || audible.dramatized);
+  const rawTitle = audnexus.title || audible.title;
   return {
     ...audible,
     ...audnexus,
+    title: dramatized ? stripDramatizedFromTitle(rawTitle) : rawTitle,
     subtitle: audnexus.subtitle ?? audible.subtitle ?? null,
     authors: audnexus.authors.length > 0 ? audnexus.authors : audible.authors,
     narrators: audnexus.narrators.length > 0 ? audnexus.narrators : audible.narrators,
@@ -170,6 +173,7 @@ export function mergeAudnexusWithAudible(
     tags: audnexus.tags.length > 0 ? audnexus.tags : audible.tags,
     language: audnexus.language ?? audible.language ?? null,
     isbn: audnexus.isbn ?? audible.isbn ?? null,
+    dramatized,
     description: audnexus.description ?? audible.description ?? null,
     coverUrl: audible.coverUrl ?? audnexus.coverUrl ?? null,
     durationSec: audnexus.durationSec ?? audible.durationSec ?? null,
@@ -212,6 +216,7 @@ import {
   stripTrailingBookNumber,
   toggleQueryBookPhrase,
 } from './audible-match';
+import { detectDramatizedMetadata, stripDramatizedFromTitle } from './dramatized';
 import { createAbortError } from './ffprobe';
 import { normalizeStringList, parsePublishedDateString } from './metadata-utils';
 
@@ -277,6 +282,7 @@ export interface AudibleBookMatch {
   isbn: string | null;
   explicit: boolean;
   abridged: boolean;
+  dramatized?: boolean;
   description: string | null;
   coverUrl: string | null;
   durationSec: number | null;
@@ -443,15 +449,25 @@ export function parseAudnexusBook(
       ? Math.round(raw.runtimeLengthMin * 60)
       : null;
 
+  const subtitle = cleanString(raw.subtitle);
+  const publisher = cleanString(raw.publisherName);
+  const dramatized = detectDramatizedMetadata({
+    title,
+    subtitle,
+    publisher,
+    narrators,
+    seriesNames: seriesList.map((s) => s.name),
+  });
+
   return {
     asin,
     region,
-    title,
-    subtitle: cleanString(raw.subtitle),
+    title: dramatized ? stripDramatizedFromTitle(title) : title,
+    subtitle,
     authors,
     narrators,
     seriesList,
-    publisher: cleanString(raw.publisherName),
+    publisher,
     publishedYear: dateInfo.publishedYear,
     publishedDate: dateInfo.publishedDate,
     genres: normalizeStringList(genres),
@@ -460,6 +476,7 @@ export function parseAudnexusBook(
     isbn: cleanString(raw.isbn),
     explicit: Boolean(raw.isAdult),
     abridged: cleanString(raw.formatType)?.toLowerCase() === 'abridged',
+    dramatized,
     description: sanitizeAudibleHtml(raw.summary ?? raw.description),
     coverUrl: cleanString(raw.image),
     durationSec,
@@ -552,15 +569,25 @@ export function parseAudibleProduct(
       ? Math.round(raw.runtime_length_min * 60)
       : null;
 
+  const subtitle = cleanString(raw.subtitle);
+  const publisher = cleanString(raw.publisher_name);
+  const dramatized = detectDramatizedMetadata({
+    title,
+    subtitle,
+    publisher,
+    narrators,
+    seriesNames: seriesList.map((s) => s.name),
+  });
+
   return {
     asin,
     region,
-    title,
-    subtitle: cleanString(raw.subtitle),
+    title: dramatized ? stripDramatizedFromTitle(title) : title,
+    subtitle,
     authors,
     narrators,
     seriesList,
-    publisher: cleanString(raw.publisher_name),
+    publisher,
     publishedYear: dateInfo.publishedYear,
     publishedDate: dateInfo.publishedDate,
     genres: normalizeStringList(genres),
@@ -569,6 +596,7 @@ export function parseAudibleProduct(
     isbn: cleanString(raw.isbn),
     explicit: Boolean(raw.is_adult_product),
     abridged: cleanString(raw.format_type)?.toLowerCase() === 'abridged',
+    dramatized,
     description: sanitizeAudibleHtml(raw.publisher_summary ?? raw.merchandising_summary),
     coverUrl,
     durationSec,
@@ -789,6 +817,75 @@ interface RawAudibleReviewsProduct {
   customer_reviews?: RawAudibleCustomerReview[];
 }
 
+const ENCODED_REVIEW_HTML_TAG_RE =
+  /(?:&lt;|&#0*60;|&#x0*3c;)(\s*\/?\s*(?:br|p|div|b|strong|i|em|u|s|del|ul|ol|li|span|blockquote|hr|h[1-6]|a|font|center|small|sup|sub)(?:\s[^&<>]*)?\s*\/?\s*)(?:&gt;|&#0*62;|&#x0*3e;|>)/gi;
+
+function cleanAudibleReviewFragment(raw: string): string | null {
+  const normalized = raw.replace(ENCODED_REVIEW_HTML_TAG_RE, '<$1>');
+  return stripHtmlToText(normalized);
+}
+
+interface RawAudibleQaEntry {
+  type?: unknown;
+  typeString?: unknown;
+  id?: unknown;
+  question?: unknown;
+  answer?: unknown;
+}
+
+function isAudibleQaEntry(value: unknown): value is RawAudibleQaEntry {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.answer === 'string' &&
+    (typeof obj.question === 'string' || typeof obj.type === 'string')
+  );
+}
+
+export function parseAudibleReviewBody(rawBody: string | null | undefined): string | null {
+  const trimmed = cleanString(rawBody);
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(isAudibleQaEntry)) {
+        const sections: Array<{
+          question: string | null;
+          answer: string;
+          isMisc: boolean;
+        }> = [];
+        for (const entry of parsed) {
+          const answer = cleanAudibleReviewFragment(entry.answer as string);
+          if (!answer) continue;
+          const question =
+            typeof entry.question === 'string' ? cleanAudibleReviewFragment(entry.question) : null;
+          const typeStr =
+            typeof entry.type === 'string'
+              ? entry.type.trim().toLowerCase()
+              : typeof entry.typeString === 'string'
+                ? entry.typeString.trim().toLowerCase()
+                : '';
+          const isMisc = typeStr === 'misc' || entry.id === -1;
+          sections.push({ question, answer, isMisc });
+        }
+
+        if (sections.length === 0) return null;
+        if (sections.length === 1 && (sections[0]!.isMisc || !sections[0]!.question)) {
+          return sections[0]!.answer;
+        }
+        return sections
+          .map((s) => (s.question ? `${s.question}\n${s.answer}` : s.answer))
+          .join('\n\n');
+      }
+    } catch {
+      // Not valid JSON — fall through to normal review body parsing
+    }
+  }
+
+  return cleanAudibleReviewFragment(trimmed);
+}
+
 export async function fetchAudibleBookReviews(
   asin: string,
   region: AudibleRegion = 'us',
@@ -856,9 +953,7 @@ export async function fetchAudibleBookReviews(
     for (let i = 0; i < list.length; i++) {
       const rev = list[i];
       if (!rev) continue;
-      const rawBody = cleanString(rev.body);
-      if (!rawBody) continue;
-      const body = stripHtmlToText(rawBody);
+      const body = parseAudibleReviewBody(rev.body);
       if (!body) continue;
       const revRating = normalizeRating(rev.ratings?.overall_rating);
       if (starFilter != null && (revRating == null || Math.round(revRating) !== starFilter)) {
@@ -866,7 +961,7 @@ export async function fetchAudibleBookReviews(
       }
       out.push({
         id: cleanString(rev.id) ?? `${asin}-review-${pageNum}-${i}`,
-        title: cleanString(rev.title),
+        title: rev.title ? cleanAudibleReviewFragment(rev.title) : null,
         body,
         authorName: cleanString(rev.author_name) ?? 'Audible Listener',
         submissionDate: cleanString(rev.submission_date),

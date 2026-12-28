@@ -353,9 +353,7 @@ export function ChangelogPage({
   }, [pages]);
 
   const loadedPlatform: ChangelogPlatform | null = lastPage?.platform ?? null;
-  const currentPage = lastPage?.page ?? 1;
   const total = lastPage?.total ?? 0;
-  const totalPages = lastPage?.totalPages ?? 1;
   const loading = changelogQuery.isFetching && !changelogQuery.isFetchingNextPage;
   const loadingMore = changelogQuery.isFetchingNextPage;
   const error =
@@ -438,6 +436,7 @@ export function ChangelogPage({
     <div className="space-y-6">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
@@ -467,7 +466,7 @@ export function ChangelogPage({
           )
         }
       />
-      <div className="mx-auto max-w-4xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SegmentedTabs
             inline
@@ -510,13 +509,11 @@ export function ChangelogPage({
             ]}
           />
 
-          {!showSkeleton && !showEmptyError && (appliedQuery || totalPages > 1) && (
+          {!showSkeleton && !showEmptyError && (appliedQuery || total > 0) && (
             <span className="text-xs font-medium text-stone-400 tabular-nums">
               {appliedQuery
-                ? `${total} matching ${total === 1 ? 'release' : 'releases'}${
-                    totalPages > 1 ? ` · Page ${currentPage} of ${totalPages}` : ''
-                  }`
-                : `${total} releases · Page ${currentPage} of ${totalPages}`}
+                ? `${total} matching ${total === 1 ? 'release' : 'releases'}`
+                : `${total} ${total === 1 ? 'release' : 'releases'}`}
             </span>
           )}
         </div>

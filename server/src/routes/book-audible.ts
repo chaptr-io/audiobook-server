@@ -37,17 +37,14 @@ import {
   scoreAudibleCandidate,
   toConfidenceDTO,
 } from '../lib/audible-match';
-import {
-  applyDramatizedSeriesRule,
-  resolveAudibleRegionSearchOrder,
-  searchAudibleAcrossRegions,
-} from '../lib/auto-match';
+import { resolveAudibleRegionSearchOrder, searchAudibleAcrossRegions } from '../lib/auto-match';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import { HardcoverClient, scoreBookMatch } from '../lib/hardcover';
 import { inspectImageFile } from '../lib/image-info';
+import { normalizeMatchSourceUrl } from '../lib/match-status';
 import {
   type ExternalMetadataProvider,
   getMatchKey,
@@ -92,6 +89,7 @@ import {
   AudibleMatchConfidenceSchema,
   AudibleRegionSchema,
   AudibleSearchInfoSchema,
+  BatchJobSchema,
   BookSummarySchema,
   EmbedJobSchema,
   ErrorSchema,
@@ -107,6 +105,7 @@ export const ApplyAudibleMatchSchema = UpdateBookMetadataSchema.extend({
   embedAudio: z.boolean().optional().default(false),
   excludeTranslators: z.boolean().optional(),
   source: MetadataProviderSchema.optional().default('audible'),
+  sourceUrl: z.string().url().max(2000).nullable().optional(),
   rating: z.number().min(0).max(5).nullable().optional(),
   ratingCount: z.number().int().nonnegative().nullable().optional(),
 }).openapi('ApplyAudibleMatchRequest');
@@ -470,10 +469,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       c.req.raw.signal
     );
 
-    const autoMatchSettings = getAutoMatchSettings(deps.db);
-    const items = res.items.map((item) =>
-      applyDramatizedSeriesRule(item, autoMatchSettings.dramatizedInSeries)
-    );
+    const items = res.items;
 
     return c.json(
       {
@@ -509,6 +505,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       .update(books)
       .set({
         matchedSource: null,
+        matchedSourceUrl: null,
         matchedMethod: null,
         matchedAt: null,
         metadataUpdatedAt: nowIso,
@@ -580,6 +577,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       .update(books)
       .set({
         matchedSource: 'manual',
+        matchedSourceUrl: null,
         matchedMethod: 'manual',
         matchedAt: nowIso,
         metadataUpdatedAt: nowIso,
@@ -722,12 +720,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       const items: AudibleBookMatch[] = [];
       const confidences: Record<string, AudibleMatchConfidenceDTO> = {};
       for (const entry of scored) {
-        const finalItem = applyDramatizedSeriesRule(
-          entry.item,
-          autoMatchSettings.dramatizedInSeries
-        );
-        items.push(finalItem);
-        confidences[getMatchKey(finalItem)] = toConfidenceDTO(entry.scored);
+        items.push(entry.item);
+        confidences[getMatchKey(entry.item)] = toConfidenceDTO(entry.scored);
       }
       return {
         items,
@@ -1393,7 +1387,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           isbn: body.isbn !== undefined ? body.isbn : existing.isbn,
           explicit: body.explicit !== undefined ? body.explicit : existing.explicit,
           abridged: body.abridged !== undefined ? body.abridged : existing.abridged,
+          dramatized: body.dramatized !== undefined ? body.dramatized : existing.dramatized,
           matchedSource: body.source ?? 'audible',
+          matchedSourceUrl: normalizeMatchSourceUrl(body.sourceUrl),
           matchedMethod: 'manual',
           matchedAt: nowIso,
           metadataUpdatedAt: nowIso,
@@ -1869,5 +1865,97 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     } finally {
       identifyAbort.cleanup();
     }
+  });
+
+  const startIdentifyBookAudioRoute = createRoute({
+    method: 'post',
+    path: '/{id}/identify-audio/start',
+    tags: ['Books'],
+    summary:
+      'Start a background job to identify book metadata from intro/outro audio clips with live progress (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [requireAdmin] as const,
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+    },
+    responses: {
+      202: {
+        description: 'Audio identification job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
+      400: {
+        description: 'Audio identification not enabled or invalid book audio',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Book not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(startIdentifyBookAudioRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const audioSettings = getAudioIdentifyResolvedConfig(deps.db, deps.config);
+    if (!audioSettings.enabled || !audioSettings.configured) {
+      return c.json(
+        {
+          error:
+            'Audio intro identification is not enabled or configured. Configure it in Admin → Integrations.',
+        },
+        400
+      );
+    }
+
+    const book = deps.db
+      .select()
+      .from(books)
+      .where(and(eq(books.id, id), isNull(books.trashedAt)))
+      .get();
+    if (!book) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const folderRootMap = loadLibraryFolderRootMap(deps.db);
+    const bookFolderIdByBookId = new Map<string, string | null>([[book.id, book.folderId]]);
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
+    const bookTracks = deps.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+      .orderBy(asc(tracks.trackIndex), asc(tracks.discNumber), asc(tracks.trackNumber))
+      .all()
+      .filter((tr) => !tr.versionId || !nonPrimaryVersionIds.has(tr.versionId));
+
+    const safePaths: string[] = [];
+    for (const tr of bookTracks) {
+      const trackRoot = resolveTrackRootDirFromMap(
+        folderRootMap,
+        bookFolderIdByBookId,
+        deps.config,
+        tr
+      );
+      const resolved = resolvePathInsideRoot(trackRoot, tr.relativePath);
+      if (resolved && existsSync(resolved) && isRealPathInsideAnyRoot([trackRoot], resolved)) {
+        safePaths.push(resolved);
+      }
+    }
+
+    if (safePaths.length === 0) {
+      return c.json({ error: 'No readable audio tracks found for this book' }, 400);
+    }
+
+    const job = deps.batchJobs.startIdentifyAudioJob({
+      targetId: book.id,
+      bookId: book.id,
+      title: book.title,
+      trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
+      totalDurationSec: book.durationSec > 0 ? book.durationSec : null,
+      settings: audioSettings,
+      onTranscriptSaved: () => {
+        syncBookSidecars(deps, [book.id]);
+      },
+    });
+    return c.json(job, 202);
   });
 }

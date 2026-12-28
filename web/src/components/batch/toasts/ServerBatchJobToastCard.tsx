@@ -1,5 +1,7 @@
 import {
+  Activity,
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -9,6 +11,7 @@ import {
   Play,
   RotateCw,
   Square,
+  Undo2,
   X,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +30,7 @@ import {
   isBatchJobPausing,
   isBatchJobQueued,
   isBatchJobRunning,
+  type UndoRecycleBatchStatus,
 } from '../../../lib/toast-stack';
 import type { BatchJob, EmbedJob } from '../../../types/api';
 import {
@@ -52,7 +56,7 @@ import {
 type BatchJobResultFilter = 'all' | 'succeeded' | 'skipped' | 'failed';
 type BatchJobResultItem = BatchJob['results'][number];
 
-const RESULTS_VIEWPORT_HEIGHT = 240; // Matches max-h-60 (15rem)
+const RESULTS_VIEWPORT_HEIGHT = 288; // Matches max-h-72 (18rem)
 const RESULTS_OVERSCAN = 6;
 const RESULT_ROW_GAP = 4;
 const RESULT_ROW_HEIGHT_COMPACT = 36;
@@ -105,6 +109,9 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
     onToggle(item.bookId);
   }, [onToggle, item.bookId]);
 
+  const hasExpandableDetails = Boolean(item.details && item.details.length > 0);
+  const useDirectNavigate = Boolean(itemHref && !hasExpandableDetails);
+
   return (
     <ExpandableTaskItemRow
       icon={
@@ -128,7 +135,23 @@ const BatchJobResultRow = memo(function BatchJobResultRow({
       href={itemHref}
       linkLabel={linkLabel}
       onNavigate={onNavigate}
-      directNavigate
+      directNavigate={useDirectNavigate}
+      trailingSlot={
+        itemHref && hasExpandableDetails ? (
+          <Link
+            to={itemHref}
+            onClick={(e) => {
+              e.stopPropagation();
+              onNavigate?.();
+            }}
+            title={`${linkLabel}: ${item.title}`}
+            aria-label={`${linkLabel}: ${item.title}`}
+            className="flex items-center justify-center rounded-md border border-stone-700/70 bg-stone-800/70 p-1.5 text-stone-300 transition hover:border-amber-500/40 hover:bg-amber-500/15 hover:text-amber-300"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        ) : undefined
+      }
       isExpanded={isExpanded}
       onToggle={handleToggle}
       rowMeasureRef={rowMeasureRef}
@@ -204,7 +227,7 @@ const BatchJobResultsList = memo(function BatchJobResultsList({
   });
 
   return (
-    <div ref={scrollRef} className="thin-scrollbar max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
+    <div ref={scrollRef} className="thin-scrollbar max-h-72 overflow-y-auto px-2 pt-1.5 pb-2.5">
       <ul className="relative" style={{ height: totalSize }}>
         {virtualItems.map((virtualRow) => {
           const item = items[virtualRow.index];
@@ -245,6 +268,7 @@ interface ServerBatchJobToastCardProps {
   isPausing?: boolean;
   isResuming?: boolean;
   isRetrying?: boolean;
+  undoStatus?: UndoRecycleBatchStatus;
   libraryId?: string | null;
   embedsByBookId?: Record<string, EmbedJob>;
   onToggleExpand: () => void;
@@ -252,6 +276,7 @@ interface ServerBatchJobToastCardProps {
   onPauseJob?: (jobId: string) => void;
   onResumeJob?: (jobId: string) => void;
   onRetryJob?: (jobId: string) => void;
+  onUndoRecycleBatch?: (batchId: string) => void;
   onDismiss: (jobId: string) => void;
   onNavigate?: () => void;
 }
@@ -265,6 +290,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   isPausing = false,
   isResuming = false,
   isRetrying = false,
+  undoStatus,
   libraryId = null,
   embedsByBookId,
   onToggleExpand,
@@ -272,6 +298,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   onPauseJob,
   onResumeJob,
   onRetryJob,
+  onUndoRecycleBatch,
   onDismiss,
   onNavigate,
 }: ServerBatchJobToastCardProps) {
@@ -336,6 +363,13 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   const showCancelButton =
     (isRunning || isPaused) && (isAdmin || Boolean(job.ownerUserId)) && Boolean(onCancelJob);
   const showCombinedControls = (showPauseButton || showResumeButton) && showCancelButton;
+  const showUndoButton =
+    isDone &&
+    isAdmin &&
+    job.succeededCount > 0 &&
+    Boolean(job.recycleBatchId) &&
+    (job.kind === 'batch_delete' || job.kind === 'inbox_delete') &&
+    Boolean(onUndoRecycleBatch);
   const showRetryButton =
     isDone &&
     Boolean(job.canRetry) &&
@@ -386,7 +420,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     !isCancelling &&
     (job.kind === 'inbox_scan'
       ? job.totalBooks === 0 && effectivePercent < 10
-      : job.kind === 'backup'
+      : job.kind === 'backup' || job.kind === 'server_sync'
         ? effectivePercent === 0
         : effectivePercent === 0 &&
           job.completedBooks === 0 &&
@@ -414,12 +448,14 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     : null;
 
   const jobLabel = JOB_LABELS[job.kind];
+  const syncTitleSuffix =
+    job.kind === 'server_sync' && job.currentBookTitle ? ` · ${job.currentBookTitle}` : '';
   const titleText =
     isRunning && isCancelling
       ? `Cancelling ${jobLabel}`
       : isCancelled
         ? `${jobLabel} Cancelled`
-        : jobLabel;
+        : `${jobLabel}${syncTitleSuffix}`;
 
   let subtitleText: string;
   if (isQueued) {
@@ -445,9 +481,11 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     subtitleText =
       job.kind === 'backup'
         ? 'Stopping backup…'
-        : job.totalBooks > 0
-          ? `Stopping at ${job.completedBooks}/${job.totalBooks}…`
-          : `Stopping ${jobLabel.toLowerCase()}…`;
+        : job.kind === 'server_sync'
+          ? 'Stopping sync…'
+          : job.totalBooks > 0
+            ? `Stopping at ${job.completedBooks}/${job.totalBooks}…`
+            : `Stopping ${jobLabel.toLowerCase()}…`;
   } else if (isPausingStatus) {
     subtitleText =
       job.totalBooks > 0
@@ -464,6 +502,8 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   } else if (isRunning) {
     if (job.kind === 'backup') {
       subtitleText = job.stage ?? 'Starting backup…';
+    } else if (job.kind === 'server_sync') {
+      subtitleText = job.stage ?? 'Starting server sync…';
     } else if (job.kind === 'inbox_scan') {
       subtitleText =
         job.totalBooks > 0
@@ -473,6 +513,8 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                 job.totalBooks === 1 ? 'audiobook' : 'audiobooks'
               }`
           : (job.stage ?? 'Discovering inbox files…');
+    } else if (job.kind === 'identify_audio' && job.totalBooks === 1 && job.currentBookTitle) {
+      subtitleText = job.currentBookTitle;
     } else {
       subtitleText = job.currentBookTitle
         ? `${job.completedBooks}/${job.totalBooks} • ${job.currentBookTitle}`
@@ -489,6 +531,8 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   } else if (isCancelled) {
     if (job.kind === 'backup') {
       subtitleText = 'Backup cancelled';
+    } else if (job.kind === 'server_sync') {
+      subtitleText = 'Server sync cancelled';
     } else {
       const parts = [`Stopped at ${job.completedBooks}/${job.totalBooks}`];
       if (job.succeededCount > 0) parts.push(`${job.succeededCount} succeeded`);
@@ -501,6 +545,11 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
       job.status === 'failed'
         ? 'Backup failed'
         : (job.results[0]?.message ?? job.results[0]?.title ?? 'Backup complete');
+  } else if (job.kind === 'server_sync') {
+    subtitleText =
+      job.status === 'failed'
+        ? 'Server sync failed'
+        : (job.stage ?? job.results[0]?.message ?? 'Server sync complete');
   } else if (job.kind === 'inbox_scan') {
     subtitleText =
       job.status === 'failed'
@@ -616,7 +665,10 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                   {primaryTarget.title}
                 </div>
               ) : (
-                <div className="truncate text-[11px] text-stone-400" title={subtitleText}>
+                <div
+                  className="line-clamp-2 break-words text-[11px] leading-snug text-stone-400"
+                  title={subtitleText}
+                >
                   {subtitleText}
                 </div>
               )}
@@ -768,6 +820,41 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                 )}
               </>
             )}
+            {showUndoButton && onUndoRecycleBatch && job.recycleBatchId && (
+              <button
+                type="button"
+                disabled={Boolean(undoStatus)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUndoRecycleBatch(job.recycleBatchId!);
+                }}
+                title={
+                  undoStatus === 'undoing'
+                    ? 'Restoring from Recycle Bin…'
+                    : undoStatus === 'undone'
+                      ? 'Restore started'
+                      : undoStatus === 'unavailable'
+                        ? 'Already restored or permanently deleted from Recycle Bin'
+                        : 'Restore deleted items from Recycle Bin'
+                }
+                className={
+                  undoStatus === 'unavailable'
+                    ? 'inline-flex items-center gap-1 rounded-lg border border-stone-700/70 bg-stone-800/60 px-2 py-1 text-[11px] font-medium text-stone-400 disabled:cursor-not-allowed disabled:opacity-75'
+                    : 'inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-300 transition hover:border-emerald-400/60 hover:bg-emerald-500/25 hover:text-emerald-200 disabled:cursor-not-allowed disabled:opacity-60'
+                }
+              >
+                <Undo2 className="h-3 w-3" />
+                <span>
+                  {undoStatus === 'undoing'
+                    ? 'Undoing…'
+                    : undoStatus === 'undone'
+                      ? 'Restoring'
+                      : undoStatus === 'unavailable'
+                        ? 'Unavailable'
+                        : 'Undo'}
+                </span>
+              </button>
+            )}
             {showRetryButton && onRetryJob && (
               <button
                 type="button"
@@ -833,13 +920,14 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
         {isExecuting &&
           !isCancelling &&
           !matchedBookEmbed &&
+          !isExpanded &&
           (() => {
             if (convertTelemetry) {
               const convertTelemetryText = formatConvertCollapsedTelemetry(job, liveEtaSec);
               if (convertTelemetryText) {
                 return (
                   <div
-                    className="mt-1 truncate text-[11px] tabular-nums text-stone-400"
+                    className="mt-1 line-clamp-2 break-words text-[11px] leading-snug tabular-nums text-stone-400"
                     title={convertTelemetryText}
                   >
                     {convertTelemetryText}
@@ -865,7 +953,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
             const telemetryText = metrics.join(' · ');
             return (
               <div
-                className="mt-1 truncate text-[11px] tabular-nums text-stone-400"
+                className="mt-1 line-clamp-2 break-words text-[11px] leading-snug tabular-nums text-stone-400"
                 title={telemetryText}
               >
                 {telemetryText}
@@ -926,109 +1014,142 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
               ? Math.max(0, Math.floor((finishedMs - jobStartedMs) / 1000))
               : jobElapsedSec;
 
+          const finishedSummaryParts = [
+            activeStageDisplay,
+            showItemsMetric
+              ? `${job.completedBooks.toLocaleString()}/${job.totalBooks.toLocaleString()}`
+              : null,
+            showTransferMetric && byteProgressText ? byteProgressText : null,
+          ].filter(Boolean);
+
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
-              {/* Live diagnostics summary */}
-              <div className="space-y-1.5 border-b border-stone-800/80 px-2.5 py-2 text-[11px]">
-                <DiagnosticsHeaderRow
-                  label={activeStageDisplay}
-                  etaSec={liveEtaSec}
-                  rightText={
-                    liveEtaSec == null && totalDurationSec > 0
-                      ? `${isRunning ? 'Elapsed' : 'Duration'} ${formatClock(totalDurationSec)}`
-                      : null
-                  }
-                />
-
-                {convertTelemetry ? (
-                  <ConvertDiagnosticsGrid
-                    job={job}
-                    telemetry={convertTelemetry}
-                    isRunning={isRunning}
-                    effectivePercent={effectivePercent}
-                    byteProgressText={byteProgressText}
-                    speedText={speedText}
-                    showTransferMetric={showTransferMetric}
-                  />
-                ) : (
-                  (showItemsMetric || showTransferMetric) && (
-                    <div
-                      className={`grid gap-1.5 ${
-                        showItemsMetric && showTransferMetric ? 'grid-cols-2' : 'grid-cols-1'
-                      }`}
-                    >
-                      {showItemsMetric && (
-                        <DiagnosticsMetricCard
-                          label={itemUnitLabel}
-                          value={`${job.completedBooks.toLocaleString()} / ${job.totalBooks.toLocaleString()}`}
-                          detail={[
-                            `${job.succeededCount} ok`,
-                            job.skippedCount > 0 ? `${job.skippedCount} skip` : null,
-                            job.failedCount > 0 ? `${job.failedCount} fail` : null,
-                            jobRateText,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        />
-                      )}
-                      {showTransferMetric && (
-                        <DiagnosticsMetricCard
-                          label="Transfer"
-                          value={byteProgressText ?? `${effectivePercent}%`}
-                          detail={speedText ?? (isRunning ? 'Calculating speed…' : 'Done')}
-                        />
-                      )}
-                    </div>
-                  )
-                )}
-
-                {isRunning && (job.currentBookTitle || activeFile || matchedBookEmbed) && (
-                  <div className="rounded-lg border border-stone-800/70 bg-stone-900/70 px-2 py-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5 text-stone-200">
-                        <FileText className="h-3 w-3 shrink-0 text-amber-400/80" />
-                        {job.currentBookTitle && currentItemHref ? (
-                          <Link
-                            to={currentItemHref}
-                            onClick={() => onNavigate?.()}
-                            className="truncate font-medium transition hover:text-amber-300"
-                            title={job.currentBookTitle}
-                          >
-                            {job.currentBookTitle}
-                          </Link>
-                        ) : (
-                          <span
-                            className="truncate font-medium"
-                            title={job.currentBookTitle ?? activeFile ?? undefined}
-                          >
-                            {job.currentBookTitle ?? activeFile}
-                          </span>
-                        )}
-                      </div>
-                      {matchedBookEmbed && matchedBookEmbed.totalTracks > 0 && (
-                        <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300/90">
-                          Track {matchedBookEmbed.currentTrack}/{matchedBookEmbed.totalTracks}
-                        </span>
-                      )}
-                      {!matchedBookEmbed &&
-                        convertTelemetry &&
-                        convertTelemetry.sourceTrackCount > 1 && (
-                          <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300/90">
-                            {convertTelemetry.sourceTrackCount} → 1 file
-                          </span>
-                        )}
-                    </div>
-                    {activeFile && activeFile !== job.currentBookTitle && (
-                      <div
-                        className="mt-1 truncate font-mono text-[10px] text-stone-400"
-                        title={activeFile}
-                      >
-                        {activeFile}
-                      </div>
-                    )}
+              {/* Compact summary bar for finished non-convert jobs; full live diagnostics while active */}
+              {isDone && !convertTelemetry ? (
+                <div className="flex items-center justify-between gap-2 border-b border-stone-800/80 px-2.5 py-1.5 text-[11px] text-stone-300">
+                  <div className="flex min-w-0 items-center gap-1.5 font-medium">
+                    <Activity className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span className="truncate" title={finishedSummaryParts.join(' · ')}>
+                      {finishedSummaryParts.join(' · ')}
+                    </span>
                   </div>
-                )}
-              </div>
+                  {totalDurationSec > 0 && (
+                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-stone-400">
+                      Duration {formatClock(totalDurationSec)}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1.5 border-b border-stone-800/80 px-2.5 py-2 text-[11px]">
+                  <DiagnosticsHeaderRow
+                    label={activeStageDisplay}
+                    etaSec={liveEtaSec}
+                    rightText={
+                      liveEtaSec == null && totalDurationSec > 0
+                        ? `${isRunning ? 'Elapsed' : 'Duration'} ${formatClock(totalDurationSec)}`
+                        : null
+                    }
+                  />
+
+                  {convertTelemetry ? (
+                    <ConvertDiagnosticsGrid
+                      job={job}
+                      telemetry={convertTelemetry}
+                      isRunning={isRunning}
+                      effectivePercent={effectivePercent}
+                      byteProgressText={byteProgressText}
+                      speedText={speedText}
+                      showTransferMetric={showTransferMetric}
+                    />
+                  ) : (
+                    (showItemsMetric || showTransferMetric) && (
+                      <div
+                        className={`grid gap-1.5 ${
+                          showItemsMetric && showTransferMetric ? 'grid-cols-2' : 'grid-cols-1'
+                        }`}
+                      >
+                        {showItemsMetric && (
+                          <DiagnosticsMetricCard
+                            label={itemUnitLabel}
+                            value={`${job.completedBooks.toLocaleString()} / ${job.totalBooks.toLocaleString()}`}
+                            detail={[
+                              `${job.succeededCount} ok`,
+                              job.skippedCount > 0 ? `${job.skippedCount} skip` : null,
+                              job.failedCount > 0 ? `${job.failedCount} fail` : null,
+                              jobRateText,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          />
+                        )}
+                        {showTransferMetric && (
+                          <DiagnosticsMetricCard
+                            label={job.kind === 'identify_audio' ? 'Audio' : 'Transfer'}
+                            value={byteProgressText ?? `${effectivePercent}%`}
+                            detail={
+                              speedText ??
+                              (job.kind === 'identify_audio'
+                                ? isRunning
+                                  ? 'Clip progress'
+                                  : 'Done'
+                                : isRunning
+                                  ? 'Calculating speed…'
+                                  : 'Done')
+                            }
+                          />
+                        )}
+                      </div>
+                    )
+                  )}
+
+                  {isRunning && (job.currentBookTitle || activeFile || matchedBookEmbed) && (
+                    <div className="rounded-lg border border-stone-800/70 bg-stone-900/70 px-2 py-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-start gap-1.5 text-stone-200">
+                          <FileText className="mt-0.5 h-3 w-3 shrink-0 text-amber-400/80" />
+                          {job.currentBookTitle && currentItemHref ? (
+                            <Link
+                              to={currentItemHref}
+                              onClick={() => onNavigate?.()}
+                              className="min-w-0 break-words font-medium leading-snug transition hover:text-amber-300"
+                              title={job.currentBookTitle}
+                            >
+                              {job.currentBookTitle}
+                            </Link>
+                          ) : (
+                            <span
+                              className="min-w-0 break-words font-medium leading-snug"
+                              title={job.currentBookTitle ?? activeFile ?? undefined}
+                            >
+                              {job.currentBookTitle ?? activeFile}
+                            </span>
+                          )}
+                        </div>
+                        {matchedBookEmbed && matchedBookEmbed.totalTracks > 0 && (
+                          <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300/90">
+                            Track {matchedBookEmbed.currentTrack}/{matchedBookEmbed.totalTracks}
+                          </span>
+                        )}
+                        {!matchedBookEmbed &&
+                          convertTelemetry &&
+                          convertTelemetry.sourceTrackCount > 1 && (
+                            <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300/90">
+                              {convertTelemetry.sourceTrackCount} → 1 file
+                            </span>
+                          )}
+                      </div>
+                      {activeFile && activeFile !== job.currentBookTitle && (
+                        <div
+                          className="mt-1 break-words font-mono text-[10px] leading-snug text-stone-400 [overflow-wrap:anywhere]"
+                          title={activeFile}
+                        >
+                          {activeFile}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {job.results.length > 0 && (
                 <>

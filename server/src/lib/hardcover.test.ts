@@ -640,4 +640,109 @@ describe('HardcoverClient', () => {
       { id: 2390075, seriesList: [{ name: 'Legion', sequence: '1-3' }] },
     ]);
   });
+
+  it('searchNarratorBooks queries narrator-role editions, deduplicates by book ID, and extracts authors + narrators', async () => {
+    const queries: string[] = [];
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { query?: string };
+        queries.push(body.query ?? '');
+        if ((body.query ?? '').includes('SearchHardcoverNarrator')) {
+          return Response.json({
+            data: {
+              search: {
+                results: {
+                  hits: [
+                    { document: { id: '42', name: 'Jeff Hays' } },
+                    { document: { id: '99', name: 'Jeff Hayes' } },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            editions: [
+              {
+                id: 1001,
+                asin: null,
+                audio_seconds: null,
+                edition_format: 'Paperback',
+                release_date: '2024-01-01',
+                cached_contributors: [{ author: { name: 'Jeff Hays' }, contribution: 'Narrator' }],
+                image: null,
+                reading_format: { format: 'Physical' },
+                book: {
+                  id: 500,
+                  title: 'Soundbooth Exclusive',
+                  subtitle: 'Book 1',
+                  slug: 'soundbooth-exclusive',
+                  release_year: 2024,
+                  release_date: '2024-01-01',
+                  rating: 4.85,
+                  ratings_count: 120,
+                  cached_contributors: [
+                    { author: { name: 'Matt Dinniman' }, contribution: 'Author' },
+                  ],
+                  book_series: [{ position: 1, details: null, series: { name: 'Soundbooth' } }],
+                  image: { url: 'https://assets.hardcover.app/book-500.jpg' },
+                },
+              },
+              {
+                id: 1002,
+                asin: 'b0soundbooth',
+                audio_seconds: 36000,
+                edition_format: 'Audiobook',
+                release_date: '2024-02-01',
+                cached_contributors: [
+                  { author: { name: 'Jeff Hays' }, contribution: 'Narrator' },
+                  { author: { name: 'Annie Ellicott' }, contribution: 'Narrator' },
+                ],
+                image: { url: 'https://assets.hardcover.app/ed-1002.jpg' },
+                reading_format: { format: 'Audiobook' },
+                book: {
+                  id: 500,
+                  title: 'Soundbooth Exclusive',
+                  subtitle: 'Book 1',
+                  slug: 'soundbooth-exclusive',
+                  release_year: 2024,
+                  release_date: '2024-01-01',
+                  rating: 4.85,
+                  ratings_count: 120,
+                  cached_contributors: [
+                    { author: { name: 'Matt Dinniman' }, contribution: 'Author' },
+                  ],
+                  book_series: [{ position: 1, details: null, series: { name: 'Soundbooth' } }],
+                  image: { url: 'https://assets.hardcover.app/book-500.jpg' },
+                },
+              },
+            ],
+          },
+        });
+      },
+    });
+
+    const items = await client.searchNarratorBooks('Jeff Hays');
+    expect(queries.some((q) => q.includes('contribution: { _ilike: "%narrat%" }'))).toBe(true);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toEqual({
+      hardcoverBookId: 500,
+      asin: 'B0SOUNDBOOTH',
+      title: 'Soundbooth Exclusive',
+      subtitle: 'Book 1',
+      slug: 'soundbooth-exclusive',
+      authors: ['Matt Dinniman'],
+      narrators: ['Jeff Hays', 'Annie Ellicott'],
+      seriesName: 'Soundbooth',
+      sequence: '1',
+      coverUrl: 'https://assets.hardcover.app/ed-1002.jpg',
+      publishedDate: '2024-02-01',
+      durationSec: 36000,
+      rating: 4.85,
+      ratingCount: 120,
+    });
+  });
 });

@@ -13,6 +13,7 @@ import {
   libraryFolders,
   type Track,
 } from '../db/schema';
+import { getDefaultOrganizationConfig } from '../lib/app-settings';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { generateId } from '../lib/crypto';
 import {
@@ -69,6 +70,7 @@ export interface LibrarySummaryDTO {
   icon: string;
   usePathFallback: boolean;
   organization: LibraryOrganizationConfig;
+  hasCustomOrganization: boolean;
   displayOrder: number;
   bookCount: number;
   isScanning: boolean;
@@ -402,12 +404,15 @@ export function listLibrariesWithStats(
     }
   }
 
+  const serverDefaultOrg = getDefaultOrganizationConfig(db);
+
   return allLibs.map((lib) => ({
     id: lib.id,
     name: lib.name,
     icon: lib.icon,
     usePathFallback: lib.usePathFallback,
-    organization: parseLibraryOrganizationConfig(lib.organizationConfigJson),
+    organization: parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg),
+    hasCustomOrganization: Boolean(lib.organizationConfigJson),
     displayOrder: lib.displayOrder,
     bookCount: countByLib.get(lib.id) ?? 0,
     isScanning: runningLibraryIds.has(lib.id),
@@ -444,12 +449,15 @@ export function getLibraryWithStats(
     )
     .get();
 
+  const serverDefaultOrg = getDefaultOrganizationConfig(db);
+
   return {
     id: lib.id,
     name: lib.name,
     icon: lib.icon,
     usePathFallback: lib.usePathFallback,
-    organization: parseLibraryOrganizationConfig(lib.organizationConfigJson),
+    organization: parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg),
+    hasCustomOrganization: Boolean(lib.organizationConfigJson),
     displayOrder: lib.displayOrder,
     bookCount: Number(countRow?.count) || 0,
     isScanning: runningLibraryIds.has(lib.id),

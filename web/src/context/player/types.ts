@@ -104,6 +104,7 @@ export interface PlayerStateContextValue {
   customSearchLinks: CustomSearchLink[];
   searchLinksLayout: SearchLinkLayoutItem[] | null;
   searchAllLibraries: boolean;
+  narratorDiscoveryIncludeHardcover: boolean;
   homeLayout: HomeSectionItem[] | null;
   bookmarks: Bookmark[];
   bookmarkReturnPosition: BookmarkReturnPosition | null;
@@ -244,6 +245,7 @@ export type PlayerPreferencesContextValue = Pick<
   | 'customSearchLinks'
   | 'searchLinksLayout'
   | 'searchAllLibraries'
+  | 'narratorDiscoveryIncludeHardcover'
   | 'homeLayout'
   | 'setUseChapterTrack'
   | 'setRewindSec'

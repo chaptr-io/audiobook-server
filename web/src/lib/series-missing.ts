@@ -45,6 +45,7 @@ export interface MissingSeriesBookItem {
   customSearchLinks: MissingBookCustomLink[];
   source: 'gap' | 'audible';
   asin: string | null;
+  dramatized?: boolean;
   trackedBookId?: string | null;
   isUpcoming: boolean;
   isUnmonitored?: boolean;
@@ -313,6 +314,7 @@ export function mergeSeriesBooksWithMissing(
     seriesId?: string | null;
     unmonitoredKeys?: ReadonlySet<string>;
     includeUnmonitored?: boolean;
+    trackedBooks?: ReadonlyArray<TrackedBookSummary>;
   }
 ): {
   items: SeriesGridItem[];
@@ -358,6 +360,7 @@ export function mergeSeriesBooksWithMissing(
         customSearchLinks: itemCustomLinks,
         source: 'audible',
         asin: book.asin,
+        dramatized: Boolean(book.dramatized),
         isUpcoming: isUpcomingRelease(book.publishedDate),
       };
       if (Number.isFinite(seqNum) && Number.isInteger(seqNum) && !missingBySeq.has(seqNum)) {
@@ -368,7 +371,63 @@ export function mergeSeriesBooksWithMissing(
     }
   }
 
-  // 2. Fill any remaining local sequence gaps that Audible didn't return
+  // 1.5. Merge tracked books for this series before generating synthetic gap
+  // placeholders so a tracked book for sequence #N replaces "Book #N" instead
+  // of appearing alongside it.
+  if (options?.trackedBooks && options.trackedBooks.length > 0) {
+    const normTitle = (v: string | null | undefined) =>
+      (v ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    for (const tb of options.trackedBooks) {
+      const tbAsin = tb.asin?.trim().toUpperCase() || null;
+      const tbTitle = normTitle(tb.title);
+
+      let matched = false;
+      for (const [seq, existing] of missingBySeq) {
+        if (
+          (tbAsin && existing.asin?.trim().toUpperCase() === tbAsin) ||
+          (Boolean(tbTitle) && normTitle(existing.title) === tbTitle)
+        ) {
+          missingBySeq.set(seq, {
+            ...existing,
+            trackedBookId: existing.trackedBookId ?? tb.id,
+            narrators: existing.narrators?.length ? existing.narrators : tb.narrators,
+          });
+          matched = true;
+          break;
+        }
+      }
+      if (matched) continue;
+
+      const extraIdx = extraMissing.findIndex(
+        (existing) =>
+          (tbAsin && existing.asin?.trim().toUpperCase() === tbAsin) ||
+          (Boolean(tbTitle) && normTitle(existing.title) === tbTitle)
+      );
+      if (extraIdx !== -1) {
+        const existing = extraMissing[extraIdx]!;
+        extraMissing[extraIdx] = {
+          ...existing,
+          trackedBookId: existing.trackedBookId ?? tb.id,
+          narrators: existing.narrators?.length ? existing.narrators : tb.narrators,
+        };
+        continue;
+      }
+
+      const trackedItem = buildTrackedBookMissingItem(tb, customSearchLinks);
+      const seqNum = trackedItem.sequenceSort;
+      if (Number.isFinite(seqNum) && Number.isInteger(seqNum) && !missingBySeq.has(seqNum)) {
+        missingBySeq.set(seqNum, trackedItem);
+      } else {
+        extraMissing.push(trackedItem);
+      }
+    }
+  }
+
+  // 2. Fill any remaining local sequence gaps that Audible or tracked books didn't cover
   for (const seq of missingSequences) {
     if (missingBySeq.has(seq)) continue;
     const { href, tld } = buildAudibleSeriesBookSearchUrl(seriesInput, seq, region);
@@ -405,6 +464,7 @@ export function mergeSeriesBooksWithMissing(
   const seriesId = options?.seriesId ?? null;
 
   const allMissing = [...missingBySeq.values(), ...extraMissing].map((item) => {
+    if (item.trackedBookId) return item;
     const unmonitorKey = getMissingBookUnmonitorKey(item, seriesId);
     const isUnmonitored = Boolean(unmonitoredKeys?.has(unmonitorKey));
     return isUnmonitored ? { ...item, isUnmonitored: true } : item;

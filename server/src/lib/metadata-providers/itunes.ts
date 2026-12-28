@@ -6,6 +6,7 @@ import {
   fetchJsonWithTimeout,
   sanitizeAudibleHtml,
 } from '../audible';
+import { detectDramatizedMetadata, stripDramatizedFromTitle } from '../dramatized';
 import { normalizeStringList, parsePublishedDateString } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
 
@@ -85,12 +86,14 @@ export function parseItunesAudiobookItem(
     ? `itunes:${item.collectionId}`
     : `itunes:${title.toLowerCase()}`;
 
+  const dramatized = detectDramatizedMetadata({ title, publisher });
+
   return {
     asin: '',
     externalId,
     sourceUrl: cleanString(item.collectionViewUrl),
     region,
-    title,
+    title: dramatized ? stripDramatizedFromTitle(title) : title,
     subtitle: null,
     authors,
     narrators: [],
@@ -104,6 +107,7 @@ export function parseItunesAudiobookItem(
     isbn: null,
     explicit: item.collectionExplicitness === 'explicit',
     abridged,
+    dramatized,
     description,
     coverUrl,
     durationSec: null,

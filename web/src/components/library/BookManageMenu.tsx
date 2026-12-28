@@ -218,359 +218,360 @@ export function BookManageMenu({
                     popupRef.current = el;
                     setPopupEl(el);
                   }}
-                  aria-label={`Manage ${book.title}`}
                   style={scrollMaskStyle}
                   onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
                   className="animate-popover-in max-h-[var(--available-height)] w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl outline-none"
                 >
-                  <ToolbarMenuSection label="Metadata & Matching" first />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      onToggleEdit();
-                    }}
-                    className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
-                      editing
-                        ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
-                        : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                  <Menu.List aria-label={`Manage ${book.title}`} className="outline-none">
+                    <ToolbarMenuSection label="Metadata & Matching" first />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpen(false);
+                        onToggleEdit();
+                      }}
+                      className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
                         editing
-                          ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                          : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+                          ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                          : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
                       }`}
                     >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
                       <span
-                        className={`block truncate text-xs font-medium transition ${
-                          editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+                        aria-hidden="true"
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                          editing
+                            ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                            : 'bg-stone-800 text-stone-300 ring-stone-700/80'
                         }`}
                       >
-                        {editing ? 'Close Editor' : 'Edit Metadata'}
+                        <Pencil className="h-3.5 w-3.5" />
                       </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {editing
-                          ? 'Close the inline metadata editor'
-                          : 'Edit title, authors, tags, and more'}
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={`block truncate text-xs font-medium transition ${
+                            editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+                          }`}
+                        >
+                          {editing ? 'Close Editor' : 'Edit Metadata'}
+                        </span>
+                        <span className="block truncate text-[11px] text-stone-400">
+                          {editing
+                            ? 'Close the inline metadata editor'
+                            : 'Edit title, authors, tags, and more'}
+                        </span>
                       </span>
-                    </span>
-                    {editing && (
-                      <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                        Open
-                      </span>
+                      {editing && (
+                        <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                          Open
+                        </span>
+                      )}
+                    </button>
+
+                    {onQuickMatch && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={quickMatchDisabled}
+                        onClick={() => {
+                          setOpen(false);
+                          onQuickMatch();
+                        }}
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                        >
+                          {isQuickMatching ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Zap className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                            {isQuickMatching ? 'Quick Matching…' : 'Quick Match'}
+                          </span>
+                          <span className="block truncate text-[11px] text-stone-400">
+                            {book.missingAt
+                              ? 'Audio files are missing on disk'
+                              : isQuickMatching
+                                ? 'Quick Match is running for this book'
+                                : book.isMatched
+                                  ? `Already matched via ${formatMatchSourceLabel(book.matchedSource)}`
+                                  : 'Auto-match best result (Audible + fallbacks)'}
+                          </span>
+                        </span>
+                      </button>
                     )}
-                  </button>
 
-                  {onQuickMatch && (
                     <button
                       type="button"
                       role="menuitem"
-                      disabled={quickMatchDisabled}
                       onClick={() => {
                         setOpen(false);
-                        onQuickMatch();
+                        onToggleAudibleMatch();
                       }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                      className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
+                        matchingAudible
+                          ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                          : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
+                      }`}
                     >
                       <span
                         aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                        className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
                       >
-                        {isQuickMatching ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Zap className="h-3.5 w-3.5" />
-                        )}
+                        <Sparkles className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          {isQuickMatching ? 'Quick Matching…' : 'Quick Match'}
+                        <span
+                          className={`block truncate text-xs font-medium transition ${
+                            matchingAudible
+                              ? 'text-amber-200'
+                              : 'text-stone-100 group-hover:text-amber-200'
+                          }`}
+                        >
+                          {matchingAudible ? 'Close Match' : 'Match Metadata'}
                         </span>
                         <span className="block truncate text-[11px] text-stone-400">
-                          {book.missingAt
-                            ? 'Audio files are missing on disk'
-                            : isQuickMatching
-                              ? 'Quick Match is running for this book'
-                              : book.isMatched
-                                ? `Already matched via ${formatMatchSourceLabel(book.matchedSource)}`
-                                : 'Auto-match best result (Audible + fallbacks)'}
+                          {matchingAudible
+                            ? 'Close the manual match panel'
+                            : 'Search & pick metadata manually'}
                         </span>
                       </span>
+                      {matchingAudible && (
+                        <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                          Open
+                        </span>
+                      )}
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      onToggleAudibleMatch();
-                    }}
-                    className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
-                      matchingAudible
-                        ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
-                        : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={`block truncate text-xs font-medium transition ${
-                          matchingAudible
-                            ? 'text-amber-200'
-                            : 'text-stone-100 group-hover:text-amber-200'
-                        }`}
+                    {hasFileSection && <ToolbarMenuSection label="Files & Audio" />}
+
+                    {onEmbedMetadata && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={embedDisabled}
+                        onClick={() => {
+                          setOpen(false);
+                          onEmbedMetadata();
+                        }}
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                       >
-                        {matchingAudible ? 'Close Match' : 'Match Metadata'}
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {matchingAudible
-                          ? 'Close the manual match panel'
-                          : 'Search & pick metadata manually'}
-                      </span>
-                    </span>
-                    {matchingAudible && (
-                      <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                        Open
-                      </span>
+                        <span
+                          aria-hidden="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                        >
+                          {isEmbedding ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <FileAudio className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                            {isEmbedding ? 'Embedding Metadata…' : 'Embed Metadata'}
+                          </span>
+                          <span className="block truncate text-[11px] text-stone-400">
+                            {book.missingAt
+                              ? 'Audio files are missing on disk'
+                              : trackCount === 0
+                                ? 'No audio files available'
+                                : isEmbedding
+                                  ? `Embedding metadata (${embedPercent}%)…`
+                                  : trackCount === 1
+                                    ? 'Write metadata into audio file'
+                                    : 'Write metadata into audio files'}
+                          </span>
+                        </span>
+                      </button>
                     )}
-                  </button>
 
-                  {hasFileSection && <ToolbarMenuSection label="Files & Audio" />}
-
-                  {onEmbedMetadata && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={embedDisabled}
-                      onClick={() => {
-                        setOpen(false);
-                        onEmbedMetadata();
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                      >
-                        {isEmbedding ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <FileAudio className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          {isEmbedding ? 'Embedding Metadata…' : 'Embed Metadata'}
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {book.missingAt
-                            ? 'Audio files are missing on disk'
-                            : trackCount === 0
-                              ? 'No audio files available'
-                              : isEmbedding
-                                ? `Embedding metadata (${embedPercent}%)…`
-                                : trackCount === 1
-                                  ? 'Write metadata into audio file'
-                                  : 'Write metadata into audio files'}
-                        </span>
-                      </span>
-                    </button>
-                  )}
-
-                  {onRefreshRating && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpen(false);
-                        onRefreshRating();
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                      >
-                        <Star className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-medium text-stone-100">
-                          Refresh Ratings
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          Pull latest rating from Audible or providers
-                        </span>
-                      </span>
-                    </button>
-                  )}
-
-                  {onAnalyzeLoudness && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={analyzeLoudnessDisabled}
-                      onClick={() => {
-                        setOpen(false);
-                        onAnalyzeLoudness();
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                      >
-                        {isAnalyzingLoudness ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <AudioLines className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          {isAnalyzingLoudness ? 'Analyzing Loudness…' : 'Analyze Loudness'}
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {book.missingAt
-                            ? 'Audio files are missing on disk'
-                            : trackCount === 0
-                              ? 'No audio files available'
-                              : isAnalyzingLoudness
-                                ? 'Analyzing EBU R128 loudness…'
-                                : book.loudness
-                                  ? `Re-analyze (${book.loudness.integratedLufs.toFixed(1)} LUFS)`
-                                  : 'Measure EBU R128 loudness for leveling'}
-                        </span>
-                      </span>
-                    </button>
-                  )}
-
-                  {onConvert && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={Boolean(book.missingAt) || trackCount === 0}
-                      onClick={() => {
-                        setOpen(false);
-                        onConvert();
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                      >
-                        <ArrowRightLeft className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          Merge / Convert Audio
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {book.missingAt
-                            ? 'Audio files are missing on disk'
-                            : 'Convert or merge into .m4b (AAC or Opus)'}
-                        </span>
-                      </span>
-                    </button>
-                  )}
-
-                  {onOrganize && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpen(false);
-                        onOrganize();
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                      >
-                        <FolderSync className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                          Organize Files
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          Rename &amp; organize folder and audio files
-                        </span>
-                      </span>
-                    </button>
-                  )}
-
-                  {clientTarget && onOpenClientFolder && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      title={clientTarget.clientPath}
-                      onClick={() => {
-                        setOpen(false);
-                        onOpenClientFolder(clientTarget.protocolUri);
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
-                      >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                          {clientTarget.pathKind === 'file' ? 'Reveal File' : 'Open Folder'}
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {clientTarget.clientPath}
-                        </span>
-                      </span>
-                    </button>
-                  )}
-
-                  {onDelete && (
-                    <>
-                      <ToolbarMenuSection label="Danger Zone" danger />
+                    {onRefreshRating && (
                       <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
                           setOpen(false);
-                          onDelete();
+                          onRefreshRating();
                         }}
-                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
                       >
                         <span
                           aria-hidden="true"
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 ring-1 ring-rose-500/25"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Star className="h-3.5 w-3.5" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
-                            Delete Audiobook
+                          <span className="block text-xs font-medium text-stone-100">
+                            Refresh Ratings
                           </span>
                           <span className="block truncate text-[11px] text-stone-400">
-                            Move to Recycle Bin or delete
+                            Pull latest rating from Audible or providers
                           </span>
                         </span>
                       </button>
-                    </>
-                  )}
+                    )}
+
+                    {onAnalyzeLoudness && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={analyzeLoudnessDisabled}
+                        onClick={() => {
+                          setOpen(false);
+                          onAnalyzeLoudness();
+                        }}
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                        >
+                          {isAnalyzingLoudness ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <AudioLines className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                            {isAnalyzingLoudness ? 'Analyzing Loudness…' : 'Analyze Loudness'}
+                          </span>
+                          <span className="block truncate text-[11px] text-stone-400">
+                            {book.missingAt
+                              ? 'Audio files are missing on disk'
+                              : trackCount === 0
+                                ? 'No audio files available'
+                                : isAnalyzingLoudness
+                                  ? 'Analyzing EBU R128 loudness…'
+                                  : book.loudness
+                                    ? `Re-analyze (${book.loudness.integratedLufs.toFixed(1)} LUFS)`
+                                    : 'Measure EBU R128 loudness for leveling'}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                    {onConvert && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={Boolean(book.missingAt) || trackCount === 0}
+                        onClick={() => {
+                          setOpen(false);
+                          onConvert();
+                        }}
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                        >
+                          <ArrowRightLeft className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                            Merge / Convert Audio
+                          </span>
+                          <span className="block truncate text-[11px] text-stone-400">
+                            {book.missingAt
+                              ? 'Audio files are missing on disk'
+                              : 'Convert or merge into .m4b (AAC or Opus)'}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                    {onOrganize && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpen(false);
+                          onOrganize();
+                        }}
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                        >
+                          <FolderSync className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                            Organize Files
+                          </span>
+                          <span className="block truncate text-[11px] text-stone-400">
+                            Rename &amp; organize folder and audio files
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                    {clientTarget && onOpenClientFolder && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        title={clientTarget.clientPath}
+                        onClick={() => {
+                          setOpen(false);
+                          onOpenClientFolder(clientTarget.protocolUri);
+                        }}
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                            {clientTarget.pathKind === 'file' ? 'Reveal File' : 'Open Folder'}
+                          </span>
+                          <span className="block truncate text-[11px] text-stone-400">
+                            {clientTarget.clientPath}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                    {onDelete && (
+                      <>
+                        <ToolbarMenuSection label="Danger Zone" danger />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpen(false);
+                            onDelete();
+                          }}
+                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 ring-1 ring-rose-500/25"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
+                              Delete Audiobook
+                            </span>
+                            <span className="block truncate text-[11px] text-stone-400">
+                              Move to Recycle Bin or delete
+                            </span>
+                          </span>
+                        </button>
+                      </>
+                    )}
+                  </Menu.List>
                 </Menu.Popup>
               </Menu.Positioner>
             </Menu.Portal>

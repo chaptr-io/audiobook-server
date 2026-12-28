@@ -1113,7 +1113,9 @@ export async function runScanSingleLibrary(
         finalIsbn,
         finalExplicit,
         finalAbridged,
+        finalDramatized,
         finalMatchedSource,
+        finalMatchedSourceUrl,
         finalMatchedMethod,
         finalMatchedAt,
         finalAudioTranscript,
@@ -1177,8 +1179,10 @@ export async function runScanSingleLibrary(
         if (finalIsbn !== targetBook.isbn) changedMetadataFields.push('ISBN');
         if (finalExplicit !== targetBook.explicit) changedMetadataFields.push('explicit');
         if (finalAbridged !== targetBook.abridged) changedMetadataFields.push('abridged');
+        if (finalDramatized !== targetBook.dramatized) changedMetadataFields.push('dramatized');
         if (
           finalMatchedSource !== targetBook.matchedSource ||
+          finalMatchedSourceUrl !== targetBook.matchedSourceUrl ||
           finalMatchedMethod !== targetBook.matchedMethod ||
           finalMatchedAt !== targetBook.matchedAt
         ) {
@@ -1343,6 +1347,7 @@ export async function runScanSingleLibrary(
               isbn: finalIsbn,
               explicit: finalExplicit,
               abridged: finalAbridged,
+              dramatized: finalDramatized,
               durationSec: totalDurationSec,
               relativePath: group.bookRelPath,
               isSingleFile: group.isSingleFile,
@@ -1353,6 +1358,7 @@ export async function runScanSingleLibrary(
               fileMetadataJson,
               scanCacheJson: nextScanCacheJson,
               matchedSource: finalMatchedSource,
+              matchedSourceUrl: finalMatchedSourceUrl,
               matchedMethod: finalMatchedMethod,
               matchedAt: finalMatchedAt,
               audioTranscript: finalAudioTranscript,
@@ -1394,6 +1400,7 @@ export async function runScanSingleLibrary(
               isbn: finalIsbn,
               explicit: finalExplicit,
               abridged: finalAbridged,
+              dramatized: finalDramatized,
               durationSec: totalDurationSec,
               relativePath: group.bookRelPath,
               isSingleFile: group.isSingleFile,
@@ -1404,6 +1411,7 @@ export async function runScanSingleLibrary(
               fileMetadataJson,
               scanCacheJson: nextScanCacheJson,
               matchedSource: finalMatchedSource,
+              matchedSourceUrl: finalMatchedSourceUrl,
               matchedMethod: finalMatchedMethod,
               matchedAt: finalMatchedAt,
               audioTranscript: finalAudioTranscript,

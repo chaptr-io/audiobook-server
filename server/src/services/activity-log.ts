@@ -275,8 +275,8 @@ export function recordBatchJobActivity(db: AppDatabase, j: BatchJobState): void 
   if (j.status !== 'completed' && j.status !== 'failed' && j.status !== 'cancelled') {
     return;
   }
-  if (j.kind === 'backup' || j.kind === 'backup_restore') {
-    // Backup/restore services already record richer dedicated activity entries
+  if (j.kind === 'backup' || j.kind === 'backup_restore' || j.kind === 'server_sync') {
+    // Backup/restore and server sync services already record richer dedicated activity entries
     return;
   }
   const kindLabel = j.kind.replace(/_/g, ' ');
@@ -437,8 +437,8 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
       if (j.status !== 'completed' && j.status !== 'failed' && j.status !== 'cancelled') {
         return;
       }
-      if (j.kind === 'backup' || j.kind === 'backup_restore') {
-        // Backup/restore services already record richer dedicated activity entries
+      if (j.kind === 'backup' || j.kind === 'backup_restore' || j.kind === 'server_sync') {
+        // Backup/restore and server sync services already record richer dedicated activity entries
         return;
       }
       if (!markOnce(`batch:${j.jobId}:${j.status}`)) return;

@@ -86,6 +86,7 @@ export const LibrarySummarySchema = z
     icon: z.string(),
     usePathFallback: z.boolean(),
     organization: LibraryOrganizationConfigSchema,
+    hasCustomOrganization: z.boolean().optional(),
     displayOrder: z.number().int().nonnegative(),
     bookCount: z.number().int().nonnegative(),
     isScanning: z.boolean(),
@@ -201,6 +202,7 @@ export const BookSummarySchema = z
     isbn: z.string().nullable(),
     explicit: z.boolean(),
     abridged: z.boolean(),
+    dramatized: z.boolean().optional(),
     durationSec: z.number().nonnegative(),
     sizeBytes: z.number().int().nonnegative(),
     chapterCount: z.number().int().nonnegative(),
@@ -215,6 +217,7 @@ export const BookSummarySchema = z
     coverPalette: nullableRef(CoverAmbientPaletteSchema).optional(),
     isMatched: z.boolean(),
     matchedSource: z.string().nullable(),
+    matchedSourceUrl: z.string().nullable().optional(),
     matchedMethod: nullableRef(MatchMethodSchema),
     matchedAt: z.string().datetime().nullable(),
     audioTranscript: z.string().nullable().optional(),
@@ -303,6 +306,7 @@ export const AudibleSeriesMissingBookSchema = z
     durationSec: z.number().nonnegative().nullable(),
     rating: z.number().nullable().optional(),
     ratingCount: z.number().int().nonnegative().nullable().optional(),
+    dramatized: z.boolean().optional(),
     region: AudibleRegionSchema,
     audibleUrl: z.string(),
   })
@@ -562,6 +566,11 @@ export const NarratorDetailSchema = z
     name: z.string(),
     bookCount: z.number().int(),
     totalDurationSec: z.number().nonnegative(),
+    audibleMissingCount: z.number().int().nullable(),
+    audibleCheckedAt: z.string().nullable(),
+    audibleCheckedRegion: z.string().nullable(),
+    audibleIncludeHardcover: z.boolean().nullable(),
+    audibleMissingBooks: z.array(AudibleAuthorMissingBookSchema).nullable(),
     books: z.array(BookSummarySchema),
   })
   .openapi('NarratorDetail');
@@ -688,6 +697,7 @@ export const MetadataSnapshotSchema = z
     isbn: z.string().nullable(),
     explicit: z.boolean().nullable(),
     abridged: z.boolean().nullable(),
+    dramatized: z.boolean().nullable().optional(),
     description: z.string().nullable(),
     hasCover: z.boolean().nullable(),
   })
@@ -841,6 +851,7 @@ export const NarratorAudibleMissingResponseSchema = z
     narratorName: z.string(),
     region: AudibleRegionSchema,
     checkedAt: z.string(),
+    includeHardcover: z.boolean().optional(),
     missingCount: z.number().int(),
     upcomingCount: z.number().int(),
     items: z.array(AudibleAuthorMissingBookSchema),
@@ -897,6 +908,7 @@ export const AudibleBookMatchSchema = z
     isbn: z.string().nullable(),
     explicit: z.boolean(),
     abridged: z.boolean(),
+    dramatized: z.boolean().optional(),
     description: z.string().nullable(),
     coverUrl: z.string().nullable(),
     durationSec: z.number().nonnegative().nullable(),
@@ -974,9 +986,11 @@ export const BatchJobKindSchema = z.enum([
   'inbox_scan',
   'analyze_loudness',
   'detect_silence',
+  'identify_audio',
   'backup',
   'backup_restore',
   'hardcover_sync',
+  'server_sync',
   'batch_delete',
   'recycle_restore',
   'recycle_delete',
@@ -1132,6 +1146,8 @@ export const BatchJobSchema = z
     canRetry: z.boolean().optional(),
     canPause: z.boolean().optional(),
     canResume: z.boolean().optional(),
+    recycleBatchId: z.string().uuid().nullable().optional(),
+    recycleBatchLabel: z.string().nullable().optional(),
   })
   .openapi('BatchJob');
 
@@ -1185,6 +1201,7 @@ export const UpdateBookMetadataSchema = z
     isbn: z.string().trim().max(64).nullable().optional(),
     explicit: z.boolean().optional(),
     abridged: z.boolean().optional(),
+    dramatized: z.boolean().optional(),
     writeSidecar: z.boolean().optional().default(true),
   })
   .openapi('UpdateBookMetadataRequest');

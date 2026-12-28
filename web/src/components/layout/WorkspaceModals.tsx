@@ -218,6 +218,7 @@ export function WorkspaceModals({
         {((showBatchDelete && selectedBooks.length > 0) || singleDeleteBook !== null) && (
           <BatchDeleteModal
             books={singleDeleteBook ? [singleDeleteBook] : selectedBooks}
+            batchLabel={singleDeleteBook ? undefined : 'Selected audiobooks'}
             onClose={onCloseBatchDelete}
             onJobStarted={onBatchDeleteStarted}
           />

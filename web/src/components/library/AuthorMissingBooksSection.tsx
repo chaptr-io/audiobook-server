@@ -1,5 +1,5 @@
 import { BookDashed, CalendarClock, ChevronDown, ChevronRight, EyeOff, Mic } from 'lucide-react';
-import { type CSSProperties, Fragment, useCallback, useMemo, useState } from 'react';
+import { type CSSProperties, Fragment, useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import type { libraryPaths } from '../../lib/library-routes';
@@ -10,6 +10,12 @@ import {
   getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
 } from '../../lib/series-missing';
+import { compareBayesianRatings, computeRatingSortPrior, naturalCompare } from '../../lib/sort';
+import {
+  computeGridColumnCount,
+  useContainerWidth,
+  useWindowVirtualizer,
+} from '../../lib/useWindowVirtualizer';
 import { Select, type SelectOption } from '../ui/Select';
 import { MissingBookInlineLinks } from './MissingBookSearchLinksMenu';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
@@ -130,6 +136,17 @@ export function AuthorMissingBooksSection({
     [searchFilteredMissingBooks]
   );
 
+  const ratingSortPrior = useMemo(
+    () =>
+      computeRatingSortPrior(
+        authorMissingBooks.map((entry) => ({
+          rating: entry.missing.rating ?? null,
+          ratingCount: entry.missing.ratingCount ?? null,
+        }))
+      ),
+    [authorMissingBooks]
+  );
+
   const filteredAuthorMissingBooks = useMemo(() => {
     if (!enableDiscoveryControls) return searchFilteredMissingBooks;
     let list = searchFilteredMissingBooks;
@@ -149,13 +166,16 @@ export function AuthorMissingBooksSection({
     }
     if (discoverySort === 'rating') {
       return [...list].sort((a, b) => {
-        const ratingA = a.missing.rating ?? -1;
-        const ratingB = b.missing.rating ?? -1;
-        if (ratingA !== ratingB) return ratingB - ratingA;
-        const countA = a.missing.ratingCount ?? 0;
-        const countB = b.missing.ratingCount ?? 0;
-        if (countA !== countB) return countB - countA;
-        return a.missing.title.localeCompare(b.missing.title);
+        const cmp = compareBayesianRatings(
+          a.missing.rating ?? null,
+          a.missing.ratingCount ?? null,
+          b.missing.rating ?? null,
+          b.missing.ratingCount ?? null,
+          'desc',
+          ratingSortPrior
+        );
+        if (cmp !== 0) return cmp;
+        return naturalCompare(a.missing.title, b.missing.title);
       });
     }
     return list;
@@ -163,6 +183,7 @@ export function AuthorMissingBooksSection({
     discoverySort,
     enableDiscoveryControls,
     onlyUpcoming,
+    ratingSortPrior,
     searchFilteredMissingBooks,
     soloAndDuoOnly,
   ]);
@@ -235,6 +256,34 @@ export function AuthorMissingBooksSection({
   ) {
     return null;
   }
+
+  const standaloneGridRef = useRef<HTMLDivElement | null>(null);
+  const standaloneGridWidth = useContainerWidth(standaloneGridRef);
+  const rawCardSize = (gridStyle as Record<string, unknown>)['--book-card-size'];
+  const cardSizePx =
+    (typeof rawCardSize === 'string' || typeof rawCardSize === 'number'
+      ? Number.parseInt(String(rawCardSize), 10)
+      : Number.NaN) || 180;
+  const standaloneColumns = computeGridColumnCount(standaloneGridWidth.width, cardSizePx, 16, 2);
+  const standaloneRowCount = Math.ceil(
+    authorMissingCollapsed.standalones.length / Math.max(1, standaloneColumns)
+  );
+  const standaloneGridVirtual = useWindowVirtualizer({
+    count:
+      viewMode === 'grid' && authorMissingCollapsed.standalones.length > 0 ? standaloneRowCount : 0,
+    rowHeight: Math.round(cardSizePx + 96),
+    containerRef: standaloneGridRef,
+    overscan: 4,
+    rowGapPx: 16,
+    resetKey: `author-missing-grid:${discoverySort}:${standaloneColumns}:${authorMissingCollapsed.standalones.length}:${authorMissingCollapsed.standalones[0]?.key ?? ''}`,
+  });
+  const visibleStandaloneGridItems =
+    standaloneGridVirtual.endIndex >= standaloneGridVirtual.startIndex
+      ? authorMissingCollapsed.standalones.slice(
+          standaloneGridVirtual.startIndex * standaloneColumns,
+          (standaloneGridVirtual.endIndex + 1) * standaloneColumns
+        )
+      : [];
 
   const sectionHeadingLabel =
     visibleReleasedMissingCount > 0 && visibleUpcomingCount > 0
@@ -514,10 +563,15 @@ export function AuthorMissingBooksSection({
 
           {authorMissingCollapsed.standalones.length > 0 && (
             <div
-              style={gridStyle}
+              ref={standaloneGridRef}
+              style={{
+                ...gridStyle,
+                paddingTop: standaloneGridVirtual.topPadding,
+                paddingBottom: standaloneGridVirtual.bottomPadding,
+              }}
               className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]"
             >
-              {authorMissingCollapsed.standalones.map((entry) => {
+              {visibleStandaloneGridItems.map((entry) => {
                 const matchedSeriesId = entry.seriesName
                   ? (seriesIdByName.get(entry.seriesName.toLowerCase()) ?? null)
                   : null;

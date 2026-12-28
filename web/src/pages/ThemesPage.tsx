@@ -405,6 +405,7 @@ export function ThemesPage({
     <div className="space-y-5">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <>
             <h1 className="truncate text-lg font-bold text-stone-100">Themes</h1>
@@ -426,7 +427,7 @@ export function ThemesPage({
         }
       />
 
-      <div className="mx-auto max-w-4xl space-y-5">
+      <div className="mx-auto max-w-6xl space-y-5">
         <p className="text-xs text-stone-400">
           {activeThemeDef.description}.{' '}
           {getAppearanceSyncDescription(appearanceSyncMode, isNativeAndroid())}

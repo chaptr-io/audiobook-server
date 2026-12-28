@@ -94,6 +94,7 @@ const DEFAULT_PRELOAD_TARGETS: RoutePreloadTargets = {
 
 export interface SchedulePreloadOptions {
   delayMs?: number;
+  isDev?: boolean;
   requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number;
   cancelIdleCallback?: (id: number) => void;
   setTimeoutFn?: (cb: () => void, ms: number) => number;
@@ -136,6 +137,13 @@ export function createRoutePreloader(targets: RoutePreloadTargets = DEFAULT_PREL
   };
 
   const schedulePrimaryRoutePreload = (options?: SchedulePreloadOptions): (() => void) => {
+    // In Vite dev mode, every TS/TSX file is an unbundled HTTP request; skip speculative
+    // background route preloading so it doesn't flood the dev server during initial load.
+    const isDev = options?.isDev ?? Boolean(import.meta.env?.DEV);
+    if (isDev) {
+      return () => {};
+    }
+
     const conn =
       typeof navigator !== 'undefined'
         ? (

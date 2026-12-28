@@ -640,6 +640,90 @@ export function buildMatchProviderLink(
   return null;
 }
 
+export interface BookMatchedProviderLinkInput {
+  isMatched?: boolean;
+  matchedSource?: string | null;
+  matchedSourceUrl?: string | null;
+  asin?: string | null;
+  hardcover?: {
+    mapping?: {
+      hardcoverUrl?: string | null;
+      hardcoverSlug?: string | null;
+    } | null;
+  } | null;
+}
+
+export function buildBookMatchedProviderLink(
+  book: BookMatchedProviderLinkInput,
+  audibleRegion: AudibleRegion = 'us'
+): MatchProviderLink | null {
+  if (!book.isMatched) return null;
+
+  const rawSource = (book.matchedSource ?? '').trim().toLowerCase();
+  if (rawSource === 'manual') return null;
+
+  const isAudibleSource =
+    rawSource === 'audible' || rawSource === 'audnexus' || rawSource.startsWith('audible:');
+  const sourceRegionRaw = rawSource.startsWith('audible:')
+    ? rawSource.slice('audible:'.length).trim()
+    : null;
+  const effectiveAudibleRegion: AudibleRegion = isValidAudibleRegion(sourceRegionRaw)
+    ? sourceRegionRaw
+    : audibleRegion;
+
+  const label =
+    MATCH_PROVIDER_LINK_LABELS[isAudibleSource ? 'audible' : rawSource] ??
+    (rawSource
+      ? rawSource
+          .split(/[_-]+/)
+          .filter(Boolean)
+          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+          .join(' ')
+      : 'Provider');
+
+  const safeSourceUrl = sanitizeHttpUrl(book.matchedSourceUrl);
+  if (safeSourceUrl) {
+    return {
+      href: safeSourceUrl,
+      label,
+      title: `Open on ${label}`,
+    };
+  }
+
+  if (isAudibleSource) {
+    const audibleUrl = buildAudibleAsinUrl(book.asin ?? '', effectiveAudibleRegion);
+    if (audibleUrl) {
+      const normalizedAsin = normalizeAsin(book.asin);
+      return {
+        href: audibleUrl,
+        label: 'Audible',
+        title: normalizedAsin ? `Open on Audible (${normalizedAsin})` : 'Open on Audible',
+      };
+    }
+  }
+
+  if (rawSource === 'hardcover') {
+    const mappingUrl = sanitizeHttpUrl(book.hardcover?.mapping?.hardcoverUrl);
+    if (mappingUrl) {
+      return {
+        href: mappingUrl,
+        label: 'Hardcover',
+        title: 'Open on Hardcover',
+      };
+    }
+    const slug = book.hardcover?.mapping?.hardcoverSlug?.trim();
+    if (slug) {
+      return {
+        href: `https://hardcover.app/books/${encodeURIComponent(slug)}`,
+        label: 'Hardcover',
+        title: 'Open on Hardcover',
+      };
+    }
+  }
+
+  return null;
+}
+
 export function buildAudibleBookUrl(
   book: BookExternalLinkInput,
   region: AudibleRegion = 'us'

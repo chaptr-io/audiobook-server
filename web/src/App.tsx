@@ -13,7 +13,17 @@ const loadAuthenticatedAppShell = createMemoizedLoader(() => import('./Authentic
 
 const AuthScreen = lazy(() => loadAuthScreen().then((m) => ({ default: m.AuthScreen })));
 const AuthenticatedAppShell = lazy(() => loadAuthenticatedAppShell());
-const ReactQueryDevtools = import.meta.env.DEV
+function isQueryDevtoolsEnabled(): boolean {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+  try {
+    if (new URLSearchParams(window.location.search).get('rqdevtools') === '1') return true;
+    return window.localStorage.getItem('audiobook_rq_devtools') === '1';
+  } catch {
+    return false;
+  }
+}
+
+const ReactQueryDevtools = isQueryDevtoolsEnabled()
   ? lazy(() =>
       import('@tanstack/react-query-devtools').then((m) => ({
         default: m.ReactQueryDevtools,

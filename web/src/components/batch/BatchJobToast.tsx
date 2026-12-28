@@ -9,7 +9,9 @@ import {
   getToastTraySummary,
   isBatchJobRunning,
   isEmbedRunning,
+  isRecycleBatchConsumedByJobs,
   isScanRunning,
+  type UndoRecycleBatchStatus,
 } from '../../lib/toast-stack';
 import type { InboxUploadToastSummary } from '../../lib/upload-toast';
 import type { BatchJob, EmbedJob, ScanChangedBook, ScanProgress } from '../../types/api';
@@ -61,6 +63,8 @@ export interface BatchJobToastProps {
   onPauseJob?: (jobId: string) => void;
   onResumeJob?: (jobId: string) => void;
   onRetryJob?: (jobId: string) => void;
+  undoBatchStatusById?: Readonly<Record<string, UndoRecycleBatchStatus>>;
+  onUndoRecycleBatch?: (batchId: string) => void;
   onDismissScan?: (runId: string) => void;
   onCancelScan?: (runId: string) => void;
   onRetryScan?: (scan: ScanProgress) => void;
@@ -147,6 +151,8 @@ export function BatchJobToast({
   onPauseJob,
   onResumeJob,
   onRetryJob,
+  undoBatchStatusById,
+  onUndoRecycleBatch,
   onDismissScan,
   onCancelScan,
   onRetryScan,
@@ -534,6 +540,12 @@ export function BatchJobToast({
                 isPausing={job.status === 'pausing' || Boolean(pausingBatchJobIds?.has(job.jobId))}
                 isResuming={Boolean(resumingBatchJobIds?.has(job.jobId))}
                 isRetrying={Boolean(retryingBatchJobIds?.has(job.jobId))}
+                undoStatus={
+                  job.recycleBatchId
+                    ? (undoBatchStatusById?.[job.recycleBatchId] ??
+                      (isRecycleBatchConsumedByJobs(job, jobs) ? 'unavailable' : undefined))
+                    : undefined
+                }
                 libraryId={activeLibraryId}
                 embedsByBookId={embedsByBookId}
                 onToggleExpand={getToggleExpand(jobKey)}
@@ -541,6 +553,7 @@ export function BatchJobToast({
                 onPauseJob={onPauseJob}
                 onResumeJob={onResumeJob}
                 onRetryJob={onRetryJob}
+                onUndoRecycleBatch={onUndoRecycleBatch}
                 onDismiss={onDismiss}
                 onNavigate={onCloseTray}
               />

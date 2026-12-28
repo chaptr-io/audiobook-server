@@ -164,7 +164,8 @@ describe('Tabbed player modals sizing consistency', () => {
       'utf8'
     );
     expect(mobileSheetSrc).not.toContain('max-h-[82dvh]');
-    expect(mobileSheetSrc).toContain("paddingTop: 'var(--safe-inset-top, 0px)'");
+    expect(mobileSheetSrc).toContain('variant="sheet"');
+    expect(mobileSheetSrc).toContain('modal-sheet-safe-bottom');
 
     const scheduleModalSrc = readFileSync(
       join(import.meta.dir, '../src/components/admin/ScheduleModal.tsx'),

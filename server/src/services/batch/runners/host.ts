@@ -3,9 +3,14 @@ import type { AppConfig } from '../../../config';
 import type { AppDatabase } from '../../../db';
 import type { Author, Book, Series } from '../../../db/schema';
 import type { FetchLike } from '../../../lib/audible';
+import type { AudioIdentifyResult } from '../../../lib/audio-identify';
 import type { SilenceDetectResult } from '../../../lib/chapters';
 import type { CreateBackupResult, StageRestoreResult } from '../../backup';
 import type { MetadataEmbedder } from '../../embedder';
+import type {
+  ExecuteRemoteSyncOutput,
+  SerializedUserRemoteSyncSettings,
+} from '../../user-remote-sync';
 import type {
   BatchConvertTelemetry,
   BatchJobItemDetail,
@@ -19,6 +24,12 @@ import type { BatchJobPauseState } from '../pause-state';
 import type { JobConflictSpec } from '../types';
 
 export type InboxScanResult = Awaited<ReturnType<typeof scanInbox>>;
+
+export interface ServerSyncJobResultEntry {
+  ownerUserId: string;
+  output: ExecuteRemoteSyncOutput;
+  settings?: SerializedUserRemoteSyncSettings;
+}
 
 export const MAX_RETAINED_INBOX_SCANS = 5;
 
@@ -54,8 +65,10 @@ export interface BatchJobHost {
   readonly lastTelemetryEmitMs: Map<string, number>;
   readonly inboxScanResults: Map<string, InboxScanResult>;
   readonly silenceDetectResults: Map<string, { bookId: string; result: SilenceDetectResult }>;
+  readonly audioIdentifyResults: Map<string, { targetId: string; result: AudioIdentifyResult }>;
   readonly backupResults: Map<string, CreateBackupResult>;
   readonly backupRestoreResults: Map<string, StageRestoreResult>;
+  readonly serverSyncResults: Map<string, ServerSyncJobResultEntry>;
   getFetchFn(): FetchLike;
   setLatestInboxScanJobId(jobId: string | null): void;
   getJobRef(jobId: string): BatchJobState | undefined;
@@ -108,7 +121,7 @@ export interface BatchJobHost {
     ) => Promise<BatchWorkerOutcome>,
     completionReason: 'book_updated' | 'scan',
     signal: AbortSignal,
-    options?: { notifyPerItem?: boolean }
+    options?: { notifyPerItem?: boolean; concurrency?: number }
   ): Promise<BatchJobState>;
   runSequentialSeriesJob<TOptions>(
     jobId: string,

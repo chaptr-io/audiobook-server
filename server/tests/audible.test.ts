@@ -1530,6 +1530,72 @@ describe('fetchAudibleBookReviews Pagination, Filtering, Sanitization & Resilien
     expect(res.reviews[0]?.body).not.toContain('javascript:');
   });
 
+  it('parses legacy Audible Q&A JSON review bodies, decodes unicode escapes, and strips encoded <br/> tags', async () => {
+    const qaMulti =
+      '[{"type":"Overall","question":"What did you like best?","id":48,"answer":"It\\u0027s a great universe, he\\u0027s still the hero."},{"type":"Story","question":"Most interesting aspect?","id":8,"answer":""},{"type":"Performance","question":"How was the narration?","id":30,"answer":"The narration is great, no complaints here."}]';
+    const qaMiscOnly =
+      '[{ "answer" : "", "type" : "Overall", "question" : "What would have made it better?", "id" : 55, "typeString" : "overall" }, { "answer" : "First paragraph. &lt;br/>&lt;br/>Second paragraph. &lt;br/&gt;&lt;br/&gt;Rinse and repeat. &lt;br/>&lt;br/>", "type" : "Misc", "question" : "Any additional comments?", "id" : -1, "typeString" : "misc" } ]';
+    const qaAllEmpty = '[{"type":"Overall","question":"Best part?","id":1,"answer":"   "}]';
+
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.includes('/reviews?')) {
+        return Response.json({
+          customer_reviews: [
+            {
+              id: 'qa-multi',
+              title: 'Same as the last 6 books',
+              body: qaMulti,
+              author_name: 'Ian Jones',
+              ratings: { overall_rating: 4, performance_rating: 4, story_rating: 2 },
+            },
+            {
+              id: 'qa-misc',
+              title: 'Groundhog Day',
+              body: qaMiscOnly,
+              author_name: 'Kindle Customer',
+              ratings: { overall_rating: 2, performance_rating: 5, story_rating: 2 },
+            },
+            {
+              id: 'qa-empty',
+              title: 'Empty Q&A',
+              body: qaAllEmpty,
+              author_name: 'Nobody',
+              ratings: { overall_rating: 3 },
+            },
+            {
+              id: 'plain-encoded-br',
+              title: 'Good &amp; &#34;Great&#34;',
+              body: 'Line one.&lt;br/>&lt;br/>Line two.&lt;br/>',
+              author_name: 'Listener',
+              ratings: { overall_rating: 5 },
+            },
+          ],
+        });
+      }
+      return Response.json({ product: { asin: 'B0REVQA001' } });
+    };
+
+    const res = await fetchAudibleBookReviews('B0REVQA001', 'us', fetchFn);
+    expect(res.reviews).toHaveLength(3);
+
+    expect(res.reviews[0]?.id).toBe('qa-multi');
+    expect(res.reviews[0]?.body).toBe(
+      "What did you like best?\nIt's a great universe, he's still the hero.\n\nHow was the narration?\nThe narration is great, no complaints here."
+    );
+    expect(res.reviews[0]?.body).not.toContain('\\u0027');
+    expect(res.reviews[0]?.body).not.toContain('Most interesting aspect?');
+
+    expect(res.reviews[1]?.id).toBe('qa-misc');
+    expect(res.reviews[1]?.body).toBe('First paragraph.\n\nSecond paragraph.\n\nRinse and repeat.');
+    expect(res.reviews[1]?.body).not.toContain('<br');
+    expect(res.reviews[1]?.body).not.toContain('Any additional comments?');
+
+    expect(res.reviews[2]?.id).toBe('plain-encoded-br');
+    expect(res.reviews[2]?.title).toBe('Good & "Great"');
+    expect(res.reviews[2]?.body).toBe('Line one.\n\nLine two.');
+  });
+
   it('resiliently degrades to empty reviews on upstream 429, 5xx, and malformed JSON responses', async () => {
     for (const makeResponse of [
       () => new Response('Rate limited', { status: 429, headers: { 'Retry-After': '30' } }),

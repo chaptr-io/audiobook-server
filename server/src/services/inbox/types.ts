@@ -111,6 +111,7 @@ export interface InboxStagedItem {
   isbn: string | null;
   explicit: boolean;
   abridged: boolean;
+  dramatized: boolean;
   durationSec: number;
   sizeBytes: number;
   trackCount: number;
@@ -120,6 +121,7 @@ export interface InboxStagedItem {
   matchConfidence: number | null;
   matchBreakdown: string | null;
   matchedSource: string | null;
+  matchedSourceUrl?: string | null;
   matchedMethod: MatchMethod | null;
   matchedAt: string | null;
   audioTranscript?: string | null;
@@ -162,6 +164,7 @@ export interface InboxPreviewInput {
   isbn?: string | null;
   explicit?: boolean;
   abridged?: boolean;
+  dramatized?: boolean;
   durationSec?: number;
   sizeBytes?: number;
   hasLocalCover?: boolean;
@@ -170,6 +173,7 @@ export interface InboxPreviewInput {
   matchConfidence?: number | null;
   matchBreakdown?: string | null;
   matchedSource?: string | null;
+  matchedSourceUrl?: string | null;
   matchedMethod?: MatchMethod | null;
   matchedAt?: string | null;
   audioTranscript?: string | null;
@@ -279,6 +283,8 @@ export interface InboxDeleteItemInput {
 export interface InboxDeleteOptions {
   mode?: InboxDeleteMode;
   actorUserId?: string | null;
+  trashedBatchId?: string | null;
+  trashedBatchLabel?: string | null;
 }
 
 export interface InboxDeleteResult {

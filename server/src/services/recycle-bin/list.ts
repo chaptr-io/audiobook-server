@@ -71,6 +71,8 @@ export function listRecycledBooks(
         trashedAt: book.trashedAt!,
         trashedByUserId: book.trashedByUserId,
         trashedByUsername: trashedByUsername ?? null,
+        trashedBatchId: book.trashedBatchId ?? null,
+        trashedBatchLabel: book.trashedBatchLabel ?? null,
         filesMoved: book.trashedFilesMoved,
         sizeBytes,
         expiresAt: computeExpiresAt(book.trashedAt, retentionDays),
@@ -110,6 +112,8 @@ export function listRecycledBooks(
         trashedAt: item.trashedAt,
         trashedByUserId: item.trashedByUserId,
         trashedByUsername: trashedByUsername ?? null,
+        trashedBatchId: item.trashedBatchId ?? null,
+        trashedBatchLabel: item.trashedBatchLabel ?? null,
         filesMoved: item.filesMoved,
         sizeBytes,
         expiresAt: computeExpiresAt(item.trashedAt, retentionDays),
@@ -173,6 +177,8 @@ export function listRecycledBooks(
         trashedAt: version.trashedAt!,
         trashedByUserId: version.trashedByUserId,
         trashedByUsername: trashedByUsername ?? null,
+        trashedBatchId: null,
+        trashedBatchLabel: null,
         filesMoved,
         sizeBytes,
         expiresAt: computeExpiresAt(version.trashedAt, retentionDays),
@@ -188,4 +194,25 @@ export function listRecycledBooks(
     retentionDays,
     items,
   };
+}
+
+export function resolveRecycleBatchItemIds(
+  deps: Pick<AppDependencies, 'db'>,
+  batchId: string
+): string[] {
+  const bookIds = deps.db
+    .select({ id: books.id })
+    .from(books)
+    .where(and(isNotNull(books.trashedAt), eq(books.trashedBatchId, batchId)))
+    .all()
+    .map((row) => row.id);
+
+  const inboxIds = deps.db
+    .select({ id: recycledInboxItems.id })
+    .from(recycledInboxItems)
+    .where(eq(recycledInboxItems.trashedBatchId, batchId))
+    .all()
+    .map((row) => row.id);
+
+  return [...bookIds, ...inboxIds];
 }

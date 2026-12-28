@@ -56,10 +56,13 @@ export const adminApi = {
       enabled: boolean;
     }>;
     enrichAudibleWithAudnexus?: boolean;
-    dramatizedInSeries?: boolean;
     minConfidence?: number;
     confidentMatchThreshold?: number;
   }) => typedRequest('put', '/api/admin/auto-match-settings', { body: data }),
+  getDefaultOrganizationSettings: () => typedRequest('get', '/api/admin/organization-settings'),
+  updateDefaultOrganizationSettings: (
+    data: Partial<import('../../types/api').LibraryOrganizationConfig>
+  ) => typedRequest('put', '/api/admin/organization-settings', { body: data }),
   getGoogleBooksSettings: () => typedRequest('get', '/api/admin/google-books-settings'),
   updateGoogleBooksSettings: (data: { apiKey?: string; clear?: boolean }) =>
     typedRequest('put', '/api/admin/google-books-settings', { body: data }),
@@ -162,6 +165,8 @@ export const adminApi = {
   },
   startRecycleRestore: (bookIds: string[]) =>
     typedRequest('post', '/api/admin/recycle-bin/restore/start', { body: { bookIds } }),
+  startRecycleRestoreByBatch: (batchId: string) =>
+    typedRequest('post', '/api/admin/recycle-bin/restore/start', { body: { batchId } }),
   startRecycleDelete: (options?: {
     bookIds?: string[];
     libraryId?: string;

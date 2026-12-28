@@ -10,7 +10,11 @@ import { buildItemDetails, formatTruncatedList } from './batch/result-details';
 import type { BatchJobHost } from './batch/runners/host';
 import type { BookHistoryActor } from './book-history';
 import type { BatchJobState } from './events';
-import { reconcileAuthorAudibleMissing, refreshBookSummaries } from './relations';
+import {
+  reconcileAuthorAudibleMissing,
+  reconcileNarratorAudibleMissing,
+  refreshBookSummaries,
+} from './relations';
 
 export class MergeEntityError extends Error {
   constructor(
@@ -274,8 +278,28 @@ export function mergeNarratorGroup(
       }
     }
 
+    // Preserve cached discovery results from a source narrator if the target has none
+    if (!target.audibleCheckedAt) {
+      const donor = sources.find((s) => Boolean(s.audibleCheckedAt));
+      if (donor) {
+        ctx.db
+          .update(narrators)
+          .set({
+            audibleMissingCount: donor.audibleMissingCount,
+            audibleMissingJson: donor.audibleMissingJson,
+            audibleCheckedAt: donor.audibleCheckedAt,
+            audibleCheckedRegion: donor.audibleCheckedRegion,
+            audibleIncludeHardcover: donor.audibleIncludeHardcover,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(narrators.id, target.id))
+          .run();
+      }
+    }
+
     ctx.db.delete(bookNarrators).where(inArray(bookNarrators.narratorId, sourceIds)).run();
     ctx.db.delete(narrators).where(inArray(narrators.id, sourceIds)).run();
+    reconcileNarratorAudibleMissing(ctx.db, [target.id]);
 
     affectedBookIds = Array.from(affectedSet);
     if (affectedBookIds.length > 0) {

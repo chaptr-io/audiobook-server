@@ -331,25 +331,9 @@ export function registerBookHistoryRoutes(
   router.openapi(revertBookHistoryRoute, async (c) => {
     const auth = c.get('auth');
     const { id, entryId } = c.req.valid('param');
-    let fieldsFilter: string[] | undefined;
-    let writeSidecar = true;
-    const contentType = c.req.header('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      try {
-        const parsed = z
-          .object({
-            fields: z.array(z.string()).optional(),
-            writeSidecar: z.boolean().optional(),
-          })
-          .safeParse(await c.req.json());
-        if (parsed.success) {
-          if (parsed.data.fields !== undefined) fieldsFilter = parsed.data.fields;
-          if (parsed.data.writeSidecar !== undefined) writeSidecar = parsed.data.writeSidecar;
-        }
-      } catch {
-        // empty body is fine
-      }
-    }
+    const body = c.req.valid('json');
+    const fieldsFilter = body?.fields;
+    const writeSidecar = body?.writeSidecar ?? true;
 
     const existing = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!existing) {
@@ -478,6 +462,9 @@ export function registerBookHistoryRoutes(
           break;
         case 'abridged':
           patch.abridged = Boolean(val);
+          break;
+        case 'dramatized':
+          patch.dramatized = Boolean(val);
           break;
         case 'chapters': {
           const list = Array.isArray(val) ? val : [];

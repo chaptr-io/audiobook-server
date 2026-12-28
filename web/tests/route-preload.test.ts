@@ -146,6 +146,7 @@ describe('createRoutePreloader', () => {
     let cancelledId: number | null = null;
 
     const cancel = schedulePrimaryRoutePreload({
+      isDev: false,
       requestIdleCallback: (cb) => {
         scheduledCb = cb;
         return 42;
@@ -185,6 +186,7 @@ describe('createRoutePreloader', () => {
     let clearedId: number | null = null;
 
     const cancel = schedulePrimaryRoutePreload({
+      isDev: false,
       delayMs: 200,
       setTimeoutFn: (cb, ms) => {
         capturedCb = cb;
@@ -204,6 +206,29 @@ describe('createRoutePreloader', () => {
     // Invoking cb directly confirms it triggers primary preloads
     capturedCb!();
     expect(counts.library).toBe(1);
+  });
+
+  it('skips speculative primary route preloading in dev mode', () => {
+    const { counts, targets } = createCountingTargets();
+    const { schedulePrimaryRoutePreload } = createRoutePreloader(targets);
+
+    let scheduled = false;
+    const cancel = schedulePrimaryRoutePreload({
+      isDev: true,
+      requestIdleCallback: () => {
+        scheduled = true;
+        return 1;
+      },
+      setTimeoutFn: () => {
+        scheduled = true;
+        return 1;
+      },
+    });
+
+    expect(scheduled).toBe(false);
+    expect(counts.library).toBe(0);
+    expect(counts.bookDetail).toBe(0);
+    expect(() => cancel()).not.toThrow();
   });
 
   it('swallows loader rejections during speculative preload', async () => {

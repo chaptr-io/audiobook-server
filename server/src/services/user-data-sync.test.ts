@@ -365,6 +365,7 @@ describe('user-data-sync service & routes', () => {
           { id: 'goodreads', enabled: false },
         ]),
         searchAllLibraries: true,
+        narratorDiscoveryIncludeHardcover: true,
         dailyGoalMinutes: 45,
         annualBooksGoal: 24,
         homeLayout: JSON.stringify([
@@ -557,6 +558,7 @@ describe('user-data-sync service & routes', () => {
       .get();
     expect(prodPrefs?.theme).toBe('warm-stone');
     expect(prodPrefs?.rewindSec).toBe(20);
+    expect(prodPrefs?.narratorDiscoveryIncludeHardcover).toBe(true);
     expect(prodPrefs?.homeLayout).toContain(`collection:${prodCol!.id}`);
     expect(JSON.parse(prodPrefs?.searchLinksLayout ?? 'null')).toEqual([
       { id: 'custom:cat', enabled: true },
@@ -575,6 +577,7 @@ describe('user-data-sync service & routes', () => {
       .from(userPreferences)
       .where(eq(userPreferences.userId, prodUserId))
       .get();
+    expect(prodPrefsAfterOverwrite?.narratorDiscoveryIncludeHardcover).toBe(true);
     expect(JSON.parse(prodPrefsAfterOverwrite?.searchLinksLayout ?? 'null')).toEqual([
       { id: 'custom:cat', enabled: true },
       { id: 'audible', enabled: true },

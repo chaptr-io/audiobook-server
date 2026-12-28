@@ -12,11 +12,13 @@ import {
   RefreshCw,
   Upload,
 } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useId, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
 import { downloadBlobFile } from '../../lib/download-blob';
+import { isBatchJobRunning } from '../../lib/toast-stack';
 import type {
+  BatchJob,
   RemoteUserDataSyncResponse,
   UserDataExportSnapshot,
   UserDataImportResult,
@@ -55,7 +57,15 @@ function saveRemoteUrl(url: string): void {
   }
 }
 
-export function DataSyncSettingsTab() {
+export interface DataSyncSettingsTabProps {
+  batchJobs?: BatchJob[];
+  onBatchJobStarted?: (job: BatchJob) => void;
+}
+
+export function DataSyncSettingsTab({
+  batchJobs = [],
+  onBatchJobStarted,
+}: DataSyncSettingsTabProps) {
   const { user } = useAuth();
   const remoteUrlId = useId();
   const remoteUsernameId = useId();
@@ -78,6 +88,32 @@ export function DataSyncSettingsTab() {
   const [remoteBusy, setRemoteBusy] = useState<'preview' | 'apply' | null>(null);
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [remoteResponse, setRemoteResponse] = useState<RemoteUserDataSyncResponse | null>(null);
+
+  const activeSyncJob =
+    batchJobs.find((job) => job.kind === 'server_sync' && isBatchJobRunning(job.status)) ?? null;
+  const isAnySyncRunning = remoteBusy !== null || activeSyncJob !== null;
+  const trackedOneOffJobIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const trackedId = trackedOneOffJobIdRef.current;
+    if (!trackedId) return;
+    const job = batchJobs.find((j) => j.jobId === trackedId);
+    if (!job || isBatchJobRunning(job.status)) return;
+    trackedOneOffJobIdRef.current = null;
+
+    if (job.status === 'completed') {
+      void api
+        .getServerSyncJobResult(job.jobId)
+        .then((res) => {
+          setRemoteResponse(res);
+        })
+        .catch(() => {
+          // Result already shown in toast even if cache expired
+        });
+    } else if (job.status === 'failed') {
+      setRemoteError(job.error ?? 'Remote sync failed.');
+    }
+  }, [batchJobs]);
 
   // JSON Export / Import state
   const [exporting, setExporting] = useState(false);
@@ -132,16 +168,30 @@ export function DataSyncSettingsTab() {
     setRemoteBusy(dryRun ? 'preview' : 'apply');
     setRemoteError(null);
     try {
-      const res = await api.remoteSyncUserData({
-        remoteUrl: trimmedUrl,
-        username: trimmedUser,
-        password: remotePassword,
-        direction,
-        mode: direction === 'bidirectional' ? 'merge' : mode,
-        categories: selectedCategories,
-        dryRun,
-      });
-      setRemoteResponse(res);
+      if (dryRun) {
+        const res = await api.remoteSyncUserData({
+          remoteUrl: trimmedUrl,
+          username: trimmedUser,
+          password: remotePassword,
+          direction,
+          mode: direction === 'bidirectional' ? 'merge' : mode,
+          categories: selectedCategories,
+          dryRun: true,
+        });
+        setRemoteResponse(res);
+      } else {
+        const job = await api.remoteSyncUserDataAsync({
+          remoteUrl: trimmedUrl,
+          username: trimmedUser,
+          password: remotePassword,
+          direction,
+          mode: direction === 'bidirectional' ? 'merge' : mode,
+          categories: selectedCategories,
+          dryRun: false,
+        });
+        trackedOneOffJobIdRef.current = job.jobId;
+        onBatchJobStarted?.(job);
+      }
     } catch (err) {
       setRemoteError(err instanceof ApiError ? err.message : 'Remote sync failed.');
     } finally {
@@ -277,7 +327,11 @@ export function DataSyncSettingsTab() {
   return (
     <div className="space-y-6">
       {/* Auto-Sync & Saved Remote Server */}
-      <AutoSyncPanel selectedCategories={selectedCategories} />
+      <AutoSyncPanel
+        selectedCategories={selectedCategories}
+        batchJobs={batchJobs}
+        onBatchJobStarted={onBatchJobStarted}
+      />
 
       {/* Scope & Conflict Mode */}
       <SettingsPanel
@@ -579,7 +633,7 @@ export function DataSyncSettingsTab() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="submit"
-              disabled={remoteBusy !== null || selectedCategories.length === 0}
+              disabled={isAnySyncRunning || selectedCategories.length === 0}
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-stone-700 bg-stone-800 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-stone-700 disabled:opacity-50"
             >
               {remoteBusy === 'preview' ? (
@@ -591,11 +645,11 @@ export function DataSyncSettingsTab() {
             </button>
             <button
               type="button"
-              disabled={remoteBusy !== null || selectedCategories.length === 0}
+              disabled={isAnySyncRunning || selectedCategories.length === 0}
               onClick={requestApplyRemote}
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
             >
-              {remoteBusy === 'apply' ? (
+              {remoteBusy === 'apply' || activeSyncJob !== null ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : direction === 'bidirectional' ? (
                 <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -604,7 +658,9 @@ export function DataSyncSettingsTab() {
               ) : (
                 <ArrowDownToLine className="h-3.5 w-3.5" />
               )}
-              {remoteBusy === 'apply' ? 'Syncing...' : getSyncDirectionLabels(direction).runLabel}
+              {remoteBusy === 'apply' || activeSyncJob !== null
+                ? 'Syncing...'
+                : getSyncDirectionLabels(direction).runLabel}
             </button>
           </div>
 
@@ -619,7 +675,7 @@ export function DataSyncSettingsTab() {
                       ? requestApplyRemote
                       : undefined
                   }
-                  applying={remoteBusy === 'apply'}
+                  applying={remoteBusy === 'apply' || activeSyncJob !== null}
                   applyLabel={getSyncDirectionLabels('pull').applyLabel}
                 />
               )}
@@ -628,7 +684,7 @@ export function DataSyncSettingsTab() {
                   title={`Push → ${remoteResponse.remoteUrl} (@${remoteResponse.remoteUser.username})`}
                   result={remoteResponse.pushResult}
                   onApply={remoteResponse.pushResult.dryRun ? requestApplyRemote : undefined}
-                  applying={remoteBusy === 'apply'}
+                  applying={remoteBusy === 'apply' || activeSyncJob !== null}
                   applyLabel={
                     getSyncDirectionLabels(remoteResponse.pullResult ? 'bidirectional' : 'push')
                       .applyLabel

@@ -13,8 +13,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
+import { RadioButtonOption, RadioGroup, RadioIndicator } from '../components/ui/RadioGroup';
+import { Select } from '../components/ui/Select';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { api } from '../lib/api';
@@ -590,6 +591,7 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     <div className="space-y-5">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <div className="flex min-w-0 items-center gap-2.5">
             <h1 className="truncate text-lg font-bold text-stone-100">Merge / Convert Audio</h1>
@@ -882,14 +884,24 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
                 {/* Original handling */}
                 <div className="space-y-2 border-t border-stone-800/80 pt-3">
                   <div className="text-xs font-medium text-stone-300">Original Files</div>
-                  <div className="space-y-1.5">
-                    <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-stone-800 bg-stone-950/50 p-2.5">
-                      <input
-                        type="radio"
-                        name="originalHandling"
+                  <RadioGroup<ConvertOriginalHandling>
+                    value={originalHandling}
+                    onValueChange={setOriginalHandling}
+                    ariaLabel="Original Files"
+                    className="space-y-1.5"
+                  >
+                    <RadioButtonOption<ConvertOriginalHandling>
+                      value="keep"
+                      className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-left transition ${
+                        originalHandling === 'keep'
+                          ? 'border-amber-500/40 bg-amber-500/10'
+                          : 'border-stone-800 bg-stone-950/50 hover:border-stone-700'
+                      }`}
+                    >
+                      <RadioIndicator
                         checked={originalHandling === 'keep'}
-                        onChange={() => setOriginalHandling('keep')}
-                        className="mt-0.5 accent-amber-500"
+                        tone="amber"
+                        className="mt-0.5"
                       />
                       <div>
                         <div className="text-xs font-medium text-stone-200">
@@ -899,14 +911,19 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
                           Safest option; converted file becomes primary.
                         </div>
                       </div>
-                    </label>
-                    <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-stone-800 bg-stone-950/50 p-2.5">
-                      <input
-                        type="radio"
-                        name="originalHandling"
+                    </RadioButtonOption>
+                    <RadioButtonOption<ConvertOriginalHandling>
+                      value="recycle"
+                      className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-left transition ${
+                        originalHandling === 'recycle'
+                          ? 'border-amber-500/40 bg-amber-500/10'
+                          : 'border-stone-800 bg-stone-950/50 hover:border-stone-700'
+                      }`}
+                    >
+                      <RadioIndicator
                         checked={originalHandling === 'recycle'}
-                        onChange={() => setOriginalHandling('recycle')}
-                        className="mt-0.5 accent-amber-500"
+                        tone="amber"
+                        className="mt-0.5"
                       />
                       <div>
                         <div className="text-xs font-medium text-stone-200">
@@ -916,8 +933,8 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
                           Frees library space once Recycle Bin is purged.
                         </div>
                       </div>
-                    </label>
-                  </div>
+                    </RadioButtonOption>
+                  </RadioGroup>
                 </div>
               </section>
 

@@ -436,21 +436,7 @@ export function createBackupRoutes(deps: AppDependencies) {
 
   app.openapi(createBackupRoute, async (c) => {
     const auth = c.get('auth');
-    let includeCovers = true;
-    const rawText = await c.req.text();
-    if (rawText.trim().length > 0) {
-      let rawJson: unknown;
-      try {
-        rawJson = JSON.parse(rawText);
-      } catch {
-        return c.json({ error: 'Invalid JSON request body' }, 400);
-      }
-      const parsed = CreateBackupBodySchema.safeParse(rawJson);
-      if (!parsed.success) {
-        return c.json({ error: 'Invalid backup request parameters' }, 400);
-      }
-      includeCovers = parsed.data.includeCovers;
-    }
+    const includeCovers = c.req.valid('json')?.includeCovers ?? true;
 
     try {
       const job = deps.batchJobs.startBackupJob({
@@ -603,16 +589,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       return c.json({ error: 'Backup not found' }, 404);
     }
 
-    let clearSessions = true;
-    try {
-      const raw = await c.req.json();
-      const parsed = RestoreBackupBodySchema.safeParse(raw);
-      if (parsed.success) {
-        clearSessions = parsed.data.clearSessions;
-      }
-    } catch {
-      // default clearSessions = true
-    }
+    const clearSessions = c.req.valid('json')?.clearSessions ?? true;
 
     const activeConflict = getActiveRestoreConflict(deps);
     if (activeConflict) {
@@ -770,16 +747,7 @@ export function createBackupRoutes(deps: AppDependencies) {
       return c.json({ error: 'Backup not found' }, 404);
     }
 
-    let clearSessions = true;
-    try {
-      const raw = await c.req.json();
-      const parsed = RestoreBackupBodySchema.safeParse(raw);
-      if (parsed.success) {
-        clearSessions = parsed.data.clearSessions;
-      }
-    } catch {
-      // default clearSessions = true
-    }
+    const clearSessions = c.req.valid('json')?.clearSessions ?? true;
 
     try {
       const job = deps.batchJobs.startBackupRestoreJob(deps, absPath, {

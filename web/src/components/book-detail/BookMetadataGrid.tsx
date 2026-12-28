@@ -21,7 +21,11 @@ import {
   type ResolvedClientTarget,
   triggerOpenClientFolder,
 } from '../../lib/client-paths';
-import { AUDIBLE_REGION_TLD, buildAudibleAsinUrl } from '../../lib/external-links';
+import {
+  AUDIBLE_REGION_TLD,
+  buildAudibleAsinUrl,
+  buildBookMatchedProviderLink,
+} from '../../lib/external-links';
 import {
   formatBytes,
   formatDurationLong,
@@ -222,6 +226,7 @@ export function BookMetadataGrid({
   const audibleAsinUrl = displayBook.asin
     ? buildAudibleAsinUrl(displayBook.asin, audibleRegion)
     : null;
+  const matchedProviderLink = buildBookMatchedProviderLink(displayBook, audibleRegion);
   const primaryFilePath = detail ? (detail.tracks[0]?.fullPath ?? detail.fullPath ?? null) : null;
   const extraTrackCount = detail && detail.tracks.length > 1 ? detail.tracks.length - 1 : 0;
   const splitPath = primaryFilePath ? splitFilePath(primaryFilePath) : null;
@@ -479,6 +484,15 @@ export function BookMetadataGrid({
         </>
       )}
 
+      {displayBook.dramatized && (
+        <>
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+            Dramatized
+          </dt>
+          <dd className="min-w-0 text-stone-200">Yes</dd>
+        </>
+      )}
+
       <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Duration</dt>
       <dd className="min-w-0 text-stone-200">
         <span>{formatDurationLong(displayBook.durationSec)}</span>
@@ -535,7 +549,53 @@ export function BookMetadataGrid({
           <AdminStatusTerm scope="book" status="matched" />
           <dd className="min-w-0 text-stone-200">
             {displayBook.isMatched ? (
-              matchedDateLabel ? (
+              matchedProviderLink ? (
+                <div className="inline-flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={matchedProviderLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`${matchedProviderLink.title} in a new tab`}
+                    className="theme-accent-2-text group inline-flex items-center gap-1.5 rounded-md transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="underline decoration-current/40 underline-offset-2 group-hover:decoration-current">
+                      {formatMatchSourceLabel(displayBook.matchedSource)}
+                    </span>
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="h-3 w-3 shrink-0 opacity-70 transition group-hover:opacity-100"
+                    />
+                  </a>
+                  {formatMatchMethodLabel(displayBook.matchedMethod) && (
+                    <span className="text-xs text-stone-400">
+                      ({formatMatchMethodLabel(displayBook.matchedMethod)})
+                    </span>
+                  )}
+                  {matchedDateLabel && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusDate('matched')}
+                      aria-expanded={revealedStatusDates.matched}
+                      aria-label={
+                        revealedStatusDates.matched ? 'Hide match date' : 'Show match date'
+                      }
+                      title={
+                        displayBook.matchedAt
+                          ? `${revealedStatusDates.matched ? 'Hide' : 'Show'} match date • ${new Date(displayBook.matchedAt).toLocaleString()}`
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1 rounded-md text-xs text-stone-400 transition hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      {revealedStatusDates.matched ? (
+                        <span>• {matchedDateLabel}</span>
+                      ) : (
+                        <Clock aria-hidden="true" className="h-3 w-3 shrink-0 text-stone-500" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              ) : matchedDateLabel ? (
                 <button
                   type="button"
                   onClick={() => toggleStatusDate('matched')}

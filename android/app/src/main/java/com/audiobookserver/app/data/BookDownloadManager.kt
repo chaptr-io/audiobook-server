@@ -575,6 +575,7 @@ class BookDownloadManager(
                 series = resolvedSeries,
                 seriesId = resolvedSeriesId,
                 seriesIndex = resolvedSeriesIndex,
+                dramatized = rec.book.dramatized,
             )
         }
         val totalBytes = downloaded.sumOf { it.totalBytes.coerceAtLeast(0L) }

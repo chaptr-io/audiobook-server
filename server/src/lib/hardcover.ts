@@ -141,6 +141,16 @@ export class HardcoverApiError extends Error {
   }
 }
 
+export function isHardcoverBookNotFoundError(err: unknown): boolean {
+  if (!(err instanceof HardcoverApiError)) return false;
+  if (err.isAuthError || err.isRateLimited || err.isTransient) return false;
+  const detail = err.message.replace(/^Hardcover\s+(?:insert|update)_user_book(?:_read)?:\s*/i, '');
+  if (/user_book(?:_read)?/i.test(detail)) return false;
+  return /weren't able to find that book|unable to find that book|\bbook not found\b|was it deleted/i.test(
+    detail
+  );
+}
+
 function normalizeRequestOptions(
   signalOrOpts?: AbortSignal | HardcoverRequestOptions
 ): HardcoverRequestOptions {
@@ -790,6 +800,15 @@ const BOOKS_BY_IDS_QUERY = `
   }
 `;
 
+const BOOK_CANONICAL_ID_QUERY = `
+  query BookCanonicalId($bookId: Int!) {
+    books_by_pk(id: $bookId) {
+      id
+      canonical_id
+    }
+  }
+`;
+
 const GET_USER_BOOK_QUERY = `
   query GetUserBook($bookId: Int!) {
     me {
@@ -1344,6 +1363,30 @@ export class HardcoverClient {
     });
   }
 
+  async getCanonicalBookId(
+    bookId: number,
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
+  ): Promise<number | null> {
+    try {
+      const data = await this.graphql<{
+        books_by_pk?: { id?: number | null; canonical_id?: number | null } | null;
+      }>(BOOK_CANONICAL_ID_QUERY, { bookId }, signalOrOpts);
+      const canonicalId = data.books_by_pk?.canonical_id;
+      if (typeof canonicalId === 'number' && Number.isFinite(canonicalId) && canonicalId > 0) {
+        return canonicalId;
+      }
+      return null;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      if (err instanceof HardcoverApiError && (err.isAuthError || err.isRateLimited)) {
+        throw err;
+      }
+      return null;
+    }
+  }
+
   async getUserBook(
     bookId: number,
     signalOrOpts?: AbortSignal | HardcoverRequestOptions
@@ -1894,6 +1937,277 @@ export class HardcoverClient {
         sequence,
         coverUrl:
           typeof b.image?.url === 'string' && b.image.url.trim() ? b.image.url.trim() : null,
+        publishedDate,
+        durationSec,
+        rating:
+          typeof b.rating === 'number' && Number.isFinite(b.rating) && b.rating > 0
+            ? Math.round(b.rating * 100) / 100
+            : null,
+        ratingCount:
+          typeof b.ratings_count === 'number' &&
+          Number.isFinite(b.ratings_count) &&
+          b.ratings_count > 0
+            ? Math.round(b.ratings_count)
+            : null,
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * Look up audiobook editions narrated by the given narrator on Hardcover.
+   * Queries `editions` filtered strictly to `contributions` matching the narrator
+   * role (`_ilike: "%narrat%"`) so narrator-authors do not pull in books they
+   * only wrote.
+   */
+  async searchNarratorBooks(
+    narratorName: string,
+    signal?: AbortSignal
+  ): Promise<
+    Array<{
+      hardcoverBookId: number;
+      asin: string | null;
+      title: string;
+      subtitle: string | null;
+      slug: string | null;
+      authors: string[];
+      narrators: string[];
+      seriesName: string | null;
+      sequence: string | null;
+      coverUrl: string | null;
+      publishedDate: string | null;
+      durationSec: number | null;
+      rating: number | null;
+      ratingCount: number | null;
+    }>
+  > {
+    const trimmed = narratorName.trim();
+    if (!trimmed) return [];
+
+    const reqOpts = signal ? { signal } : undefined;
+    const searchData = await this.graphql<{
+      search?: {
+        results?: {
+          hits?: Array<{
+            document?: {
+              id?: string | number;
+              name?: string;
+            };
+          }>;
+        };
+      };
+    }>(
+      `
+        query SearchHardcoverNarrator($query: String!) {
+          search(query: $query, query_type: "Author", per_page: 10, page: 1) {
+            results
+          }
+        }
+      `,
+      { query: trimmed },
+      reqOpts
+    );
+
+    const hits = searchData.search?.results?.hits ?? [];
+    const normalizeKey = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    const targetKey = normalizeKey(trimmed);
+
+    let matchedAuthorId: number | null = null;
+    for (const hit of hits) {
+      const doc = hit.document;
+      if (!doc) continue;
+      const id = Number(doc.id);
+      const name = typeof doc.name === 'string' ? doc.name : '';
+      if (Number.isFinite(id) && id > 0 && normalizeKey(name) === targetKey) {
+        matchedAuthorId = id;
+        break;
+      }
+    }
+    if (!matchedAuthorId) return [];
+
+    const narratorEditionsQuery = `
+      query NarratorEditions($id: Int!) {
+        editions(
+          where: {
+            contributions: {
+              author_id: { _eq: $id }
+              contribution: { _ilike: "%narrat%" }
+            }
+          }
+          order_by: { release_date: desc_nulls_last }
+          limit: 200
+        ) {
+          id
+          asin
+          audio_seconds
+          edition_format
+          release_date
+          cached_contributors
+          image {
+            url
+          }
+          reading_format {
+            format
+          }
+          book {
+            id
+            title
+            subtitle
+            slug
+            release_year
+            release_date
+            rating
+            ratings_count
+            cached_contributors
+            book_series {
+              position
+              details
+              series {
+                name
+              }
+            }
+            image {
+              url
+            }
+          }
+        }
+      }
+    `;
+
+    interface RawNarratorEdition {
+      id?: number;
+      asin?: string | null;
+      audio_seconds?: number | null;
+      edition_format?: string | null;
+      release_date?: string | null;
+      cached_contributors?: unknown;
+      image?: { url?: string | null } | null;
+      reading_format?: { format?: string | null } | null;
+      book?: {
+        id?: number;
+        title?: string | null;
+        subtitle?: string | null;
+        slug?: string | null;
+        release_year?: number | null;
+        release_date?: string | null;
+        rating?: number | null;
+        ratings_count?: number | null;
+        cached_contributors?: unknown;
+        book_series?: Array<{
+          position?: number | string | null;
+          details?: string | null;
+          series?: { name?: string | null } | null;
+        }> | null;
+        image?: { url?: string | null } | null;
+      } | null;
+    }
+
+    const editionsData = await this.graphql<{
+      editions?: RawNarratorEdition[];
+    }>(narratorEditionsQuery, { id: matchedAuthorId }, reqOpts);
+
+    const rawEditions = Array.isArray(editionsData.editions) ? editionsData.editions : [];
+    if (rawEditions.length === 0) return [];
+
+    const scoreEdition = (ed: RawNarratorEdition): number => {
+      let score = 0;
+      const fmt = (ed.edition_format ?? ed.reading_format?.format ?? '').toLowerCase();
+      if (fmt.includes('audio')) score += 4;
+      if (typeof ed.audio_seconds === 'number' && ed.audio_seconds > 0) score += 3;
+      if (typeof ed.asin === 'string' && ed.asin.trim().length > 0) score += 2;
+      if (typeof ed.image?.url === 'string' && ed.image.url.trim().length > 0) score += 1;
+      return score;
+    };
+
+    const bestByBookId = new Map<number, { edition: RawNarratorEdition; score: number }>();
+    for (const ed of rawEditions) {
+      const b = ed?.book;
+      if (!b || typeof b.id !== 'number' || !Number.isFinite(b.id)) continue;
+      const title = typeof b.title === 'string' ? b.title.trim() : '';
+      if (!title) continue;
+      const score = scoreEdition(ed);
+      const existing = bestByBookId.get(b.id);
+      if (!existing || score > existing.score) {
+        bestByBookId.set(b.id, { edition: ed, score });
+      }
+    }
+
+    const results: Array<{
+      hardcoverBookId: number;
+      asin: string | null;
+      title: string;
+      subtitle: string | null;
+      slug: string | null;
+      authors: string[];
+      narrators: string[];
+      seriesName: string | null;
+      sequence: string | null;
+      coverUrl: string | null;
+      publishedDate: string | null;
+      durationSec: number | null;
+      rating: number | null;
+      ratingCount: number | null;
+    }> = [];
+
+    for (const { edition: ed } of bestByBookId.values()) {
+      const b = ed.book!;
+      const title = (b.title ?? '').trim();
+      const asin =
+        typeof ed.asin === 'string' && ed.asin.trim().length > 0
+          ? ed.asin.trim().toUpperCase()
+          : null;
+      const durationSec =
+        typeof ed.audio_seconds === 'number' &&
+        Number.isFinite(ed.audio_seconds) &&
+        ed.audio_seconds > 0
+          ? Math.round(ed.audio_seconds)
+          : null;
+
+      const primarySeries = Array.isArray(b.book_series)
+        ? b.book_series.find((bs) => typeof bs.series?.name === 'string' && bs.series.name.trim())
+        : null;
+      const seriesName = primarySeries?.series?.name?.trim() || null;
+      const sequence = resolveHardcoverSeriesSequence(
+        primarySeries?.position,
+        primarySeries?.details
+      );
+
+      const publishedDate =
+        typeof ed.release_date === 'string' && ed.release_date.trim()
+          ? ed.release_date.trim()
+          : typeof b.release_date === 'string' && b.release_date.trim()
+            ? b.release_date.trim()
+            : typeof b.release_year === 'number' && Number.isFinite(b.release_year)
+              ? `${b.release_year}`
+              : null;
+
+      const authorsList = parseContributors(b.cached_contributors);
+      const editionNarrators = parseNarrators(ed.cached_contributors);
+      const bookNarratorsList =
+        editionNarrators.length > 0 ? editionNarrators : parseNarrators(b.cached_contributors);
+      const narratorsList = bookNarratorsList.length > 0 ? bookNarratorsList : [trimmed];
+
+      const coverUrl =
+        (typeof ed.image?.url === 'string' && ed.image.url.trim()) ||
+        (typeof b.image?.url === 'string' && b.image.url.trim()) ||
+        null;
+
+      results.push({
+        hardcoverBookId: b.id!,
+        asin,
+        title,
+        subtitle: typeof b.subtitle === 'string' && b.subtitle.trim() ? b.subtitle.trim() : null,
+        slug: typeof b.slug === 'string' && b.slug.trim() ? b.slug.trim() : null,
+        authors: authorsList,
+        narrators: narratorsList,
+        seriesName,
+        sequence,
+        coverUrl,
         publishedDate,
         durationSec,
         rating:

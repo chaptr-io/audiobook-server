@@ -1,4 +1,13 @@
-import { AlertCircle, Ban, CheckCircle2, ChevronRight, Loader2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Ban,
+  CheckCircle2,
+  ChevronRight,
+  Info,
+  Loader2,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { Toaster, toast } from 'sonner';
 import type { TaskNotificationEvent } from '../../lib/task-sonner';
@@ -9,6 +18,7 @@ registerToastDismissHandler(() => {
 });
 
 const START_OR_SUCCESS_DURATION_MS = 4500;
+const UNDO_DURATION_MS = 8000;
 const ERROR_DURATION_MS = 6500;
 
 function TaskToastIcon({ tone }: { tone: TaskNotificationEvent['tone'] }) {
@@ -26,7 +36,8 @@ function TaskToastIcon({ tone }: { tone: TaskNotificationEvent['tone'] }) {
 
 export function showTaskSonnerToast(
   event: TaskNotificationEvent,
-  onOpenTask: (taskKey: string) => void
+  onOpenTask: (taskKey: string) => void,
+  onUndoRecycleBatch?: (batchId: string) => void
 ): void {
   const borderClass =
     event.tone === 'error'
@@ -34,6 +45,7 @@ export function showTaskSonnerToast(
       : event.tone === 'running'
         ? 'border-amber-500/35 hover:border-amber-400/55'
         : 'border-stone-800/90 hover:border-stone-700';
+  const undoBatchId = event.undoRecycleBatchId;
 
   toast.custom(
     (toastId) => (
@@ -67,6 +79,22 @@ export function showTaskSonnerToast(
           </span>
         </button>
 
+        {undoBatchId && onUndoRecycleBatch && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toast.dismiss(toastId);
+              onUndoRecycleBatch(undoBatchId);
+            }}
+            title="Restore deleted items from Recycle Bin"
+            className="mt-0.5 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:border-emerald-400/60 hover:bg-emerald-500/25 hover:text-emerald-200"
+          >
+            <Undo2 className="h-3 w-3" aria-hidden="true" />
+            <span>Undo</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => toast.dismiss(toastId)}
@@ -80,7 +108,63 @@ export function showTaskSonnerToast(
     ),
     {
       id: event.taskKey,
-      duration: event.tone === 'error' ? ERROR_DURATION_MS : START_OR_SUCCESS_DURATION_MS,
+      duration:
+        undoBatchId && onUndoRecycleBatch
+          ? UNDO_DURATION_MS
+          : event.tone === 'error'
+            ? ERROR_DURATION_MS
+            : START_OR_SUCCESS_DURATION_MS,
+    }
+  );
+}
+
+export function showFeedbackSonnerToast(options: {
+  id?: string;
+  title: string;
+  description?: string;
+  tone?: 'info' | 'error';
+}): void {
+  const tone = options.tone ?? 'info';
+  const borderClass =
+    tone === 'error'
+      ? 'border-rose-500/40 hover:border-rose-400/60'
+      : 'border-stone-800/90 hover:border-stone-700';
+
+  toast.custom(
+    (toastId) => (
+      <div
+        role={tone === 'error' ? 'alert' : 'status'}
+        className={`flex w-full max-w-[min(22rem,calc(100vw-1.5rem))] items-start gap-2.5 rounded-2xl border bg-stone-950/95 px-3 py-2.5 text-stone-100 theme-popover-shadow backdrop-blur-md transition ${borderClass}`}
+      >
+        <span className="mt-0.5 shrink-0" aria-hidden="true">
+          {tone === 'error' ? (
+            <AlertCircle className="h-4 w-4 text-rose-400" />
+          ) : (
+            <Info className="h-4 w-4 text-stone-400" />
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-semibold text-stone-100">{options.title}</div>
+          {options.description && (
+            <div className="mt-0.5 text-[11px] leading-snug text-stone-400">
+              {options.description}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => toast.dismiss(toastId)}
+          aria-label="Dismiss notification"
+          title="Dismiss"
+          className="-mr-1 -mt-0.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    ),
+    {
+      id: options.id,
+      duration: tone === 'error' ? ERROR_DURATION_MS : START_OR_SUCCESS_DURATION_MS,
     }
   );
 }

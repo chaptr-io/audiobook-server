@@ -1,33 +1,24 @@
 import { RefreshCw, Smartphone } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
 import { adminApi } from '../../lib/api/admin';
 import { formatRelativeTime } from '../../lib/format';
-import type { AdminAndroidClientsResponse } from '../../types/api';
+import { useAppQuery } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { SettingsPanel } from '../settings/SettingsPanel';
 
 export function AndroidClientsCard() {
-  const [data, setData] = useState<AdminAndroidClientsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const clientsQuery = useAppQuery({
+    queryKey: queryKeys.admin.androidClients(),
+    queryFn: () => adminApi.getAdminAndroidClients(),
+  });
 
-  const load = useCallback(async (isManual = false) => {
-    if (isManual) setRefreshing(true);
-    try {
-      const res = await adminApi.getAdminAndroidClients();
-      setData(res);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Android client versions');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load(false);
-  }, [load]);
+  const data = clientsQuery.data ?? null;
+  const loading = clientsQuery.isPending;
+  const refreshing = clientsQuery.isFetching && !clientsQuery.isPending;
+  const error = clientsQuery.isError
+    ? clientsQuery.error instanceof Error
+      ? clientsQuery.error.message
+      : 'Failed to load Android client versions'
+    : null;
 
   const summary = data
     ? data.versions.length === 0
@@ -52,7 +43,7 @@ export function AndroidClientsCard() {
         </div>
         <button
           type="button"
-          onClick={() => void load(true)}
+          onClick={() => void clientsQuery.refetch()}
           disabled={refreshing}
           className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900/70 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 disabled:opacity-50"
         >

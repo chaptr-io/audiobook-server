@@ -191,6 +191,7 @@ export interface StoredPlayerPreferences {
   customSearchLinks: CustomSearchLink[];
   searchLinksLayout: SearchLinkLayoutItem[] | null;
   searchAllLibraries: boolean;
+  narratorDiscoveryIncludeHardcover: boolean;
   homeLayout: HomeSectionItem[] | null;
 }
 
@@ -237,6 +238,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   customSearchLinks: [],
   searchLinksLayout: null,
   searchAllLibraries: false,
+  narratorDiscoveryIncludeHardcover: false,
   homeLayout: null,
 };
 
@@ -414,6 +416,7 @@ export function normalizePreferences(
         ? normalizeSearchLinksLayout(raw.searchLinksLayout)
         : readStoredSearchLinksLayout(),
     searchAllLibraries: Boolean(raw.searchAllLibraries),
+    narratorDiscoveryIncludeHardcover: Boolean(raw.narratorDiscoveryIncludeHardcover),
     homeLayout: Array.isArray(raw.homeLayout)
       ? raw.homeLayout
           .filter(

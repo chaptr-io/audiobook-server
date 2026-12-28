@@ -28,6 +28,7 @@ e2e/test-results/
 e2e/playwright-report/
 coverage/
 .turbo/
+*.tsbuildinfo
 *.log
 
 # OS / Editor

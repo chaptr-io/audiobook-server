@@ -315,6 +315,7 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
             language: fields.language !== undefined ? fields.language : existing.language,
             explicit: fields.explicit !== undefined ? fields.explicit : existing.explicit,
             abridged: fields.abridged !== undefined ? fields.abridged : existing.abridged,
+            dramatized: fields.dramatized !== undefined ? fields.dramatized : existing.dramatized,
             metadataUpdatedAt: nowIso,
             updatedAt: nowIso,
           })
@@ -448,6 +449,7 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         body.action === 'mark'
           ? {
               matchedSource: 'manual',
+              matchedSourceUrl: null,
               matchedMethod: 'manual',
               matchedAt: nowIso,
               metadataUpdatedAt: nowIso,
@@ -455,6 +457,7 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
             }
           : {
               matchedSource: null,
+              matchedSourceUrl: null,
               matchedMethod: null,
               matchedAt: null,
               metadataUpdatedAt: nowIso,

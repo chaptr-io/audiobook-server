@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Book } from '../db/schema';
 import { resolveBookMetadata } from '../services/scanner/metadata-resolver';
 import type { BookGroup } from '../services/scanner/walk-and-group';
-import { formatMatchSourceLabel, isBookMatched } from './match-status';
+import { formatMatchSourceLabel, isBookMatched, normalizeMatchSourceUrl } from './match-status';
 import {
   readSidecarMetadata,
   writeSidecarChapters,
@@ -590,5 +590,78 @@ describe('sidecar match status & formatting', () => {
       })
     ).toBe(false);
     expect(existsSync(join(dir, 'nonexistent-mount'))).toBe(false);
+  });
+
+  test('normalizes, round-trips, and clears matchedSourceUrl in metadata.json', () => {
+    expect(normalizeMatchSourceUrl(' https://www.audible.com/pd/B002V0QCYU ')).toBe(
+      'https://www.audible.com/pd/B002V0QCYU'
+    );
+    expect(normalizeMatchSourceUrl('javascript:alert(1)')).toBeNull();
+    expect(normalizeMatchSourceUrl('not-a-url')).toBeNull();
+    expect(normalizeMatchSourceUrl('')).toBeNull();
+
+    const dir = makeTempDir();
+    const sidecarPath = join(dir, 'metadata.json');
+
+    expect(
+      writeSidecarMetadata(sidecarPath, {
+        title: 'Dune',
+        subtitle: null,
+        author: 'Frank Herbert',
+        narrator: null,
+        series: null,
+        seriesIndex: null,
+        publisher: null,
+        description: null,
+        publishedYear: null,
+        publishedDate: null,
+        genres: [],
+        tags: [],
+        language: null,
+        asin: 'B002V0QCYU',
+        isbn: null,
+        explicit: false,
+        abridged: false,
+        matchedSource: 'google_books',
+        matchedSourceUrl: 'https://books.google.com/books?id=dune123',
+        matchedMethod: 'quick',
+        matchedAt: '2026-12-07T10:00:00.000Z',
+      })
+    ).toBe(true);
+
+    const parsed = readSidecarMetadata(sidecarPath);
+    expect(parsed?.matchedSource).toBe('google_books');
+    expect(parsed?.matchedSourceUrl).toBe('https://books.google.com/books?id=dune123');
+
+    // Clearing match status removes matchedSourceUrl from sidecar
+    expect(
+      writeSidecarMetadata(sidecarPath, {
+        title: 'Dune',
+        subtitle: null,
+        author: 'Frank Herbert',
+        narrator: null,
+        series: null,
+        seriesIndex: null,
+        publisher: null,
+        description: null,
+        publishedYear: null,
+        publishedDate: null,
+        genres: [],
+        tags: [],
+        language: null,
+        asin: 'B002V0QCYU',
+        isbn: null,
+        explicit: false,
+        abridged: false,
+        matchedSource: null,
+        matchedSourceUrl: null,
+        matchedMethod: null,
+        matchedAt: null,
+      })
+    ).toBe(true);
+
+    const cleared = readSidecarMetadata(sidecarPath);
+    expect(cleared?.matchedSource).toBeUndefined();
+    expect(cleared?.matchedSourceUrl).toBeUndefined();
   });
 });

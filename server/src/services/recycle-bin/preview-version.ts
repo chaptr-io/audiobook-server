@@ -199,6 +199,7 @@ export function getRecycledVersionPlaybackDetail(
     coverUrl,
     isMatched: false,
     matchedSource: null,
+    matchedSourceUrl: null,
     matchedMethod: null,
     matchedAt: null,
     missingAt: null,

@@ -648,7 +648,7 @@ export function BookDetailPage({
   }, [displayBook?.libraryId, libraries]);
 
   useEffect(() => {
-    if (!editing && !matchingAudible) return;
+    if (!editing) return;
     if (!hasFullDetail) return;
     const raf = window.requestAnimationFrame(() => {
       const el = adminPanelRef.current;
@@ -659,7 +659,7 @@ export function BookDetailPage({
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [editing, matchingAudible, hasFullDetail]);
+  }, [editing, hasFullDetail]);
 
   const coverVersion = displayBook ? (coverVersions[displayBook.id] ?? 0) : 0;
 
@@ -867,7 +867,7 @@ export function BookDetailPage({
 
   if (error || !displayBook) {
     return (
-      <div className="space-y-4">
+      <div className="mx-auto max-w-6xl space-y-4">
         <button
           type="button"
           onClick={() => navigate(paths.books)}
@@ -926,753 +926,752 @@ export function BookDetailPage({
         ref={stickyHeaderRef}
         data-ambient-chrome="true"
         data-sticky-page-header="true"
-        className="sticky z-[25] -mx-4 -mt-6 flex items-center justify-between gap-2 bg-transparent px-4 py-2 sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8"
+        className="sticky z-[25] -mx-4 -mt-6 bg-transparent px-4 py-2 sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8"
         style={{ top: 'var(--app-sticky-top, 65px)' }}
       >
-        {/* Left: Title + progress + badges */}
-        <div data-sticky-header-left="true" className="flex min-w-0 flex-1 items-center gap-2.5">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <h1 className="line-clamp-2 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
-                {displayBook.title}
-              </h1>
-              {(isFinished || progressPct > 0) && (
-                <span className="shrink-0 whitespace-nowrap text-xs font-medium text-stone-400">
-                  {isFinished ? 'Finished' : `${progressPct}%`}
-                </span>
-              )}
-              {displayBook.explicit && (
-                <span
-                  title="Explicit content"
-                  className="self-center rounded-md bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-300 ring-1 ring-rose-500/35"
-                >
-                  Explicit
-                </span>
-              )}
-              {displayBook.abridged && (
-                <span className="self-center rounded-md bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300 ring-1 ring-stone-700">
-                  Abridged
-                </span>
-              )}
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2">
+          {/* Left: Title + progress + badges */}
+          <div data-sticky-header-left="true" className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h1 className="line-clamp-2 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
+                  {displayBook.title}
+                </h1>
+                {(isFinished || progressPct > 0) && (
+                  <span className="shrink-0 whitespace-nowrap text-xs font-medium text-stone-400">
+                    {isFinished ? 'Finished' : `${progressPct}%`}
+                  </span>
+                )}
+                {displayBook.explicit && (
+                  <span
+                    title="Explicit content"
+                    className="self-center rounded-md bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-300 ring-1 ring-rose-500/35"
+                  >
+                    Explicit
+                  </span>
+                )}
+                {displayBook.abridged && (
+                  <span className="self-center rounded-md bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300 ring-1 ring-stone-700">
+                    Abridged
+                  </span>
+                )}
+                {displayBook.dramatized && (
+                  <span
+                    title="Dramatized / full-cast adaptation"
+                    className="self-center rounded-md bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300 ring-1 ring-violet-500/35"
+                  >
+                    Dramatized
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Right: External Links & Manage */}
-        <div
-          data-sticky-header-controls="true"
-          className="flex shrink-0 items-center gap-1.5 sm:gap-2"
-        >
-          <BookExternalLinksMenu
-            book={displayBook}
-            region={audibleRegion}
-            onRegionChange={handleAudibleRegionChange}
-            customSearchLinks={player.customSearchLinks}
-            searchLinksLayout={player.searchLinksLayout}
-            onCustomSearchLinksChange={(links) =>
-              player.updatePreferences({ customSearchLinks: links })
-            }
-            align="right"
-            size="sm"
-            iconOnlyOnMobile
-          />
-
-          {isAdmin && (
-            <BookManageMenu
-              book={detail ?? displayBook}
-              disabled={!hasFullDetail}
-              editing={editing}
-              onToggleEdit={() => {
-                if (!detail) return;
-                setEditing((v) => !v);
-                setMatchingAudible(false);
-              }}
-              onDelete={onDeleteBook && detail ? () => onDeleteBook(detail) : undefined}
-              matchingAudible={matchingAudible}
-              isQuickMatching={isQuickMatching}
-              canCancelQuickMatch={canCancelQuickMatch}
-              isCancellingQuickMatch={isCancellingQuickMatch}
+          {/* Right: External Links & Manage */}
+          <div
+            data-sticky-header-controls="true"
+            className="flex shrink-0 items-center gap-1.5 sm:gap-2"
+          >
+            <BookExternalLinksMenu
+              book={displayBook}
+              region={audibleRegion}
+              onRegionChange={handleAudibleRegionChange}
+              customSearchLinks={player.customSearchLinks}
+              searchLinksLayout={player.searchLinksLayout}
+              onCustomSearchLinksChange={(links) =>
+                player.updatePreferences({ customSearchLinks: links })
+              }
               align="right"
               size="sm"
               iconOnlyOnMobile
-              onQuickMatch={
-                onQuickMatchBook && detail
-                  ? () => {
-                      setEditing(false);
-                      setMatchingAudible(false);
-                      onQuickMatchBook(detail);
-                    }
-                  : undefined
-              }
-              onCancelQuickMatch={
-                onCancelQuickMatchBook && detail
-                  ? () => onCancelQuickMatchBook(detail.id)
-                  : undefined
-              }
-              onToggleAudibleMatch={() => {
-                if (!detail) return;
-                setMatchingAudible((v) => !v);
-                setEditing(false);
-              }}
-              isEmbedding={isEmbedding}
-              embedPercent={embedJob?.percent ?? 0}
-              trackCount={detail?.tracks.length ?? 0}
-              onEmbedMetadata={() => {
-                if (detail) setShowEmbedModal(true);
-              }}
-              onConvert={
-                onConvertBook && detail && !detail.missingAt
-                  ? () => onConvertBook(detail)
-                  : undefined
-              }
-              isAnalyzingLoudness={
-                startingLoudness || Boolean(analyzingLoudnessBookIds?.has(displayBook.id))
-              }
-              onRefreshRating={async () => {
-                if (!detail) return;
-                setError(null);
-                try {
-                  const job = await api.batchRefreshRatings({
-                    bookIds: [detail.id],
-                    region: audibleRegion,
-                  });
-                  onBatchJobStarted?.(job);
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Failed to start rating refresh');
-                }
-              }}
-              onAnalyzeLoudness={async () => {
-                if (!detail || startingLoudness || analyzingLoudnessBookIds?.has(detail.id)) return;
-                setStartingLoudness(true);
-                setError(null);
-                try {
-                  const job = await api.batchAnalyzeLoudness({ bookIds: [detail.id], force: true });
-                  onBatchJobStarted?.(job);
-                } catch (err) {
-                  setError(
-                    err instanceof Error ? err.message : 'Failed to start loudness analysis'
-                  );
-                } finally {
-                  setStartingLoudness(false);
-                }
-              }}
-              onOrganize={
-                onOrganizeBook && detail && !detail.missingAt
-                  ? () => onOrganizeBook(detail)
-                  : undefined
-              }
-              clientTarget={
-                resolvedClientTarget && clientFolderPrefs.protocolHandlerEnabled
-                  ? resolvedClientTarget
-                  : null
-              }
-              onOpenClientFolder={triggerOpenClientFolder}
             />
-          )}
+
+            {isAdmin && (
+              <BookManageMenu
+                book={detail ?? displayBook}
+                disabled={!hasFullDetail}
+                editing={editing}
+                onToggleEdit={() => {
+                  if (!detail) return;
+                  setEditing((v) => !v);
+                  setMatchingAudible(false);
+                }}
+                onDelete={onDeleteBook && detail ? () => onDeleteBook(detail) : undefined}
+                matchingAudible={matchingAudible}
+                isQuickMatching={isQuickMatching}
+                canCancelQuickMatch={canCancelQuickMatch}
+                isCancellingQuickMatch={isCancellingQuickMatch}
+                align="right"
+                size="sm"
+                iconOnlyOnMobile
+                onQuickMatch={
+                  onQuickMatchBook && detail
+                    ? () => {
+                        setEditing(false);
+                        setMatchingAudible(false);
+                        onQuickMatchBook(detail);
+                      }
+                    : undefined
+                }
+                onCancelQuickMatch={
+                  onCancelQuickMatchBook && detail
+                    ? () => onCancelQuickMatchBook(detail.id)
+                    : undefined
+                }
+                onToggleAudibleMatch={() => {
+                  if (!detail) return;
+                  setMatchingAudible((v) => !v);
+                  setEditing(false);
+                }}
+                isEmbedding={isEmbedding}
+                embedPercent={embedJob?.percent ?? 0}
+                trackCount={detail?.tracks.length ?? 0}
+                onEmbedMetadata={() => {
+                  if (detail) setShowEmbedModal(true);
+                }}
+                onConvert={
+                  onConvertBook && detail && !detail.missingAt
+                    ? () => onConvertBook(detail)
+                    : undefined
+                }
+                isAnalyzingLoudness={
+                  startingLoudness || Boolean(analyzingLoudnessBookIds?.has(displayBook.id))
+                }
+                onRefreshRating={async () => {
+                  if (!detail) return;
+                  setError(null);
+                  try {
+                    const job = await api.batchRefreshRatings({
+                      bookIds: [detail.id],
+                      region: audibleRegion,
+                    });
+                    onBatchJobStarted?.(job);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Failed to start rating refresh');
+                  }
+                }}
+                onAnalyzeLoudness={async () => {
+                  if (!detail || startingLoudness || analyzingLoudnessBookIds?.has(detail.id))
+                    return;
+                  setStartingLoudness(true);
+                  setError(null);
+                  try {
+                    const job = await api.batchAnalyzeLoudness({
+                      bookIds: [detail.id],
+                      force: true,
+                    });
+                    onBatchJobStarted?.(job);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error ? err.message : 'Failed to start loudness analysis'
+                    );
+                  } finally {
+                    setStartingLoudness(false);
+                  }
+                }}
+                onOrganize={
+                  onOrganizeBook && detail && !detail.missingAt
+                    ? () => onOrganizeBook(detail)
+                    : undefined
+                }
+                clientTarget={
+                  resolvedClientTarget && clientFolderPrefs.protocolHandlerEnabled
+                    ? resolvedClientTarget
+                    : null
+                }
+                onOpenClientFolder={triggerOpenClientFolder}
+              />
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Missing / soft-deleted banner */}
-      {displayBook.missingAt && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-950/40 px-4 py-3.5">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
-            <div>
-              <p className="text-sm font-semibold text-rose-200">
-                Missing from disk ({formatRelativeTime(displayBook.missingAt)})
-              </p>
-              <p className="mt-0.5 text-xs text-rose-200/75">
-                This audiobook was soft-deleted because its audio files were not found during the
-                last scan. Restore the files and re-scan to recover it, or purge it permanently.
-              </p>
+      <div className="mx-auto max-w-6xl space-y-6">
+        {/* Missing / soft-deleted banner */}
+        {displayBook.missingAt && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-950/40 px-4 py-3.5">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+              <div>
+                <p className="text-sm font-semibold text-rose-200">
+                  Missing from disk ({formatRelativeTime(displayBook.missingAt)})
+                </p>
+                <p className="mt-0.5 text-xs text-rose-200/75">
+                  This audiobook was soft-deleted because its audio files were not found during the
+                  last scan. Restore the files and re-scan to recover it, or purge it permanently.
+                </p>
+              </div>
             </div>
+            {isAdmin && hasFullDetail && (
+              <button
+                type="button"
+                disabled={purgingBook}
+                onClick={() => setConfirmPurgeOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+              >
+                {purgingBook ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                {purgingBook ? 'Purging…' : 'Purge Permanently'}
+              </button>
+            )}
           </div>
-          {isAdmin && hasFullDetail && (
+        )}
+
+        {/* Hero Section + Metadata Grid */}
+        <BookHeroSection
+          displayBook={displayBook}
+          detail={detail}
+          hasFullDetail={hasFullDetail}
+          isAdmin={isAdmin}
+          canDownload={canDownload}
+          isCurrentBook={isViewingLoadedVersion}
+          selectedVersionId={selectedVersionId}
+          isFinished={isFinished}
+          isInProgress={isInProgress}
+          coverVersion={coverVersion}
+          progressBusy={progressBusy}
+          onToggleFinished={handleToggleFinished}
+          onResetProgress={handleResetProgress}
+          onCoverUpdated={(updatedSummary, sidecarWritten, statusText) => {
+            const targetId = updatedSummary.id;
+            if (activeBookIdRef.current === targetId) {
+              setDetail((prev) =>
+                prev?.id === targetId
+                  ? { ...prev, hasCover: true, coverUrl: updatedSummary.coverUrl }
+                  : prev
+              );
+            }
+            onBookUpdated(updatedSummary, true);
+            player.updateActiveBookMetadata(updatedSummary, true);
+            if (sidecarWritten && activeBookIdRef.current === targetId) {
+              refreshOrInvalidateBookFiles(targetId);
+            }
+            if (activeBookIdRef.current === targetId) {
+              setStatusMsg(statusText);
+            }
+          }}
+          onStatusMsg={setStatusMsg}
+          metadataGrid={
+            <BookMetadataGrid
+              displayBook={displayBook}
+              detail={detail}
+              hasFullDetail={hasFullDetail}
+              isAdmin={isAdmin}
+              userId={user?.id ?? null}
+              isFinished={isFinished}
+              progressPct={progressPct}
+              assignedLibrary={assignedLibrary}
+              paths={paths}
+              audibleRegion={audibleRegion}
+              resolvedClientTarget={resolvedClientTarget}
+              protocolHandlerEnabled={clientFolderPrefs.protocolHandlerEnabled}
+              onOpenPathHistory={() => setShowPathHistoryModal(true)}
+              onOpenClientFolderSetup={onOpenClientFolderSetup}
+              onFinishedDateSaved={(progress) => {
+                const targetId = progress.bookId;
+                if (activeBookIdRef.current === targetId) {
+                  setDetail((prev) => (prev?.id === targetId ? { ...prev, progress } : prev));
+                }
+                invalidateProgressQueries([targetId]);
+                onProgressChanged(progress);
+              }}
+              onHardcoverMappingChanged={(mapping) => {
+                const targetId = displayBook.id;
+                if (activeBookIdRef.current === targetId) {
+                  setDetail((prev) =>
+                    prev?.id === targetId
+                      ? {
+                          ...prev,
+                          hardcover: {
+                            enabled: true,
+                            minProgressPercent: prev.hardcover?.minProgressPercent,
+                            mapping,
+                          },
+                        }
+                      : prev
+                  );
+                }
+              }}
+            />
+          }
+        />
+
+        {statusMsg && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            <span>{statusMsg}</span>
             <button
               type="button"
-              disabled={purgingBook}
-              onClick={() => setConfirmPurgeOpen(true)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+              onClick={() => setStatusMsg(null)}
+              aria-label="Dismiss message"
+              className="rounded-md p-0.5 text-amber-300/70 transition hover:bg-amber-500/20 hover:text-amber-100"
             >
-              {purgingBook ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              {purgingBook ? 'Purging…' : 'Purge Permanently'}
+              <X className="h-3.5 w-3.5" />
             </button>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
-      {/* Hero Section + Metadata Grid */}
-      <BookHeroSection
-        displayBook={displayBook}
-        detail={detail}
-        hasFullDetail={hasFullDetail}
-        isAdmin={isAdmin}
-        canDownload={canDownload}
-        isCurrentBook={isViewingLoadedVersion}
-        selectedVersionId={selectedVersionId}
-        isFinished={isFinished}
-        isInProgress={isInProgress}
-        coverVersion={coverVersion}
-        progressBusy={progressBusy}
-        onToggleFinished={handleToggleFinished}
-        onResetProgress={handleResetProgress}
-        onCoverUpdated={(updatedSummary, sidecarWritten, statusText) => {
-          const targetId = updatedSummary.id;
-          if (activeBookIdRef.current === targetId) {
-            setDetail((prev) =>
-              prev?.id === targetId
-                ? { ...prev, hasCover: true, coverUrl: updatedSummary.coverUrl }
-                : prev
-            );
-          }
-          onBookUpdated(updatedSummary, true);
-          player.updateActiveBookMetadata(updatedSummary, true);
-          if (sidecarWritten && activeBookIdRef.current === targetId) {
-            refreshOrInvalidateBookFiles(targetId);
-          }
-          if (activeBookIdRef.current === targetId) {
-            setStatusMsg(statusText);
-          }
-        }}
-        onStatusMsg={setStatusMsg}
-        metadataGrid={
-          <BookMetadataGrid
-            displayBook={displayBook}
-            detail={detail}
+        {/* Admin Inline Metadata Editor */}
+        {isAdmin && hasFullDetail && editing && (
+          <Suspense
+            fallback={
+              <div className="flex items-center gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-5 text-xs text-stone-400">
+                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                <span>Loading metadata editor…</span>
+              </div>
+            }
+          >
+            <LazyBookMetadataEditor
+              detail={detail}
+              stickyHeaderHeight={stickyHeaderHeight}
+              formRef={(el) => {
+                adminPanelRef.current = el;
+              }}
+              onCancel={() => setEditing(false)}
+              onSaved={(savedBook, sidecarWritten) => {
+                const targetId = savedBook.id;
+                if (activeBookIdRef.current === targetId) {
+                  setDetail((prev) => (prev?.id === targetId ? { ...prev, ...savedBook } : prev));
+                }
+                onBookUpdated(savedBook, false);
+                player.updateActiveBookMetadata(savedBook, false);
+                if (activeBookIdRef.current !== targetId) return;
+                bumpMetaInspector();
+                if (sidecarWritten) {
+                  refreshOrInvalidateBookFiles(targetId);
+                }
+                setEditing(false);
+                setStatusMsg(
+                  sidecarWritten
+                    ? 'Saved metadata to database and metadata.json.'
+                    : 'Saved metadata to database.'
+                );
+              }}
+              onStatusMsg={setStatusMsg}
+            />
+          </Suspense>
+        )}
+
+        {/* Collapsible Accordions: Description, My Rating & Review, Spoiler-Free AI Info, Metadata (admin), Chapters, Audio Tracks, Library Files */}
+        <section className="space-y-3">
+          <BookDescriptionAccordion
+            description={displayBook.description}
+            hasDescription={displayBook.hasDescription}
             hasFullDetail={hasFullDetail}
-            isAdmin={isAdmin}
-            userId={user?.id ?? null}
-            isFinished={isFinished}
-            progressPct={progressPct}
-            assignedLibrary={assignedLibrary}
-            paths={paths}
-            audibleRegion={audibleRegion}
-            resolvedClientTarget={resolvedClientTarget}
-            protocolHandlerEnabled={clientFolderPrefs.protocolHandlerEnabled}
-            onOpenPathHistory={() => setShowPathHistoryModal(true)}
-            onOpenClientFolderSetup={onOpenClientFolderSetup}
-            onFinishedDateSaved={(progress) => {
-              const targetId = progress.bookId;
-              if (activeBookIdRef.current === targetId) {
-                setDetail((prev) => (prev?.id === targetId ? { ...prev, progress } : prev));
-              }
-              invalidateProgressQueries([targetId]);
-              onProgressChanged(progress);
-            }}
-            onHardcoverMappingChanged={(mapping) => {
+          />
+
+          <BookUserReviewSection
+            bookId={displayBook.id}
+            initialRating={displayBook.userRating ?? null}
+            initialReview={displayBook.userReview ?? null}
+            updatedAt={displayBook.userRatingUpdatedAt ?? null}
+            hardcoverLinked={Boolean(detail?.hardcover?.enabled && detail?.hardcover?.mapping)}
+            hardcoverSyncReviews={Boolean(
+              detail?.hardcover?.enabled &&
+              detail?.hardcover?.syncReviews &&
+              detail?.hardcover?.mapping
+            )}
+            onUpdated={({ rating, review, updatedAt }) => {
               const targetId = displayBook.id;
               if (activeBookIdRef.current === targetId) {
                 setDetail((prev) =>
                   prev?.id === targetId
                     ? {
                         ...prev,
-                        hardcover: {
-                          enabled: true,
-                          minProgressPercent: prev.hardcover?.minProgressPercent,
-                          mapping,
-                        },
+                        userRating: rating,
+                        userReview: review,
+                        userRatingUpdatedAt: updatedAt,
                       }
                     : prev
                 );
               }
+              onBookUpdated({
+                ...displayBook,
+                userRating: rating,
+                userReview: review,
+                userRatingUpdatedAt: updatedAt,
+              });
+              clearSessionDetailCache();
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.books.detailPrefix(targetId),
+                predicate: (q) => q.queryKey[3] !== (selectedVersionId ?? null),
+              });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.series.all });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.authors.all });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.narrators.all });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.home.all });
             }}
           />
-        }
-      />
 
-      {/* Admin Audible Match Panel */}
-      {isAdmin && hasFullDetail && matchingAudible && (
-        <div
-          ref={(el) => {
-            adminPanelRef.current = el;
-          }}
-          style={{
-            scrollMarginTop: `calc(var(--app-sticky-top, 65px) + ${stickyHeaderHeight}px + 1rem)`,
-          }}
-        >
-          <Suspense
-            fallback={
-              <div className="flex items-center gap-2 rounded-2xl border border-stone-800 bg-stone-900/70 p-6 text-sm text-stone-400">
-                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-                <span>Loading Audible matcher…</span>
+          <BookExternalAiSection
+            bookId={displayBook.id}
+            bookTitle={displayBook.title}
+            bookAuthor={displayBook.author}
+            seriesName={displayBook.series}
+            seriesIndex={displayBook.seriesIndex}
+            hasSeries={Boolean(displayBook.series)}
+          />
+
+          {isAdmin &&
+            (metadataInspectorMounted ? (
+              detail ? (
+                <Suspense
+                  fallback={
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
+                      <div className="flex items-center gap-2.5">
+                        <Database className="h-4 w-4 shrink-0 text-amber-400" />
+                        <span className="font-semibold text-stone-100">Metadata</span>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                      </div>
+                    </div>
+                  }
+                >
+                  <LazyMetadataInspectorAccordion
+                    bookId={detail.id}
+                    tracks={detail.tracks}
+                    defaultOpen
+                    refreshTrigger={
+                      refreshKey + metaInspectorTick + (embedJob?.status === 'completed' ? 1000 : 0)
+                    }
+                    onImported={(updatedBook, coverUpdated, meta) => {
+                      const targetId = updatedBook.id;
+                      if (activeBookIdRef.current === targetId) {
+                        setDetail((prev) =>
+                          prev?.id === targetId ? { ...prev, ...updatedBook } : prev
+                        );
+                      }
+                      onBookUpdated(updatedBook, coverUpdated);
+                      player.updateActiveBookMetadata(updatedBook, coverUpdated);
+                      if (activeBookIdRef.current !== targetId) return;
+                      if (meta?.sidecarWritten) {
+                        refreshOrInvalidateBookFiles(targetId);
+                      }
+                      const sourceLabel =
+                        meta?.source === 'file' ? 'embedded file metadata' : 'metadata.json';
+                      const parts: string[] = [
+                        coverUpdated
+                          ? `Imported metadata & cover from ${sourceLabel}`
+                          : `Imported metadata from ${sourceLabel}`,
+                      ];
+                      if (meta?.sidecarWritten) {
+                        parts.push('updated metadata.json');
+                      }
+                      setStatusMsg(`${parts.join(' and ')}.`);
+                    }}
+                  />
+                </Suspense>
+              ) : (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
+                  <div className="flex items-center gap-2.5">
+                    <Database className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span className="font-semibold text-stone-100">Metadata</span>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                  </div>
+                </div>
+              )
+            ) : (
+              <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
+                <button
+                  type="button"
+                  aria-expanded={false}
+                  onClick={() => setMetadataInspectorMounted(true)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-left transition hover:bg-stone-800/40"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Database className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span className="text-sm font-semibold text-stone-100">Metadata</span>
+                    <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">
+                      3 sources
+                    </span>
+                  </div>
+                  <ChevronDown className="h-4 w-4 text-stone-400" />
+                </button>
               </div>
-            }
-          >
-            <LazyBookMatchPanel
-              detail={detail}
-              coverVersion={coverVersion}
-              initialRegion={audibleRegion}
-              stickyTopOffset={stickyHeaderHeight}
-              onRegionChange={handleAudibleRegionChange}
-              onClose={() => setMatchingAudible(false)}
-              onApplied={(res) => {
-                const targetId = res.book.id;
-                if (activeBookIdRef.current === targetId) {
-                  setDetail((prev) => (prev?.id === targetId ? { ...prev, ...res.book } : prev));
-                }
-                onBookUpdated(res.book, res.coverUpdated);
-                player.updateActiveBookMetadata(res.book, res.coverUpdated);
-                if (res.embedJob) {
-                  onEmbedJobUpdate(res.embedJob);
-                }
-                if (activeBookIdRef.current !== targetId) return;
-                setMatchingAudible(false);
-                bumpMetaInspector();
-                void api.getBook(targetId).then((fresh) => {
+            ))}
+
+          <BookChaptersAccordion
+            detail={detail}
+            chapterCount={displayBook.chapterCount}
+            open={chaptersOpen}
+            onToggle={() => setChaptersOpen((v) => !v)}
+            isCurrentBook={isViewingLoadedVersion}
+            chapterBookStartById={chapterBookStartById}
+            canEdit={isAdmin}
+            onEditChapters={() => setChapterEditorOpen(true)}
+            onPlayChapter={(targetBookId, trackId, startSec) => {
+              void player.playBook(targetBookId, {
+                ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
+                trackId: trackId ?? undefined,
+                positionSec: startSec,
+                autoplay: true,
+              });
+            }}
+          />
+
+          {isAdmin && detail && chapterEditorOpen && (
+            <Suspense fallback={null}>
+              <LazyChapterEditorModal
+                isOpen={chapterEditorOpen}
+                detail={detail}
+                chapterBookStartById={chapterBookStartById}
+                onClose={() => setChapterEditorOpen(false)}
+                onBatchJobStarted={onBatchJobStarted}
+                onSaved={async (embedAfterSave) => {
+                  const targetId = detail.id;
+                  const fresh = await api.getBook(targetId);
                   if (activeBookIdRef.current === targetId) {
                     setDetail(fresh);
+                    setChaptersOpen(true);
                   }
+                  if (embedAfterSave) {
+                    await releaseActivePlayerIfTargetingBooks([targetId]);
+                    const job = await api.startEmbed(targetId, true, true);
+                    onEmbedJobUpdate(job);
+                    if (activeBookIdRef.current === targetId) {
+                      setStatusMsg('Chapters saved and started embedding into audio file.');
+                    }
+                  } else {
+                    player.updateActiveBookMetadata(fresh, false, { includeChapters: true });
+                    if (activeBookIdRef.current === targetId) {
+                      setStatusMsg('Chapters saved to database and metadata.json.');
+                    }
+                  }
+                }}
+              />
+            </Suspense>
+          )}
+
+          <BookBookmarksAccordion
+            detail={detail}
+            open={bookmarksOpen}
+            onToggle={() => setBookmarksOpen((v) => !v)}
+            isCurrentBook={isCurrentBook}
+            currentPlaybackClock={<CurrentPlaybackClock />}
+            detailTimeline={detailTimeline}
+            newBookmarkTitle={newBookmarkTitle}
+            onNewBookmarkTitleChange={setNewBookmarkTitle}
+            creatingBookmark={creatingBookmark}
+            bookmarkError={bookmarkError}
+            editingBookmarkId={editingBookmarkId}
+            editingBookmarkTitle={editingBookmarkTitle}
+            savingBookmarkId={savingBookmarkId}
+            deletingBookmarkId={deletingBookmarkId}
+            onCreateBookmark={(e) => void handleCreateDetailBookmark(e)}
+            onStartEditBookmark={(bm) => {
+              setEditingBookmarkId(bm.id);
+              setEditingBookmarkTitle(bm.title);
+              setBookmarkError(null);
+            }}
+            onEditingBookmarkTitleChange={setEditingBookmarkTitle}
+            onCancelEditBookmark={() => setEditingBookmarkId(null)}
+            onSaveBookmark={(e, bookmarkId) => void handleSaveDetailBookmark(e, bookmarkId)}
+            onDeleteBookmark={(bookmarkId) => void handleDeleteDetailBookmark(bookmarkId)}
+            onJumpToBookmark={handleJumpToDetailBookmark}
+          />
+
+          {detail?.versions && detail.versions.length > 0 && (
+            <BookVersionsSection
+              bookId={detail.id}
+              versions={detail.versions}
+              activeVersionId={detail.activeVersionId ?? null}
+              isAdmin={isAdmin}
+              onSelectVersion={async (versionId) => {
+                const targetId = detail.id;
+                const fresh = await api.getBook(targetId, versionId);
+                if (activeBookIdRef.current !== targetId) return;
+                queryClient.setQueryData<BookDetail>(
+                  queryKeys.books.detail(targetId, versionId),
+                  fresh
+                );
+                setSelectedVersionId(versionId);
+              }}
+              onPlayVersion={async (versionId) => {
+                const targetId = detail.id;
+                const fresh = await api.getBook(targetId, versionId);
+                if (activeBookIdRef.current !== targetId) return;
+                queryClient.setQueryData<BookDetail>(
+                  queryKeys.books.detail(targetId, versionId),
+                  fresh
+                );
+                setSelectedVersionId(versionId);
+                await player.playBook(fresh.id, {
+                  versionId,
                 });
-                refreshOrInvalidateBookFiles(targetId);
-                const parts = ['Applied Audible metadata'];
-                if (res.coverUpdated) parts.push('updated cover');
-                if (res.sidecarWritten) parts.push('wrote metadata.json');
-                if (res.embedJob) parts.push('started metadata embed');
-                if (res.coverError) parts.push(`cover warning: ${res.coverError}`);
-                setStatusMsg(`${parts.join(' • ')}.`);
+              }}
+              onConvertFromVersion={(versionId) => {
+                onConvertBook?.(detail, versionId);
+              }}
+              onChanged={async () => {
+                const targetId = detail.id;
+                const fresh = await api.getBook(targetId);
+                if (activeBookIdRef.current !== targetId) return;
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.books.detailPrefix(targetId),
+                });
+                queryClient.setQueryData<BookDetail>(queryKeys.books.detail(targetId), fresh);
+                writeSessionDetail(bookSessionKey(targetId), fresh);
+                setSelectedVersionId(null);
               }}
             />
-          </Suspense>
-        </div>
-      )}
+          )}
 
-      {statusMsg && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
-          <span>{statusMsg}</span>
-          <button
-            type="button"
-            onClick={() => setStatusMsg(null)}
-            aria-label="Dismiss message"
-            className="rounded-md p-0.5 text-amber-300/70 transition hover:bg-amber-500/20 hover:text-amber-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Admin Inline Metadata Editor */}
-      {isAdmin && hasFullDetail && editing && (
-        <Suspense
-          fallback={
-            <div className="flex items-center gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-5 text-xs text-stone-400">
-              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-              <span>Loading metadata editor…</span>
-            </div>
-          }
-        >
-          <LazyBookMetadataEditor
+          <BookFileInfoAccordion
             detail={detail}
-            stickyHeaderHeight={stickyHeaderHeight}
-            formRef={(el) => {
-              adminPanelRef.current = el;
+            open={fileInfoOpen}
+            onToggle={() => setFileInfoOpen((v) => !v)}
+            currentTrack={isViewingLoadedVersion ? player.currentTrack : null}
+          />
+
+          <BookAudioTracksAccordion
+            detail={detail}
+            open={tracksOpen}
+            onToggle={() => setTracksOpen((v) => !v)}
+            audioTrackRows={audioTrackRows}
+            isCurrentBook={isViewingLoadedVersion}
+            activeTrackId={player.currentTrack?.id ?? null}
+            canDownload={canDownload}
+            openMenuKey={openMenuKey}
+            onSetOpenMenuKey={setOpenMenuKey}
+            onToggleTrackDir={toggleTrackDir}
+            onPlayTrackFromStart={(trackId, idx) => {
+              if (!detail) return;
+              if (isViewingLoadedVersion) {
+                void player.selectTrack(idx, 0, true);
+              } else {
+                void player.playBook(detail.id, {
+                  ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
+                  trackId,
+                  positionSec: 0,
+                  autoplay: true,
+                });
+              }
             }}
-            onCancel={() => setEditing(false)}
-            onSaved={(savedBook, sidecarWritten) => {
-              const targetId = savedBook.id;
+          />
+
+          <BookLibraryFilesAccordion
+            detail={detail}
+            open={filesOpen}
+            onToggle={() => setFilesOpen((v) => !v)}
+            bookFiles={bookFiles}
+            bookFilesLoading={bookFilesLoading}
+            bookFilesError={bookFilesError}
+            libraryFileRows={libraryFileRows}
+            canDownload={canDownload}
+            isAdmin={isAdmin}
+            deletingFilePath={deletingFilePath}
+            openMenuKey={openMenuKey}
+            onSetOpenMenuKey={setOpenMenuKey}
+            onRetryLoadFiles={() => void loadBookFiles(displayBook.id)}
+            onToggleLibraryDir={toggleLibraryDir}
+            onToggleSiblingDir={(path) => void handleToggleSiblingDir(path)}
+            onDeleteLibraryFile={(file) => handleDeleteLibraryFile(file)}
+          />
+
+          {isAdmin &&
+            (historyAccordionMounted ? (
+              detail ? (
+                <Suspense
+                  fallback={
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
+                      <div className="flex items-center gap-2.5">
+                        <History className="h-4 w-4 shrink-0 text-amber-400" />
+                        <span className="font-semibold text-stone-100">Change History</span>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                      </div>
+                    </div>
+                  }
+                >
+                  <LazyBookHistoryAccordion
+                    bookId={detail.id}
+                    bookTitle={detail.title}
+                    refreshKey={detail.updatedAt}
+                    defaultOpen
+                    onReverted={() => {
+                      const targetId = detail.id;
+                      void api.getBook(targetId).then((fresh) => {
+                        if (activeBookIdRef.current === targetId) {
+                          setDetail(fresh);
+                        }
+                        onBookUpdated(fresh);
+                        void queryClient.invalidateQueries({
+                          queryKey: queryKeys.books.detailPrefix(targetId),
+                        });
+                        void queryClient.invalidateQueries({
+                          queryKey: queryKeys.books.convertInfo(targetId),
+                        });
+                      });
+                    }}
+                  />
+                </Suspense>
+              ) : (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
+                  <div className="flex items-center gap-2.5">
+                    <History className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span className="font-semibold text-stone-100">Change History</span>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                  </div>
+                </div>
+              )
+            ) : (
+              <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
+                <button
+                  type="button"
+                  aria-expanded={false}
+                  onClick={() => setHistoryAccordionMounted(true)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-left transition hover:bg-stone-800/40"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <History className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span className="text-sm font-semibold text-stone-100">Change History</span>
+                  </div>
+                  <ChevronDown className="h-4 w-4 text-stone-400" />
+                </button>
+              </div>
+            ))}
+        </section>
+      </div>
+
+      {isAdmin && detail && matchingAudible && (
+        <Suspense fallback={null}>
+          <LazyBookMatchPanel
+            detail={detail}
+            coverVersion={coverVersion}
+            initialRegion={audibleRegion}
+            onRegionChange={handleAudibleRegionChange}
+            onBatchJobStarted={onBatchJobStarted}
+            onClose={() => setMatchingAudible(false)}
+            onApplied={(res) => {
+              const targetId = res.book.id;
               if (activeBookIdRef.current === targetId) {
-                setDetail((prev) => (prev?.id === targetId ? { ...prev, ...savedBook } : prev));
+                setDetail((prev) => (prev?.id === targetId ? { ...prev, ...res.book } : prev));
               }
-              onBookUpdated(savedBook, false);
-              player.updateActiveBookMetadata(savedBook, false);
+              onBookUpdated(res.book, res.coverUpdated);
+              player.updateActiveBookMetadata(res.book, res.coverUpdated);
+              if (res.embedJob) {
+                onEmbedJobUpdate(res.embedJob);
+              }
               if (activeBookIdRef.current !== targetId) return;
+              setMatchingAudible(false);
               bumpMetaInspector();
-              if (sidecarWritten) {
-                refreshOrInvalidateBookFiles(targetId);
-              }
-              setEditing(false);
-              setStatusMsg(
-                sidecarWritten
-                  ? 'Saved metadata to database and metadata.json.'
-                  : 'Saved metadata to database.'
-              );
+              void api.getBook(targetId).then((fresh) => {
+                if (activeBookIdRef.current === targetId) {
+                  setDetail(fresh);
+                }
+              });
+              refreshOrInvalidateBookFiles(targetId);
+              const parts = ['Applied Audible metadata'];
+              if (res.coverUpdated) parts.push('updated cover');
+              if (res.sidecarWritten) parts.push('wrote metadata.json');
+              if (res.embedJob) parts.push('started metadata embed');
+              if (res.coverError) parts.push(`cover warning: ${res.coverError}`);
+              setStatusMsg(`${parts.join(' • ')}.`);
             }}
-            onStatusMsg={setStatusMsg}
           />
         </Suspense>
       )}
-
-      {/* Collapsible Accordions: Description, My Rating & Review, Spoiler-Free AI Info, Metadata (admin), Chapters, Audio Tracks, Library Files */}
-      <section className="space-y-3">
-        <BookDescriptionAccordion
-          description={displayBook.description}
-          hasDescription={displayBook.hasDescription}
-          hasFullDetail={hasFullDetail}
-        />
-
-        <BookUserReviewSection
-          bookId={displayBook.id}
-          initialRating={displayBook.userRating ?? null}
-          initialReview={displayBook.userReview ?? null}
-          updatedAt={displayBook.userRatingUpdatedAt ?? null}
-          hardcoverLinked={Boolean(detail?.hardcover?.enabled && detail?.hardcover?.mapping)}
-          hardcoverSyncReviews={Boolean(
-            detail?.hardcover?.enabled &&
-            detail?.hardcover?.syncReviews &&
-            detail?.hardcover?.mapping
-          )}
-          onUpdated={({ rating, review, updatedAt }) => {
-            const targetId = displayBook.id;
-            if (activeBookIdRef.current === targetId) {
-              setDetail((prev) =>
-                prev?.id === targetId
-                  ? {
-                      ...prev,
-                      userRating: rating,
-                      userReview: review,
-                      userRatingUpdatedAt: updatedAt,
-                    }
-                  : prev
-              );
-            }
-            onBookUpdated({
-              ...displayBook,
-              userRating: rating,
-              userReview: review,
-              userRatingUpdatedAt: updatedAt,
-            });
-            clearSessionDetailCache();
-            void queryClient.invalidateQueries({
-              queryKey: queryKeys.books.detailPrefix(targetId),
-              predicate: (q) => q.queryKey[3] !== (selectedVersionId ?? null),
-            });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.series.all });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.authors.all });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.narrators.all });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.home.all });
-          }}
-        />
-
-        <BookExternalAiSection
-          bookId={displayBook.id}
-          bookTitle={displayBook.title}
-          bookAuthor={displayBook.author}
-          seriesName={displayBook.series}
-          seriesIndex={displayBook.seriesIndex}
-          hasSeries={Boolean(displayBook.series)}
-        />
-
-        {isAdmin &&
-          (metadataInspectorMounted ? (
-            detail ? (
-              <Suspense
-                fallback={
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
-                    <div className="flex items-center gap-2.5">
-                      <Database className="h-4 w-4 shrink-0 text-amber-400" />
-                      <span className="font-semibold text-stone-100">Metadata</span>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                    </div>
-                  </div>
-                }
-              >
-                <LazyMetadataInspectorAccordion
-                  bookId={detail.id}
-                  tracks={detail.tracks}
-                  defaultOpen
-                  refreshTrigger={
-                    refreshKey + metaInspectorTick + (embedJob?.status === 'completed' ? 1000 : 0)
-                  }
-                  onImported={(updatedBook, coverUpdated, meta) => {
-                    const targetId = updatedBook.id;
-                    if (activeBookIdRef.current === targetId) {
-                      setDetail((prev) =>
-                        prev?.id === targetId ? { ...prev, ...updatedBook } : prev
-                      );
-                    }
-                    onBookUpdated(updatedBook, coverUpdated);
-                    player.updateActiveBookMetadata(updatedBook, coverUpdated);
-                    if (activeBookIdRef.current !== targetId) return;
-                    if (meta?.sidecarWritten) {
-                      refreshOrInvalidateBookFiles(targetId);
-                    }
-                    const sourceLabel =
-                      meta?.source === 'file' ? 'embedded file metadata' : 'metadata.json';
-                    const parts: string[] = [
-                      coverUpdated
-                        ? `Imported metadata & cover from ${sourceLabel}`
-                        : `Imported metadata from ${sourceLabel}`,
-                    ];
-                    if (meta?.sidecarWritten) {
-                      parts.push('updated metadata.json');
-                    }
-                    setStatusMsg(`${parts.join(' and ')}.`);
-                  }}
-                />
-              </Suspense>
-            ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
-                <div className="flex items-center gap-2.5">
-                  <Database className="h-4 w-4 shrink-0 text-amber-400" />
-                  <span className="font-semibold text-stone-100">Metadata</span>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                </div>
-              </div>
-            )
-          ) : (
-            <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
-              <button
-                type="button"
-                aria-expanded={false}
-                onClick={() => setMetadataInspectorMounted(true)}
-                className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-left transition hover:bg-stone-800/40"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Database className="h-4 w-4 shrink-0 text-amber-400" />
-                  <span className="text-sm font-semibold text-stone-100">Metadata</span>
-                  <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">
-                    3 sources
-                  </span>
-                </div>
-                <ChevronDown className="h-4 w-4 text-stone-400" />
-              </button>
-            </div>
-          ))}
-
-        <BookChaptersAccordion
-          detail={detail}
-          chapterCount={displayBook.chapterCount}
-          open={chaptersOpen}
-          onToggle={() => setChaptersOpen((v) => !v)}
-          isCurrentBook={isViewingLoadedVersion}
-          chapterBookStartById={chapterBookStartById}
-          canEdit={isAdmin}
-          onEditChapters={() => setChapterEditorOpen(true)}
-          onPlayChapter={(targetBookId, trackId, startSec) => {
-            void player.playBook(targetBookId, {
-              ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
-              trackId: trackId ?? undefined,
-              positionSec: startSec,
-              autoplay: true,
-            });
-          }}
-        />
-
-        {isAdmin && detail && chapterEditorOpen && (
-          <Suspense fallback={null}>
-            <LazyChapterEditorModal
-              isOpen={chapterEditorOpen}
-              detail={detail}
-              chapterBookStartById={chapterBookStartById}
-              onClose={() => setChapterEditorOpen(false)}
-              onBatchJobStarted={onBatchJobStarted}
-              onSaved={async (embedAfterSave) => {
-                const targetId = detail.id;
-                const fresh = await api.getBook(targetId);
-                if (activeBookIdRef.current === targetId) {
-                  setDetail(fresh);
-                  setChaptersOpen(true);
-                }
-                if (embedAfterSave) {
-                  await releaseActivePlayerIfTargetingBooks([targetId]);
-                  const job = await api.startEmbed(targetId, true, true);
-                  onEmbedJobUpdate(job);
-                  if (activeBookIdRef.current === targetId) {
-                    setStatusMsg('Chapters saved and started embedding into audio file.');
-                  }
-                } else {
-                  player.updateActiveBookMetadata(fresh, false, { includeChapters: true });
-                  if (activeBookIdRef.current === targetId) {
-                    setStatusMsg('Chapters saved to database and metadata.json.');
-                  }
-                }
-              }}
-            />
-          </Suspense>
-        )}
-
-        <BookBookmarksAccordion
-          detail={detail}
-          open={bookmarksOpen}
-          onToggle={() => setBookmarksOpen((v) => !v)}
-          isCurrentBook={isCurrentBook}
-          currentPlaybackClock={<CurrentPlaybackClock />}
-          detailTimeline={detailTimeline}
-          newBookmarkTitle={newBookmarkTitle}
-          onNewBookmarkTitleChange={setNewBookmarkTitle}
-          creatingBookmark={creatingBookmark}
-          bookmarkError={bookmarkError}
-          editingBookmarkId={editingBookmarkId}
-          editingBookmarkTitle={editingBookmarkTitle}
-          savingBookmarkId={savingBookmarkId}
-          deletingBookmarkId={deletingBookmarkId}
-          onCreateBookmark={(e) => void handleCreateDetailBookmark(e)}
-          onStartEditBookmark={(bm) => {
-            setEditingBookmarkId(bm.id);
-            setEditingBookmarkTitle(bm.title);
-            setBookmarkError(null);
-          }}
-          onEditingBookmarkTitleChange={setEditingBookmarkTitle}
-          onCancelEditBookmark={() => setEditingBookmarkId(null)}
-          onSaveBookmark={(e, bookmarkId) => void handleSaveDetailBookmark(e, bookmarkId)}
-          onDeleteBookmark={(bookmarkId) => void handleDeleteDetailBookmark(bookmarkId)}
-          onJumpToBookmark={handleJumpToDetailBookmark}
-        />
-
-        {detail?.versions && detail.versions.length > 0 && (
-          <BookVersionsSection
-            bookId={detail.id}
-            versions={detail.versions}
-            activeVersionId={detail.activeVersionId ?? null}
-            isAdmin={isAdmin}
-            onSelectVersion={async (versionId) => {
-              const targetId = detail.id;
-              const fresh = await api.getBook(targetId, versionId);
-              if (activeBookIdRef.current !== targetId) return;
-              queryClient.setQueryData<BookDetail>(
-                queryKeys.books.detail(targetId, versionId),
-                fresh
-              );
-              setSelectedVersionId(versionId);
-            }}
-            onPlayVersion={async (versionId) => {
-              const targetId = detail.id;
-              const fresh = await api.getBook(targetId, versionId);
-              if (activeBookIdRef.current !== targetId) return;
-              queryClient.setQueryData<BookDetail>(
-                queryKeys.books.detail(targetId, versionId),
-                fresh
-              );
-              setSelectedVersionId(versionId);
-              await player.playBook(fresh.id, {
-                versionId,
-              });
-            }}
-            onConvertFromVersion={(versionId) => {
-              onConvertBook?.(detail, versionId);
-            }}
-            onChanged={async () => {
-              const targetId = detail.id;
-              const fresh = await api.getBook(targetId);
-              if (activeBookIdRef.current !== targetId) return;
-              void queryClient.invalidateQueries({
-                queryKey: queryKeys.books.detailPrefix(targetId),
-              });
-              queryClient.setQueryData<BookDetail>(queryKeys.books.detail(targetId), fresh);
-              writeSessionDetail(bookSessionKey(targetId), fresh);
-              setSelectedVersionId(null);
-            }}
-          />
-        )}
-
-        <BookFileInfoAccordion
-          detail={detail}
-          open={fileInfoOpen}
-          onToggle={() => setFileInfoOpen((v) => !v)}
-          currentTrack={isViewingLoadedVersion ? player.currentTrack : null}
-        />
-
-        <BookAudioTracksAccordion
-          detail={detail}
-          open={tracksOpen}
-          onToggle={() => setTracksOpen((v) => !v)}
-          audioTrackRows={audioTrackRows}
-          isCurrentBook={isViewingLoadedVersion}
-          activeTrackId={player.currentTrack?.id ?? null}
-          canDownload={canDownload}
-          openMenuKey={openMenuKey}
-          onSetOpenMenuKey={setOpenMenuKey}
-          onToggleTrackDir={toggleTrackDir}
-          onPlayTrackFromStart={(trackId, idx) => {
-            if (!detail) return;
-            if (isViewingLoadedVersion) {
-              void player.selectTrack(idx, 0, true);
-            } else {
-              void player.playBook(detail.id, {
-                ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
-                trackId,
-                positionSec: 0,
-                autoplay: true,
-              });
-            }
-          }}
-        />
-
-        <BookLibraryFilesAccordion
-          detail={detail}
-          open={filesOpen}
-          onToggle={() => setFilesOpen((v) => !v)}
-          bookFiles={bookFiles}
-          bookFilesLoading={bookFilesLoading}
-          bookFilesError={bookFilesError}
-          libraryFileRows={libraryFileRows}
-          canDownload={canDownload}
-          isAdmin={isAdmin}
-          deletingFilePath={deletingFilePath}
-          openMenuKey={openMenuKey}
-          onSetOpenMenuKey={setOpenMenuKey}
-          onRetryLoadFiles={() => void loadBookFiles(displayBook.id)}
-          onToggleLibraryDir={toggleLibraryDir}
-          onToggleSiblingDir={(path) => void handleToggleSiblingDir(path)}
-          onDeleteLibraryFile={(file) => handleDeleteLibraryFile(file)}
-        />
-
-        {isAdmin &&
-          (historyAccordionMounted ? (
-            detail ? (
-              <Suspense
-                fallback={
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
-                    <div className="flex items-center gap-2.5">
-                      <History className="h-4 w-4 shrink-0 text-amber-400" />
-                      <span className="font-semibold text-stone-100">Change History</span>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                    </div>
-                  </div>
-                }
-              >
-                <LazyBookHistoryAccordion
-                  bookId={detail.id}
-                  bookTitle={detail.title}
-                  refreshKey={detail.updatedAt}
-                  defaultOpen
-                  onReverted={() => {
-                    const targetId = detail.id;
-                    void api.getBook(targetId).then((fresh) => {
-                      if (activeBookIdRef.current === targetId) {
-                        setDetail(fresh);
-                      }
-                      onBookUpdated(fresh);
-                      void queryClient.invalidateQueries({
-                        queryKey: queryKeys.books.detailPrefix(targetId),
-                      });
-                      void queryClient.invalidateQueries({
-                        queryKey: queryKeys.books.convertInfo(targetId),
-                      });
-                    });
-                  }}
-                />
-              </Suspense>
-            ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-900/70 px-4 py-3.5 text-sm text-stone-300">
-                <div className="flex items-center gap-2.5">
-                  <History className="h-4 w-4 shrink-0 text-amber-400" />
-                  <span className="font-semibold text-stone-100">Change History</span>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                </div>
-              </div>
-            )
-          ) : (
-            <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
-              <button
-                type="button"
-                aria-expanded={false}
-                onClick={() => setHistoryAccordionMounted(true)}
-                className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-left transition hover:bg-stone-800/40"
-              >
-                <div className="flex items-center gap-2.5">
-                  <History className="h-4 w-4 shrink-0 text-amber-400" />
-                  <span className="text-sm font-semibold text-stone-100">Change History</span>
-                </div>
-                <ChevronDown className="h-4 w-4 text-stone-400" />
-              </button>
-            </div>
-          ))}
-      </section>
 
       {isAdmin && detail && showPathHistoryModal && (
         <Suspense fallback={null}>

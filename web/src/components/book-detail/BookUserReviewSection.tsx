@@ -259,7 +259,7 @@ export function BookUserReviewSection({
                 onClick={() => setIsEditingReview(true)}
                 className="text-xs font-medium text-amber-400 hover:underline"
               >
-                + Add a private review
+                + Add a review
               </button>
             </div>
           ) : (

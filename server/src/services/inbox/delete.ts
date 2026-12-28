@@ -265,6 +265,8 @@ export function deleteInboxItems(
             filesMoved: true,
             trashedAt: nowIso,
             trashedByUserId: options.actorUserId ?? null,
+            trashedBatchId: options.trashedBatchId ?? null,
+            trashedBatchLabel: options.trashedBatchLabel ?? null,
           })
           .run();
       } catch (err) {

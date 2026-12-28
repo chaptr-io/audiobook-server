@@ -45,25 +45,37 @@ export const browseApi = {
     }),
   getSeriesAudibleMissing: (
     id: string,
-    options?: { region?: AudibleRegion; libraryId?: string; signal?: AbortSignal }
+    options?: {
+      region?: AudibleRegion;
+      libraryId?: string;
+      edition?: 'standard' | 'dramatized';
+      signal?: AbortSignal;
+    }
   ) =>
     typedRequest('get', '/api/series/{id}/audible-missing', {
       params: { id },
       query: {
         ...(options?.region ? { region: options.region } : {}),
         ...(options?.libraryId ? { libraryId: options.libraryId } : {}),
+        ...(options?.edition ? { edition: options.edition } : {}),
       },
       ...(options?.signal ? { signal: options.signal } : {}),
     }),
   refreshSeriesAudibleMissing: (
     id: string,
-    options?: { region?: AudibleRegion; libraryId?: string; signal?: AbortSignal }
+    options?: {
+      region?: AudibleRegion;
+      libraryId?: string;
+      edition?: 'standard' | 'dramatized';
+      signal?: AbortSignal;
+    }
   ) =>
     typedRequest('post', '/api/series/{id}/audible-missing/refresh', {
       params: { id },
       query: {
         ...(options?.region ? { region: options.region } : {}),
         ...(options?.libraryId ? { libraryId: options.libraryId } : {}),
+        ...(options?.edition ? { edition: options.edition } : {}),
       },
       ...(options?.signal ? { signal: options.signal } : {}),
     }),
@@ -198,13 +210,37 @@ export const browseApi = {
     }),
   getNarratorAudibleMissing: (
     id: string,
-    options?: { region?: AudibleRegion; libraryId?: string; signal?: AbortSignal }
+    options?: {
+      region?: AudibleRegion;
+      libraryId?: string;
+      includeHardcover?: boolean;
+      signal?: AbortSignal;
+    }
   ) =>
     typedRequest('get', '/api/narrators/{id}/audible-missing', {
       params: { id },
       query: {
         ...(options?.region ? { region: options.region } : {}),
         ...(options?.libraryId ? { libraryId: options.libraryId } : {}),
+        ...(options?.includeHardcover ? { includeHardcover: 'true' as const } : {}),
+      },
+      ...(options?.signal ? { signal: options.signal } : {}),
+    }),
+  refreshNarratorAudibleMissing: (
+    id: string,
+    options?: {
+      region?: AudibleRegion;
+      libraryId?: string;
+      includeHardcover?: boolean;
+      signal?: AbortSignal;
+    }
+  ) =>
+    typedRequest('post', '/api/narrators/{id}/audible-missing/refresh', {
+      params: { id },
+      query: {
+        ...(options?.region ? { region: options.region } : {}),
+        ...(options?.libraryId ? { libraryId: options.libraryId } : {}),
+        ...(options?.includeHardcover ? { includeHardcover: 'true' as const } : {}),
       },
       ...(options?.signal ? { signal: options.signal } : {}),
     }),

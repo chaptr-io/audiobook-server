@@ -674,6 +674,7 @@ export function WorkspaceRoutes({
         element={
           <AuthorDetailPage
             libraryId={activeLibraryId}
+            libraries={libraries}
             libraryBooks={books}
             seriesList={seriesList}
             search=""
@@ -697,6 +698,7 @@ export function WorkspaceRoutes({
                 ? (onlyUnchecked) => onCheckLibraryFileMetadata(activeLibraryId, onlyUnchecked)
                 : undefined
             }
+            onBatchJobStarted={onBatchJobStarted}
           />
         }
       />
@@ -722,6 +724,7 @@ export function WorkspaceRoutes({
         element={
           <NarratorDetailView
             libraryId={activeLibraryId ?? undefined}
+            libraries={libraries}
             seriesList={seriesList}
             search=""
             coverVersions={coverVersions}
@@ -739,6 +742,7 @@ export function WorkspaceRoutes({
                 ? (onlyUnchecked) => onCheckLibraryFileMetadata(activeLibraryId, onlyUnchecked)
                 : undefined
             }
+            onBatchJobStarted={onBatchJobStarted}
           />
         }
       />

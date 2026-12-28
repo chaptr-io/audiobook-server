@@ -272,6 +272,7 @@ const DEFAULT_PLAYER_PREFERENCES = {
   customSearchLinks: [...DEFAULT_CUSTOM_SEARCH_LINKS],
   searchLinksLayout: null as SearchLinkLayoutItem[] | null,
   searchAllLibraries: false,
+  narratorDiscoveryIncludeHardcover: false,
   dailyGoalMinutes: 30,
   annualBooksGoal: 0,
   homeLayout: null as HomeSectionItem[] | null,
@@ -1030,6 +1031,8 @@ export function serializePreferences(row: UserPreference | undefined) {
       customSearchLinks: [...DEFAULT_CUSTOM_SEARCH_LINKS],
       searchLinksLayout: null,
       searchAllLibraries: DEFAULT_PLAYER_PREFERENCES.searchAllLibraries,
+      narratorDiscoveryIncludeHardcover:
+        DEFAULT_PLAYER_PREFERENCES.narratorDiscoveryIncludeHardcover,
       dailyGoalMinutes: DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
       annualBooksGoal: DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
       homeLayout: null,
@@ -1108,6 +1111,7 @@ export function serializePreferences(row: UserPreference | undefined) {
     customSearchLinks: normalizedCustomSearchLinks,
     searchLinksLayout: normalizeSearchLinksLayout(row.searchLinksLayout, validCustomIds),
     searchAllLibraries: Boolean(row.searchAllLibraries),
+    narratorDiscoveryIncludeHardcover: Boolean(row.narratorDiscoveryIncludeHardcover),
     dailyGoalMinutes:
       typeof row.dailyGoalMinutes === 'number' && Number.isFinite(row.dailyGoalMinutes)
         ? Math.max(0, Math.min(600, Math.round(row.dailyGoalMinutes)))
@@ -1171,6 +1175,7 @@ export const UpdatePreferencesBodySchema = z
       .nullable()
       .optional(),
     searchAllLibraries: z.boolean().optional(),
+    narratorDiscoveryIncludeHardcover: z.boolean().optional(),
     dailyGoalMinutes: z.number().int().min(0).max(600).optional(),
     annualBooksGoal: z.number().int().min(0).max(500).optional(),
     homeLayout: z.array(HomeSectionItemSchema).max(MAX_HOME_LAYOUT_ITEMS).nullable().optional(),
@@ -1502,6 +1507,11 @@ export function buildPreferencesRow(
       (existing
         ? Boolean(existing.searchAllLibraries)
         : DEFAULT_PLAYER_PREFERENCES.searchAllLibraries),
+    narratorDiscoveryIncludeHardcover:
+      body.narratorDiscoveryIncludeHardcover ??
+      (existing
+        ? Boolean(existing.narratorDiscoveryIncludeHardcover)
+        : DEFAULT_PLAYER_PREFERENCES.narratorDiscoveryIncludeHardcover),
     dailyGoalMinutes:
       body.dailyGoalMinutes !== undefined
         ? Math.max(0, Math.min(600, Math.round(body.dailyGoalMinutes)))

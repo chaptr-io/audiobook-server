@@ -13,6 +13,8 @@ export interface TaskNotificationEvent {
   tone: TaskNotificationTone;
   title: string;
   description?: string;
+  /** Recycle Bin batch ID for undoable delete completion notifications. */
+  undoRecycleBatchId?: string;
 }
 
 export interface TaskNotificationInput {
@@ -114,6 +116,12 @@ function buildBatchJobStartNotification(job: BatchJob): TaskNotificationEvent {
 function buildBatchJobFinishNotification(job: BatchJob): TaskNotificationEvent {
   const label = JOB_LABELS[job.kind] ?? 'Background task';
   const counts = formatBatchJobCounts(job);
+  const undoRecycleBatchId =
+    (job.kind === 'batch_delete' || job.kind === 'inbox_delete') &&
+    job.succeededCount > 0 &&
+    job.recycleBatchId
+      ? job.recycleBatchId
+      : undefined;
 
   if (job.status === 'cancelled') {
     return {
@@ -122,6 +130,7 @@ function buildBatchJobFinishNotification(job: BatchJob): TaskNotificationEvent {
       tone: 'cancelled',
       title: `${label} cancelled`,
       description: counts,
+      ...(undoRecycleBatchId ? { undoRecycleBatchId } : {}),
     };
   }
 
@@ -142,6 +151,7 @@ function buildBatchJobFinishNotification(job: BatchJob): TaskNotificationEvent {
       tone: 'error',
       title: `${label} finished with errors`,
       description: counts,
+      ...(undoRecycleBatchId ? { undoRecycleBatchId } : {}),
     };
   }
 
@@ -152,6 +162,7 @@ function buildBatchJobFinishNotification(job: BatchJob): TaskNotificationEvent {
     title: `${label} finished`,
     description:
       counts ?? (job.totalBooks === 1 && job.currentBookTitle ? job.currentBookTitle : undefined),
+    ...(undoRecycleBatchId ? { undoRecycleBatchId } : {}),
   };
 }
 

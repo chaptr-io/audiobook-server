@@ -638,6 +638,7 @@ const NON_NAVIGABLE_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set([
   'inbox_delete',
   'backup',
   'backup_restore',
+  'server_sync',
   'recycle_restore',
   'recycle_delete',
   'batch_delete',
@@ -655,6 +656,7 @@ export function getBatchJobEntityLabel(kind: BatchJobKind): string | null {
     kind === 'inbox_scan' ||
     kind === 'backup' ||
     kind === 'backup_restore' ||
+    kind === 'server_sync' ||
     kind === 'scheduled_task'
   ) {
     return null;
@@ -674,6 +676,9 @@ export function getBatchJobItemHref(
 ): string | null {
   if (!itemId) return null;
   if (NON_NAVIGABLE_BATCH_JOB_KINDS.has(kind)) {
+    return null;
+  }
+  if (kind === 'identify_audio' && itemId.startsWith('inbox:')) {
     return null;
   }
   const encodedId = encodeURIComponent(itemId);
@@ -842,4 +847,55 @@ export function getSortedToastItems<
 
   entries.sort((a, b) => b.startedAtMs - a.startedAtMs || a.order - b.order);
   return entries.map((entry) => entry.item);
+}
+
+export type UndoRecycleBatchStatus = 'undoing' | 'undone' | 'unavailable';
+
+/**
+ * Returns true when every succeeded book in a completed `batch_delete` job has
+ * already been restored or permanently deleted by a subsequent Recycle Bin job.
+ */
+export function isRecycleBatchConsumedByJobs(
+  deleteJob: BatchJob,
+  allJobs: readonly BatchJob[]
+): boolean {
+  if (
+    deleteJob.kind !== 'batch_delete' ||
+    !deleteJob.recycleBatchId ||
+    deleteJob.succeededCount <= 0 ||
+    isBatchJobRunning(deleteJob.status) ||
+    isBatchJobPaused(deleteJob.status)
+  ) {
+    return false;
+  }
+
+  const deletedBookIds = deleteJob.results
+    .filter((item) => item.status === 'succeeded' && item.bookId)
+    .map((item) => item.bookId);
+  if (deletedBookIds.length === 0) return false;
+
+  const deleteTimeMs = parseToastStartedAtMs(deleteJob.finishedAt ?? deleteJob.startedAt);
+  const consumedIds = new Set<string>();
+
+  for (const job of allJobs) {
+    if (
+      (job.kind !== 'recycle_delete' && job.kind !== 'recycle_restore') ||
+      job.succeededCount <= 0 ||
+      isBatchJobRunning(job.status) ||
+      isBatchJobPaused(job.status)
+    ) {
+      continue;
+    }
+    const jobTimeMs = parseToastStartedAtMs(job.finishedAt ?? job.startedAt);
+    if (deleteTimeMs > 0 && jobTimeMs > 0 && jobTimeMs < deleteTimeMs) {
+      continue;
+    }
+    for (const result of job.results) {
+      if (result.status === 'succeeded' && result.bookId) {
+        consumedIds.add(result.bookId);
+      }
+    }
+  }
+
+  return deletedBookIds.every((bookId) => consumedIds.has(bookId));
 }

@@ -156,6 +156,7 @@ export const books = sqliteTable(
     isbn: text('isbn'),
     explicit: integer('explicit', { mode: 'boolean' }).notNull().default(false),
     abridged: integer('abridged', { mode: 'boolean' }).notNull().default(false),
+    dramatized: integer('dramatized', { mode: 'boolean' }).notNull().default(false),
     durationSec: real('duration_sec').notNull().default(0),
     relativePath: text('relative_path').notNull(),
     isSingleFile: integer('is_single_file', { mode: 'boolean' }).notNull().default(false),
@@ -167,6 +168,7 @@ export const books = sqliteTable(
     fileMetadataJson: text('file_metadata_json'),
     scanCacheJson: text('scan_cache_json'),
     matchedSource: text('matched_source'),
+    matchedSourceUrl: text('matched_source_url'),
     matchedMethod: text('matched_method'),
     matchedAt: text('matched_at'),
     audioTranscript: text('audio_transcript'),
@@ -182,6 +184,8 @@ export const books = sqliteTable(
     }),
     trashedFilesMoved: integer('trashed_files_moved', { mode: 'boolean' }).notNull().default(false),
     trashedSizeBytes: integer('trashed_size_bytes'),
+    trashedBatchId: text('trashed_batch_id'),
+    trashedBatchLabel: text('trashed_batch_label'),
     loudnessI: real('loudness_i'),
     loudnessTp: real('loudness_tp'),
     loudnessLra: real('loudness_lra'),
@@ -205,6 +209,7 @@ export const books = sqliteTable(
     index('idx_books_published_date').on(table.publishedDate),
     index('idx_books_duration_sec').on(table.durationSec),
     index('idx_books_trashed_by_user_id').on(table.trashedByUserId),
+    index('idx_books_trashed_batch_id').on(table.trashedBatchId),
     index('idx_books_library_created').on(table.libraryId, table.createdAt),
     index('idx_books_library_missing_trashed_title').on(
       table.libraryId,
@@ -488,6 +493,11 @@ export const narrators = sqliteTable(
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     nameLower: text('name_lower').notNull().unique(),
+    audibleMissingCount: integer('audible_missing_count'),
+    audibleMissingJson: text('audible_missing_json'),
+    audibleCheckedAt: text('audible_checked_at'),
+    audibleCheckedRegion: text('audible_checked_region'),
+    audibleIncludeHardcover: integer('audible_include_hardcover', { mode: 'boolean' }),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
@@ -828,6 +838,11 @@ export const userPreferences = sqliteTable('user_preferences', {
   customSearchLinks: text('custom_search_links').notNull().default('[]'),
   searchLinksLayout: text('search_links_layout'),
   searchAllLibraries: integer('search_all_libraries', { mode: 'boolean' }).notNull().default(false),
+  narratorDiscoveryIncludeHardcover: integer('narrator_discovery_include_hardcover', {
+    mode: 'boolean',
+  })
+    .notNull()
+    .default(false),
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(30),
   annualBooksGoal: integer('annual_books_goal').notNull().default(0),
   homeLayout: text('home_layout'),
@@ -1039,10 +1054,13 @@ export const recycledInboxItems = sqliteTable(
     trashedByUserId: text('trashed_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    trashedBatchId: text('trashed_batch_id'),
+    trashedBatchLabel: text('trashed_batch_label'),
   },
   (table) => [
     index('idx_recycled_inbox_items_trashed_at').on(table.trashedAt),
     index('idx_recycled_inbox_items_trashed_by_user_id').on(table.trashedByUserId),
+    index('idx_recycled_inbox_items_trashed_batch_id').on(table.trashedBatchId),
   ]
 );
 

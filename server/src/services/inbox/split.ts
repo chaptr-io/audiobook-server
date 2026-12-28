@@ -5,8 +5,9 @@ import { type AudibleRegion, createAudibleRateLimitGate } from '../../lib/audibl
 import type { QuickMatchBookInput } from '../../lib/audible-match';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
-import { createAbortError, isAbortError, probeAudioFile } from '../../lib/ffprobe';
-import type { MatchMethod } from '../../lib/match-status';
+import { probeAudioFileFast } from '../../lib/fast-probe';
+import { createAbortError, isAbortError } from '../../lib/ffprobe';
+import { type MatchMethod, normalizeMatchSourceUrl } from '../../lib/match-status';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
 import {
   isRealPathInsideAnyRoot,
@@ -153,10 +154,7 @@ export async function splitInboxFolderItem(
   const autoQuickMatch = options.autoQuickMatch ?? inboxConfig.autoQuickMatch;
   const excludeTranslators = inboxConfig.excludeTranslators;
   const googleBooksApiKey = getGoogleBooksApiKey(db, config).apiKey ?? undefined;
-  const autoMatchSettings = {
-    ...getAutoMatchSettings(db),
-    dramatizedInSeries: false,
-  };
+  const autoMatchSettings = getAutoMatchSettings(db);
   const lookupCtx = buildLibraryLookupContext(db);
   const probeLimiter = createConcurrencyLimiter(config.SCAN_CONCURRENCY);
   const audibleLimiter = createConcurrencyLimiter(4);
@@ -169,7 +167,7 @@ export async function splitInboxFolderItem(
       }
 
       const probe = await probeLimiter.run(
-        () => probeAudioFile(file.absPath, options.signal).catch(() => null),
+        () => probeAudioFileFast(file.absPath, options.signal).catch(() => null),
         options.signal
       );
 
@@ -213,11 +211,13 @@ export async function splitInboxFolderItem(
       let isbn = localMeta.isbn;
       let explicit = localMeta.explicit;
       let abridged = localMeta.abridged;
+      let dramatized = localMeta.dramatized;
       let coverUrl: string | null = null;
       let matchStatus: InboxStagedItem['matchStatus'] = 'unmatched';
       let matchConfidence: number | null = null;
       let matchBreakdown: string | null = null;
       let matchedSource: string | null = localMeta.matchedSource;
+      let matchedSourceUrl: string | null = localMeta.matchedSourceUrl;
       let matchedMethod: MatchMethod | null = localMeta.matchedMethod;
       let matchedAt: string | null = localMeta.matchedAt;
       const audioTranscript: string | null = localMeta.audioTranscript;
@@ -289,9 +289,11 @@ export async function splitInboxFolderItem(
             isbn = m.isbn ?? isbn;
             explicit = m.explicit;
             abridged = m.abridged;
+            dramatized = Boolean(m.dramatized);
             coverUrl = resolveAutoMatchCoverUrl(m, hasLocalCover);
             matchedSource =
               m.source === 'audible' || m.source === 'audnexus' ? `audible:${m.region}` : m.source;
+            matchedSourceUrl = normalizeMatchSourceUrl(m.sourceUrl);
             matchedMethod = 'quick';
             matchedAt = new Date().toISOString();
             matchStatus =
@@ -344,6 +346,7 @@ export async function splitInboxFolderItem(
         isbn,
         explicit,
         abridged,
+        dramatized,
         durationSec: totalDurationSec,
         sizeBytes: file.sizeBytes,
         hasLocalCover,
@@ -352,6 +355,7 @@ export async function splitInboxFolderItem(
         matchConfidence,
         matchBreakdown,
         matchedSource,
+        matchedSourceUrl,
         matchedMethod,
         matchedAt,
         audioTranscript,

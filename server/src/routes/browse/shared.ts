@@ -33,6 +33,7 @@ export interface NormalizedCachedAudibleMissingBook {
   durationSec: number | null;
   rating?: number | null;
   ratingCount?: number | null;
+  dramatized?: boolean;
   region: AudibleRegion;
   audibleUrl: string;
 }
@@ -119,6 +120,7 @@ export function parseCachedAudibleMissingBooks(
                 : null,
           }
         : {}),
+      ...(typeof rec.dramatized === 'boolean' ? { dramatized: rec.dramatized } : {}),
       region,
       audibleUrl,
     };
@@ -306,7 +308,9 @@ export function syncBookSidecars(
       isbn: book.isbn,
       explicit: book.explicit,
       abridged: book.abridged,
+      dramatized: book.dramatized,
       matchedSource: book.matchedSource,
+      matchedSourceUrl: book.matchedSourceUrl,
       matchedMethod: book.matchedMethod,
       matchedAt: book.matchedAt,
       audioTranscript: book.audioTranscript,

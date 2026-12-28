@@ -1,6 +1,8 @@
 import { Check, Copy, KeyRound, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import type {
   AdminSsoProvider,
   CreateSsoProviderPayload,
@@ -580,31 +582,36 @@ export function SsoSettingsSection({
   onToggleDisableLocalLogin,
   onStatusMessage,
 }: SsoSettingsSectionProps) {
-  const [providers, setProviders] = useState<AdminSsoProvider[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useAppQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<AdminSsoProvider | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AdminSsoProvider | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
-  const loadProviders = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.listSsoProviders();
-      setProviders(res.providers);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load SSO providers');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const providersQuery = useAppQuery({
+    queryKey: queryKeys.admin.ssoProviders(),
+    queryFn: () => api.listSsoProviders().then((res) => res.providers),
+  });
 
-  useEffect(() => {
-    void loadProviders();
-  }, [loadProviders]);
+  const providers = providersQuery.data ?? [];
+  const loading = providersQuery.isPending;
+  const queryError = providersQuery.isError
+    ? providersQuery.error instanceof ApiError
+      ? providersQuery.error.message
+      : 'Failed to load SSO providers'
+    : null;
+  const error = actionError ?? queryError;
+  const setError = setActionError;
+  const setProviders = useCallback(
+    (updater: (prev: AdminSsoProvider[]) => AdminSsoProvider[]) => {
+      queryClient.setQueryData<AdminSsoProvider[]>(queryKeys.admin.ssoProviders(), (prev) =>
+        updater(prev ?? [])
+      );
+    },
+    [queryClient]
+  );
 
   const enabledProviderCount = providers.filter((p) => p.enabled).length;
 

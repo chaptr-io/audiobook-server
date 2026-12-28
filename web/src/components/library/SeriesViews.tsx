@@ -24,6 +24,7 @@ import { buildCoverUrl } from '../../lib/cover-url';
 import { removeSessionDetail, writeSessionDetail } from '../../lib/detail-session-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
+import { runAfterModalHistoryPop } from '../../lib/modal-history';
 import { canUserDownload } from '../../lib/permissions';
 import { isBookInProgress } from '../../lib/progress';
 import { seriesDetailQueryOptions, seriesSessionKey } from '../../lib/queries/detail-queries';
@@ -32,12 +33,10 @@ import { queryKeys } from '../../lib/query-keys';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { summarizeSeriesBookStatus } from '../../lib/series-metadata';
 import {
-  buildTrackedBookMissingItem,
   countSeriesGridItems,
   filterSeriesGridItems,
   mergeSeriesBooksWithMissing,
   type SeriesBookFilter,
-  type SeriesGridItem,
 } from '../../lib/series-missing';
 import { detectSeriesSequenceGaps } from '../../lib/sort';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
@@ -421,6 +420,7 @@ export function SeriesDetailView({
   const [checkingAudible, setCheckingAudible] = useState(false);
   const [showCheckProvidersModal, setShowCheckProvidersModal] = useState(false);
   const [audibleCheckError, setAudibleCheckError] = useState<string | null>(null);
+  const [editionFilter, setEditionFilter] = useState<'all' | 'standard' | 'dramatized'>('all');
   const [togglingIgnoreMissing, setTogglingIgnoreMissing] = useState(false);
   const [showUnmonitored, setShowUnmonitored] = useState(false);
   const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks();
@@ -485,16 +485,33 @@ export function SeriesDetailView({
     setAudibleCheckError(null);
   }, [seriesId, audibleRegion]);
 
+  const standardBookCount = useMemo(
+    () => (detail ? detail.books.filter((b) => !b.dramatized).length : 0),
+    [detail]
+  );
+  const dramatizedBookCount = useMemo(
+    () => (detail ? detail.books.filter((b) => Boolean(b.dramatized)).length : 0),
+    [detail]
+  );
+  const effectiveMissingEdition: 'standard' | 'dramatized' =
+    editionFilter !== 'all'
+      ? editionFilter
+      : dramatizedBookCount > 0 && standardBookCount === 0
+        ? 'dramatized'
+        : 'standard';
+
   const handleCheckAudibleMissing = useCallback(async () => {
     if (!seriesId || !downloads.isOnline || checkingAudible) return;
     setCheckingAudible(true);
     setAudibleCheckError(null);
     try {
-      await api.startCheckSeriesAudible({
-        seriesIds: [seriesId],
+      await api.refreshSeriesAudibleMissing(seriesId, {
         region: audibleRegion,
         libraryId,
+        edition: effectiveMissingEdition,
       });
+      await seriesQuery.refetch();
+      onEntityUpdated();
     } catch (err) {
       setAudibleCheckError(
         err instanceof ApiError ? err.message : 'Failed to check providers for missing books'
@@ -503,7 +520,16 @@ export function SeriesDetailView({
       setCheckingAudible(false);
       setShowCheckProvidersModal(false);
     }
-  }, [seriesId, audibleRegion, libraryId, downloads.isOnline, checkingAudible]);
+  }, [
+    seriesId,
+    audibleRegion,
+    libraryId,
+    effectiveMissingEdition,
+    downloads.isOnline,
+    checkingAudible,
+    seriesQuery,
+    onEntityUpdated,
+  ]);
 
   useEffect(() => {
     setShowDownloadModal(false);
@@ -588,25 +614,42 @@ export function SeriesDetailView({
     () => summarizeSeriesBookStatus(detail?.books ?? []),
     [detail?.books]
   );
+  const ownedBooksForGrid = useMemo(() => {
+    if (!detail) return [];
+    if (editionFilter === 'all') return detail.books;
+    return detail.books.filter((b) => Boolean(b.dramatized) === (editionFilter === 'dramatized'));
+  }, [detail, editionFilter]);
+
+  const audibleMissingForGrid = useMemo(() => {
+    if (!audibleMissing) return null;
+    if (dramatizedBookCount === 0 && editionFilter === 'all') return audibleMissing;
+    return audibleMissing.filter(
+      (m) => Boolean(m.dramatized) === (effectiveMissingEdition === 'dramatized')
+    );
+  }, [audibleMissing, dramatizedBookCount, editionFilter, effectiveMissingEdition]);
+
   const missingSequences = useMemo(
-    () => (detail ? detectSeriesSequenceGaps(detail.books.map((b) => b.sequence)) : []),
-    [detail]
+    () => (detail ? detectSeriesSequenceGaps(ownedBooksForGrid.map((b) => b.sequence)) : []),
+    [detail, ownedBooksForGrid]
   );
   const mergedGrid = useMemo(() => {
     if (!detail) return { items: [], missingCount: 0, upcomingCount: 0, unmonitoredCount: 0 };
-    const base = detail.ignoreMissingReleased
+    return detail.ignoreMissingReleased
       ? mergeSeriesBooksWithMissing(
-          detail.books,
+          ownedBooksForGrid,
           [],
           null,
           { name: detail.name, authors: seriesAuthors },
           audibleRegion,
-          customSearchLinks
+          customSearchLinks,
+          {
+            trackedBooks: detail.trackedBooks,
+          }
         )
       : mergeSeriesBooksWithMissing(
-          detail.books,
+          ownedBooksForGrid,
           missingSequences,
-          audibleMissing,
+          audibleMissingForGrid,
           { name: detail.name, authors: seriesAuthors },
           detail.audibleCheckedRegion ?? audibleRegion,
           customSearchLinks,
@@ -614,72 +657,14 @@ export function SeriesDetailView({
             seriesId: detail.id,
             unmonitoredKeys,
             includeUnmonitored: showUnmonitored,
+            trackedBooks: detail.trackedBooks,
           }
         );
-
-    const seriesTracked = detail.trackedBooks ?? [];
-    if (seriesTracked.length === 0) return base;
-
-    const norm = (v: string | null | undefined) =>
-      (v ?? '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
-
-    const items: SeriesGridItem[] = [...base.items];
-    let missingCount = base.missingCount;
-    let upcomingCount = base.upcomingCount;
-
-    for (const tb of seriesTracked) {
-      const tbAsin = tb.asin?.trim().toUpperCase() || null;
-      const tbTitle = norm(tb.title);
-
-      const matchIdx = items.findIndex((entry) => {
-        if (entry.kind !== 'missing') return false;
-        if (tbAsin && entry.missing.asin?.trim().toUpperCase() === tbAsin) return true;
-        return Boolean(tbTitle) && norm(entry.missing.title) === tbTitle;
-      });
-      if (matchIdx !== -1) {
-        const existing = items[matchIdx]!;
-        if (existing.kind === 'missing') {
-          items[matchIdx] = {
-            ...existing,
-            missing: {
-              ...existing.missing,
-              trackedBookId: tb.id,
-            },
-          };
-        }
-        continue;
-      }
-
-      const missingItem = buildTrackedBookMissingItem(tb, customSearchLinks);
-      items.push({
-        kind: 'missing',
-        key: `series-tracked-book:${tb.id}`,
-        missing: missingItem,
-        sequenceSort: missingItem.sequenceSort,
-        originalIndex: items.length,
-      });
-      if (missingItem.isUpcoming) upcomingCount++;
-      else missingCount++;
-    }
-
-    items.sort((a, b) => {
-      if (a.sequenceSort !== b.sequenceSort) return a.sequenceSort - b.sequenceSort;
-      return a.originalIndex - b.originalIndex;
-    });
-
-    return {
-      ...base,
-      items,
-      missingCount,
-      upcomingCount,
-    };
   }, [
     detail,
+    ownedBooksForGrid,
     missingSequences,
-    audibleMissing,
+    audibleMissingForGrid,
     seriesAuthors,
     audibleRegion,
     customSearchLinks,
@@ -696,6 +681,7 @@ export function SeriesDetailView({
 
   useEffect(() => {
     setBookFilter('all');
+    setEditionFilter('all');
   }, [seriesId]);
 
   const effectiveFilter: SeriesBookFilter =
@@ -791,6 +777,28 @@ export function SeriesDetailView({
   };
 
   const paths = libraryPaths(libraryId);
+  const cancelPostDeleteNavRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cancelPostDeleteNavRef.current?.();
+      cancelPostDeleteNavRef.current = null;
+    };
+  }, []);
+
+  const navigateAfterDelete = useCallback(() => {
+    cancelPostDeleteNavRef.current?.();
+    const historyIdx = (window.history.state as { idx?: number } | null)?.idx;
+    const canGoBack = typeof historyIdx === 'number' ? historyIdx > 0 : window.history.length > 1;
+    cancelPostDeleteNavRef.current = runAfterModalHistoryPop(() => {
+      cancelPostDeleteNavRef.current = null;
+      if (canGoBack) {
+        void navigate(-1);
+      } else {
+        void navigate(paths.series, { replace: true });
+      }
+    });
+  }, [navigate, paths.series]);
 
   const handleConfirmDelete = async () => {
     if (!detail || deleting) return;
@@ -802,7 +810,7 @@ export function SeriesDetailView({
       removeSessionDetail(seriesSessionKey(detail.id, libraryId));
       setShowDeleteConfirm(false);
       onEntityUpdated();
-      void navigate(paths.series, { replace: true });
+      navigateAfterDelete();
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : 'Failed to delete series');
     } finally {
@@ -861,6 +869,10 @@ export function SeriesDetailView({
         activeFilter={effectiveFilter}
         onFilterChange={setBookFilter}
         filterCounts={filterCounts}
+        editionFilter={editionFilter}
+        onEditionFilterChange={setEditionFilter}
+        standardBookCount={standardBookCount}
+        dramatizedBookCount={dramatizedBookCount}
         audibleRegion={audibleRegion}
         onAudibleRegionChange={handleAudibleRegionChange}
         customSearchLinks={customSearchLinks}
@@ -963,11 +975,12 @@ export function SeriesDetailView({
         <BatchDeleteModal
           books={detail.books}
           title={`Delete Series "${detail.name}"?`}
+          batchLabel={`Series: ${detail.name}`}
           onClose={() => setShowDeleteConfirm(false)}
           onJobStarted={(job) => {
             setShowDeleteConfirm(false);
             onBatchJobStarted?.(job);
-            void navigate(paths.series, { replace: true });
+            navigateAfterDelete();
           }}
         />
       )}

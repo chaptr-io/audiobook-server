@@ -24,6 +24,7 @@ import { type LibraryListRow, LibraryListTable } from '../components/library/Lib
 import {
   type AuthorMissingActions,
   type CustomManageMenuConfig,
+  type LibraryScopeControlConfig,
   LibraryToolbar,
 } from '../components/library/LibraryToolbar';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
@@ -165,6 +166,8 @@ interface LibraryPageProps {
   onBatchJobStarted?: (job: BatchJob) => void;
   emptyMessage?: string;
   allowMissingInLibrary?: boolean;
+  libraryScopeControl?: LibraryScopeControlConfig;
+  libraryNameMap?: ReadonlyMap<string, string>;
 }
 
 export function LibraryPage({
@@ -204,6 +207,8 @@ export function LibraryPage({
   onBatchJobStarted,
   emptyMessage = 'No audiobooks match your current filter.',
   allowMissingInLibrary = false,
+  libraryScopeControl,
+  libraryNameMap,
 }: LibraryPageProps) {
   const paths = useMemo(() => libraryPaths(libraryId), [libraryId]);
   const isOnline = useIsOnline();
@@ -823,6 +828,7 @@ export function LibraryPage({
         heading={heading}
         headerLeading={headerLeading}
         headerTitleSuffix={headerTitleSuffix}
+        beforeSummary={beforeContent}
         libraryId={libraryId}
         libraryName={libraryName}
         paths={paths}
@@ -904,9 +910,8 @@ export function LibraryPage({
         sort={sort}
         sortDir={sortDir}
         onSortChange={handleSortChange}
+        libraryScopeControl={libraryScopeControl}
       />
-
-      {beforeContent}
 
       {/* Main Content + Optional A-Z Quick-Jump Rail */}
       {isShowingRecentUpcoming ? (
@@ -1094,12 +1099,16 @@ export function LibraryPage({
                           }
 
                           const book = entry.book;
+                          const bookLibraryLabel = book.libraryId
+                            ? libraryNameMap?.get(book.libraryId)
+                            : undefined;
                           return (
                             <BookCard
                               key={book.id}
                               headingLevel="h2"
                               book={book}
                               coverVersion={coverVersions[book.id] ?? 0}
+                              libraryLabel={bookLibraryLabel}
                               metaLine={getBookSortMetaLine(
                                 book,
                                 sort,
@@ -1143,6 +1152,7 @@ export function LibraryPage({
                 isAdmin={isAdmin}
                 togglingKey={togglingKey}
                 removingTrackedBookId={removingTrackedBookId}
+                libraryNameMap={libraryNameMap}
                 onToggleUnmonitor={
                   isAdmin
                     ? (item, meta) => {

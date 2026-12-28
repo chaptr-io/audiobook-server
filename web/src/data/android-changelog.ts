@@ -9,6 +9,30 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.17.0',
+    date: '2026-12-27',
+    title: 'Dramatized edition autoplay support',
+    changes: [
+      'Added dramatized edition tracking to book/download models and updated offline next-in-series autoplay to prefer matching standard or dramatized editions.',
+    ],
+  },
+  {
+    version: '1.16.22',
+    date: '2026-12-26',
+    title: 'Hide WebView Scrollbars',
+    changes: [
+      'Disabled native Android WebView vertical and horizontal scrollbars so scrolling no longer shows a gray bar overlapping the floating header',
+    ],
+  },
+  {
+    version: '1.16.21',
+    date: '2026-12-26',
+    title: 'Write-Through Web Asset Cache',
+    changes: [
+      'Added write-through caching for /assets/* misses in WebView so new JS/CSS bundles after a server update are downloaded once instead of twice',
+    ],
+  },
+  {
     version: '1.16.20',
     date: '2026-12-26',
     title: 'WebView lifecycle, retry overlay, downloads, and theme fixes',

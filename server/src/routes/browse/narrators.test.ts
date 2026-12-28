@@ -9,10 +9,12 @@ import {
   narrators,
   series,
   trackedBooks,
+  userHardcoverSettings,
   userLibraries,
   users,
 } from '../../db/schema';
 import type { FetchLike } from '../../lib/audible';
+import { encryptSecret } from '../../lib/crypto';
 
 describe('Narrator Audible Missing API', () => {
   let ctx: TestContext;
@@ -330,5 +332,208 @@ describe('Narrator Audible Missing API', () => {
       headers: { Authorization: `Bearer ${admin.body.accessToken}` },
     });
     expect(upstreamErr.status).toBe(502);
+  });
+
+  it('POST /refresh persists discovery results to DB, returns them on GET /narrators/:id, and optionally merges Hardcover when includeHardcover=true', async () => {
+    let hardcoverCalled = false;
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      if (url.includes('hardcover.app')) {
+        hardcoverCalled = true;
+        const body = JSON.parse(String(init?.body ?? '{}')) as { query?: string };
+        if ((body.query ?? '').includes('SearchHardcoverNarrator')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                search: {
+                  results: {
+                    hits: [{ document: { id: '77', name: 'Jeff Hays' } }],
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              editions: [
+                {
+                  id: 901,
+                  asin: 'B0AUDIBLE01',
+                  audio_seconds: 30000,
+                  edition_format: 'Audiobook',
+                  release_date: '2024-01-01',
+                  cached_contributors: [
+                    { author: { name: 'Jeff Hays' }, contribution: 'Narrator' },
+                  ],
+                  image: null,
+                  reading_format: { format: 'Audiobook' },
+                  book: {
+                    id: 501,
+                    title: 'Duplicate Audible Book',
+                    subtitle: null,
+                    slug: 'duplicate-audible-book',
+                    release_year: 2024,
+                    release_date: '2024-01-01',
+                    rating: 4.1,
+                    ratings_count: 50,
+                    cached_contributors: [{ author: { name: 'Author X' }, contribution: 'Author' }],
+                    book_series: [],
+                    image: null,
+                  },
+                },
+                {
+                  id: 902,
+                  asin: null,
+                  audio_seconds: 41000,
+                  edition_format: 'Audiobook',
+                  release_date: '2025-05-01',
+                  cached_contributors: [
+                    { author: { name: 'Jeff Hays' }, contribution: 'Narrator' },
+                  ],
+                  image: { url: 'https://assets.hardcover.app/sb-only.jpg' },
+                  reading_format: { format: 'Audiobook' },
+                  book: {
+                    id: 502,
+                    title: 'Soundbooth Direct Only',
+                    subtitle: null,
+                    slug: 'soundbooth-direct-only',
+                    release_year: 2025,
+                    release_date: '2025-05-01',
+                    rating: 4.9,
+                    ratings_count: 300,
+                    cached_contributors: [{ author: { name: 'Author Y' }, contribution: 'Author' }],
+                    book_series: [],
+                    image: { url: 'https://assets.hardcover.app/sb-only.jpg' },
+                  },
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          products: [
+            {
+              asin: 'B0AUDIBLE01',
+              title: 'Duplicate Audible Book',
+              authors: [{ name: 'Author X' }],
+              narrators: [{ name: 'Jeff Hays' }],
+              release_date: '2024-01-01',
+              runtime_length_min: 500,
+              rating: {
+                overall_distribution: { display_average_rating: '4.8', num_ratings: 1200 },
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = mockFetch;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+    const libId = crypto.randomUUID();
+    const narratorId = crypto.randomUUID();
+    const bookId = crypto.randomUUID();
+
+    ctx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'Main', createdAt: now, updatedAt: now })
+      .run();
+    ctx.deps.db
+      .insert(narrators)
+      .values({
+        id: narratorId,
+        name: 'Jeff Hays',
+        nameLower: 'jeff hays',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: libId,
+        title: 'Owned Book',
+        relativePath: 'owned',
+        durationSec: 10000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db.insert(bookNarrators).values({ bookId, narratorId }).run();
+    ctx.deps.db
+      .insert(userHardcoverSettings)
+      .values({
+        userId: admin.body.user.id,
+        encryptedToken: encryptSecret(
+          'hc_test_token',
+          ctx.deps.config.JWT_SECRET,
+          'hardcover-token'
+        ),
+        enabled: true,
+        autoSync: false,
+        syncReviews: false,
+        minProgressPercent: 5,
+        minMatchConfidence: 0.85,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    // Default refresh (includeHardcover omitted -> false) does NOT query Hardcover
+    const resAudibleOnly = await ctx.app.request(
+      `/api/narrators/${narratorId}/audible-missing/refresh?region=us`,
+      { method: 'POST', headers: { Authorization: `Bearer ${admin.body.accessToken}` } }
+    );
+    expect(resAudibleOnly.status).toBe(200);
+    const bodyAudibleOnly = (await resAudibleOnly.json()) as {
+      includeHardcover?: boolean;
+      items: Array<{ asin: string; rating: number | null }>;
+    };
+    expect(hardcoverCalled).toBe(false);
+    expect(bodyAudibleOnly.includeHardcover).toBe(false);
+    expect(bodyAudibleOnly.items.map((i) => i.asin)).toEqual(['B0AUDIBLE01']);
+
+    // Refresh with includeHardcover=true merges Hardcover-only item while Audible wins on duplicate
+    const resCombined = await ctx.app.request(
+      `/api/narrators/${narratorId}/audible-missing/refresh?region=us&includeHardcover=true`,
+      { method: 'POST', headers: { Authorization: `Bearer ${admin.body.accessToken}` } }
+    );
+    expect(resCombined.status).toBe(200);
+    const bodyCombined = (await resCombined.json()) as {
+      includeHardcover?: boolean;
+      items: Array<{ asin: string; title: string; rating: number | null; narrators: string[] }>;
+    };
+    expect(hardcoverCalled).toBe(true);
+    expect(bodyCombined.includeHardcover).toBe(true);
+    expect(bodyCombined.items.map((i) => i.asin)).toEqual(['B0AUDIBLE01', 'hc:502']);
+    expect(bodyCombined.items.find((i) => i.asin === 'B0AUDIBLE01')?.rating).toBe(4.8);
+    expect(bodyCombined.items.find((i) => i.asin === 'hc:502')?.narrators).toEqual(['Jeff Hays']);
+
+    // GET /api/narrators/:id returns persisted results after refresh
+    const detailRes = await ctx.app.request(`/api/narrators/${narratorId}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(detailRes.status).toBe(200);
+    const detailBody = (await detailRes.json()) as {
+      audibleCheckedAt: string | null;
+      audibleIncludeHardcover: boolean | null;
+      audibleMissingCount: number | null;
+      audibleMissingBooks: Array<{ asin: string }> | null;
+    };
+    expect(detailBody.audibleCheckedAt).toBeTruthy();
+    expect(detailBody.audibleIncludeHardcover).toBe(true);
+    expect(detailBody.audibleMissingCount).toBe(2);
+    expect(detailBody.audibleMissingBooks?.map((b) => b.asin)).toEqual(['B0AUDIBLE01', 'hc:502']);
   });
 });

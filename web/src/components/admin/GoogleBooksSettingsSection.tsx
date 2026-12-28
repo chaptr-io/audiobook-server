@@ -1,6 +1,8 @@
 import { CheckCircle2, Eye, EyeOff, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { useAppQuery } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { SettingsPanel } from '../settings/SettingsPanel';
 
 const API_KEY_AUTO_SAVE_DEBOUNCE_MS = 800;
@@ -65,28 +67,29 @@ export function GoogleBooksSettingsSection({
     };
   }, []);
 
+  const settingsQuery = useAppQuery({
+    queryKey: queryKeys.admin.googleBooksSettings(),
+    queryFn: () => api.getGoogleBooksSettings(),
+  });
+
   useEffect(() => {
-    let active = true;
-    void api
-      .getGoogleBooksSettings()
-      .then((res) => {
-        if (!active) return;
-        setState(res);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setStatusMessage({
-          kind: 'error',
-          text: err instanceof ApiError ? err.message : 'Failed to load Google Books settings',
-        });
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!settingsQuery.data) return;
+    if (saveVersionRef.current > 0) return;
+    setState(settingsQuery.data);
+    setLoading(false);
+  }, [settingsQuery.data]);
+
+  useEffect(() => {
+    if (!settingsQuery.isError) return;
+    setStatusMessage({
+      kind: 'error',
+      text:
+        settingsQuery.error instanceof ApiError
+          ? settingsQuery.error.message
+          : 'Failed to load Google Books settings',
+    });
+    setLoading(false);
+  }, [settingsQuery.isError, settingsQuery.error]);
 
   const saveApiKey = useCallback(async (rawKey: string, options?: { clearAfterSave?: boolean }) => {
     const trimmed = rawKey.trim();

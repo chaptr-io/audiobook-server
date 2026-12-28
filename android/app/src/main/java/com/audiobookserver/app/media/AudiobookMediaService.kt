@@ -1876,6 +1876,7 @@ class AudiobookMediaService : MediaLibraryService() {
                                             title = rec.title,
                                             sequence = rec.seriesIndex,
                                             isFinished = rec.progress?.isFinished == true,
+                                            dramatized = rec.dramatized,
                                         )
                                     } else {
                                         null
@@ -1886,6 +1887,7 @@ class AudiobookMediaService : MediaLibraryService() {
                                 currentSequence = currentSeq,
                                 candidates = candidates,
                                 includeDecimals = includeDecimals,
+                                preferredDramatized = finishedBook.dramatized,
                             )?.let { it.id to it.isFinished }
                         } else {
                             null

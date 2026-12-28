@@ -241,6 +241,7 @@ export function MissingSeriesDetailPage({
     <div className="space-y-6 pb-12">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <div className="flex min-w-0 items-center gap-2.5">
             <button

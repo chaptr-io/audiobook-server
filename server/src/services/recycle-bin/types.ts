@@ -65,6 +65,8 @@ export interface RecycledBookItem {
   trashedAt: string;
   trashedByUserId: string | null;
   trashedByUsername: string | null;
+  trashedBatchId: string | null;
+  trashedBatchLabel: string | null;
   filesMoved: boolean;
   sizeBytes: number | null;
   expiresAt: string | null;

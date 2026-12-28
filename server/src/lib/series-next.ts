@@ -2,6 +2,7 @@ export interface SeriesBookCandidate {
   id: string;
   title?: string | null;
   sequence: string | null;
+  dramatized?: boolean;
 }
 
 export interface NextInSeriesOptions {
@@ -13,6 +14,11 @@ export interface NextInSeriesOptions {
    * 1.5 -> 2).
    */
   includeDecimals?: boolean;
+  /**
+   * When set, prefers candidates matching the same dramatized edition before
+   * falling back to the other edition.
+   */
+  preferredDramatized?: boolean;
 }
 
 const SEQUENCE_PREFIX_RE = /^(?:book\s*)?#?\s*/i;
@@ -66,7 +72,14 @@ export function findNextConsecutiveSeriesBook<T extends SeriesBookCandidate>(
 
   if (eligible.length === 0) return null;
 
+  const preferredDramatized = options?.preferredDramatized;
+
   eligible.sort((a, b) => {
+    if (preferredDramatized !== undefined) {
+      const aMatch = Boolean(a.book.dramatized) === preferredDramatized ? 0 : 1;
+      const bMatch = Boolean(b.book.dramatized) === preferredDramatized ? 0 : 1;
+      if (aMatch !== bMatch) return aMatch - bMatch;
+    }
     if (Math.abs(a.num - b.num) > FLOAT_EPSILON) return a.num - b.num;
     const titleCmp = (a.book.title ?? '').localeCompare(b.book.title ?? '');
     if (titleCmp !== 0) return titleCmp;

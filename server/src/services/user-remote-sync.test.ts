@@ -380,4 +380,293 @@ describe('UserRemoteSyncService — Bi-directional Smart Merge Auto-Sync', () =>
     expect(afterRevoke.lastStatus).toBe('failed');
     expect(afterRevoke.lastError).toContain('revoked');
   });
+
+  it('runs manual saved sync asynchronously as a server_sync batch job with live progress, phase details, and cached result', async () => {
+    const devCtx = makeCtx();
+    const prodCtx = makeCtx();
+    wireFetchToRemote(devCtx, prodCtx);
+
+    const devUser = await registerUser(devCtx.app, 'alice', 'DevPass123!');
+    const prodUser = await registerUser(prodCtx.app, 'alice', 'ProdPass456!');
+    const devHeaders = {
+      Authorization: `Bearer ${devUser.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    seedBook(devCtx, {
+      id: 'dev-book-a',
+      trackId: 'dev-track-a',
+      title: 'Book A',
+      fingerprint: 'fp-a',
+      relativePath: 'Author/BookA',
+    });
+    seedBook(devCtx, {
+      id: 'dev-book-b',
+      trackId: 'dev-track-b',
+      title: 'Book B',
+      fingerprint: 'fp-b',
+      relativePath: 'Author/BookB',
+    });
+    seedBook(prodCtx, {
+      id: 'prod-book-a',
+      trackId: 'prod-track-a',
+      title: 'Book A',
+      fingerprint: 'fp-a',
+      relativePath: 'Author/BookA',
+    });
+    seedBook(prodCtx, {
+      id: 'prod-book-b',
+      trackId: 'prod-track-b',
+      title: 'Book B',
+      fingerprint: 'fp-b',
+      relativePath: 'Author/BookB',
+    });
+
+    devCtx.deps.db
+      .insert(progress)
+      .values({
+        userId: devUser.body.user.id,
+        bookId: 'dev-book-a',
+        trackId: 'dev-track-a',
+        positionSec: 1500,
+        isFinished: false,
+        creditDuration: true,
+        clientUpdatedAt: '2026-04-02T12:00:00.000Z',
+        serverUpdatedAt: '2026-04-02T12:00:00.000Z',
+      })
+      .run();
+    prodCtx.deps.db
+      .insert(progress)
+      .values({
+        userId: prodUser.body.user.id,
+        bookId: 'prod-book-b',
+        trackId: 'prod-track-b',
+        positionSec: 2400,
+        isFinished: false,
+        creditDuration: true,
+        clientUpdatedAt: '2026-04-02T14:00:00.000Z',
+        serverUpdatedAt: '2026-04-02T14:00:00.000Z',
+      })
+      .run();
+
+    const connectRes = await devCtx.app.request('/api/user-data/auto-sync/connect', {
+      method: 'POST',
+      headers: devHeaders,
+      body: JSON.stringify({
+        remoteUrl: 'https://prod.example.com',
+        username: 'alice',
+        password: 'ProdPass456!',
+        direction: 'bidirectional',
+        categories: ['progress'],
+        autoSyncEnabled: true,
+        intervalMinutes: 30,
+      }),
+    });
+    expect(connectRes.status).toBe(200);
+
+    const emittedStages: string[] = [];
+    const emittedPercents: number[] = [];
+    let terminalJob: {
+      jobId: string;
+      status: string;
+      stage?: string | null;
+      percent: number;
+      results: Array<{
+        bookId: string;
+        title: string;
+        status: string;
+        message?: string;
+        details?: Array<{ label: string; value: string }>;
+      }>;
+    } | null = null;
+
+    let resolveDone!: () => void;
+    const donePromise = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+
+    const unsub = devCtx.deps.events.subscribe((event) => {
+      if (event.type === 'batch_progress' && event.job.kind === 'server_sync') {
+        if (event.job.stage) emittedStages.push(event.job.stage);
+        emittedPercents.push(event.job.percent);
+        if (
+          event.job.status === 'completed' ||
+          event.job.status === 'failed' ||
+          event.job.status === 'cancelled'
+        ) {
+          terminalJob = event.job;
+          resolveDone();
+        }
+      }
+    });
+
+    try {
+      const startRes = await devCtx.app.request('/api/user-data/auto-sync/run-async', {
+        method: 'POST',
+        headers: devHeaders,
+        body: JSON.stringify({ categories: ['progress'] }),
+      });
+      expect(startRes.status).toBe(202);
+      const startedJob = (await startRes.json()) as {
+        jobId: string;
+        kind: string;
+        ownerUserId?: string | null;
+      };
+      expect(startedJob.kind).toBe('server_sync');
+      expect(startedJob.ownerUserId).toBe(devUser.body.user.id);
+
+      await donePromise;
+      expect(terminalJob).not.toBeNull();
+      expect(terminalJob!.status).toBe('completed');
+      expect(terminalJob!.percent).toBe(100);
+      expect(terminalJob!.stage).toBe('Pulled 1 • Pushed 1');
+      expect(emittedStages.length).toBeGreaterThanOrEqual(2);
+      expect(emittedPercents[emittedPercents.length - 1]).toBe(100);
+      expect(terminalJob!.results).toHaveLength(2);
+      expect(terminalJob!.results[0]?.title).toContain('Pull ← prod.example.com (@alice)');
+      expect(terminalJob!.results[1]?.title).toContain('Push → prod.example.com (@alice)');
+      expect(
+        terminalJob!.results[0]?.details?.some(
+          (d) => d.label === 'Books matched' && d.value === '1 / 1'
+        )
+      ).toBe(true);
+
+      const resultRes = await devCtx.app.request(
+        `/api/user-data/sync-jobs/${encodeURIComponent(startedJob.jobId)}/result`,
+        {
+          method: 'GET',
+          headers: devHeaders,
+        }
+      );
+      expect(resultRes.status).toBe(200);
+      const resultBody = (await resultRes.json()) as {
+        direction: string;
+        pullResult?: { stats: { progress: { created: number; updated: number } } };
+        pushResult?: { stats: { progress: { created: number; updated: number } } };
+        settings?: SerializedUserRemoteSyncSettings;
+      };
+      expect(resultBody.direction).toBe('bidirectional');
+      expect(resultBody.settings?.lastStatus).toBe('completed');
+      expect(
+        (resultBody.pullResult?.stats.progress.created ?? 0) +
+          (resultBody.pullResult?.stats.progress.updated ?? 0)
+      ).toBe(1);
+      expect(
+        (resultBody.pushResult?.stats.progress.created ?? 0) +
+          (resultBody.pushResult?.stats.progress.updated ?? 0)
+      ).toBe(1);
+
+      // Dedicated 'sync' activity entry is recorded, and NO duplicate 'job' entry for server_sync
+      const syncLogs = devCtx.deps.db
+        .select()
+        .from(activityLog)
+        .where(eq(activityLog.category, 'sync'))
+        .all();
+      const jobLogs = devCtx.deps.db
+        .select()
+        .from(activityLog)
+        .where(eq(activityLog.category, 'job'))
+        .all()
+        .filter((r) => r.action === 'batch_server_sync');
+      expect(syncLogs).toHaveLength(1);
+      expect(jobLogs).toHaveLength(0);
+    } finally {
+      unsub();
+    }
+  });
+
+  it('runs one-off remote sync asynchronously via /api/user-data/remote-sync/async and exposes its result', async () => {
+    const devCtx = makeCtx();
+    const prodCtx = makeCtx();
+    wireFetchToRemote(devCtx, prodCtx);
+
+    const devUser = await registerUser(devCtx.app, 'alice', 'DevPass123!');
+    const prodUser = await registerUser(prodCtx.app, 'alice', 'ProdPass456!');
+    const devHeaders = {
+      Authorization: `Bearer ${devUser.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    seedBook(devCtx, {
+      id: 'dev-book-a',
+      trackId: 'dev-track-a',
+      title: 'Book A',
+      fingerprint: 'fp-a',
+      relativePath: 'Author/BookA',
+    });
+    seedBook(prodCtx, {
+      id: 'prod-book-a',
+      trackId: 'prod-track-a',
+      title: 'Book A',
+      fingerprint: 'fp-a',
+      relativePath: 'Author/BookA',
+    });
+    prodCtx.deps.db
+      .insert(progress)
+      .values({
+        userId: prodUser.body.user.id,
+        bookId: 'prod-book-a',
+        trackId: 'prod-track-a',
+        positionSec: 900,
+        isFinished: false,
+        creditDuration: true,
+        clientUpdatedAt: '2026-04-02T15:00:00.000Z',
+        serverUpdatedAt: '2026-04-02T15:00:00.000Z',
+      })
+      .run();
+
+    let resolveDone!: () => void;
+    const donePromise = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    const unsub = devCtx.deps.events.subscribe((event) => {
+      if (
+        event.type === 'batch_progress' &&
+        event.job.kind === 'server_sync' &&
+        (event.job.status === 'completed' || event.job.status === 'failed')
+      ) {
+        resolveDone();
+      }
+    });
+
+    try {
+      const res = await devCtx.app.request('/api/user-data/remote-sync/async', {
+        method: 'POST',
+        headers: devHeaders,
+        body: JSON.stringify({
+          remoteUrl: 'https://prod.example.com',
+          username: 'alice',
+          password: 'ProdPass456!',
+          direction: 'pull',
+          mode: 'merge',
+          categories: ['progress'],
+        }),
+      });
+      expect(res.status).toBe(202);
+      const job = (await res.json()) as { jobId: string; kind: string };
+      expect(job.kind).toBe('server_sync');
+
+      await donePromise;
+
+      const resultRes = await devCtx.app.request(
+        `/api/user-data/sync-jobs/${encodeURIComponent(job.jobId)}/result`,
+        {
+          method: 'GET',
+          headers: devHeaders,
+        }
+      );
+      expect(resultRes.status).toBe(200);
+      const resultBody = (await resultRes.json()) as {
+        direction: string;
+        pullResult?: { stats: { progress: { created: number; updated: number } } };
+      };
+      expect(resultBody.direction).toBe('pull');
+      expect(
+        (resultBody.pullResult?.stats.progress.created ?? 0) +
+          (resultBody.pullResult?.stats.progress.updated ?? 0)
+      ).toBe(1);
+    } finally {
+      unsub();
+    }
+  });
 });

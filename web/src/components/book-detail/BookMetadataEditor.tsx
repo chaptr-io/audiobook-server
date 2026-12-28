@@ -57,6 +57,7 @@ export function BookMetadataEditor({
   const [formIsbn, setFormIsbn] = useState(detail.isbn ?? '');
   const [formExplicit, setFormExplicit] = useState(detail.explicit);
   const [formAbridged, setFormAbridged] = useState(detail.abridged);
+  const [formDramatized, setFormDramatized] = useState(Boolean(detail.dramatized));
   const [formDescription, setFormDescription] = useState(detail.description ?? '');
   const [writeSidecar, setWriteSidecar] = useState(true);
   const [savingMeta, setSavingMeta] = useState(false);
@@ -191,6 +192,7 @@ export function BookMetadataEditor({
         isbn: formIsbn.trim() || null,
         explicit: formExplicit,
         abridged: formAbridged,
+        dramatized: formDramatized,
         description: formDescription.trim() || null,
         writeSidecar,
       });
@@ -476,6 +478,17 @@ export function BookMetadataEditor({
             className="h-4 w-4 rounded border-stone-700 bg-stone-950 accent-amber-500"
           />
           Abridged
+        </label>
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+          <input
+            id="book-dramatized"
+            name="dramatized"
+            type="checkbox"
+            checked={formDramatized}
+            onChange={(e) => setFormDramatized(e.target.checked)}
+            className="h-4 w-4 rounded border-stone-700 bg-stone-950 accent-amber-500"
+          />
+          Dramatized
         </label>
       </div>
 

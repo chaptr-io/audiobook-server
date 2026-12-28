@@ -90,6 +90,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           customSearchLinks: nextRow.customSearchLinks,
           searchLinksLayout: nextRow.searchLinksLayout,
           searchAllLibraries: nextRow.searchAllLibraries,
+          narratorDiscoveryIncludeHardcover: nextRow.narratorDiscoveryIncludeHardcover,
           dailyGoalMinutes: nextRow.dailyGoalMinutes,
           annualBooksGoal: nextRow.annualBooksGoal,
           homeLayout: nextRow.homeLayout,

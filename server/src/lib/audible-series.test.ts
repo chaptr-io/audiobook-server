@@ -146,15 +146,28 @@ describe('searchAudibleSeriesBooks', () => {
       );
     };
 
-    const results = await searchAudibleSeriesBooks({
-      seriesName: 'Alcatraz versus the Evil Librarians (Dramatized)',
+    const dramatizedResults = await searchAudibleSeriesBooks({
+      seriesName: 'Alcatraz versus the Evil Librarians',
       author: 'Brandon Sanderson',
       region: 'us',
+      edition: 'dramatized',
       fetchFn: mockFetch,
     });
 
     expect(requestedUrls[0]).toContain('dramatized');
-    expect(results.map((r) => r.asin)).toEqual(['B-GA-1', 'B-GA-2']);
+    expect(dramatizedResults.map((r) => r.asin)).toEqual(['B-GA-1', 'B-GA-2']);
+    expect(dramatizedResults.every((r) => r.dramatized === true)).toBe(true);
+    expect(dramatizedResults[0]!.title).toBe('Alcatraz Versus the Evil Librarians');
+
+    const standardResults = await searchAudibleSeriesBooks({
+      seriesName: 'Alcatraz versus the Evil Librarians',
+      author: 'Brandon Sanderson',
+      region: 'us',
+      edition: 'standard',
+      fetchFn: mockFetch,
+    });
+    expect(standardResults.map((r) => r.asin)).toEqual(['B-STD-1']);
+    expect(standardResults[0]!.dramatized).toBe(false);
   });
 
   it('falls back to substring series matches when no exact match exists', async () => {

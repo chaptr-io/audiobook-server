@@ -24,6 +24,7 @@ export const METADATA_FIELDS: MetadataFieldDef[] = [
   { key: 'isbn', label: 'ISBN', mono: true },
   { key: 'explicit', label: 'Explicit' },
   { key: 'abridged', label: 'Abridged' },
+  { key: 'dramatized', label: 'Dramatized' },
   { key: 'hasCover', label: 'Cover Art' },
   { key: 'description', label: 'Description', multiline: true },
 ];
@@ -109,7 +110,7 @@ export function isFieldDifferent(
     return a.some((item, idx) => item !== b[idx]);
   }
 
-  if (field.key === 'explicit' || field.key === 'abridged') {
+  if (field.key === 'explicit' || field.key === 'abridged' || field.key === 'dramatized') {
     const dbBool = Boolean(dbVal);
     const otherBool = otherVal === null ? false : Boolean(otherVal);
     return dbBool !== otherBool;

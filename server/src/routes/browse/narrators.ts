@@ -15,9 +15,11 @@ import {
   countReleasedMissingBooks,
   filterMissingAudibleAuthorBooks,
   inferPreferredLanguage,
+  mergeHardcoverAuthorBooks,
   searchAudibleNarratorBooks,
 } from '../../lib/audible';
 import { safeClientError } from '../../lib/error-response';
+import { HardcoverClient } from '../../lib/hardcover';
 import { naturalCompare } from '../../lib/natural-sort';
 import {
   buildAccessibleBooksConditions,
@@ -26,6 +28,7 @@ import {
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
+import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import { MergeEntityError, mergeNarratorGroup } from '../../services/merge-entities';
 import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
@@ -46,6 +49,7 @@ import {
   getUserProgressMap,
   idParam,
   libraryFilterQuery,
+  parseCachedAudibleMissingBooks,
   searchQuery,
   syncBookSidecars,
 } from './shared';
@@ -90,22 +94,55 @@ const getNarratorRoute = createRoute({
   },
 });
 
+const narratorDiscoveryQuery = z.object({
+  region: AudibleRegionSchema.optional().default('us'),
+  libraryId: z.string().uuid().optional(),
+  includeHardcover: z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+});
+
 const getNarratorAudibleMissingRoute = createRoute({
   method: 'get',
   path: '/narrators/{id}/audible-missing',
   tags: ['Browse'],
-  summary: 'Look up missing and upcoming books for a narrator on Audible (read-only)',
+  summary: 'Look up missing and upcoming books for a narrator (read-only)',
   security: [{ BearerAuth: [] }],
   request: {
     params: idParam,
-    query: z.object({
-      region: AudibleRegionSchema.optional().default('us'),
-      libraryId: z.string().uuid().optional(),
-    }),
+    query: narratorDiscoveryQuery,
   },
   responses: {
     200: {
-      description: 'Missing and upcoming books found on Audible for this narrator',
+      description: 'Missing and upcoming books found for this narrator',
+      content: { 'application/json': { schema: NarratorAudibleMissingResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Narrator not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Audible lookup failed',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const refreshNarratorAudibleMissingRoute = createRoute({
+  method: 'post',
+  path: '/narrators/{id}/audible-missing/refresh',
+  tags: ['Browse'],
+  summary: 'Look up and persist missing and upcoming books for a narrator',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: idParam,
+    query: narratorDiscoveryQuery,
+  },
+  responses: {
+    200: {
+      description: 'Missing and upcoming books found and persisted for this narrator',
       content: { 'application/json': { schema: NarratorAudibleMissingResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
@@ -421,12 +458,45 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     );
     const totalDurationSec = narratorBooks.reduce((sum, b) => sum + b.durationSec, 0);
 
+    const parsedCachedMissing = parseCachedAudibleMissingBooks(n.audibleMissingJson, {
+      includeSeriesName: true,
+    });
+    let audibleMissingBooks = parsedCachedMissing;
+    if (audibleMissingBooks && audibleMissingBooks.length > 0) {
+      const trackedRows = deps.db
+        .select({
+          id: trackedBooks.id,
+          asin: trackedBooks.asin,
+          libraryId: trackedBooks.libraryId,
+        })
+        .from(trackedBooks)
+        .where(isNotNull(trackedBooks.asin))
+        .all();
+      const trackedBookIdByAsin = new Map<string, string>();
+      for (const row of trackedRows) {
+        if (!row.asin || !canAccessTrackedSeries(auth, row.libraryId, libraryId)) continue;
+        trackedBookIdByAsin.set(row.asin.trim().toUpperCase(), row.id);
+      }
+      audibleMissingBooks = audibleMissingBooks.map((item) => {
+        const trackedBookId = trackedBookIdByAsin.get(item.asin.trim().toUpperCase()) ?? null;
+        return trackedBookId ? { ...item, trackedBookId } : item;
+      });
+    }
+
     return c.json(
       {
         id: n.id,
         name: n.name,
         bookCount: narratorBooks.length,
         totalDurationSec,
+        audibleMissingCount: n.audibleMissingCount ?? null,
+        audibleCheckedAt: n.audibleCheckedAt ?? null,
+        audibleCheckedRegion: n.audibleCheckedRegion ?? null,
+        audibleIncludeHardcover:
+          n.audibleIncludeHardcover === null || n.audibleIncludeHardcover === undefined
+            ? null
+            : Boolean(n.audibleIncludeHardcover),
+        audibleMissingBooks,
         books: narratorBooks.map((b) =>
           serializeBookSummary(b, progressMap.get(b.id), relMap.get(b.id), undefined, undefined, {
             trackOffsetSec: narratorTrackOffsets.get(b.id) ?? 0,
@@ -437,10 +507,18 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     );
   });
 
-  router.openapi(getNarratorAudibleMissingRoute, async (c) => {
+  const handleNarratorAudibleMissing = async (
+    c: Parameters<Parameters<typeof router.openapi<typeof getNarratorAudibleMissingRoute>>[1]>[0],
+    options: {
+      id: string;
+      region: 'us' | 'uk' | 'ca' | 'au' | 'de' | 'fr' | 'jp' | 'it' | 'in' | 'es';
+      libraryId?: string;
+      includeHardcover: boolean;
+      persist: boolean;
+    }
+  ) => {
     const auth = c.get('auth');
-    const { id } = c.req.valid('param');
-    const { region, libraryId } = c.req.valid('query');
+    const { id, region, libraryId, includeHardcover, persist } = options;
 
     const n = deps.db.select().from(narrators).where(eq(narrators.id, id)).get();
     if (!n) return c.json({ error: 'Narrator not found' }, 404);
@@ -472,6 +550,16 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       region
     );
 
+    const hardcoverToken = includeHardcover
+      ? getUserHardcoverToken(deps.db, deps.config, auth.userId)
+      : null;
+    const usedHardcover = Boolean(includeHardcover && hardcoverToken);
+    const hardcoverPromise = hardcoverToken
+      ? new HardcoverClient({ token: hardcoverToken, fetchFn: deps.fetchFn })
+          .searchNarratorBooks(n.name, c.req.raw.signal)
+          .catch(() => [])
+      : Promise.resolve([]);
+
     let audibleBooks;
     try {
       audibleBooks = await searchAudibleNarratorBooks({
@@ -492,6 +580,12 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
         502
       );
     }
+
+    const hardcoverBooks = await hardcoverPromise;
+    const combinedBooks =
+      hardcoverBooks.length > 0
+        ? mergeHardcoverAuthorBooks(audibleBooks, hardcoverBooks, region)
+        : audibleBooks;
 
     const relMap = loadBookRelationsMap(
       deps.db,
@@ -524,7 +618,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       ownedForFilter.push({ asin: row.asin, title: '' });
     }
 
-    const missing = filterMissingAudibleAuthorBooks(audibleBooks, ownedForFilter);
+    const missing = filterMissingAudibleAuthorBooks(combinedBooks, ownedForFilter);
 
     const trackedRows = deps.db
       .select({
@@ -550,18 +644,105 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     const missingCount = countReleasedMissingBooks(missing, checkedAt.slice(0, 10));
     const upcomingCount = Math.max(0, missing.length - missingCount);
 
+    if (persist && !isContentRestricted(auth)) {
+      let cacheMissing = missing;
+      let cacheReleasedCount = missingCount;
+      if (libraryId) {
+        const allNarratorOwnedRows = deps.db
+          .select({ book: books })
+          .from(bookNarrators)
+          .innerJoin(
+            books,
+            and(
+              eq(bookNarrators.bookId, books.id),
+              isNull(books.missingAt),
+              isNull(books.trashedAt)
+            )
+          )
+          .where(eq(bookNarrators.narratorId, id))
+          .all()
+          .map((r) => r.book);
+        const allRelMap = loadBookRelationsMap(
+          deps.db,
+          allNarratorOwnedRows.map((b) => b.id)
+        );
+        const allOwnedIds = new Set(allNarratorOwnedRows.map((b) => b.id));
+        const allOwnedForFilter: Array<{
+          asin?: string | null;
+          title: string;
+          series?: Array<{ name: string; sequence?: string | null }>;
+        }> = allNarratorOwnedRows.map((b) => ({
+          asin: b.asin,
+          title: b.title,
+          series: (allRelMap.get(b.id)?.seriesList ?? []).map((s) => ({
+            name: s.name,
+            sequence: s.sequence,
+          })),
+        }));
+        const allAsinRows = deps.db
+          .select({ id: books.id, asin: books.asin })
+          .from(books)
+          .where(and(isNull(books.missingAt), isNull(books.trashedAt), isNotNull(books.asin)))
+          .all();
+        for (const row of allAsinRows) {
+          if (!row.asin || allOwnedIds.has(row.id)) continue;
+          allOwnedForFilter.push({ asin: row.asin, title: '' });
+        }
+        cacheMissing = filterMissingAudibleAuthorBooks(combinedBooks, allOwnedForFilter);
+        cacheReleasedCount = countReleasedMissingBooks(cacheMissing, checkedAt.slice(0, 10));
+      }
+
+      deps.db
+        .update(narrators)
+        .set({
+          audibleMissingCount: cacheReleasedCount,
+          audibleMissingJson: JSON.stringify(cacheMissing),
+          audibleCheckedAt: checkedAt,
+          audibleCheckedRegion: region,
+          audibleIncludeHardcover: usedHardcover,
+          updatedAt: checkedAt,
+        })
+        .where(eq(narrators.id, id))
+        .run();
+    }
+
     return c.json(
       {
         narratorId: n.id,
         narratorName: n.name,
         region,
         checkedAt,
+        includeHardcover: usedHardcover,
         missingCount,
         upcomingCount,
         items: itemsWithTracking,
       },
       200
     );
+  };
+
+  router.openapi(getNarratorAudibleMissingRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { region, libraryId, includeHardcover } = c.req.valid('query');
+    return handleNarratorAudibleMissing(c, {
+      id,
+      region,
+      libraryId,
+      includeHardcover: Boolean(includeHardcover),
+      persist: false,
+    });
+  });
+
+  router.openapi(refreshNarratorAudibleMissingRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { region, libraryId, includeHardcover } = c.req.valid('query');
+    return handleNarratorAudibleMissing(c, {
+      id,
+      region,
+      libraryId,
+      includeHardcover: Boolean(includeHardcover),
+      persist: true,
+    });
   });
 
   router.openapi(updateNarratorRoute, (c) => {

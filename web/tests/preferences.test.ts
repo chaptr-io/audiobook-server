@@ -65,6 +65,7 @@ function makeServerPrefs(overrides: Partial<PlayerPreferences> = {}): PlayerPref
     homeLayout: null,
     longForwardSec: 60,
     longRewindSec: 60,
+    narratorDiscoveryIncludeHardcover: false,
     searchAllLibraries: false,
     searchLinksLayout: null,
     useChapterTrack: true,

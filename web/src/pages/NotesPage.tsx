@@ -332,6 +332,7 @@ export function NotesPage({ userId }: NotesPageProps) {
     <div className="space-y-4">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
@@ -394,7 +395,7 @@ export function NotesPage({ userId }: NotesPageProps) {
           </div>
         }
       />
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
         {/* Scratchpad Editor */}
         <div className="flex flex-col overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50 shadow-sm focus-within:border-amber-500/40">
           <textarea

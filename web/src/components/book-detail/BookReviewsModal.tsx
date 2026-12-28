@@ -9,6 +9,7 @@ import type {
 } from '../../types/api';
 import { formatRatingCount } from '../shared/RatingBadge';
 import { ClearableInput } from '../ui/ClearableInput';
+import { LoadMoreSentinel } from '../ui/LoadMoreSentinel';
 import { Modal } from '../ui/Modal';
 
 interface BookReviewsModalProps {
@@ -41,6 +42,71 @@ export function formatReviewHeaderSubtitle(
 
 type ReviewSort = 'helpful' | 'recent';
 type StarFilter = 0 | 1 | 2 | 3 | 4 | 5;
+type ReviewFontSize = 'sm' | 'md' | 'lg' | 'xl';
+
+const REVIEW_FONT_SIZE_STORAGE_KEY = 'audiobook_review_font_size';
+
+const REVIEW_FONT_SIZE_ORDER: readonly ReviewFontSize[] = ['sm', 'md', 'lg', 'xl'] as const;
+
+const REVIEW_FONT_SIZES: Record<
+  ReviewFontSize,
+  {
+    label: string;
+    titleClass: string;
+    bodyClass: string;
+    metaClass: string;
+    badgeClass: string;
+  }
+> = {
+  sm: {
+    label: 'S',
+    titleClass: 'text-sm',
+    bodyClass: 'text-xs',
+    metaClass: 'text-[11px]',
+    badgeClass: 'text-xs',
+  },
+  md: {
+    label: 'M',
+    titleClass: 'text-base',
+    bodyClass: 'text-sm',
+    metaClass: 'text-xs',
+    badgeClass: 'text-xs',
+  },
+  lg: {
+    label: 'L',
+    titleClass: 'text-lg',
+    bodyClass: 'text-base',
+    metaClass: 'text-xs',
+    badgeClass: 'text-sm',
+  },
+  xl: {
+    label: 'XL',
+    titleClass: 'text-xl',
+    bodyClass: 'text-lg',
+    metaClass: 'text-sm',
+    badgeClass: 'text-sm',
+  },
+};
+
+function readStoredReviewFontSize(): ReviewFontSize {
+  try {
+    const saved = window.localStorage.getItem(REVIEW_FONT_SIZE_STORAGE_KEY);
+    if (saved && saved in REVIEW_FONT_SIZES) {
+      return saved as ReviewFontSize;
+    }
+  } catch {
+    // Ignore storage access errors (private browsing / restricted WebView)
+  }
+  return 'sm';
+}
+
+function writeStoredReviewFontSize(size: ReviewFontSize): void {
+  try {
+    window.localStorage.setItem(REVIEW_FONT_SIZE_STORAGE_KEY, size);
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function formatReviewDate(raw: string | null): string | null {
   if (!raw) return null;
@@ -80,6 +146,7 @@ export function BookReviewsModal({
   const [sort, setSort] = useState<ReviewSort>('helpful');
   const [starFilter, setStarFilter] = useState<StarFilter>(0);
   const [searchQuery, setSearchQuery] = useState('');
+  const [fontSize, setFontSize] = useState<ReviewFontSize>(readStoredReviewFontSize);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [autoScanning, setAutoScanning] = useState(false);
@@ -87,6 +154,7 @@ export function BookReviewsModal({
   const [meta, setMeta] = useState<Omit<BookReviewsResponse, 'reviews'> | null>(null);
   const [reviews, setReviews] = useState<BookReviewItem[]>([]);
   const requestGenRef = useRef(0);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   if (loadedBookId !== bookId) {
     setLoadedBookId(bookId);
@@ -261,6 +329,20 @@ export function BookReviewsModal({
     });
   }, [reviews, starFilter, searchQuery]);
 
+  const fontSizeIndex = REVIEW_FONT_SIZE_ORDER.indexOf(fontSize);
+  const resolvedFontSizeIndex = fontSizeIndex >= 0 ? fontSizeIndex : 0;
+  const activeFontSize = REVIEW_FONT_SIZES[fontSize];
+  const canDecreaseFontSize = resolvedFontSizeIndex > 0;
+  const canIncreaseFontSize = resolvedFontSizeIndex < REVIEW_FONT_SIZE_ORDER.length - 1;
+
+  const updateFontSize = useCallback((nextIndex: number) => {
+    const clamped = Math.max(0, Math.min(REVIEW_FONT_SIZE_ORDER.length - 1, nextIndex));
+    const next = REVIEW_FONT_SIZE_ORDER[clamped];
+    if (!next) return;
+    setFontSize(next);
+    writeStoredReviewFontSize(next);
+  }, []);
+
   if (!isOpen) return null;
 
   const isSwitchingProvider =
@@ -319,7 +401,7 @@ export function BookReviewsModal({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {showFullBodyLoading ? (
           <div className="flex h-full items-center justify-center gap-2 py-12 text-sm text-stone-400">
             <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
@@ -374,29 +456,63 @@ export function BookReviewsModal({
                     className="w-full rounded-xl border border-stone-800 bg-stone-950/70 py-1.5 pl-8 pr-8 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
                   />
                 </div>
-                <div className="inline-flex shrink-0 rounded-xl border border-stone-800 bg-stone-950/70 p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setSort('helpful')}
-                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
-                      sort === 'helpful'
-                        ? 'bg-amber-500 text-stone-950'
-                        : 'text-stone-400 hover:text-stone-200'
-                    }`}
+                <div className="flex items-center justify-between gap-2 sm:justify-end">
+                  <div className="inline-flex shrink-0 rounded-xl border border-stone-800 bg-stone-950/70 p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSort('helpful')}
+                      className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                        sort === 'helpful'
+                          ? 'bg-amber-500 text-stone-950'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Most Helpful
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSort('recent')}
+                      className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                        sort === 'recent'
+                          ? 'bg-amber-500 text-stone-950'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Most Recent
+                    </button>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Review text size"
+                    className="inline-flex shrink-0 items-center rounded-xl border border-stone-800 bg-stone-950/70 p-0.5 text-xs"
                   >
-                    Most Helpful
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSort('recent')}
-                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
-                      sort === 'recent'
-                        ? 'bg-amber-500 text-stone-950'
-                        : 'text-stone-400 hover:text-stone-200'
-                    }`}
-                  >
-                    Most Recent
-                  </button>
+                    <button
+                      type="button"
+                      disabled={!canDecreaseFontSize}
+                      onClick={() => updateFontSize(resolvedFontSizeIndex - 1)}
+                      aria-label="Decrease review font size"
+                      title="Smaller text"
+                      className="inline-flex items-center justify-center rounded-lg px-2 py-1 font-medium text-stone-400 transition hover:bg-stone-800/80 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      A−
+                    </button>
+                    <span
+                      aria-live="polite"
+                      className="min-w-[1.75rem] text-center text-[11px] font-medium text-stone-300"
+                    >
+                      {activeFontSize.label}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!canIncreaseFontSize}
+                      onClick={() => updateFontSize(resolvedFontSizeIndex + 1)}
+                      aria-label="Increase review font size"
+                      title="Larger text"
+                      className="inline-flex items-center justify-center rounded-lg px-2 py-1 font-medium text-stone-400 transition hover:bg-stone-800/80 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      A+
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -467,7 +583,9 @@ export function BookReviewsModal({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           {review.overallRating != null && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-amber-300">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 font-semibold tabular-nums text-amber-300 ${activeFontSize.badgeClass}`}
+                            >
                               <Star
                                 className="h-3 w-3 fill-amber-400 text-amber-400"
                                 aria-hidden="true"
@@ -476,15 +594,23 @@ export function BookReviewsModal({
                             </span>
                           )}
                           {review.title && (
-                            <h3 className="text-sm font-semibold text-stone-100">{review.title}</h3>
+                            <h3
+                              className={`font-semibold text-stone-100 ${activeFontSize.titleClass}`}
+                            >
+                              {review.title}
+                            </h3>
                           )}
                         </div>
                         {dateLabel && (
-                          <span className="text-[11px] text-stone-500">{dateLabel}</span>
+                          <span className={`text-stone-500 ${activeFontSize.metaClass}`}>
+                            {dateLabel}
+                          </span>
                         )}
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-400">
+                      <div
+                        className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-stone-400 ${activeFontSize.metaClass}`}
+                      >
                         <span>By {review.authorName}</span>
                         {review.performanceRating != null && (
                           <span>Performance {review.performanceRating.toFixed(1)}★</span>
@@ -494,12 +620,16 @@ export function BookReviewsModal({
                         )}
                       </div>
 
-                      <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-stone-300">
+                      <p
+                        className={`mt-2.5 whitespace-pre-line leading-relaxed text-stone-300 ${activeFontSize.bodyClass}`}
+                      >
                         {review.body}
                       </p>
 
                       {review.helpfulCount != null && review.helpfulCount > 0 && (
-                        <div className="mt-2.5 inline-flex items-center gap-1 text-[11px] text-stone-500">
+                        <div
+                          className={`mt-2.5 inline-flex items-center gap-1 text-stone-500 ${activeFontSize.metaClass}`}
+                        >
                           <ThumbsUp className="h-3 w-3" aria-hidden="true" />
                           <span>
                             {review.helpfulCount.toLocaleString()}{' '}
@@ -519,17 +649,17 @@ export function BookReviewsModal({
                 <span>Scanning more Audible reviews…</span>
               </div>
             ) : meta.hasMore ? (
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  disabled={loadingMore}
-                  onClick={() => void handleLoadMore()}
-                  className="inline-flex items-center gap-2 rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />}
-                  <span>{loadingMore ? 'Loading more…' : 'Load more reviews'}</span>
-                </button>
-              </div>
+              <LoadMoreSentinel
+                hasMore={meta.hasMore}
+                loading={loadingMore}
+                onLoadMore={() => void handleLoadMore()}
+                scrollRootRef={scrollContainerRef}
+                label="Load more reviews"
+                loadingLabel="Loading more…"
+                className="flex justify-center pt-1"
+                buttonClassName="inline-flex items-center gap-2 rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50"
+                spinnerClassName="h-3.5 w-3.5 animate-spin text-amber-400"
+              />
             ) : reviews.length > 0 ? (
               <p className="pt-1 text-center text-[11px] text-stone-500">
                 All {reviews.length.toLocaleString()} written{' '}

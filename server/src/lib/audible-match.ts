@@ -1,5 +1,6 @@
 import { basename, extname } from 'node:path';
 import type { AudibleBookMatch } from './audible';
+import { isDramatizedText } from './dramatized';
 import {
   AUTHOR_ROLE_SUFFIX_PATTERN,
   cleanAuthorNameForMatch,
@@ -83,9 +84,6 @@ const ROMAN_NUMERALS: Record<string, string> = {
 const OMNIBUS_PATTERN =
   /\b(?:omnibus|box(?:ed)?\s*set|complete\s+(?:series|trilogy|collection|saga)|books?\s+\d+(?:\.\d+)?\s*(?:-|–|—|to|&)\s*\d+(?:\.\d+)?|\d+\s*[- ]?books?\s+(?:set|bundle|collection|pack)|book\s+set)\b/i;
 
-const DRAMATIZED_PATTERN =
-  /\b(?:dramatized(?:\s+adaptation)?|graphic\s*audio|full[\s-]*cast(?:\s+(?:audio|edition|production|recording))?|audio\s+drama|radio\s+drama)\b/i;
-
 const SPLIT_PART_OF_TOTAL_PATTERN =
   /(?:\(\s*(?:part\s*)?\d+\s+of\s+\d+\s*\)|\[\s*(?:part\s*)?\d+\s+of\s+\d+\s*\]|\bpart\s+\d+\s+of\s+\d+\b)/i;
 
@@ -112,6 +110,7 @@ export interface QuickMatchBookInput {
   seriesList?: Array<{ name: string; sequence: string | null }>;
   publishedYear?: number | null;
   durationSec?: number | null;
+  dramatized?: boolean | null;
   asin?: string | null;
   relativePath?: string | null;
   primaryTrackFilename?: string | null;
@@ -504,11 +503,6 @@ function isOmnibusText(text: string | null | undefined): boolean {
   return OMNIBUS_PATTERN.test(text);
 }
 
-function isDramatizedText(text: string | null | undefined): boolean {
-  if (!text) return false;
-  return DRAMATIZED_PATTERN.test(text);
-}
-
 function isSplitPartText(text: string | null | undefined): boolean {
   if (!text) return false;
   return SPLIT_PART_OF_TOTAL_PATTERN.test(text);
@@ -724,12 +718,14 @@ export function scoreAudibleCandidate(
     );
     const asinNarratorScore = scoreNameListSimilarity(concreteLocalNarrators, cand.narrators);
     const asinLocalIsDramatized =
+      Boolean(book.dramatized) ||
       isDramatizedText(book.title) ||
       isDramatizedText(book.subtitle) ||
       isDramatizedText(book.series) ||
       isDramatizedText(book.relativePath) ||
       asinLocalNarrators.some((n) => isDramatizedText(n));
     const asinCandIsDramatized =
+      Boolean(cand.dramatized) ||
       isDramatizedText(cand.title) ||
       isDramatizedText(cand.subtitle) ||
       isDramatizedText(cand.publisher) ||
@@ -1129,12 +1125,14 @@ export function scoreAudibleCandidate(
   }
 
   const localIsDramatized =
+    Boolean(book.dramatized) ||
     isDramatizedText(book.title) ||
     isDramatizedText(book.subtitle) ||
     isDramatizedText(book.series) ||
     isDramatizedText(book.relativePath) ||
     localNarrators.some((n) => isDramatizedText(n));
   const candIsDramatized =
+    Boolean(cand.dramatized) ||
     isDramatizedText(cand.title) ||
     isDramatizedText(cand.subtitle) ||
     isDramatizedText(cand.publisher) ||

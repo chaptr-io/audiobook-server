@@ -1,4 +1,14 @@
-import { ImagePlus, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-react';
+import {
+  AlignLeft,
+  ChevronDown,
+  ChevronUp,
+  ImagePlus,
+  Link2,
+  Loader2,
+  Save,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import {
   type ChangeEvent,
   type FormEvent,
@@ -8,7 +18,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
+import { BatchDeleteModal } from '../components/batch/BatchDeleteModal';
 import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { AuthorMatchPanel } from '../components/library/AuthorMatchPanel';
@@ -16,7 +27,7 @@ import { AuthorPortrait } from '../components/library/BrowseViews';
 import { SeriesDownloadModal } from '../components/library/SeriesDownloadModal';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { LazyRichTextEditor } from '../components/ui/LazyRichTextEditor';
-import { ExpandableRichText } from '../components/ui/RichText';
+import { RichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
@@ -26,6 +37,11 @@ import { ApiError, api } from '../lib/api';
 import { buildCoverUrl } from '../lib/cover-url';
 import { writeSessionDetail } from '../lib/detail-session-cache';
 import { libraryPaths } from '../lib/library-routes';
+import {
+  type DetailLibraryScope,
+  readStoredDetailLibraryScope,
+  writeStoredDetailLibraryScope,
+} from '../lib/library-scope';
 import { canUserDownload } from '../lib/permissions';
 import { isBookFinished } from '../lib/progress';
 import { authorDetailQueryOptions, authorSessionKey } from '../lib/queries/detail-queries';
@@ -33,12 +49,22 @@ import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
 import { summarizeSeriesDownloads } from '../lib/series-downloads';
 import { buildAuthorMissingBookItems, isUpcomingRelease } from '../lib/series-missing';
+import { buildLibraryNameMap } from '../lib/useAllLibrariesSearchData';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
-import type { AuthorDetail, BookSummary, SeriesSummary } from '../types/api';
+import type {
+  AuthorDetail,
+  BatchJob,
+  BookSummary,
+  LibrarySummary,
+  SeriesSummary,
+} from '../types/api';
 import { LibraryPage } from './LibraryPage';
+
+const AUTHOR_LIBRARY_SCOPE_STORAGE_KEY = 'audiobook_author_library_scope';
 
 interface AuthorDetailPageProps {
   libraryId: string | null;
+  libraries?: LibrarySummary[];
   libraryBooks: BookSummary[];
   seriesList: SeriesSummary[];
   search: string;
@@ -58,10 +84,12 @@ interface AuthorDetailPageProps {
   onVisibleBooksChange: (books: BookSummary[]) => void;
   isCheckingFileMetadata?: boolean;
   onCheckFileMetadata?: (onlyUnchecked: boolean) => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
 }
 
 export function AuthorDetailPage({
   libraryId,
+  libraries = [],
   libraryBooks,
   seriesList,
   search,
@@ -81,8 +109,10 @@ export function AuthorDetailPage({
   onVisibleBooksChange,
   isCheckingFileMetadata = false,
   onCheckFileMetadata,
+  onBatchJobStarted,
 }: AuthorDetailPageProps) {
   const { id: authorId } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const downloads = useDownloads();
   const canDownload = canUserDownload(user);
@@ -91,10 +121,27 @@ export function AuthorDetailPage({
   const paths = libraryPaths(libraryId);
   const queryClient = useAppQueryClient();
   const [showDownloadModal, setShowDownloadModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  const hasMultipleLibraries = libraries.length > 1;
+  const [libraryScope, setLibraryScope] = useState<DetailLibraryScope>(() =>
+    readStoredDetailLibraryScope(AUTHOR_LIBRARY_SCOPE_STORAGE_KEY)
+  );
+  const effectiveLibraryScope: DetailLibraryScope = hasMultipleLibraries ? libraryScope : 'current';
+  const queryLibraryId = effectiveLibraryScope === 'all' ? undefined : libraryId;
+  const libraryNameMap = useMemo(
+    () => (effectiveLibraryScope === 'all' ? buildLibraryNameMap(libraries) : undefined),
+    [effectiveLibraryScope, libraries]
+  );
+  const handleLibraryScopeChange = useCallback((next: DetailLibraryScope) => {
+    setLibraryScope(next);
+    writeStoredDetailLibraryScope(AUTHOR_LIBRARY_SCOPE_STORAGE_KEY, next);
+  }, []);
 
   const authorQuery = useAppQuery({
-    ...authorDetailQueryOptions(authorId ?? '', libraryId),
+    ...authorDetailQueryOptions(authorId ?? '', queryLibraryId),
     enabled: Boolean(authorId),
+    placeholderData: (prev) => (prev && prev.id === authorId ? prev : undefined),
   });
   const detail = authorId && authorQuery.data?.id === authorId ? authorQuery.data : null;
   const loading = Boolean(authorId) && authorQuery.isLoading && !detail;
@@ -102,21 +149,22 @@ export function AuthorDetailPage({
   const setDetail = useCallback(
     (updater: AuthorDetail | null | ((prev: AuthorDetail | null) => AuthorDetail | null)) => {
       if (!authorId) return;
-      const key = queryKeys.authors.detail(authorId, libraryId);
+      const key = queryKeys.authors.detail(authorId, queryLibraryId);
       const next = queryClient.setQueryData<AuthorDetail | undefined>(key, (prev) => {
         const current = prev ?? null;
         const resolved = typeof updater === 'function' ? updater(current) : updater;
         return resolved ?? undefined;
       });
       if (next && next.id === authorId) {
-        writeSessionDetail(authorSessionKey(authorId, libraryId), next);
+        writeSessionDetail(authorSessionKey(authorId, queryLibraryId), next);
       }
     },
-    [authorId, libraryId, queryClient]
+    [authorId, queryClient, queryLibraryId]
   );
 
   const [editing, setEditing] = useState(false);
   const [matching, setMatching] = useState(false);
+  const [bioOpen, setBioOpen] = useState(false);
   const [name, setName] = useState(detail?.name ?? '');
   const [bio, setBio] = useState(detail?.bio ?? '');
   const [imageUrlInput, setImageUrlInput] = useState('');
@@ -159,7 +207,9 @@ export function AuthorDetailPage({
     if (loadedAuthorIdRef.current !== authorId) {
       setEditing(false);
       setMatching(false);
+      setBioOpen(false);
       setCheckingAudible(false);
+      setShowDeleteConfirm(false);
       setActionError(null);
       setStatusMsg(null);
     }
@@ -235,10 +285,10 @@ export function AuthorDetailPage({
     try {
       const res = isAdmin
         ? await api.refreshAuthorAudibleMissing(targetAuthorId, {
-            libraryId: libraryId ?? undefined,
+            libraryId: queryLibraryId ?? undefined,
           })
         : await api.getAuthorAudibleMissing(targetAuthorId, {
-            libraryId: libraryId ?? undefined,
+            libraryId: queryLibraryId ?? undefined,
           });
       if (loadedAuthorIdRef.current !== targetAuthorId) return;
       setDetail((prev) => {
@@ -443,20 +493,41 @@ export function AuthorDetailPage({
           )}
         </div>
 
-        <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+        <div className="w-full min-w-0 flex-1 space-y-2 pt-0.5">
           {completedCount > 0 && (
             <p className="text-xs text-stone-400">
               {completedCount} {completedCount === 1 ? 'book' : 'books'} finished
             </p>
           )}
           {detail.bio && (
-            <div className="max-w-3xl">
-              <ExpandableRichText
-                content={detail.bio}
-                collapsedLines={4}
-                resetKey={detail.id}
-                wrapperClassName="space-y-1.5"
-              />
+            <div className="max-w-3xl rounded-xl border border-stone-800/90 bg-stone-900/70">
+              <button
+                type="button"
+                aria-expanded={bioOpen}
+                onClick={() => setBioOpen((v) => !v)}
+                className={`flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-stone-800/40 ${
+                  bioOpen ? 'rounded-t-xl' : 'rounded-xl'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <AlignLeft className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span className="text-sm font-semibold text-stone-100">Biography</span>
+                </div>
+                {bioOpen ? (
+                  <ChevronUp className="h-4 w-4 text-stone-400" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-stone-400" />
+                )}
+              </button>
+
+              {bioOpen && (
+                <div className="border-t border-stone-800/80 p-4">
+                  <RichText
+                    content={detail.bio}
+                    className="text-sm leading-relaxed text-stone-300 [&_strong]:text-stone-100"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -702,6 +773,11 @@ export function AuthorDetailPage({
                   setEditing(false);
                   setMatching((v) => !v);
                 },
+                ...(hydratedBooks.length > 0
+                  ? {
+                      onDeleteAllBooks: () => setShowDeleteConfirm(true),
+                    }
+                  : {}),
               }
             : {}),
         }}
@@ -709,9 +785,20 @@ export function AuthorDetailPage({
         hideAuthorFilter
         storageKeyPrefix="audiobook_author"
         authorMissingBooks={showMissing ? authorMissingEntries : []}
+        libraryScopeControl={
+          hasMultipleLibraries
+            ? {
+                value: effectiveLibraryScope,
+                onChange: handleLibraryScopeChange,
+              }
+            : undefined
+        }
+        libraryNameMap={libraryNameMap}
         emptyMessage={
           hydratedBooks.length === 0
-            ? 'No audiobooks by this author in this library.'
+            ? effectiveLibraryScope === 'all'
+              ? 'No audiobooks by this author across your libraries.'
+              : 'No audiobooks by this author in this library.'
             : 'No audiobooks match your current filter.'
         }
       />
@@ -721,6 +808,19 @@ export function AuthorDetailPage({
           seriesName={detail.name}
           books={hydratedBooks}
           onClose={() => setShowDownloadModal(false)}
+        />
+      )}
+      {showDeleteConfirm && hydratedBooks.length > 0 && (
+        <BatchDeleteModal
+          books={hydratedBooks}
+          title={`Delete All Books by "${detail.name}"?`}
+          batchLabel={`Author: ${detail.name}`}
+          onClose={() => setShowDeleteConfirm(false)}
+          onJobStarted={(job) => {
+            setShowDeleteConfirm(false);
+            onBatchJobStarted?.(job);
+            void navigate(paths.authors, { replace: true });
+          }}
         />
       )}
     </div>

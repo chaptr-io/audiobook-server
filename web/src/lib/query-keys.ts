@@ -90,10 +90,28 @@ export const queryKeys = {
     insights: (libraryId: string | null, timeZone: string) =>
       ['stats', 'insights', libraryId ?? 'all', timeZone] as const,
     library: (libraryId: string) => ['stats', 'library', libraryId] as const,
-    sessions: (libraryId: string | null, limit: number, offset: number) =>
-      ['stats', 'sessions', libraryId ?? 'all', limit, offset] as const,
-    yearInReview: (year: number, libraryId: string | null, timeZone: string) =>
-      ['stats', 'year-in-review', year, libraryId ?? 'all', timeZone] as const,
+    sessions: (filters: {
+      libraryId: string | null;
+      dateFilter: string | null;
+      range: string;
+      timeZone: string;
+      query: string;
+    }) =>
+      [
+        'stats',
+        'sessions',
+        filters.libraryId ?? 'all',
+        filters.dateFilter ?? '',
+        filters.range,
+        filters.timeZone,
+        filters.query,
+      ] as const,
+    yearInReview: (
+      mode: 'personal' | 'server',
+      year: number | 'all',
+      libraryId: string | null,
+      timeZone: string
+    ) => ['stats', 'year-in-review', mode, year, libraryId ?? 'all', timeZone] as const,
     preferences: () => ['stats', 'preferences'] as const,
   },
   history: {
@@ -112,7 +130,8 @@ export const queryKeys = {
     config: () => ['inbox', 'config'] as const,
     scanResult: () => ['inbox', 'scan-result'] as const,
     autoMatchSettings: () => ['inbox', 'auto-match-settings'] as const,
-    history: () => ['inbox', 'history'] as const,
+    historyAll: ['inbox', 'history'] as const,
+    history: (actionFilter = '') => ['inbox', 'history', actionFilter] as const,
   },
   admin: {
     all: ['admin'] as const,
@@ -125,11 +144,16 @@ export const queryKeys = {
     scheduleRuns: (id: string) => ['admin', 'schedule-runs', id] as const,
     backups: () => ['admin', 'backups'] as const,
     androidClients: () => ['admin', 'android-clients'] as const,
-    recycleBin: () => ['admin', 'recycle-bin'] as const,
+    ssoProviders: () => ['admin', 'sso-providers'] as const,
+    googleBooksSettings: () => ['admin', 'google-books-settings'] as const,
+    audioIdentifySettings: () => ['admin', 'audio-identify-settings'] as const,
+    recycleBinAll: ['admin', 'recycle-bin'] as const,
+    recycleBin: (libraryFilter = '') => ['admin', 'recycle-bin', libraryFilter] as const,
   },
   settings: {
     all: ['settings'] as const,
     sessions: () => ['settings', 'sessions'] as const,
+    autoSync: () => ['settings', 'auto-sync'] as const,
   },
   appMeta: {
     all: ['app-meta'] as const,

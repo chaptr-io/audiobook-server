@@ -123,7 +123,7 @@ describe('BookUserReviewSection', () => {
 
     const { getByRole, getByPlaceholderText } = render(<Harness />);
 
-    fireEvent.click(getByRole('button', { name: '+ Add a private review' }));
+    fireEvent.click(getByRole('button', { name: '+ Add a review' }));
     const textarea = getByPlaceholderText(
       'Write your thoughts about this audiobook...'
     ) as HTMLTextAreaElement;

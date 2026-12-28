@@ -17,6 +17,7 @@ import {
   getToastTraySummary,
   isBatchJobRunning,
   isEmbedRunning,
+  isRecycleBatchConsumedByJobs,
   isScanRunning,
   isServerBackedBatchJob,
   mergeBatchJobUpdate,
@@ -1711,5 +1712,100 @@ describe('toast sorting helpers', () => {
     expect(dismissible.dismissibleJobIds).toEqual(['done-1']);
     expect(dismissible.dismissibleCount).toBe(1);
     expect(dismissible.hasRunning).toBe(true);
+  });
+});
+
+describe('isRecycleBatchConsumedByJobs', () => {
+  it('returns true once all deleted books are permanently deleted or restored by later recycle jobs', () => {
+    const deleteJob = makeBatchJob({
+      jobId: 'del-1',
+      kind: 'batch_delete',
+      status: 'completed',
+      totalBooks: 2,
+      completedBooks: 2,
+      succeededCount: 2,
+      recycleBatchId: 'batch-1',
+      startedAt: '2026-12-27T10:00:00.000Z',
+      finishedAt: '2026-12-27T10:00:02.000Z',
+      results: [
+        { bookId: 'book-a', title: 'Book A', status: 'succeeded' },
+        { bookId: 'book-b', title: 'Book B', status: 'succeeded' },
+      ],
+    });
+
+    const partialPurge = makeBatchJob({
+      jobId: 'purge-1',
+      kind: 'recycle_delete',
+      status: 'completed',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      startedAt: '2026-12-27T10:01:00.000Z',
+      finishedAt: '2026-12-27T10:01:02.000Z',
+      results: [{ bookId: 'book-a', title: 'Book A', status: 'succeeded' }],
+    });
+
+    // Only 1 of 2 books purged — still undoable for the remaining book
+    expect(isRecycleBatchConsumedByJobs(deleteJob, [deleteJob, partialPurge])).toBe(false);
+
+    const remainingRestore = makeBatchJob({
+      jobId: 'restore-1',
+      kind: 'recycle_restore',
+      status: 'completed',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      startedAt: '2026-12-27T10:02:00.000Z',
+      finishedAt: '2026-12-27T10:02:02.000Z',
+      results: [{ bookId: 'book-b', title: 'Book B', status: 'succeeded' }],
+    });
+
+    // Both books are now gone from the Recycle Bin
+    expect(
+      isRecycleBatchConsumedByJobs(deleteJob, [deleteJob, partialPurge, remainingRestore])
+    ).toBe(true);
+  });
+
+  it('ignores earlier or still-running recycle jobs', () => {
+    const deleteJob = makeBatchJob({
+      jobId: 'del-2',
+      kind: 'batch_delete',
+      status: 'completed',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      recycleBatchId: 'batch-2',
+      startedAt: '2026-12-27T10:05:00.000Z',
+      finishedAt: '2026-12-27T10:05:02.000Z',
+      results: [{ bookId: 'book-a', title: 'Book A', status: 'succeeded' }],
+    });
+
+    const earlierPurge = makeBatchJob({
+      jobId: 'purge-old',
+      kind: 'recycle_delete',
+      status: 'completed',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      startedAt: '2026-12-27T10:00:00.000Z',
+      finishedAt: '2026-12-27T10:00:02.000Z',
+      results: [{ bookId: 'book-a', title: 'Book A', status: 'succeeded' }],
+    });
+
+    const runningPurge = makeBatchJob({
+      jobId: 'purge-running',
+      kind: 'recycle_delete',
+      status: 'running',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      startedAt: '2026-12-27T10:06:00.000Z',
+      finishedAt: null,
+      results: [{ bookId: 'book-a', title: 'Book A', status: 'succeeded' }],
+    });
+
+    expect(isRecycleBatchConsumedByJobs(deleteJob, [deleteJob, earlierPurge, runningPurge])).toBe(
+      false
+    );
   });
 });

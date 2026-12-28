@@ -139,15 +139,19 @@ export function DiagnosticsHeaderRow({
 }: DiagnosticsHeaderRowProps) {
   const badge = rightText ?? (etaSec != null ? `ETA ~${formatClock(etaSec)}` : null);
   return (
-    <div className="flex items-center justify-between gap-2 text-stone-300">
-      <div className="flex min-w-0 items-center gap-1.5 font-medium">
-        {icon ?? <Activity className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
-        <span className="truncate" title={label}>
+    <div className="flex items-start justify-between gap-2 text-stone-300">
+      <div className="flex min-w-0 items-start gap-1.5 font-medium">
+        <span className="mt-0.5 shrink-0">
+          {icon ?? <Activity className="h-3.5 w-3.5 text-amber-400" />}
+        </span>
+        <span className="min-w-0 break-words leading-snug" title={label}>
           {label}
         </span>
       </div>
       {badge && (
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-stone-400">{badge}</span>
+        <span className="mt-0.5 shrink-0 font-mono text-[10px] tabular-nums text-stone-400">
+          {badge}
+        </span>
       )}
     </div>
   );
@@ -161,15 +165,18 @@ interface DiagnosticsMetricCardProps {
 
 export function DiagnosticsMetricCard({ label, value, detail }: DiagnosticsMetricCardProps) {
   return (
-    <div className="min-w-0 rounded-md border border-stone-800/80 bg-stone-900/60 px-2 py-1">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="shrink-0 text-[10px] uppercase tracking-wider text-stone-500">
-          {label}
-        </span>
-        <span className="truncate font-mono text-[11px] tabular-nums text-stone-200">{value}</span>
+    <div className="min-w-0 rounded-md border border-stone-800/80 bg-stone-900/60 px-2 py-1.5">
+      <div className="text-[10px] uppercase leading-tight tracking-wider text-stone-500">
+        {label}
+      </div>
+      <div
+        className="mt-0.5 break-words font-mono text-[11px] leading-tight tabular-nums text-stone-200"
+        title={value}
+      >
+        {value}
       </div>
       {detail && (
-        <div className="truncate text-[10px] leading-tight text-stone-400" title={detail}>
+        <div className="mt-0.5 break-words text-[10px] leading-tight text-stone-400" title={detail}>
           {detail}
         </div>
       )}

@@ -550,6 +550,9 @@ export function registerBookMetadataSourceRoutes(
           matchedSource: hasSidecarMatch
             ? (rawSidecarForImport?.matchedSource ?? null)
             : book.matchedSource,
+          matchedSourceUrl: hasSidecarMatch
+            ? (rawSidecarForImport?.matchedSourceUrl ?? null)
+            : book.matchedSourceUrl,
           matchedMethod: hasSidecarMatch
             ? (rawSidecarForImport?.matchedMethod ?? null)
             : book.matchedMethod,

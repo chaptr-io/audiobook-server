@@ -6,13 +6,12 @@ import {
   normalizeAutoMatchSettings,
   setAutoMatchSettings,
 } from './app-settings';
-import type { AudibleBookMatch } from './audible';
+import { parseAudibleProduct, type AudibleBookMatch } from './audible';
 import {
   pickBestAudibleMatch,
   type QuickMatchBookInput,
   scoreAudibleCandidate,
 } from './audible-match';
-import { applyDramatizedSeriesRule } from './auto-match';
 import { resolveAutoMatchProviders } from './metadata-providers';
 
 describe('Auto Match settings', () => {
@@ -47,7 +46,6 @@ describe('Auto Match settings', () => {
         { id: 'internet_archive', enabled: false },
       ],
       enrichAudibleWithAudnexus: false,
-      dramatizedInSeries: true,
       minConfidence: 75,
       confidentMatchThreshold: 85,
     });
@@ -62,7 +60,6 @@ describe('Auto Match settings', () => {
       'internet_archive',
     ]);
     expect(updated.enrichAudibleWithAudnexus).toBe(false);
-    expect(updated.dramatizedInSeries).toBe(true);
     expect(updated.minConfidence).toBe(75);
     expect(updated.confidentMatchThreshold).toBe(85);
     expect(getAutoMatchSettings(db)).toEqual(updated);
@@ -150,60 +147,39 @@ describe('Auto Match settings', () => {
     expect(pickBestAudibleMatch(input, [candidate], scored.confidencePercent + 1)).toBeNull();
   });
 
-  test('applyDramatizedSeriesRule moves dramatized tag from title to series when enabled', () => {
-    const baseMatch: AudibleBookMatch = {
-      asin: 'B09DRAMAT1',
-      region: 'us',
-      source: 'audible',
-      title: 'Alcatraz Versus The Evil Librarians [Dramatized Adaptation]',
-      subtitle: null,
-      authors: ['Brandon Sanderson'],
-      narrators: ['Full Cast'],
-      seriesList: [{ name: 'Alcatraz versus the Evil Librarians', sequence: '1' }],
-      publishedYear: 2022,
-      publishedDate: '2022-01-01',
-      publisher: 'GraphicAudio',
-      description: null,
-      genres: [],
-      tags: [],
-      language: 'english',
-      isbn: null,
-      explicit: false,
-      abridged: false,
-      durationSec: 20040,
-      coverUrl: null,
-    };
-
-    // Disabled: no-op
-    expect(applyDramatizedSeriesRule(baseMatch, false)).toEqual(baseMatch);
-
-    // Enabled: strips tag from title and appends (Dramatized) to series
-    const transformed = applyDramatizedSeriesRule(baseMatch, true);
-    expect(transformed.title).toBe('Alcatraz Versus The Evil Librarians');
-    expect(transformed.seriesList).toEqual([
-      { name: 'Alcatraz versus the Evil Librarians (Dramatized)', sequence: '1' },
-    ]);
-
-    // Idempotent when series already has (Dramatized)
-    const alreadyTagged = applyDramatizedSeriesRule(
+  test('parseAudibleProduct sets dramatized=true and strips dramatized tag from title while keeping canonical series', () => {
+    const parsed = parseAudibleProduct(
       {
-        ...baseMatch,
-        title: 'Oathbringer (Dramatized)',
-        seriesList: [{ name: 'The Stormlight Archive (Dramatized)', sequence: '3' }],
+        asin: 'B09DRAMAT1',
+        title: 'Alcatraz Versus The Evil Librarians [Dramatized Adaptation]',
+        authors: [{ name: 'Brandon Sanderson' }],
+        narrators: [{ name: 'Full Cast' }],
+        series: [{ title: 'Alcatraz versus the Evil Librarians', sequence: '1' }],
+        publisher_name: 'GraphicAudio',
+        runtime_length_min: 334,
       },
-      true
+      'us'
     );
-    expect(alreadyTagged.title).toBe('Oathbringer');
-    expect(alreadyTagged.seriesList).toEqual([
-      { name: 'The Stormlight Archive (Dramatized)', sequence: '3' },
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.dramatized).toBe(true);
+    expect(parsed?.title).toBe('Alcatraz Versus The Evil Librarians');
+    expect(parsed?.seriesList).toEqual([
+      { name: 'Alcatraz versus the Evil Librarians', sequence: '1' },
     ]);
 
-    // Standalone (no series): leaves title untouched
-    const standalone = { ...baseMatch, seriesList: [] };
-    expect(applyDramatizedSeriesRule(standalone, true)).toEqual(standalone);
-
-    // Non-dramatized title: leaves series untouched
-    const standard = { ...baseMatch, title: 'Alcatraz Versus The Evil Librarians' };
-    expect(applyDramatizedSeriesRule(standard, true)).toEqual(standard);
+    const standard = parseAudibleProduct(
+      {
+        asin: 'B00STD0001',
+        title: 'Alcatraz Versus The Evil Librarians',
+        authors: [{ name: 'Brandon Sanderson' }],
+        narrators: [{ name: 'Ramon de Ocampo' }],
+        series: [{ title: 'Alcatraz versus the Evil Librarians', sequence: '1' }],
+        publisher_name: 'Recorded Books',
+      },
+      'us'
+    );
+    expect(standard?.dramatized).toBe(false);
+    expect(standard?.title).toBe('Alcatraz Versus The Evil Librarians');
   });
 });

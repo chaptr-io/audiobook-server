@@ -35,7 +35,8 @@ import {
 } from './types';
 import { computeQuickFileFingerprint } from './upload';
 
-const DRAMATIZED_EDITION_RE = /\bdramatized(?:\s+adaptation)?\b/i;
+import { getDefaultOrganizationConfig } from '../../lib/app-settings';
+import { isDramatizedText } from '../../lib/dramatized';
 
 export function getPrimaryNarrator(
   narrators: ReadonlyArray<string> | null | undefined,
@@ -64,6 +65,7 @@ interface EditionContext {
   subtitle: string | null | undefined;
   seriesEntries: SeriesEntryLike[];
   primaryNarrator?: string | null;
+  dramatized?: boolean;
 }
 
 function normalizeSeriesIndex(raw: string | null | undefined): string | null {
@@ -76,14 +78,14 @@ function normalizeSeriesIndex(raw: string | null | undefined): string | null {
 }
 
 function isDramatizedEdition(ctx: EditionContext): boolean {
-  if (ctx.title && DRAMATIZED_EDITION_RE.test(ctx.title)) return true;
-  if (ctx.subtitle && DRAMATIZED_EDITION_RE.test(ctx.subtitle)) return true;
-  return ctx.seriesEntries.some((s) => DRAMATIZED_EDITION_RE.test(s.name));
+  if (ctx.dramatized) return true;
+  if (ctx.title && isDramatizedText(ctx.title)) return true;
+  if (ctx.subtitle && isDramatizedText(ctx.subtitle)) return true;
+  return ctx.seriesEntries.some((s) => isDramatizedText(s.name));
 }
 
 function isDistinctEditionOrSeriesEntry(a: EditionContext, b: EditionContext): boolean {
-  // Dramatized adaptations and standard editions are distinct works (especially when
-  // `dramatizedInSeries` moves `(Dramatized)` from the title into the series name).
+  // Dramatized adaptations and standard editions are distinct works.
   if (isDramatizedEdition(a) !== isDramatizedEdition(b)) {
     return true;
   }
@@ -165,6 +167,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       seriesIndex: books.seriesIndex,
       asin: books.asin,
       isbn: books.isbn,
+      dramatized: books.dramatized,
       missingAt: books.missingAt,
     })
     .from(books)
@@ -193,7 +196,10 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   };
 
   const getStagedEditionContext = (
-    item: Pick<InboxPreviewInput, 'title' | 'subtitle' | 'series' | 'seriesIndex' | 'narrators'>
+    item: Pick<
+      InboxPreviewInput,
+      'title' | 'subtitle' | 'series' | 'seriesIndex' | 'narrators' | 'dramatized'
+    >
   ): EditionContext => ({
     title: item.title,
     subtitle: item.subtitle,
@@ -201,6 +207,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       ? [{ name: item.series, seq: item.seriesIndex ?? null }]
       : [],
     primaryNarrator: getPrimaryNarrator(item.narrators),
+    dramatized: item.dramatized ?? false,
   });
 
   const getDbBookEditionContext = (hit: (typeof orderedDbBooks)[number]): EditionContext => {
@@ -216,6 +223,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       subtitle: hit.subtitle,
       seriesEntries,
       primaryNarrator: getDbBookPrimaryNarrator(hit),
+      dramatized: hit.dramatized,
     };
   };
 
@@ -281,6 +289,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   // Compute per-library organization configs and series stats augmented by staged items
+  const serverDefaultOrg = getDefaultOrganizationConfig(db);
   const orgConfigByLibId = new Map<string, LibraryOrganizationConfig>();
   const seriesStatsByLibId = new Map<string, Map<string, SeriesAggregateStats>>();
 
@@ -288,7 +297,10 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     const lib = libById.get(item.targetLibraryId);
     if (!lib) continue;
     if (!orgConfigByLibId.has(lib.id)) {
-      orgConfigByLibId.set(lib.id, parseLibraryOrganizationConfig(lib.organizationConfigJson));
+      orgConfigByLibId.set(
+        lib.id,
+        parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg)
+      );
       seriesStatsByLibId.set(
         lib.id,
         computeSeriesStatsFromBooks(activeDbBooksByLibId.get(lib.id) ?? [], relMap)
@@ -324,7 +336,8 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     targetFolder: LibraryFolder | null
   ) => {
     const orgConfig =
-      orgConfigByLibId.get(lib.id) ?? parseLibraryOrganizationConfig(lib.organizationConfigJson);
+      orgConfigByLibId.get(lib.id) ??
+      parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg);
     const effectiveTitle = item.title.trim() || 'Untitled';
     const effectiveSeries = item.series?.trim() || null;
     const seriesStats = effectiveSeries
@@ -353,6 +366,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       asin: item.asin?.trim() || null,
       publisher: item.publisher?.trim() || null,
       libraryName: lib.name,
+      dramatized: item.dramatized ?? false,
     };
 
     const folderRender = renderBookFolderPath(orgConfig, templateCtx);
@@ -601,6 +615,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       isbn: item.isbn?.trim() || null,
       explicit: item.explicit ?? false,
       abridged: item.abridged ?? false,
+      dramatized: item.dramatized ?? false,
       durationSec: totalDurationSec,
       sizeBytes: totalSizeBytes,
       trackCount: tracksOut.length,
@@ -610,6 +625,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       matchConfidence: item.matchConfidence ?? null,
       matchBreakdown: item.matchBreakdown ?? null,
       matchedSource: item.matchedSource ?? null,
+      matchedSourceUrl: item.matchedSourceUrl ?? null,
       matchedMethod: item.matchedMethod ?? null,
       matchedAt: item.matchedAt ?? null,
       audioTranscript: item.audioTranscript ?? null,

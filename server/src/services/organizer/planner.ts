@@ -16,6 +16,7 @@ import {
   type Track,
   tracks,
 } from '../../db/schema';
+import { getDefaultOrganizationConfig } from '../../lib/app-settings';
 import { runWithConcurrency } from '../../lib/concurrency';
 import { naturalCompare } from '../../lib/natural-sort';
 import {
@@ -235,9 +236,10 @@ function resolveTargetBooks(
 
 function getEffectiveLibraryConfig(
   lib: Library | undefined,
-  options: OrganizeRequest['options']
+  options: OrganizeRequest['options'],
+  serverDefault: LibraryOrganizationConfig
 ): LibraryOrganizationConfig {
-  const base = parseLibraryOrganizationConfig(lib?.organizationConfigJson);
+  const base = parseLibraryOrganizationConfig(lib?.organizationConfigJson, serverDefault);
   const patch: Partial<LibraryOrganizationConfig> = {
     ...options?.configOverride,
   };
@@ -296,6 +298,7 @@ function buildBookOrganizeTemplateContext(
     asin: book.asin,
     publisher: book.publisher,
     libraryName: lib?.name ?? null,
+    dramatized: book.dramatized,
   };
 }
 
@@ -314,7 +317,10 @@ export function resolveOrganizedSingleTrackFilename(
   const lib = db.select().from(libraries).where(eq(libraries.id, book.libraryId)).get();
   if (!lib) return null;
 
-  const libConfig = parseLibraryOrganizationConfig(lib.organizationConfigJson);
+  const libConfig = parseLibraryOrganizationConfig(
+    lib.organizationConfigJson,
+    getDefaultOrganizationConfig(db)
+  );
   if (!libConfig.renameAudioFiles) return null;
 
   const relMap = loadBookRelationsMap(db, [book.id], { includeMediaStats: false });
@@ -403,12 +409,13 @@ export function evaluateBooksOrganizationStatus(
     set.add(trimmed);
   }
 
+  const serverDefaultOrg = getDefaultOrganizationConfig(db);
   const configByLibId = new Map<string, LibraryOrganizationConfig>();
   const seriesStatsByLibId = new Map<string, Map<string, SeriesAggregateStats>>();
   for (const libId of targetLibIds) {
     configByLibId.set(
       libId,
-      parseLibraryOrganizationConfig(libById.get(libId)?.organizationConfigJson)
+      parseLibraryOrganizationConfig(libById.get(libId)?.organizationConfigJson, serverDefaultOrg)
     );
     const neededKeys = seriesKeysByLibId.get(libId);
     seriesStatsByLibId.set(
@@ -446,7 +453,8 @@ export function evaluateBooksOrganizationStatus(
   for (const book of eligibleBooks) {
     const libId = book.libraryId!;
     const lib = libById.get(libId);
-    const libConfig = configByLibId.get(libId) ?? parseLibraryOrganizationConfig(undefined);
+    const libConfig =
+      configByLibId.get(libId) ?? parseLibraryOrganizationConfig(undefined, serverDefaultOrg);
     const bookTracks = tracksByBookId.get(book.id) ?? [];
 
     if (bookTracks.length === 0) {
@@ -610,11 +618,15 @@ export async function planOrganization(
   const libById = new Map(libRows.map((l) => [l.id, l]));
 
   // Validate effective config per library up front
+  const serverDefaultOrg = getDefaultOrganizationConfig(db);
   const effectiveConfigByLibId = new Map<string, LibraryOrganizationConfig>();
   for (const libId of targetLibIds) {
-    effectiveConfigByLibId.set(libId, getEffectiveLibraryConfig(libById.get(libId), req.options));
+    effectiveConfigByLibId.set(
+      libId,
+      getEffectiveLibraryConfig(libById.get(libId), req.options, serverDefaultOrg)
+    );
   }
-  const fallbackConfig = getEffectiveLibraryConfig(undefined, req.options);
+  const fallbackConfig = getEffectiveLibraryConfig(undefined, req.options, serverDefaultOrg);
 
   // Load folder root paths
   const allFolders = db.select().from(libraryFolders).all();

@@ -4,6 +4,7 @@ import type { AppDatabase } from '../../db';
 import { type Book, chapters } from '../../db/schema';
 import { mapBookChaptersToTracks } from '../../lib/chapters';
 import { resolveCueChaptersForTracks } from '../../lib/cue';
+import { detectDramatizedMetadata } from '../../lib/dramatized';
 import type { ProbedChapter, ProbeResult } from '../../lib/ffprobe';
 import { parseStringListJson, serializeStringListJson } from '../../lib/metadata-utils';
 import {
@@ -351,6 +352,7 @@ export function inferBookMetadata(
   isbn: string | null;
   explicit: boolean;
   abridged: boolean;
+  dramatized: boolean;
 } {
   const firstProbe = probes[0];
   const knownTaggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
@@ -391,6 +393,14 @@ export function inferBookMetadata(
     isbn: firstProbe?.isbn ?? null,
     explicit: firstProbe?.explicit ?? false,
     abridged: combined.abridged,
+    dramatized: detectDramatizedMetadata({
+      title: combined.title,
+      subtitle: firstProbe?.subtitle ?? null,
+      publisher: combined.publisher,
+      narrators: combined.narrators,
+      seriesNames: combined.seriesList.map((s) => s.name),
+      relativePath: group.bookRelPath,
+    }),
   };
 }
 
@@ -415,7 +425,9 @@ interface ResolvedBookMetadata {
   finalIsbn: string | null;
   finalExplicit: boolean;
   finalAbridged: boolean;
+  finalDramatized: boolean;
   finalMatchedSource: string | null;
+  finalMatchedSourceUrl: string | null;
   finalMatchedMethod: string | null;
   finalMatchedAt: string | null;
   finalAudioTranscript: string | null;
@@ -449,17 +461,20 @@ export function resolveBookMetadata(params: {
   const resolvedMatch = hasSidecarMatch
     ? {
         finalMatchedSource: sidecar?.matchedSource ?? null,
+        finalMatchedSourceUrl: sidecar?.matchedSourceUrl ?? null,
         finalMatchedMethod: sidecar?.matchedMethod ?? null,
         finalMatchedAt: sidecar?.matchedAt ?? null,
       }
     : isNewBook
       ? {
           finalMatchedSource: null,
+          finalMatchedSourceUrl: null,
           finalMatchedMethod: null,
           finalMatchedAt: null,
         }
       : {
           finalMatchedSource: targetBook?.matchedSource ?? null,
+          finalMatchedSourceUrl: targetBook?.matchedSourceUrl ?? null,
           finalMatchedMethod: targetBook?.matchedMethod ?? null,
           finalMatchedAt: targetBook?.matchedAt ?? null,
         };
@@ -530,6 +545,7 @@ export function resolveBookMetadata(params: {
   const baseIsbn = inferred ? inferred.isbn : (targetBook?.isbn ?? null);
   const baseExplicit = inferred ? inferred.explicit : (targetBook?.explicit ?? false);
   const baseAbridged = inferred ? inferred.abridged : (targetBook?.abridged ?? false);
+  const baseDramatized = inferred ? inferred.dramatized : (targetBook?.dramatized ?? false);
 
   const finalAuthors =
     sidecar?.authors !== undefined
@@ -585,6 +601,7 @@ export function resolveBookMetadata(params: {
     finalIsbn: sidecar?.isbn !== undefined ? sidecar.isbn : baseIsbn,
     finalExplicit: sidecar?.explicit !== undefined ? sidecar.explicit : baseExplicit,
     finalAbridged: sidecar?.abridged !== undefined ? sidecar.abridged : baseAbridged,
+    finalDramatized: sidecar?.dramatized !== undefined ? sidecar.dramatized : baseDramatized,
     ...resolvedMatch,
     finalAudioTranscript:
       sidecar?.audioTranscript !== undefined

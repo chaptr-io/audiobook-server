@@ -14,6 +14,7 @@ import {
   getRecycledVersionPlaybackDetail,
   listRecycledBooks,
   permanentlyDeleteRecycledBooks,
+  resolveRecycleBatchItemIds,
   resolveRecycledInboxCover,
   resolveRecycledInboxPreviewFile,
   resolveRecycledVersionPreviewFile,
@@ -49,6 +50,8 @@ const RecycledBookItemSchema = z.object({
   trashedAt: z.string(),
   trashedByUserId: z.string().uuid().nullable(),
   trashedByUsername: z.string().nullable(),
+  trashedBatchId: z.string().uuid().nullable(),
+  trashedBatchLabel: z.string().nullable(),
   filesMoved: z.boolean(),
   sizeBytes: z.number().int().nonnegative().nullable(),
   expiresAt: z.string().nullable(),
@@ -103,9 +106,14 @@ const restoreRecycleBinRoute = createRoute({
     body: {
       content: {
         'application/json': {
-          schema: z.object({
-            bookIds: z.array(RecycleItemIdSchema).min(1).max(5000),
-          }),
+          schema: z
+            .object({
+              bookIds: z.array(RecycleItemIdSchema).min(1).max(5000).optional(),
+              batchId: z.string().uuid().optional(),
+            })
+            .refine((val) => Boolean(val.batchId) || (val.bookIds && val.bookIds.length > 0), {
+              message: 'Provide either bookIds or batchId',
+            }),
         },
       },
       required: true,
@@ -137,6 +145,10 @@ const restoreRecycleBinRoute = createRoute({
     },
     403: {
       description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Batch not found or already restored',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -404,15 +416,24 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
   });
 
   router.openapi(restoreRecycleBinRoute, async (c) => {
-    const { bookIds } = c.req.valid('json');
+    const { bookIds, batchId } = c.req.valid('json');
     const auth = c.get('auth');
     const lock = deps.batchJobs.tryAcquireSyncMutation({ kind: 'recycle_restore' });
     if (!lock.ok) return c.json({ error: lock.reason } as never, 409 as never);
     try {
+      const targetIds = batchId
+        ? Array.from(new Set([...(bookIds ?? []), ...resolveRecycleBatchItemIds(deps, batchId)]))
+        : (bookIds ?? []);
+      if (targetIds.length === 0) {
+        return c.json(
+          { error: 'This batch has already been restored or removed from the Recycle Bin' },
+          404
+        );
+      }
       return c.json(
         await restoreRecycledBooks(
           deps,
-          bookIds,
+          targetIds,
           auth ? { userId: auth.userId, username: auth.username } : null
         ),
         200
@@ -451,7 +472,14 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
         required: true,
         content: {
           'application/json': {
-            schema: z.object({ bookIds: z.array(RecycleItemIdSchema).min(1).max(2000) }),
+            schema: z
+              .object({
+                bookIds: z.array(RecycleItemIdSchema).min(1).max(2000).optional(),
+                batchId: z.string().uuid().optional(),
+              })
+              .refine((val) => Boolean(val.batchId) || (val.bookIds && val.bookIds.length > 0), {
+                message: 'Provide either bookIds or batchId',
+              }),
           },
         },
       },
@@ -469,14 +497,27 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
         description: 'Admin privileges required',
         content: { 'application/json': { schema: ErrorSchema } },
       },
+      404: {
+        description: 'Batch not found or already restored',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
   router.openapi(startRecycleRestoreRoute, (c) => {
-    const { bookIds } = c.req.valid('json');
+    const { bookIds, batchId } = c.req.valid('json');
     const auth = c.get('auth');
+    const targetIds = batchId
+      ? Array.from(new Set([...(bookIds ?? []), ...resolveRecycleBatchItemIds(deps, batchId)]))
+      : (bookIds ?? []);
+    if (targetIds.length === 0) {
+      return c.json(
+        { error: 'This batch has already been restored or removed from the Recycle Bin' },
+        404
+      );
+    }
     const job = deps.batchJobs.startRecycleRestoreJob(
-      bookIds,
+      targetIds,
       auth ? { userId: auth.userId, username: auth.username } : null
     );
     return c.json(job, 202);

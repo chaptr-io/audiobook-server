@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { recycledInboxItems } from '../../db/schema';
-import { probeAudioFile } from '../../lib/ffprobe';
+import { probeAudioFileFast } from '../../lib/fast-probe';
 import {
   extractEmbeddedCoverBytes,
   findExistingSidecarCoverPath,
@@ -137,7 +137,7 @@ export async function getRecycledInboxPlaybackDetail(
     let trackTitle: string | null = basename(file.filename, extname(file.filename));
 
     try {
-      const probed = await probeAudioFile(file.filePath);
+      const probed = await probeAudioFileFast(file.filePath);
       durationSec =
         Number.isFinite(probed.durationSec) && probed.durationSec > 0 ? probed.durationSec : 0;
       codec = probed.codec ?? null;
@@ -227,6 +227,7 @@ export async function getRecycledInboxPlaybackDetail(
     coverUrl,
     isMatched: false,
     matchedSource: null,
+    matchedSourceUrl: null,
     matchedMethod: null,
     matchedAt: null,
     missingAt: null,

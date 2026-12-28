@@ -1,26 +1,42 @@
-import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   hasAnyPathInsideRoot,
   isEmptyDir,
   isInsideRoot,
+  isRealPathInsideAnyRoot,
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   normalizeRelPosix,
   pathsOverlapCaseInsensitive,
+  resolveCoverPath,
+  resolvePathInsideRoot,
   sortResolvedPaths,
 } from './path-safety';
 
 describe('path-safety', () => {
+  const tempDirs: string[] = [];
+
+  function makeTempDir(prefix: string): string {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   test('normalizeRelPosix normalizes backslashes and trims outer slashes', () => {
     expect(normalizeRelPosix('/Author\\Book/')).toBe('Author/Book');
     expect(normalizeRelPosix('///a\\b\\c///')).toBe('a/b/c');
     expect(normalizeRelPosix('')).toBe('');
   });
 
-  test('isInsideRoot and isStrictlyInsideRoot enforce directory boundaries', () => {
+  test('isInsideRoot and isStrictlyInsideRoot enforce directory boundaries including root / edge case', () => {
     const root = '/tmp/audiobooks';
     expect(isInsideRoot(root, '/tmp/audiobooks')).toBe(true);
     expect(isStrictlyInsideRoot(root, '/tmp/audiobooks')).toBe(false);
@@ -28,6 +44,85 @@ describe('path-safety', () => {
     expect(isStrictlyInsideRoot(root, '/tmp/audiobooks/Author/Book')).toBe(true);
     expect(isInsideRoot(root, '/tmp/audiobooks-other/Book')).toBe(false);
     expect(isStrictlyInsideRoot(root, '/tmp/audiobooks/../etc/passwd')).toBe(false);
+    expect(isInsideRoot('/', '/etc')).toBe(true);
+    expect(isStrictlyInsideRoot('/', '/etc')).toBe(true);
+    expect(isStrictlyInsideRoot('/', '/')).toBe(false);
+  });
+
+  test('resolvePathInsideRoot rejects traversal outside root', () => {
+    expect(resolvePathInsideRoot('/media/books', 'author/book.m4b')).toBe(
+      '/media/books/author/book.m4b'
+    );
+    expect(resolvePathInsideRoot('/media/books', '../secret.txt')).toBeNull();
+    expect(resolvePathInsideRoot('/media/books', '.', { strict: true })).toBeNull();
+    expect(resolvePathInsideRoot('/media/books', '.')).toBe('/media/books');
+  });
+
+  test('isRealPathInsideAnyRoot blocks symlinks pointing outside allowed roots', () => {
+    const allowedRoot = makeTempDir('abs-allowed-');
+    const outsideDir = makeTempDir('abs-outside-');
+    const insideSubdir = join(allowedRoot, 'sub');
+    mkdirSync(insideSubdir);
+    writeFileSync(join(outsideDir, 'secret.txt'), 'secret');
+
+    const safeSymlink = join(allowedRoot, 'link-inside');
+    symlinkSync(insideSubdir, safeSymlink);
+
+    const escapeSymlink = join(allowedRoot, 'link-outside');
+    symlinkSync(outsideDir, escapeSymlink);
+
+    expect(isRealPathInsideAnyRoot([allowedRoot], insideSubdir)).toBe(true);
+    expect(isRealPathInsideAnyRoot([allowedRoot], safeSymlink)).toBe(true);
+    expect(isRealPathInsideAnyRoot([allowedRoot], escapeSymlink)).toBe(false);
+    expect(isRealPathInsideAnyRoot([allowedRoot], join(escapeSymlink, 'secret.txt'))).toBe(false);
+    expect(isRealPathInsideAnyRoot([allowedRoot], outsideDir)).toBe(false);
+
+    // Non-existent descendant under an escaping symlink must still be rejected
+    expect(
+      isRealPathInsideAnyRoot([allowedRoot], join(escapeSymlink, 'missing', 'new-file.m4b'))
+    ).toBe(false);
+    // Non-existent descendant under an inside symlink is allowed
+    expect(
+      isRealPathInsideAnyRoot([allowedRoot], join(safeSymlink, 'missing', 'new-file.m4b'))
+    ).toBe(true);
+  });
+
+  test('isRealPathInsideAnyRoot rejects dangling symlinks pointing outside root', () => {
+    const dir = makeTempDir('ab-dangling-symlink-');
+    const root = join(dir, 'root');
+    const outside = join(dir, 'outside-nonexistent');
+    const linkPath = join(root, 'escape-link');
+    mkdirSync(root, { recursive: true });
+    symlinkSync(outside, linkPath);
+
+    expect(isRealPathInsideAnyRoot([root], linkPath)).toBe(false);
+    expect(isRealPathInsideAnyRoot([root], join(linkPath, 'child.txt'))).toBe(false);
+    expect(isRealPathInsideAnyRoot([root], join(root, 'safe-new-file.txt'))).toBe(true);
+  });
+
+  test('fails closed on symlink loops (ELOOP) and rejects NUL bytes', () => {
+    const allowedRoot = makeTempDir('abs-loop-');
+    const loopA = join(allowedRoot, 'loop-a');
+    const loopB = join(allowedRoot, 'loop-b');
+    symlinkSync(loopB, loopA);
+    symlinkSync(loopA, loopB);
+
+    expect(isRealPathInsideAnyRoot([allowedRoot], loopA)).toBe(false);
+    expect(isInsideRoot('/media/books', '/media/books/a\0b.m4b')).toBe(false);
+    expect(isStrictlyInsideRoot('/media/books', '/media/books/a\0b.m4b')).toBe(false);
+    expect(resolvePathInsideRoot('/media/books', 'a\0b.m4b')).toBeNull();
+    expect(isRealPathInsideAnyRoot([allowedRoot], `${allowedRoot}/a\0b`)).toBe(false);
+  });
+
+  test('resolveCoverPath confines covers to coversDir and rejects traversal or NUL bytes', () => {
+    const coversDir = '/data/covers';
+    expect(resolveCoverPath(coversDir, 'abc123.jpg')).toBe('/data/covers/abc123.jpg');
+    expect(resolveCoverPath(coversDir, null)).toBeNull();
+    expect(resolveCoverPath(coversDir, '')).toBeNull();
+    expect(resolveCoverPath(coversDir, '../secrets.db')).toBeNull();
+    expect(resolveCoverPath(coversDir, '/etc/passwd')).toBeNull();
+    expect(resolveCoverPath(coversDir, 'nested/cover.jpg')).toBe('/data/covers/nested/cover.jpg');
+    expect(resolveCoverPath(coversDir, 'bad\0.jpg')).toBeNull();
   });
 
   test('pathsOverlapCaseInsensitive detects identical and ancestor/descendant paths', () => {

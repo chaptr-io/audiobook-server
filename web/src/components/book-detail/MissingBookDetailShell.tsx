@@ -136,6 +136,7 @@ export function MissingBookDetailShell({
     <div className="space-y-6 pb-12">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <button
             type="button"
@@ -153,7 +154,7 @@ export function MissingBookDetailShell({
         }
       />
 
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-6">
         {banner}
 
         {/* Hero card */}

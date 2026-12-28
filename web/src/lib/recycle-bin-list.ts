@@ -124,8 +124,105 @@ export function matchesRecycleBinQuery(item: RecycledBookItem, normalizedQuery: 
     item.versionLabel,
     item.versionFormat,
     item.trashedByUsername,
+    item.trashedBatchLabel,
   ];
   return fields.some((field) => field?.toLowerCase().includes(normalizedQuery));
+}
+
+export interface RecycleBinBatchEntry {
+  kind: 'batch';
+  batchId: string;
+  label: string;
+  items: RecycledBookItem[];
+  totalSizeBytes: number | null;
+  trashedAt: string;
+  expiresAt: string | null;
+  trashedByUsername: string | null;
+  allInbox: boolean;
+  libraryNames: string[];
+}
+
+export interface RecycleBinSingleEntry {
+  kind: 'single';
+  item: RecycledBookItem;
+}
+
+export type RecycleBinDisplayEntry = RecycleBinBatchEntry | RecycleBinSingleEntry;
+
+export function groupRecycleBinItems(
+  sortedItems: RecycledBookItem[],
+  sortBy: RecycleBinSortField
+): RecycleBinDisplayEntry[] {
+  if (sortBy !== 'trashedAt' && sortBy !== 'expiresAt') {
+    return sortedItems.map((item) => ({ kind: 'single', item }));
+  }
+
+  const counts = new Map<string, number>();
+  for (const item of sortedItems) {
+    if (item.trashedBatchId) {
+      counts.set(item.trashedBatchId, (counts.get(item.trashedBatchId) ?? 0) + 1);
+    }
+  }
+
+  const batchEntries = new Map<string, RecycleBinBatchEntry>();
+  const entries: RecycleBinDisplayEntry[] = [];
+
+  for (const item of sortedItems) {
+    const batchId = item.trashedBatchId;
+    if (!batchId || (counts.get(batchId) ?? 0) < 2) {
+      entries.push({ kind: 'single', item });
+      continue;
+    }
+
+    let entry = batchEntries.get(batchId);
+    if (!entry) {
+      entry = {
+        kind: 'batch',
+        batchId,
+        label: item.trashedBatchLabel?.trim() || '',
+        items: [],
+        totalSizeBytes: null,
+        trashedAt: item.trashedAt,
+        expiresAt: item.expiresAt,
+        trashedByUsername: item.trashedByUsername,
+        allInbox: item.source === 'inbox',
+        libraryNames: [],
+      };
+      batchEntries.set(batchId, entry);
+      entries.push(entry);
+    }
+
+    entry.items.push(item);
+    if (!entry.label && item.trashedBatchLabel?.trim()) {
+      entry.label = item.trashedBatchLabel.trim();
+    }
+    if (item.sizeBytes !== null) {
+      entry.totalSizeBytes = (entry.totalSizeBytes ?? 0) + item.sizeBytes;
+    }
+    if (item.expiresAt && (!entry.expiresAt || item.expiresAt < entry.expiresAt)) {
+      entry.expiresAt = item.expiresAt;
+    }
+    if (!entry.trashedByUsername && item.trashedByUsername) {
+      entry.trashedByUsername = item.trashedByUsername;
+    }
+    if (item.source !== 'inbox') {
+      entry.allInbox = false;
+    }
+    if (item.libraryName && !entry.libraryNames.includes(item.libraryName)) {
+      entry.libraryNames.push(item.libraryName);
+    }
+  }
+
+  for (const entry of batchEntries.values()) {
+    if (!entry.label) {
+      entry.label = entry.allInbox ? 'Inbox batch delete' : 'Batch delete';
+    }
+    if (entry.allInbox) {
+      entry.libraryNames = [];
+    }
+  }
+
+  return entries;
 }
 
 export function filterAndSortRecycleItems(

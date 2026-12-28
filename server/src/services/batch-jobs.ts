@@ -16,6 +16,7 @@ import {
 } from '../db/schema';
 import { getGoogleBooksApiKey } from '../lib/app-settings';
 import type { AudibleRegion, FetchLike } from '../lib/audible';
+import type { AudioIdentifyResult } from '../lib/audio-identify';
 import type { SilenceDetectOptions, SilenceDetectResult } from '../lib/chapters';
 import { generateId } from '../lib/crypto';
 import { isAbortError } from '../lib/ffprobe';
@@ -72,13 +73,17 @@ import type {
   BatchQueueItem,
   BookTelemetryUpdate,
   InboxScanResult,
+  ServerSyncJobResultEntry,
 } from './batch/runners/host';
 import {
   startBackupJob,
   startBackupRestoreJob,
   startHardcoverSync,
+  type StartServerSyncJobOptions,
+  startServerSyncJob,
 } from './batch/runners/maintenance-jobs';
 import {
+  type StartIdentifyAudioJobInput,
   startBatchAnalyzeLoudness,
   startBatchCheckFileMetadata,
   startBatchEmbed,
@@ -86,6 +91,7 @@ import {
   startBatchRescan,
   startBatchSyncSidecars,
   startDetectSilenceJob,
+  startIdentifyAudioJob,
 } from './batch/runners/metadata-jobs';
 import {
   pruneInboxScanResultsFromCache,
@@ -267,6 +273,7 @@ const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
   sync_sidecars: 'Sync metadata.json Sidecars',
   analyze_loudness: 'Analyze Loudness',
   detect_silence: 'Detect Silence Chapters',
+  identify_audio: 'Identify from Audio',
   organize: 'Organize Files',
   move_library: 'Move to Library',
   import: 'Import from Inbox',
@@ -274,6 +281,7 @@ const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
   backup: 'Database Backup',
   backup_restore: 'Restore Backup',
   hardcover_sync: 'Sync to Hardcover',
+  server_sync: 'Server Sync',
   batch_delete: 'Delete Audiobooks',
   recycle_restore: 'Restore from Recycle Bin',
   recycle_delete: 'Delete from Recycle Bin',
@@ -321,8 +329,13 @@ export class BatchJobManager {
     string,
     { bookId: string; result: SilenceDetectResult }
   >();
+  private readonly audioIdentifyResults = new Map<
+    string,
+    { targetId: string; result: AudioIdentifyResult }
+  >();
   private readonly backupResults = new Map<string, CreateBackupResult>();
   private readonly backupRestoreResults = new Map<string, StageRestoreResult>();
+  private readonly serverSyncResults = new Map<string, ServerSyncJobResultEntry>();
   private readonly retryPayloads = new Map<string, BatchJobRetryPayload>();
   private readonly pauseStates = new Map<string, BatchJobPauseState>();
   private readonly lastPersistedCompletedBooks = new Map<string, number>();
@@ -369,8 +382,10 @@ export class BatchJobManager {
       lastTelemetryEmitMs: this.lastTelemetryEmitMs,
       inboxScanResults: this.inboxScanResults,
       silenceDetectResults: this.silenceDetectResults,
+      audioIdentifyResults: this.audioIdentifyResults,
       backupResults: this.backupResults,
       backupRestoreResults: this.backupRestoreResults,
+      serverSyncResults: this.serverSyncResults,
       getFetchFn: () => this.getFetchFn(),
       setLatestInboxScanJobId: (jobId) => {
         this.latestInboxScanJobId = jobId;
@@ -800,8 +815,18 @@ export class BatchJobManager {
     return this.silenceDetectResults.get(jobId) ?? null;
   }
 
+  getAudioIdentifyResult(jobId: string): { targetId: string; result: AudioIdentifyResult } | null {
+    return this.audioIdentifyResults.get(jobId) ?? null;
+  }
+
   getBackupResult(jobId: string): CreateBackupResult | null {
     return this.backupResults.get(jobId) ?? null;
+  }
+
+  getServerSyncResult(jobId: string, ownerUserId: string): ServerSyncJobResultEntry | null {
+    const entry = this.serverSyncResults.get(jobId);
+    if (!entry || entry.ownerUserId !== ownerUserId) return null;
+    return entry;
   }
 
   getLatestSilenceDetectForBook(
@@ -1588,6 +1613,10 @@ export class BatchJobManager {
     return this.backupRestoreResults.get(jobId) ?? null;
   }
 
+  startServerSyncJob(options: StartServerSyncJobOptions): BatchJobState {
+    return startServerSyncJob(this.host, options);
+  }
+
   startBatchDeleteJob(bookIds: string[], options: BatchDeleteJobOptions): BatchJobState {
     return this.attachRetryPayload(startBatchDeleteJob(this.host, bookIds, options), {
       kind: 'batch_delete',
@@ -1626,6 +1655,7 @@ export class BatchJobManager {
     options: {
       mode: 'recycle_bin' | 'permanent';
       actorUserId?: string | null;
+      batchLabel?: string | null;
       onDeletedPaths?: (paths: string[]) => void;
     }
   ): BatchJobState {
@@ -1653,6 +1683,10 @@ export class BatchJobManager {
         options: { ...options },
       }
     );
+  }
+
+  startIdentifyAudioJob(input: StartIdentifyAudioJobInput): BatchJobState {
+    return startIdentifyAudioJob(this.host, input);
   }
 
   private enqueueIntoRunningJob<TOptions>(
@@ -2433,8 +2467,10 @@ export class BatchJobManager {
         this.jobs.delete(oldest.jobId);
         this.inboxScanResults.delete(oldest.jobId);
         this.silenceDetectResults.delete(oldest.jobId);
+        this.audioIdentifyResults.delete(oldest.jobId);
         this.backupResults.delete(oldest.jobId);
         this.backupRestoreResults.delete(oldest.jobId);
+        this.serverSyncResults.delete(oldest.jobId);
         this.retryPayloads.delete(oldest.jobId);
         this.pauseStates.delete(oldest.jobId);
         this.lastPersistedCompletedBooks.delete(oldest.jobId);
@@ -2491,6 +2527,7 @@ export class BatchJobManager {
       notifier: ReturnType<typeof createThrottledLibraryNotifier>
     ) => void;
     flushOnPause: boolean;
+    concurrency?: number;
   }): Promise<BatchJobState> {
     const {
       jobId,
@@ -2505,15 +2542,24 @@ export class BatchJobManager {
       onItemFinished,
       onJobFinished,
       flushOnPause,
+      concurrency = 1,
     } = params;
     try {
       const rowsById = new Map<string, TItem>();
+      let loadedChunkStart = -1;
       const loadChunk = (startIdx: number) => {
         rowsById.clear();
         const chunkIds = queue.slice(startIdx, startIdx + chunkSize).map((item) => item.id);
         if (chunkIds.length === 0) return;
         for (const row of preload(chunkIds)) {
           rowsById.set(row.id, row);
+        }
+      };
+      const ensureChunkLoaded = (idx: number) => {
+        const chunkStart = Math.floor(idx / chunkSize) * chunkSize;
+        if (chunkStart !== loadedChunkStart) {
+          loadedChunkStart = chunkStart;
+          loadChunk(chunkStart);
         }
       };
 
@@ -2530,86 +2576,123 @@ export class BatchJobManager {
         }
       };
 
-      for (let i = 0; i < queue.length; i++) {
-        if (signal.aborted) {
-          cancelled = true;
-          break;
-        }
-        if (i % chunkSize === 0) {
-          loadChunk(i);
-        }
+      const maxConcurrency = Math.max(1, Math.floor(concurrency));
+      const activeItems = new Map<string, string>();
+      const syncActiveBook = (job: BatchJobState) => {
+        const first = activeItems.entries().next().value as [string, string] | undefined;
+        job.currentBookId = first ? first[0] : null;
+        job.currentBookTitle = first ? first[1] : null;
+      };
 
-        const item = queue[i]!;
-        const itemId = item.id;
-        let row = rowsById.get(itemId);
-        if (row === undefined && !rowsById.has(itemId)) {
-          row = loadOne(itemId);
-          if (row) rowsById.set(itemId, row);
-        }
-        const title = getTitle(row, itemId);
+      let nextIdx = 0;
 
-        const current = this.jobs.get(jobId)!;
-        current.currentBookId = itemId;
-        current.currentBookTitle = title;
-        current.percent = Math.round(
-          (current.completedBooks / Math.max(1, current.totalBooks)) * 100
-        );
-        emitThrottled(current, i === 0);
-
-        let itemResult: BatchJobItemResult;
-        try {
-          const outcome = await worker(itemId, row, signal, item.options);
-          itemResult = {
-            bookId: itemId,
-            title,
-            status: outcome.status,
-            message: outcome.message,
-            ...(outcome.details && outcome.details.length > 0 ? { details: outcome.details } : {}),
-          };
-        } catch (err) {
-          if (isAbortError(err) || signal.aborted) {
+      const runWorker = async () => {
+        while (true) {
+          if (signal.aborted) {
             cancelled = true;
             break;
           }
-          itemResult = {
-            bookId: itemId,
-            title,
-            status: 'failed',
-            message: err instanceof Error ? err.message : String(err),
-          };
-        }
+          if (this.isPauseRequested(jobId)) {
+            break;
+          }
 
+          const idx = nextIdx;
+          if (idx >= queue.length) {
+            break;
+          }
+          nextIdx = idx + 1;
+
+          ensureChunkLoaded(idx);
+
+          const item = queue[idx]!;
+          const itemId = item.id;
+          let row = rowsById.get(itemId);
+          if (row === undefined && !rowsById.has(itemId)) {
+            row = loadOne(itemId);
+            if (row) rowsById.set(itemId, row);
+          }
+          const title = getTitle(row, itemId);
+
+          activeItems.set(itemId, title);
+          const current = this.jobs.get(jobId)!;
+          syncActiveBook(current);
+          current.percent = Math.round(
+            (current.completedBooks / Math.max(1, current.totalBooks)) * 100
+          );
+          emitThrottled(current, idx === 0);
+
+          let itemResult: BatchJobItemResult;
+          try {
+            const outcome = await worker(itemId, row, signal, item.options);
+            itemResult = {
+              bookId: itemId,
+              title,
+              status: outcome.status,
+              message: outcome.message,
+              ...(outcome.details && outcome.details.length > 0
+                ? { details: outcome.details }
+                : {}),
+            };
+          } catch (err) {
+            activeItems.delete(itemId);
+            if (isAbortError(err) || signal.aborted) {
+              cancelled = true;
+              break;
+            }
+            itemResult = {
+              bookId: itemId,
+              title,
+              status: 'failed',
+              message: err instanceof Error ? err.message : String(err),
+            };
+          }
+          activeItems.delete(itemId);
+
+          const next = this.jobs.get(jobId)!;
+          syncActiveBook(next);
+          if (clearTelemetry && activeItems.size === 0) {
+            this.clearJobTelemetry(next);
+          }
+          next.results.push(itemResult);
+          next.completedBooks++;
+          if (itemResult.status === 'succeeded') next.succeededCount++;
+          else if (itemResult.status === 'skipped') next.skippedCount++;
+          else next.failedCount++;
+          next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
+          this.persistJobSnapshotIfDue(next);
+          emitThrottled(next, next.completedBooks >= next.totalBooks);
+
+          onItemFinished?.(itemResult, row, itemId, libraryNotifier);
+
+          if (signal.aborted) {
+            if (next.completedBooks < queue.length) {
+              cancelled = true;
+            }
+            break;
+          }
+        }
+      };
+
+      const workerCount = Math.min(maxConcurrency, queue.length);
+      if (workerCount > 0) {
+        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+      }
+
+      if (this.isPauseRequested(jobId) && !signal.aborted && nextIdx < queue.length) {
+        if (flushOnPause) {
+          libraryNotifier.flush();
+        }
         const next = this.jobs.get(jobId)!;
-        if (clearTelemetry) this.clearJobTelemetry(next);
-        next.results.push(itemResult);
-        next.completedBooks++;
-        if (itemResult.status === 'succeeded') next.succeededCount++;
-        else if (itemResult.status === 'skipped') next.skippedCount++;
-        else next.failedCount++;
-        next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
-        this.persistJobSnapshotIfDue(next);
-        emitThrottled(next, i === queue.length - 1);
-
-        onItemFinished?.(itemResult, row, itemId, libraryNotifier);
-
-        if (signal.aborted) {
-          if (i < queue.length - 1) {
-            cancelled = true;
-          }
-          break;
-        }
-        if (this.isPauseRequested(jobId) && i < queue.length - 1) {
-          if (flushOnPause) {
-            libraryNotifier.flush();
-          }
-          return this.pauseJobAtBoundary(jobId, {
-            kind: next.kind,
-            queue: queue.slice(i + 1),
-          } as BatchJobPauseState);
-        }
+        return this.pauseJobAtBoundary(jobId, {
+          kind: next.kind,
+          queue: queue.slice(nextIdx),
+        } as BatchJobPauseState);
       }
 
       const done = this.jobs.get(jobId)!;
+      if (signal.aborted && done.completedBooks < queue.length) {
+        cancelled = true;
+      }
       done.currentBookId = null;
       done.currentBookTitle = null;
       if (clearTelemetry) this.clearJobTelemetry(done);
@@ -2653,7 +2736,7 @@ export class BatchJobManager {
     ) => Promise<BatchWorkerOutcome>,
     completionReason: 'book_updated' | 'scan',
     signal: AbortSignal,
-    options?: { notifyPerItem?: boolean }
+    options?: { notifyPerItem?: boolean; concurrency?: number }
   ): Promise<BatchJobState> {
     return this.runSequentialItems<Book, TOptions>({
       jobId,
@@ -2665,6 +2748,7 @@ export class BatchJobManager {
       worker,
       signal,
       clearTelemetry: true,
+      concurrency: options?.concurrency,
       onItemFinished: options?.notifyPerItem
         ? (itemResult, book, bookId, notifier) => {
             if (itemResult.status === 'succeeded' || completionReason === 'scan') {

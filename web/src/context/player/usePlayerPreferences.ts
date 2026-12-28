@@ -440,6 +440,11 @@ export function usePlayerPreferences({
       if (patch.searchAllLibraries !== undefined) {
         sanitizedPatch.searchAllLibraries = Boolean(patch.searchAllLibraries);
       }
+      if (patch.narratorDiscoveryIncludeHardcover !== undefined) {
+        sanitizedPatch.narratorDiscoveryIncludeHardcover = Boolean(
+          patch.narratorDiscoveryIncludeHardcover
+        );
+      }
       if (patch.homeLayout !== undefined) {
         sanitizedPatch.homeLayout = patch.homeLayout;
       }

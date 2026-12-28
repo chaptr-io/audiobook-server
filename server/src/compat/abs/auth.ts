@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import { z } from 'zod';
 import { bookmarks, books, libraries, progress, sessions, users } from '../../db/schema';
 import { getDisableLocalLogin } from '../../lib/app-settings';
 import { hasUsableEnabledSsoProvider } from '../../routes/sso';
@@ -18,6 +19,7 @@ import { invalidateAuthCacheForSession } from '../../middleware/auth';
 import { getDummyPasswordHash, type SharedAuthProtection } from '../../routes/auth';
 import { recordActivity } from '../../services/activity-log';
 import type { AppDependencies, AuthContext, HonoEnv } from '../../types';
+import { parseAbsJsonBody } from './routes-shared';
 import {
   ABS_SERVER_VERSION,
   buildAbsServerSettings,
@@ -231,19 +233,19 @@ export function registerAbsAuthRoutes(
       return c.json({ error: 'Too many login attempts. Please try again later.' }, 429);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
+    const parsed = await parseAbsJsonBody(
+      c,
+      z.object({
+        username: z.string().optional().catch(undefined),
+        password: z.string().optional().catch(undefined),
+      })
+    );
+    if (!parsed.ok) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
-    const body = rawBody as { username?: unknown; password?: unknown };
 
-    const username = typeof body.username === 'string' ? body.username.trim() : '';
-    const password = typeof body.password === 'string' ? body.password : '';
+    const username = parsed.data.username?.trim() ?? '';
+    const password = parsed.data.password ?? '';
     if (!username || !password) {
       return c.json({ error: 'Username and password are required' }, 400);
     }

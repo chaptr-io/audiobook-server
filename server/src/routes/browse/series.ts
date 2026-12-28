@@ -213,6 +213,7 @@ const getSeriesAudibleMissingRoute = createRoute({
     query: z.object({
       region: AudibleRegionSchema.optional().default('us'),
       libraryId: z.string().uuid().optional(),
+      edition: z.enum(['standard', 'dramatized']).optional(),
     }),
   },
   responses: {
@@ -244,6 +245,7 @@ const refreshSeriesAudibleMissingRoute = createRoute({
     query: z.object({
       region: AudibleRegionSchema.optional().default('us'),
       libraryId: z.string().uuid().optional(),
+      edition: z.enum(['standard', 'dramatized']).optional(),
     }),
   },
   responses: {
@@ -869,6 +871,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           author: books.author,
           language: books.language,
           rating: books.rating,
+          dramatized: books.dramatized,
         },
       })
       .from(bookSeries)
@@ -1224,11 +1227,12 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       id: string;
       region: z.infer<typeof AudibleRegionSchema>;
       libraryId?: string;
+      edition?: 'standard' | 'dramatized';
       persist: boolean;
     }
   ) => {
     const auth = c.get('auth');
-    const { id, region, libraryId, persist } = params;
+    const { id, region, libraryId, edition, persist } = params;
 
     const s = deps.db.select().from(series).where(eq(series.id, id)).get();
     if (!s) return c.json({ error: 'Series not found' }, 404);
@@ -1254,6 +1258,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           author: books.author,
           language: books.language,
           rating: books.rating,
+          dramatized: books.dramatized,
         },
       })
       .from(bookSeries)
@@ -1294,6 +1299,12 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       region
     );
 
+    const resolvedEdition: 'standard' | 'dramatized' =
+      edition ??
+      (rows.length > 0 && rows.every((r) => Boolean(r.book.dramatized))
+        ? 'dramatized'
+        : 'standard');
+
     let audibleBooks;
     try {
       audibleBooks = await searchAudibleSeriesBooks({
@@ -1301,6 +1312,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         author: primaryAuthor,
         region,
         language: preferredLanguage,
+        edition: resolvedEdition,
         fetchFn: deps.fetchFn,
         signal: c.req.raw.signal,
       });
@@ -1316,9 +1328,13 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       );
     }
 
+    const editionOwnedRows = rows.filter(
+      (r) => Boolean(r.book.dramatized) === (resolvedEdition === 'dramatized')
+    );
+
     const missing = filterMissingAudibleSeriesBooks(
       audibleBooks,
-      rows.map((r) => ({
+      editionOwnedRows.map((r) => ({
         asin: r.book.asin,
         sequence: r.sequence,
         title: r.book.title,
@@ -1326,13 +1342,18 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     );
 
     if (persist && auth.role === 'admin') {
+      const existingCached = parseCachedAudibleMissingBooks(s.audibleMissingJson) ?? [];
+      const otherEditionCached = existingCached.filter(
+        (item) => Boolean(item.dramatized) !== (resolvedEdition === 'dramatized')
+      );
+      const mergedMissing = [...otherEditionCached, ...missing];
       const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
-      const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
+      const releasedCount = countMonitoredReleasedMissingBooks(mergedMissing, unmonitoredKeys);
       const now = new Date().toISOString();
       applyAudibleSeriesRatingsToOwnedBooks(
         deps.db,
         audibleBooks,
-        rows.map((r) => r.book)
+        editionOwnedRows.map((r) => r.book)
       );
 
       if (!libraryId) {
@@ -1340,7 +1361,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           .update(series)
           .set({
             audibleMissingCount: releasedCount,
-            audibleMissingJson: JSON.stringify(missing),
+            audibleMissingJson: JSON.stringify(mergedMissing),
             audibleCheckedAt: now,
             audibleCheckedRegion: region,
             updatedAt: now,
@@ -1387,14 +1408,14 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
   router.openapi(getSeriesAudibleMissingRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const { region, libraryId } = c.req.valid('query');
-    return handleSeriesAudibleMissing(c, { id, region, libraryId, persist: false });
+    const { region, libraryId, edition } = c.req.valid('query');
+    return handleSeriesAudibleMissing(c, { id, region, libraryId, edition, persist: false });
   });
 
   router.openapi(refreshSeriesAudibleMissingRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const { region, libraryId } = c.req.valid('query');
-    return handleSeriesAudibleMissing(c, { id, region, libraryId, persist: true });
+    const { region, libraryId, edition } = c.req.valid('query');
+    return handleSeriesAudibleMissing(c, { id, region, libraryId, edition, persist: true });
   });
 
   router.openapi(batchCheckSeriesAudibleRoute, async (c) => {

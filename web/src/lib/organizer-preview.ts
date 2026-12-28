@@ -1,11 +1,13 @@
 import type { BookNumberPadding, LibraryOrganizationConfig } from '../types/api';
 
 export const DEFAULT_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
-  seriesFolderTemplate: '{author}/{series}/[{series} {book_number}][ - {distinct_title}]',
-  standaloneFolderTemplate: '{author}/{title}',
+  seriesFolderTemplate:
+    '{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]',
+  standaloneFolderTemplate: '{author}/{title}[ ({edition})]',
   renameAudioFiles: true,
-  singleFileTemplate: '{parent_folder}',
-  multiFileTemplate: '{parent_folder} - Part {track_number}',
+  singleFileTemplate: '[{series} {book_number}][ - {distinct_title}][ ({edition})]',
+  multiFileTemplate:
+    '[{series} {book_number}][ - {distinct_title}][ ({edition})] - Part {track_number}',
   bookNumberPadding: 'auto',
   groupMultiAuthorSeries: true,
   cleanEmptyFolders: true,
@@ -26,55 +28,57 @@ export const ORGANIZATION_PRESETS: readonly OrganizationPreset[] = [
     id: 'series_smart_title',
     label: 'Series + Smart Title (Default)',
     description: 'Author / Series / Series 01 - Title (omits redundant title)',
-    seriesFolderTemplate: '{author}/{series}/[{series} {book_number}][ - {distinct_title}]',
-    standaloneFolderTemplate: '{author}/{title}',
-    singleFileTemplate: '{parent_folder}',
-    multiFileTemplate: '{parent_folder} - Part {track_number}',
+    seriesFolderTemplate:
+      '{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]',
+    standaloneFolderTemplate: '{author}/{title}[ ({edition})]',
+    singleFileTemplate: '[{series} {book_number}][ - {distinct_title}][ ({edition})]',
+    multiFileTemplate:
+      '[{series} {book_number}][ - {distinct_title}][ ({edition})] - Part {track_number}',
   },
   {
     id: 'series_number_only',
     label: 'Series Number',
     description: 'Author / Series / Series 01',
-    seriesFolderTemplate: '{author}/{series}/[{series} {book_number}]',
-    standaloneFolderTemplate: '{author}/{title}',
-    singleFileTemplate: '{parent_folder}',
-    multiFileTemplate: '{parent_folder} - Part {track_number}',
+    seriesFolderTemplate: '{author}/{series}[ ({edition})]/[{series} {book_number}]',
+    standaloneFolderTemplate: '{author}/{title}[ ({edition})]',
+    singleFileTemplate: '[{series} {book_number}][ ({edition})]',
+    multiFileTemplate: '[{series} {book_number}][ ({edition})] - Part {track_number}',
   },
   {
     id: 'series_title',
     label: 'Series + Title',
     description: 'Author / Series / Series 01 - Title',
-    seriesFolderTemplate: '{author}/{series}/[{series} {book_number} - ]{title}',
-    standaloneFolderTemplate: '{author}/{title}',
-    singleFileTemplate: '{parent_folder}',
-    multiFileTemplate: '{parent_folder} - Part {track_number}',
+    seriesFolderTemplate: '{author}/{series}[ ({edition})]/[{series} {book_number} - ]{title}',
+    standaloneFolderTemplate: '{author}/{title}[ ({edition})]',
+    singleFileTemplate: '[{series} {book_number} - ]{title}[ ({edition})]',
+    multiFileTemplate: '[{series} {book_number} - ]{title}[ ({edition})] - Part {track_number}',
   },
   {
     id: 'abs_classic',
     label: 'Number - Title',
     description: 'Author / Series / 01 - Title',
-    seriesFolderTemplate: '{author}/{series}/[{book_number} - ]{title}',
-    standaloneFolderTemplate: '{author}/{title}',
-    singleFileTemplate: '{parent_folder}',
-    multiFileTemplate: '{parent_folder} - Part {track_number}',
+    seriesFolderTemplate: '{author}/{series}[ ({edition})]/[{book_number} - ]{title}',
+    standaloneFolderTemplate: '{author}/{title}[ ({edition})]',
+    singleFileTemplate: '[{book_number} - ]{title}[ ({edition})]',
+    multiFileTemplate: '[{book_number} - ]{title}[ ({edition})] - Part {track_number}',
   },
   {
     id: 'author_year_title',
     label: 'With Year',
     description: 'Author / Series / 01 - 2006 - Title',
-    seriesFolderTemplate: '{author}/{series}/[{book_number} - ][{year} - ]{title}',
-    standaloneFolderTemplate: '{author}/[{year} - ]{title}',
-    singleFileTemplate: '{parent_folder}',
-    multiFileTemplate: '{parent_folder} - Part {track_number}',
+    seriesFolderTemplate: '{author}/{series}[ ({edition})]/[{book_number} - ][{year} - ]{title}',
+    standaloneFolderTemplate: '{author}/[{year} - ]{title}[ ({edition})]',
+    singleFileTemplate: '[{book_number} - ][{year} - ]{title}[ ({edition})]',
+    multiFileTemplate: '[{book_number} - ][{year} - ]{title}[ ({edition})] - Part {track_number}',
   },
   {
     id: 'flat_author',
     label: 'Flat by Author',
     description: 'Author / Series 01 - Title',
-    seriesFolderTemplate: '{author}/[{series} {book_number} - ]{title}',
-    standaloneFolderTemplate: '{author}/{title}',
-    singleFileTemplate: '{parent_folder}',
-    multiFileTemplate: '{parent_folder} - Part {track_number}',
+    seriesFolderTemplate: '{author}/[{series} {book_number} - ]{title}[ ({edition})]',
+    standaloneFolderTemplate: '{author}/{title}[ ({edition})]',
+    singleFileTemplate: '[{series} {book_number} - ]{title}[ ({edition})]',
+    multiFileTemplate: '[{series} {book_number} - ]{title}[ ({edition})] - Part {track_number}',
   },
 ];
 
@@ -87,6 +91,7 @@ export const SERIES_FOLDER_TOKENS = [
   '{subtitle}',
   '{year}',
   '{narrator}',
+  '{edition}',
   '{asin}',
   '{book_author}',
   '{authors}',
@@ -99,6 +104,7 @@ export const STANDALONE_FOLDER_TOKENS = [
   '{subtitle}',
   '{year}',
   '{narrator}',
+  '{edition}',
   '{asin}',
   '{authors}',
   '{author_sort}',
@@ -113,6 +119,7 @@ export const SINGLE_FILE_TOKENS = [
   '{author}',
   '{year}',
   '{narrator}',
+  '{edition}',
   '{asin}',
 ] as const;
 
@@ -125,6 +132,7 @@ export const MULTI_FILE_TOKENS = [
   '{series}',
   '{book_number}',
   '{author}',
+  '{edition}',
 ] as const;
 
 type TemplateKind = 'folder' | 'single_file' | 'multi_file';
@@ -143,6 +151,7 @@ const FOLDER_TOKENS = new Set([
   'year',
   'narrator',
   'narrators',
+  'edition',
   'asin',
   'publisher',
   'library',
@@ -989,6 +998,7 @@ export function buildOrganizationExamples(
     narrator: string;
     asin: string;
     publisher: string;
+    dramatized?: boolean;
   }): Record<string, string> => ({
     author: sanitizeVal(opts.author),
     book_author: sanitizeVal(opts.author),
@@ -1006,6 +1016,7 @@ export function buildOrganizationExamples(
     asin: opts.asin,
     publisher: sanitizeVal(opts.publisher),
     library: sanitizeVal(libraryName),
+    edition: sanitizeVal(opts.dramatized ? 'Dramatized' : ''),
   });
 
   const book1Vals = makeValues({
@@ -1064,6 +1075,39 @@ export function buildOrganizationExamples(
   });
   const standaloneFolder = renderFolder(config.standaloneFolderTemplate, standaloneVals);
 
+  const dramatizedVals = makeValues({
+    author: 'Brandon Sanderson',
+    authorSort: 'Sanderson, Brandon',
+    series: 'Mistborn',
+    seq: '1',
+    title: 'The Final Empire',
+    subtitle: 'Dramatized Adaptation',
+    year: '2022',
+    narrator: 'Full Cast',
+    asin: 'B09DRAMAT1',
+    publisher: 'GraphicAudio',
+    dramatized: true,
+  });
+  const dramatizedFolder = renderFolder(config.seriesFolderTemplate, dramatizedVals);
+
+  const dramatizedStandaloneVals = makeValues({
+    author: 'Andy Weir',
+    authorSort: 'Weir, Andy',
+    series: '',
+    seq: null,
+    title: 'Project Hail Mary',
+    subtitle: 'Dramatized Adaptation',
+    year: '2022',
+    narrator: 'Full Cast',
+    asin: 'B09DRAMAT2',
+    publisher: 'GraphicAudio',
+    dramatized: true,
+  });
+  const dramatizedStandaloneFolder = renderFolder(
+    config.standaloneFolderTemplate,
+    dramatizedStandaloneVals
+  );
+
   const singleFile1 = config.renameAudioFiles
     ? renderFile(
         config.singleFileTemplate,
@@ -1107,6 +1151,36 @@ export function buildOrganizationExamples(
       )
     : 'original-filename.m4b';
 
+  const dramatizedFile = config.renameAudioFiles
+    ? renderFile(
+        config.singleFileTemplate,
+        { ...dramatizedVals, parent_folder: dramatizedFolder.folderName },
+        '.m4b'
+      )
+    : 'original-filename.m4b';
+
+  const dramatizedMultiFile = config.renameAudioFiles
+    ? renderFile(
+        config.multiFileTemplate,
+        {
+          ...dramatizedVals,
+          parent_folder: dramatizedFolder.folderName,
+          track_number: '01',
+          disc_number: '01',
+          track_title: 'Prologue',
+        },
+        '.mp3'
+      )
+    : '01.mp3';
+
+  const dramatizedStandaloneFile = config.renameAudioFiles
+    ? renderFile(
+        config.singleFileTemplate,
+        { ...dramatizedStandaloneVals, parent_folder: dramatizedStandaloneFolder.folderName },
+        '.m4b'
+      )
+    : 'original-filename.m4b';
+
   const usesDistinctTitle = [
     config.seriesFolderTemplate,
     config.singleFileTemplate,
@@ -1136,6 +1210,16 @@ export function buildOrganizationExamples(
       label: 'Standalone Book',
       folderPath: standaloneFolder.path,
       sampleFiles: [standaloneFile],
+    },
+    {
+      label: 'Dramatized Edition (Series #1)',
+      folderPath: dramatizedFolder.path,
+      sampleFiles: [dramatizedFile, dramatizedMultiFile],
+    },
+    {
+      label: 'Dramatized Edition (Standalone)',
+      folderPath: dramatizedStandaloneFolder.path,
+      sampleFiles: [dramatizedStandaloneFile],
     },
   ];
 

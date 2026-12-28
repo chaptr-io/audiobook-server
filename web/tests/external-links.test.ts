@@ -7,6 +7,7 @@ import {
   buildAudibleBookUrl,
   buildAudibleSeriesUrl,
   buildBookExternalLinks,
+  buildBookMatchedProviderLink,
   buildBookSearchQuery,
   buildCustomSearchUrl,
   buildCustomSeriesSearchQuery,
@@ -797,5 +798,79 @@ describe('buildMatchProviderLink', () => {
       label: 'Audible',
       title: 'Open on Audible (B002V0QCYU)',
     });
+  });
+
+  it('builds matched provider links for book detail from stored URL or safe fallbacks', () => {
+    expect(
+      buildBookMatchedProviderLink({
+        isMatched: true,
+        matchedSource: 'google_books',
+        matchedSourceUrl: 'https://books.google.com/books?id=abc123',
+      })
+    ).toEqual({
+      href: 'https://books.google.com/books?id=abc123',
+      label: 'Google Books',
+      title: 'Open on Google Books',
+    });
+
+    // Fallback for existing Audible match without stored matchedSourceUrl (honors source region)
+    expect(
+      buildBookMatchedProviderLink(
+        {
+          isMatched: true,
+          matchedSource: 'audible:uk',
+          matchedSourceUrl: null,
+          asin: 'B002V0QCYU',
+        },
+        'us'
+      )
+    ).toEqual({
+      href: 'https://www.audible.co.uk/pd/B002V0QCYU',
+      label: 'Audible',
+      title: 'Open on Audible (B002V0QCYU)',
+    });
+
+    // Fallback for existing Hardcover match using mapping URL
+    expect(
+      buildBookMatchedProviderLink({
+        isMatched: true,
+        matchedSource: 'hardcover',
+        matchedSourceUrl: null,
+        hardcover: {
+          mapping: {
+            hardcoverUrl: 'https://hardcover.app/books/dune',
+            hardcoverSlug: 'dune',
+          },
+        },
+      })
+    ).toEqual({
+      href: 'https://hardcover.app/books/dune',
+      label: 'Hardcover',
+      title: 'Open on Hardcover',
+    });
+
+    // Manual matches, unmatched books, and unsafe URLs return null
+    expect(
+      buildBookMatchedProviderLink({
+        isMatched: true,
+        matchedSource: 'manual',
+        matchedSourceUrl: 'https://www.audible.com/pd/B002V0QCYU',
+        asin: 'B002V0QCYU',
+      })
+    ).toBeNull();
+    expect(
+      buildBookMatchedProviderLink({
+        isMatched: false,
+        matchedSource: 'audible',
+        matchedSourceUrl: 'https://www.audible.com/pd/B002V0QCYU',
+      })
+    ).toBeNull();
+    expect(
+      buildBookMatchedProviderLink({
+        isMatched: true,
+        matchedSource: 'open_library',
+        matchedSourceUrl: 'javascript:alert(1)',
+      })
+    ).toBeNull();
   });
 });

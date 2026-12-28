@@ -8,6 +8,7 @@ data class SeriesBookCandidate(
     val title: String? = null,
     val sequence: String?,
     val isFinished: Boolean = false,
+    val dramatized: Boolean = false,
 )
 
 object NextInSeriesResolver {
@@ -28,6 +29,7 @@ object NextInSeriesResolver {
         currentSequence: String?,
         candidates: List<SeriesBookCandidate>,
         includeDecimals: Boolean = true,
+        preferredDramatized: Boolean? = null,
     ): SeriesBookCandidate? {
         val currentNum = parseSeriesSequenceNumber(currentSequence) ?: return null
         val nextInteger = floor(currentNum) + 1.0
@@ -52,6 +54,11 @@ object NextInSeriesResolver {
 
         eligible.sortWith(
             Comparator { a, b ->
+                if (preferredDramatized != null) {
+                    val aMatch = if (a.first.dramatized == preferredDramatized) 0 else 1
+                    val bMatch = if (b.first.dramatized == preferredDramatized) 0 else 1
+                    if (aMatch != bMatch) return@Comparator aMatch - bMatch
+                }
                 val numDiff = a.second - b.second
                 if (abs(numDiff) > FLOAT_EPSILON) {
                     if (numDiff < 0) -1 else 1

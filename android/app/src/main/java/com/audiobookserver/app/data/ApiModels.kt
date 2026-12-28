@@ -143,6 +143,7 @@ data class BookSummaryDto(
     val seriesItems: List<BookSeriesRefDto> = emptyList(),
     val durationSec: Double = 0.0,
     val coverUrl: String? = null,
+    val dramatized: Boolean = false,
     val progress: ProgressDto? = null,
 )
 
@@ -266,6 +267,7 @@ data class BookDetailDto(
     val seriesList: List<BookSeriesRefDto> = emptyList(),
     val durationSec: Double = 0.0,
     val coverUrl: String? = null,
+    val dramatized: Boolean = false,
     val missingAt: String? = null,
     val updatedAt: String = "",
     val activeVersionId: String? = null,
@@ -423,6 +425,7 @@ data class NextInSeriesBookDto(
     val seriesIndex: String? = null,
     val coverUrl: String? = null,
     val durationSec: Double = 0.0,
+    val dramatized: Boolean = false,
     val isFinished: Boolean = false,
 )
 
@@ -596,6 +599,7 @@ data class BookDownloadStateDto(
     val series: String? = null,
     val seriesId: String? = null,
     val seriesIndex: String? = null,
+    val dramatized: Boolean = false,
 )
 
 @Serializable

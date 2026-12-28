@@ -201,9 +201,38 @@ export function useLibraryFiltering({
 
     let unmonitoredTotal = 0;
 
+    const trackedBySeriesId = new Map<string, TrackedBookSummary[]>();
+    const trackedBySeriesName = new Map<string, TrackedBookSummary[]>();
+    for (const tb of trackedBooks) {
+      if (tb.existingSeriesId) {
+        const list = trackedBySeriesId.get(tb.existingSeriesId);
+        if (list) list.push(tb);
+        else trackedBySeriesId.set(tb.existingSeriesId, [tb]);
+      }
+      const nameKey = tb.seriesName?.trim().toLowerCase();
+      if (nameKey) {
+        const list = trackedBySeriesName.get(nameKey);
+        if (list) list.push(tb);
+        else trackedBySeriesName.set(nameKey, [tb]);
+      }
+    }
+
     for (const s of seriesList) {
       if (s.ignoreMissingReleased) continue;
       const missingSequences = detectSeriesSequenceGaps(s.books.map((b) => b.sequence));
+      const seriesNameLower = s.name.trim().toLowerCase();
+      const seriesTrackedById = trackedBySeriesId.get(s.id) ?? [];
+      const seriesTrackedByName = trackedBySeriesName.get(seriesNameLower) ?? [];
+      const seriesTracked =
+        seriesTrackedById.length === 0
+          ? seriesTrackedByName
+          : seriesTrackedByName.length === 0
+            ? seriesTrackedById
+            : Array.from(
+                new Map(
+                  [...seriesTrackedById, ...seriesTrackedByName].map((tb) => [tb.id, tb])
+                ).values()
+              );
       const merged = mergeSeriesBooksWithMissing(
         [],
         missingSequences,
@@ -215,21 +244,26 @@ export function useLibraryFiltering({
           seriesId: s.id,
           unmonitoredKeys,
           includeUnmonitored: includeUnmonitoredInPool,
+          trackedBooks: seriesTracked,
         }
       );
       unmonitoredTotal += merged.unmonitoredCount;
       const count = merged.missingCount;
       if (count > 0) {
         counts.set(s.id, count);
-        const nameKey = `name:${s.name.trim().toLowerCase()}`;
+        const nameKey = `name:${seriesNameLower}`;
         const existing = counts.get(nameKey) ?? 0;
         if (count > existing) counts.set(nameKey, count);
       }
 
       const seriesHref = paths.seriesDetail(s.id);
       const seriesCreatedAt = s.audibleCheckedAt ?? s.createdAt ?? null;
+      const seriesTrackedByKey =
+        seriesTracked.length > 0 ? new Map(seriesTracked.map((tb) => [tb.id, tb])) : null;
       for (const item of merged.items) {
         if (item.kind !== 'missing') continue;
+        const trackedId = item.missing.trackedBookId ?? null;
+        const matchedTracked = trackedId ? seriesTrackedByKey?.get(trackedId) : undefined;
         const entry: MissingBookPoolEntry = {
           key: `${s.id}:${item.missing.key}`,
           seriesId: s.id,
@@ -237,7 +271,8 @@ export function useLibraryFiltering({
           seriesHref,
           seriesBookCount: s.bookCount,
           seriesMissingCount: count,
-          createdAt: seriesCreatedAt,
+          trackedBookId: trackedId,
+          createdAt: matchedTracked?.createdAt ?? seriesCreatedAt,
           missing: item.missing,
         };
         if (item.missing.isUpcoming) {
@@ -247,7 +282,7 @@ export function useLibraryFiltering({
             if (pub) {
               const existingById = upcomingDates.get(s.id);
               if (!existingById || pub < existingById) upcomingDates.set(s.id, pub);
-              const nameKey = `name:${s.name.trim().toLowerCase()}`;
+              const nameKey = `name:${seriesNameLower}`;
               const existingByName = upcomingDates.get(nameKey);
               if (!existingByName || pub < existingByName) upcomingDates.set(nameKey, pub);
             }
@@ -260,6 +295,7 @@ export function useLibraryFiltering({
 
     // Merge tracked standalone & single series books (enriching matching series missing entries)
     if (trackedBooks.length > 0) {
+      const byTrackedId = new Map<string, { list: MissingBookPoolEntry[]; index: number }>();
       const byAsin = new Map<string, { list: MissingBookPoolEntry[]; index: number }>();
       const byTitleAuthor = new Map<string, { list: MissingBookPoolEntry[]; index: number }>();
       const normKey = (v: string | null | undefined) =>
@@ -269,6 +305,8 @@ export function useLibraryFiltering({
           .trim();
       const indexEntry = (list: MissingBookPoolEntry[], index: number) => {
         const existing = list[index]!;
+        const trackedId = existing.trackedBookId ?? existing.missing.trackedBookId;
+        if (trackedId && !byTrackedId.has(trackedId)) byTrackedId.set(trackedId, { list, index });
         const asin = existing.missing.asin?.trim().toUpperCase();
         if (asin && !byAsin.has(asin)) byAsin.set(asin, { list, index });
         const ta = `${normKey(existing.missing.title)}|${normKey(existing.missing.authorLabel)}`;
@@ -283,7 +321,9 @@ export function useLibraryFiltering({
         const authorLabel = tb.authors.length > 0 ? tb.authors.join(', ') : null;
         const ta = `${normKey(tb.title)}|${normKey(authorLabel)}`;
         const match =
-          (asin ? byAsin.get(asin) : undefined) ?? (ta !== '|' ? byTitleAuthor.get(ta) : undefined);
+          byTrackedId.get(tb.id) ??
+          (asin ? byAsin.get(asin) : undefined) ??
+          (ta !== '|' ? byTitleAuthor.get(ta) : undefined);
         if (match) {
           const existing = match.list[match.index]!;
           match.list[match.index] = {

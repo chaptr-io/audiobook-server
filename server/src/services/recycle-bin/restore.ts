@@ -322,6 +322,8 @@ export async function restoreRecycledBooks(
           trashedByUserId: null,
           trashedFilesMoved: false,
           trashedSizeBytes: null,
+          trashedBatchId: null,
+          trashedBatchLabel: null,
           updatedAt: nowIso,
         })
         .where(eq(books.id, book.id))

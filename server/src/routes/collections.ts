@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import {
   type Book,
   books,
@@ -157,7 +157,7 @@ export function serializeShelfBooks(
     .where(
       and(
         inArray(bookVersions.bookId, accessibleIds),
-        sql`(${bookVersions.isPrimary} = 0 OR ${bookVersions.trashedAt} IS NOT NULL)`
+        or(eq(bookVersions.isPrimary, false), isNotNull(bookVersions.trashedAt))
       )
     )
     .all();

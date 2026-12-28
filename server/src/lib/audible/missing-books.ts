@@ -124,6 +124,7 @@ export interface AudibleSeriesBookItem {
   rating?: number | null;
   ratingCount?: number | null;
   language?: string | null;
+  dramatized?: boolean;
   region: AudibleRegion;
   audibleUrl: string;
 }
@@ -131,10 +132,6 @@ export interface AudibleSeriesBookItem {
 export interface AudibleAuthorBookItem extends AudibleSeriesBookItem {
   seriesName: string | null;
 }
-
-const DRAMATIZED_SERIES_SUFFIX_RE = /\s*[[(]\s*dramatized(?:\s+adaptation)?\s*[\])]\s*$/i;
-const DRAMATIZED_TITLE_RE =
-  /(?:[[(]\s*dramatized(?:\s+adaptation)?\s*[\])]|\bdramatized\s+adaptation\b)/i;
 
 export function normalizeSeriesMatchKey(name: string): string {
   return name
@@ -304,6 +301,7 @@ export async function searchAudibleSeriesBooks(params: {
   author?: string | null;
   region?: AudibleRegion;
   language?: string | null;
+  edition?: 'standard' | 'dramatized';
   fetchFn?: FetchLike;
   signal?: AbortSignal;
 }): Promise<AudibleSeriesBookItem[]> {
@@ -314,25 +312,22 @@ export async function searchAudibleSeriesBooks(params: {
     normalizeAudibleLanguage(params.language) ?? REGION_DEFAULT_LANGUAGE[region];
   const fetchFn: FetchLike = params.fetchFn ?? fetch;
   const tld = REGION_TLD[region];
-  const isDramatizedSeries = DRAMATIZED_SERIES_SUFFIX_RE.test(seriesName);
-  const baseSeriesName = isDramatizedSeries
-    ? seriesName.replace(DRAMATIZED_SERIES_SUFFIX_RE, '').trim() || seriesName
-    : seriesName;
-  const targetKey = normalizeSeriesMatchKey(baseSeriesName);
-  const targetLower = baseSeriesName.toLowerCase();
+  const isDramatizedEdition = params.edition === 'dramatized';
+  const targetKey = normalizeSeriesMatchKey(seriesName);
+  const targetLower = seriesName.toLowerCase();
 
   const queries: string[] = [];
   const cleanAuthor = params.author?.trim() ?? '';
-  if (isDramatizedSeries) {
+  if (isDramatizedEdition) {
     if (cleanAuthor) {
-      queries.push(`${baseSeriesName} dramatized ${cleanAuthor}`);
+      queries.push(`${seriesName} dramatized ${cleanAuthor}`);
     }
-    queries.push(`${baseSeriesName} dramatized`);
+    queries.push(`${seriesName} dramatized`);
   } else {
     if (cleanAuthor) {
-      queries.push(`${baseSeriesName} ${cleanAuthor}`);
+      queries.push(`${seriesName} ${cleanAuthor}`);
     }
-    queries.push(baseSeriesName);
+    queries.push(seriesName);
   }
 
   const seenAsins = new Set<string>();
@@ -365,13 +360,9 @@ export async function searchAudibleSeriesBooks(params: {
       const itemLang = normalizeAudibleLanguage(parsed.language);
       if (itemLang && itemLang !== targetLanguage) continue;
 
-      if (isDramatizedSeries) {
-        const titleAndSub = `${parsed.title} ${parsed.subtitle ?? ''}`;
-        const publisher = parsed.publisher ?? '';
-        const isDramatizedProduct =
-          DRAMATIZED_TITLE_RE.test(titleAndSub) || /graphic\s*audio/i.test(publisher);
-        if (!isDramatizedProduct) continue;
-      }
+      const itemDramatized = Boolean(parsed.dramatized);
+      if (isDramatizedEdition && !itemDramatized) continue;
+      if (params.edition === 'standard' && itemDramatized) continue;
 
       const exactMatch = parsed.seriesList.find((entry) => {
         const entryLower = entry.name.toLowerCase();
@@ -420,6 +411,7 @@ export async function searchAudibleSeriesBooks(params: {
         rating: parsed.rating ?? null,
         ratingCount: parsed.ratingCount ?? null,
         language: itemLang,
+        dramatized: itemDramatized,
         region,
         audibleUrl: buildAudibleProductUrl(parsed.asin, region),
       };
@@ -655,6 +647,7 @@ async function searchAudibleContributorBooks(params: {
         rating: parsed.rating ?? null,
         ratingCount: parsed.ratingCount ?? null,
         language: itemLang,
+        dramatized: Boolean(parsed.dramatized),
         region,
         audibleUrl: buildAudibleProductUrl(parsed.asin, region),
       });
@@ -947,6 +940,7 @@ export interface HardcoverAuthorBookInput {
   subtitle: string | null;
   slug: string | null;
   authors: string[];
+  narrators?: string[];
   seriesName: string | null;
   sequence: string | null;
   coverUrl: string | null;
@@ -1019,7 +1013,7 @@ export function mergeHardcoverAuthorBooks(
       title: hc.title,
       subtitle: hc.subtitle,
       authors: hc.authors,
-      narrators: [],
+      narrators: hc.narrators ?? [],
       seriesName: hc.seriesName,
       sequence: hc.sequence,
       coverUrl: hc.coverUrl,

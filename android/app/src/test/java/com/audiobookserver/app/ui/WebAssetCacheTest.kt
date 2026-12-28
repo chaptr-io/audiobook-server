@@ -114,6 +114,22 @@ class WebAssetCacheTest {
     }
 
     @Test
+    fun `isValidAssetContentType accepts matching asset MIME types and rejects HTML fallbacks`() {
+        assertTrue(WebAssetCache.isValidAssetContentType("https://a.test/assets/app-123.js", "application/javascript; charset=utf-8"))
+        assertTrue(WebAssetCache.isValidAssetContentType("https://a.test/assets/app-123.mjs", "text/javascript"))
+        assertTrue(WebAssetCache.isValidAssetContentType("https://a.test/assets/app-123.css", "text/css; charset=utf-8"))
+        assertTrue(WebAssetCache.isValidAssetContentType("https://a.test/assets/inter-123.woff2", "font/woff2"))
+        assertTrue(WebAssetCache.isValidAssetContentType("https://a.test/assets/inter-123.woff2", "application/octet-stream"))
+        assertTrue(WebAssetCache.isValidAssetContentType("https://a.test/assets/inter-123.woff2", null))
+
+        assertFalse(WebAssetCache.isValidAssetContentType("https://a.test/assets/app-123.js", "text/html; charset=utf-8"))
+        assertFalse(WebAssetCache.isValidAssetContentType("https://a.test/assets/app-123.css", "text/html"))
+        assertFalse(WebAssetCache.isValidAssetContentType("https://a.test/assets/inter-123.woff2", "text/html"))
+        assertFalse(WebAssetCache.isValidAssetContentType("https://a.test/assets/app-123.js", "text/css"))
+        assertFalse(WebAssetCache.isValidAssetContentType("https://a.test/assets/app-123.css", "application/javascript"))
+    }
+
+    @Test
     fun `hasAllShellAssets rejects dev HTML without built assets and requires every referenced asset to be cached`() {
         val cache = WebAssetCache(tempFolder.newFolder("shell-assets"))
         val server = "https://books.example.com"

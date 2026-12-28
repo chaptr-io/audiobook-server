@@ -4,6 +4,7 @@ import { ApiError, api } from '../../lib/api';
 import { formatDuration } from '../../lib/format';
 import type { BatchJob, NarratorSummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { RadioButtonOption, RadioGroup, RadioIndicator } from '../ui/RadioGroup';
 import { normalizeAuthorDuplicateKey } from './MergeDuplicateAuthorsModal';
 
 export interface DuplicateNarratorGroup {
@@ -204,32 +205,33 @@ export function MergeDuplicateNarratorsModal({
                   </button>
                 </div>
 
-                <div className="space-y-1.5">
+                <RadioGroup<string>
+                  value={selectedTargetId}
+                  onValueChange={(narratorId) =>
+                    setTargetByGroup((prev) => ({
+                      ...prev,
+                      [group.key]: narratorId,
+                    }))
+                  }
+                  disabled={isBusy}
+                  ariaLabel="Select narrator to keep"
+                  className="space-y-1.5"
+                >
                   {group.narrators.map((narrator) => {
                     const isTarget = narrator.id === selectedTargetId;
                     return (
-                      <label
+                      <RadioButtonOption<string>
                         key={narrator.id}
-                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition ${
+                        value={narrator.id}
+                        disabled={isBusy}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${
                           isTarget
                             ? 'border-amber-500/40 bg-amber-500/10 text-stone-100'
                             : 'border-stone-800/80 bg-stone-900/60 text-stone-300 hover:border-stone-700'
                         }`}
                       >
                         <span className="flex min-w-0 items-center gap-2">
-                          <input
-                            type="radio"
-                            name={`merge-narrator-target-${group.key}`}
-                            checked={isTarget}
-                            disabled={isBusy}
-                            onChange={() =>
-                              setTargetByGroup((prev) => ({
-                                ...prev,
-                                [group.key]: narrator.id,
-                              }))
-                            }
-                            className="h-3.5 w-3.5 accent-amber-500"
-                          />
+                          <RadioIndicator checked={isTarget} size="sm" tone="amber" />
                           <span className="truncate font-medium">{narrator.name}</span>
                           {isTarget && (
                             <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
@@ -245,10 +247,10 @@ export function MergeDuplicateNarratorsModal({
                               : ''}
                           </span>
                         </span>
-                      </label>
+                      </RadioButtonOption>
                     );
                   })}
-                </div>
+                </RadioGroup>
               </div>
             );
           })

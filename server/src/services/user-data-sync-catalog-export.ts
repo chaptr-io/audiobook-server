@@ -12,6 +12,7 @@ import {
   chapters,
   collections,
   libraries,
+  narrators,
   series,
   trackedBooks,
   tracks,
@@ -31,6 +32,7 @@ import type {
   PortableAudioIdentifySettings,
   PortableAuthorMissing,
   PortableAuthorProfile,
+  PortableNarratorMissing,
   PortableBookChapters,
   PortableBookCoverManifest,
   PortableBookLoudness,
@@ -50,6 +52,7 @@ export const SAFE_SYNC_APP_SETTING_KEYS = [
   'book_history_enabled',
   'recycle_bin_retention_days',
   'auto_match_settings',
+  'default_organization_config',
 ] as const;
 
 export const INBOX_CONFIG_KEY = 'inbox_config';
@@ -391,9 +394,30 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       }
     }
 
+    const narratorRows = deps.db.select().from(narrators).all();
+    const exportedNarrators: PortableNarratorMissing[] = [];
+    for (const n of narratorRows) {
+      if (n.audibleCheckedAt) {
+        exportedNarrators.push({
+          name: n.name,
+          nameLower: n.nameLower,
+          audibleMissingCount: n.audibleMissingCount ?? null,
+          audibleMissingJson: n.audibleMissingJson ?? null,
+          audibleCheckedAt: n.audibleCheckedAt ?? null,
+          audibleCheckedRegion: n.audibleCheckedRegion ?? null,
+          audibleIncludeHardcover:
+            n.audibleIncludeHardcover === null || n.audibleIncludeHardcover === undefined
+              ? null
+              : Boolean(n.audibleIncludeHardcover),
+          updatedAt: n.updatedAt,
+        });
+      }
+    }
+
     exported.missingAndUpcoming = {
       series: exportedSeries,
       authors: exportedAuthors,
+      narrators: exportedNarrators,
       unmonitored: unmonitoredRows.map((u) => ({
         key: u.key,
         asin: u.asin ?? null,
@@ -529,7 +553,9 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         isbn: b.isbn ?? null,
         explicit: Boolean(b.explicit),
         abridged: Boolean(b.abridged),
+        dramatized: Boolean(b.dramatized),
         matchedSource: b.matchedSource ?? null,
+        matchedSourceUrl: b.matchedSourceUrl ?? null,
         matchedMethod: b.matchedMethod ?? null,
         matchedAt: b.matchedAt ?? null,
         audioTranscript: b.audioTranscript ?? null,

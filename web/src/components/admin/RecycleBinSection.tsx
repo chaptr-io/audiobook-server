@@ -2,14 +2,16 @@ import {
   AlertTriangle,
   ArchiveRestore,
   CheckSquare,
-  ChevronLeft,
+  ChevronDown,
   ChevronRight,
   Clock,
   Database,
   FileAudio,
   HardDrive,
   Inbox,
+  Layers,
   Loader2,
+  Minus,
   Pause,
   Play,
   RefreshCw,
@@ -23,20 +25,20 @@ import { Link } from 'react-router-dom';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import {
   filterAndSortRecycleItems,
   formatExpiryCountdown,
-  RECYCLE_BIN_PAGE_SIZES,
+  groupRecycleBinItems,
   RECYCLE_BIN_SORT_OPTIONS,
-  type RecycleBinPageSize,
   type RecycleBinSortField,
-  readStoredRecycleBinPageSize,
   readStoredRecycleBinSort,
-  writeStoredRecycleBinPageSize,
   writeStoredRecycleBinSort,
 } from '../../lib/recycle-bin-list';
 import type { SortDirection } from '../../lib/sort';
 import { isBatchJobRunning } from '../../lib/toast-stack';
+import { useVariableWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BatchJob, LibrarySummary, RecycledBookItem } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SettingsPanel } from '../settings/SettingsPanel';
@@ -506,27 +508,47 @@ export function RecycleBinSection({
     playPreviewBook: s.playPreviewBook,
     dismissBooksWithoutSync: s.dismissBooksWithoutSync,
   }));
-  const [items, setItems] = useState<RecycledBookItem[]>([]);
-  const [totalSizeBytes, setTotalSizeBytes] = useState(0);
-  const [retentionDays, setRetentionDays] = useState(30);
+  const queryClient = useAppQueryClient();
   const [libraryFilter, setLibraryFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<RecycleBinSortField>(
     () => readStoredRecycleBinSort().sortBy
   );
   const [sortDir, setSortDir] = useState<SortDirection>(() => readStoredRecycleBinSort().sortDir);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSizeState] = useState<RecycleBinPageSize>(readStoredRecycleBinPageSize);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
+  const [expandedBatchIds, setExpandedBatchIds] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   const [savingRetention, setSavingRetention] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [pendingConfirm, setPendingConfirm] = useState<PendingRecycleConfirm | null>(null);
   const [loadingPreviewPlayId, setLoadingPreviewPlayId] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
-  const listTopRef = useRef<HTMLDivElement | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const binQuery = useAppQuery({
+    queryKey: queryKeys.admin.recycleBin(libraryFilter),
+    queryFn: () =>
+      libraryFilter === INBOX_FILTER_VALUE
+        ? api.listRecycleBin({ source: 'inbox' })
+        : libraryFilter === VERSION_FILTER_VALUE
+          ? api.listRecycleBin({ source: 'version' })
+          : libraryFilter
+            ? api.listRecycleBin({ libraryId: libraryFilter })
+            : api.listRecycleBin(),
+  });
+
+  const items = binQuery.data?.items ?? [];
+  const totalSizeBytes = binQuery.data?.totalSizeBytes ?? 0;
+  const retentionDays = binQuery.data?.retentionDays ?? 30;
+  const loading = binQuery.isPending;
+  const queryError = binQuery.isError
+    ? binQuery.error instanceof ApiError
+      ? binQuery.error.message
+      : 'Failed to load Recycle Bin'
+    : null;
+  const error = actionError ?? queryError;
+  const setError = setActionError;
   const handledJobIdsRef = useRef<Set<string>>(
     new Set(
       batchJobs
@@ -590,44 +612,29 @@ export function RecycleBinSection({
     }
   }, [error]);
 
+  useEffect(() => {
+    const validIds = new Set((binQuery.data?.items ?? []).map((i) => i.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [binQuery.data]);
+
   const loadBin = useCallback(
     async (preserveError = false) => {
-      setLoading(true);
       if (!preserveError) {
-        setError(null);
+        setActionError(null);
       }
-      try {
-        const res =
-          libraryFilter === INBOX_FILTER_VALUE
-            ? await api.listRecycleBin({ source: 'inbox' })
-            : libraryFilter === VERSION_FILTER_VALUE
-              ? await api.listRecycleBin({ source: 'version' })
-              : libraryFilter
-                ? await api.listRecycleBin({ libraryId: libraryFilter })
-                : await api.listRecycleBin();
-        setItems(res.items);
-        setTotalSizeBytes(res.totalSizeBytes);
-        setRetentionDays(res.retentionDays);
-        setSelectedIds((prev) => {
-          const validIds = new Set(res.items.map((i) => i.id));
-          const next = new Set<string>();
-          for (const id of prev) {
-            if (validIds.has(id)) next.add(id);
-          }
-          return next;
-        });
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Failed to load Recycle Bin');
-      } finally {
-        setLoading(false);
-      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.admin.recycleBinAll });
     },
-    [libraryFilter]
+    [queryClient]
   );
-
-  useEffect(() => {
-    void loadBin();
-  }, [loadBin]);
 
   useEffect(() => {
     for (const job of batchJobs) {
@@ -693,24 +700,52 @@ export function RecycleBinSection({
     [items, searchQuery, sortBy, sortDir]
   );
 
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
-  const clampedPage = Math.min(currentPage, totalPages);
-  const pageStartIndex = (clampedPage - 1) * pageSize;
-  const pageItems = useMemo(
-    () => filteredItems.slice(pageStartIndex, pageStartIndex + pageSize),
-    [filteredItems, pageStartIndex, pageSize]
+  const displayEntries = useMemo(
+    () => groupRecycleBinItems(filteredItems, sortBy),
+    [filteredItems, sortBy]
   );
 
-  const handlePageSizeChange = (nextSize: RecycleBinPageSize) => {
-    setPageSizeState(nextSize);
-    writeStoredRecycleBinPageSize(nextSize);
-    setCurrentPage(1);
+  const { virtualItems, totalSize, scrollMargin, measureElement } = useVariableWindowVirtualizer({
+    count: displayEntries.length,
+    estimateSize: (index) => {
+      const entry = displayEntries[index];
+      if (!entry) return 96;
+      if (entry.kind === 'batch' && expandedBatchIds.has(entry.batchId)) {
+        return 96 + entry.items.length * 88;
+      }
+      return 96;
+    },
+    containerRef: listContainerRef,
+    overscan: 6,
+    gap: 8,
+    getItemKey: (index) => {
+      const entry = displayEntries[index];
+      if (!entry) return index;
+      return entry.kind === 'batch' ? `batch-${entry.batchId}` : entry.item.id;
+    },
+    resetKey: `${libraryFilter}:${sortBy}:${sortDir}:${searchQuery}`,
+  });
+
+  const toggleExpandBatch = (batchId: string) => {
+    setExpandedBatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(batchId)) next.delete(batchId);
+      else next.add(batchId);
+      return next;
+    });
   };
 
-  const handlePageChange = (nextPage: number) => {
-    const bounded = Math.max(1, Math.min(nextPage, totalPages));
-    setCurrentPage(bounded);
-    listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const toggleSelectBatch = (batchItems: RecycledBookItem[]) => {
+    const allInBatchSelected = batchItems.every((item) => selectedIds.has(item.id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allInBatchSelected) {
+        for (const item of batchItems) next.delete(item.id);
+      } else {
+        for (const item of batchItems) next.add(item.id);
+      }
+      return next;
+    });
   };
 
   const allSelected = useMemo(
@@ -870,8 +905,7 @@ export function RecycleBinSection({
     setSavingRetention(true);
     setError(null);
     try {
-      const res = await api.updateRecycleBinSettings(nextDays);
-      setRetentionDays(res.retentionDays);
+      await api.updateRecycleBinSettings(nextDays);
       await loadBin();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update retention setting');
@@ -906,39 +940,38 @@ export function RecycleBinSection({
         )}
 
         {/* Header & Controls */}
-        <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 p-4">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="space-y-1">
-              <p className="text-xs text-stone-400">
-                Deleted library audiobooks, inbox items, and recycled audio versions are stored in
-                hidden{' '}
-                <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-300">
-                  .recycle-bin/
-                </code>{' '}
-                folders so you can restore them or let auto-purge free up disk space.
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-stone-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <Trash2 className="h-3.5 w-3.5 text-stone-500" />
-                  {items.length} {items.length === 1 ? 'item' : 'items'}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <HardDrive className="h-3.5 w-3.5 text-stone-500" />
-                  {formatBytes(totalSizeBytes)}
-                </span>
-              </div>
+        <div className="space-y-3 rounded-xl border border-stone-800/80 bg-stone-950/60 p-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+            <p className="text-xs leading-relaxed text-stone-400">
+              Deleted library audiobooks, inbox items, and recycled audio versions are stored in
+              hidden{' '}
+              <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-300">
+                .recycle-bin/
+              </code>{' '}
+              folders so you can restore them or let auto-purge free up disk space.
+            </p>
+            <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs text-stone-300">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Trash2 className="h-3.5 w-3.5 text-stone-500" />
+                {items.length} {items.length === 1 ? 'item' : 'items'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <HardDrive className="h-3.5 w-3.5 text-stone-500" />
+                {formatBytes(totalSizeBytes)}
+              </span>
             </div>
+          </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/70 pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <Select
                 id="recycle-bin-library-filter"
                 value={libraryFilter}
                 onChange={(v) => {
                   setLibraryFilter(v);
-                  setCurrentPage(1);
                 }}
                 ariaLabel="Filter by source or library"
-                triggerClassName="rounded-xl px-3 py-2"
+                triggerClassName="h-9 rounded-xl px-3! py-0!"
                 options={[
                   { value: '', label: 'All Sources' },
                   { value: INBOX_FILTER_VALUE, label: 'Inbox' },
@@ -949,9 +982,9 @@ export function RecycleBinSection({
 
               <label
                 htmlFor="recycle-bin-retention-days"
-                className="inline-flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-1.5 text-xs text-stone-300"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 pl-3 pr-1.5 text-xs text-stone-300"
               >
-                <Clock className="h-3.5 w-3.5 text-amber-400" />
+                <Clock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 <span className="whitespace-nowrap text-stone-400">Auto-purge:</span>
                 <Select
                   id="recycle-bin-retention-days"
@@ -959,7 +992,7 @@ export function RecycleBinSection({
                   disabled={savingRetention}
                   onChange={(v) => void handleRetentionChange(Number(v))}
                   variant="ghost"
-                  triggerClassName="px-1 py-0 font-medium"
+                  triggerClassName="rounded-lg px-1.5! py-1! font-medium"
                   options={[
                     ...RETENTION_PRESETS.map((p) => ({
                       value: String(p.value),
@@ -971,12 +1004,14 @@ export function RecycleBinSection({
                   ]}
                 />
               </label>
+            </div>
 
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={loading || busy}
                 onClick={() => void loadBin()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
@@ -986,7 +1021,7 @@ export function RecycleBinSection({
                 type="button"
                 disabled={busy || items.length === 0}
                 onClick={requestEmptyBin}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/90 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-40"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-600/90 px-3 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Empty Bin
@@ -995,12 +1030,9 @@ export function RecycleBinSection({
           </div>
         </div>
 
-        {/* Search, Sort & Page Size */}
+        {/* Search & Sort */}
         {!loading && items.length > 0 && (
-          <div
-            ref={listTopRef}
-            className="scroll-mt-24 flex flex-col gap-2 sm:flex-row sm:items-center"
-          >
+          <div className="scroll-mt-24 flex flex-col gap-2 sm:flex-row sm:items-center">
             <ClearableInput
               id="recycle-bin-search"
               name="recycleBinSearch"
@@ -1008,11 +1040,9 @@ export function RecycleBinSection({
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setCurrentPage(1);
               }}
               onClear={() => {
                 setSearchQuery('');
-                setCurrentPage(1);
               }}
               placeholder="Search title, author, path, library…"
               aria-label="Search Recycle Bin"
@@ -1035,24 +1065,9 @@ export function RecycleBinSection({
                   setSortBy(nextField);
                   setSortDir(nextDir);
                   writeStoredRecycleBinSort(nextField, nextDir);
-                  setCurrentPage(1);
                 }}
                 ariaLabel="Sort items"
                 buttonClassName="min-w-[148px]"
-              />
-
-              <Select
-                id="recycle-bin-page-size"
-                value={String(pageSize)}
-                onChange={(v) => handlePageSizeChange(Number(v) as RecycleBinPageSize)}
-                ariaLabel="Items per page"
-                variant="surface"
-                align="right"
-                triggerClassName="rounded-xl font-medium"
-                options={RECYCLE_BIN_PAGE_SIZES.map((size) => ({
-                  value: String(size),
-                  label: `${size} / page`,
-                }))}
               />
             </div>
           </div>
@@ -1135,7 +1150,6 @@ export function RecycleBinSection({
               type="button"
               onClick={() => {
                 setSearchQuery('');
-                setCurrentPage(1);
               }}
               className="mt-1 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
             >
@@ -1143,264 +1157,408 @@ export function RecycleBinSection({
             </button>
           </div>
         ) : (
-          <div className="space-y-2">
-            {pageItems.map((item) => {
-              const isSelected = selectedIds.has(item.id);
-              const isInboxItem = item.source === 'inbox';
-              const isVersionItem = item.source === 'version';
-              const isPreviewItem = isInboxItem || isVersionItem;
-              const expiryText = formatExpiryCountdown(item.expiresAt);
-              const isCurrentBook = player.bookId === item.id;
-              const isPlayingThis = isCurrentBook && player.isPlaying;
-              const isLoadingThis = isPreviewItem && loadingPreviewPlayId === item.id;
-              const canPlay = item.filesMoved;
-              const displayTitle = formatRecycleDisplayTitle(item);
-              const itemError = itemErrors[item.id];
-              const coverBookId = isVersionItem ? item.bookId : item.id;
+          <div ref={listContainerRef} className="relative" style={{ height: totalSize }}>
+            {virtualItems.map((virtualRow) => {
+              const entry = displayEntries[virtualRow.index];
+              if (!entry) return null;
+              const renderItemRow = (item: RecycledBookItem, options?: { nested?: boolean }) => {
+                const nested = Boolean(options?.nested);
+                const isSelected = selectedIds.has(item.id);
+                const isInboxItem = item.source === 'inbox';
+                const isVersionItem = item.source === 'version';
+                const isPreviewItem = isInboxItem || isVersionItem;
+                const expiryText = formatExpiryCountdown(item.expiresAt);
+                const isCurrentBook = player.bookId === item.id;
+                const isPlayingThis = isCurrentBook && player.isPlaying;
+                const isLoadingThis = isPreviewItem && loadingPreviewPlayId === item.id;
+                const canPlay = item.filesMoved;
+                const displayTitle = formatRecycleDisplayTitle(item);
+                const itemError = itemErrors[item.id];
+                const coverBookId = isVersionItem ? item.bookId : item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex flex-col gap-3 rounded-2xl border p-3.5 transition ${
+                      isSelected
+                        ? 'border-amber-500/40 bg-amber-500/5'
+                        : nested
+                          ? 'border-stone-800/70 bg-stone-900/60 hover:border-stone-700/80'
+                          : 'border-stone-800/80 bg-stone-900/50 hover:border-stone-700/80'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelect(item.id)}
+                          aria-label={`Select ${formatRecycleDisplayTitle(item)}`}
+                          className="mt-1 shrink-0 text-stone-400 hover:text-stone-100"
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="h-4 w-4 text-amber-400" />
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
+                        </button>
+
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950">
+                          <BookCover
+                            title={item.title}
+                            author={item.author}
+                            coverUrl={
+                              isInboxItem
+                                ? item.filesMoved
+                                  ? api.getRecycledInboxCoverUrl(item.id)
+                                  : null
+                                : item.hasCover && coverBookId
+                                  ? `/api/books/${coverBookId}/cover${
+                                      item.coverHash
+                                        ? `?v=${encodeURIComponent(item.coverHash)}`
+                                        : ''
+                                    }`
+                                  : null
+                            }
+                            className="h-full w-full"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isVersionItem && item.bookId && !item.bookTrashed ? (
+                              <Link
+                                to={`/books/${item.bookId}`}
+                                className="truncate text-sm font-semibold text-stone-100 transition hover:text-amber-300"
+                              >
+                                {item.title}
+                              </Link>
+                            ) : (
+                              <p className="truncate text-sm font-semibold text-stone-100">
+                                {item.title}
+                              </p>
+                            )}
+                            {isVersionItem ? (
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-medium">
+                                  <FileAudio className="h-2.5 w-2.5" />
+                                  {item.versionLabel ?? 'Audio Version'}
+                                </span>
+                                {item.versionFormat && (
+                                  <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium uppercase text-stone-300">
+                                    {item.versionFormat}
+                                  </span>
+                                )}
+                                {item.libraryName && (
+                                  <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
+                                    {item.libraryName}
+                                  </span>
+                                )}
+                                {item.bookTrashed && (
+                                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                                    Parent book in bin
+                                  </span>
+                                )}
+                              </>
+                            ) : isInboxItem ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                                <Inbox className="h-2.5 w-2.5" />
+                                Inbox
+                              </span>
+                            ) : item.libraryName ? (
+                              <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
+                                {item.libraryName}
+                              </span>
+                            ) : null}
+                            {!nested && item.trashedBatchLabel && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-800/80 px-2 py-0.5 text-[10px] font-medium text-stone-300">
+                                <Layers className="h-2.5 w-2.5 text-amber-400" />
+                                {item.trashedBatchLabel}
+                              </span>
+                            )}
+                            {!item.filesMoved && (
+                              <span className="rounded-full border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[10px] font-medium text-stone-400">
+                                Files missing
+                              </span>
+                            )}
+                          </div>
+                          {item.author && (
+                            <p className="truncate text-xs text-stone-400">{item.author}</p>
+                          )}
+                          <p
+                            className="truncate font-mono text-[11px] text-stone-500"
+                            title={item.originalRelativePath}
+                          >
+                            {item.originalRelativePath}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
+                            <span>Deleted {formatRelativeDate(item.trashedAt)}</span>
+                            {item.trashedByUsername && <span>by {item.trashedByUsername}</span>}
+                            {isVersionItem && item.versionTrackCount ? (
+                              <span>
+                                {item.versionTrackCount}{' '}
+                                {item.versionTrackCount === 1 ? 'file' : 'files'}
+                              </span>
+                            ) : null}
+                            {item.sizeBytes !== null && <span>{formatBytes(item.sizeBytes)}</span>}
+                            {expiryText && <span className="text-amber-400/90">{expiryText}</span>}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:pl-2">
+                        <button
+                          type="button"
+                          disabled={busy || !canPlay || isLoadingThis}
+                          onClick={() => {
+                            if (isPreviewItem) {
+                              void handlePlayPreviewItem(item);
+                            } else if (isCurrentBook) {
+                              void player.togglePlay();
+                            } else {
+                              void player.playBook(item.id);
+                            }
+                          }}
+                          title={
+                            !canPlay
+                              ? 'Audio files are not available in Recycle Bin'
+                              : isPlayingThis
+                                ? `Pause ${displayTitle}`
+                                : `Play ${displayTitle}`
+                          }
+                          aria-label={
+                            isPlayingThis ? `Pause ${displayTitle}` : `Play ${displayTitle}`
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                            isPlayingThis
+                              ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                              : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                          }`}
+                        >
+                          {isLoadingThis ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Loading…
+                            </>
+                          ) : isPlayingThis ? (
+                            <>
+                              <Pause className="h-3.5 w-3.5 fill-current" />
+                              Pause
+                            </>
+                          ) : (
+                            <>
+                              <Play className="h-3.5 w-3.5 fill-current" />
+                              Play
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => requestRestore([item.id])}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                        >
+                          <ArchiveRestore className="h-3.5 w-3.5" />
+                          Restore
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => requestPermanentDelete([item.id])}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                    {itemError && (
+                      <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                          <span className="break-words">{itemError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setItemErrors((prev) => {
+                              const next = { ...prev };
+                              delete next[item.id];
+                              return next;
+                            })
+                          }
+                          aria-label="Dismiss error"
+                          className="shrink-0 rounded p-0.5 text-rose-300/70 hover:bg-rose-500/20 hover:text-rose-200"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              };
+
+              if (entry.kind === 'single') {
+                return (
+                  <div
+                    key={virtualRow.key}
+                    ref={measureElement}
+                    data-index={virtualRow.index}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+                    }}
+                  >
+                    {renderItemRow(entry.item)}
+                  </div>
+                );
+              }
+
+              const batchIds = entry.items.map((i) => i.id);
+              const selectedInBatchCount = entry.items.filter((i) => selectedIds.has(i.id)).length;
+              const allInBatchSelected = selectedInBatchCount === entry.items.length;
+              const someInBatchSelected = selectedInBatchCount > 0 && !allInBatchSelected;
+              const isExpanded = expandedBatchIds.has(entry.batchId);
+              const batchNoun = entry.allInbox
+                ? entry.items.length === 1
+                  ? 'inbox item'
+                  : 'inbox items'
+                : getRecycleItemNoun(entry.items, entry.items.length);
+              const batchExpiryText = formatExpiryCountdown(entry.expiresAt);
+
               return (
                 <div
-                  key={item.id}
-                  className={`flex flex-col gap-3 rounded-2xl border p-3.5 transition ${
-                    isSelected
-                      ? 'border-amber-500/40 bg-amber-500/5'
-                      : 'border-stone-800/80 bg-stone-900/50 hover:border-stone-700/80'
-                  }`}
+                  key={virtualRow.key}
+                  ref={measureElement}
+                  data-index={virtualRow.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+                  }}
                 >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <button
-                        type="button"
-                        onClick={() => toggleSelect(item.id)}
-                        aria-label={`Select ${formatRecycleDisplayTitle(item)}`}
-                        className="mt-1 shrink-0 text-stone-400 hover:text-stone-100"
-                      >
-                        {isSelected ? (
-                          <CheckSquare className="h-4 w-4 text-amber-400" />
-                        ) : (
-                          <Square className="h-4 w-4" />
-                        )}
-                      </button>
-
-                      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950">
-                        <BookCover
-                          title={item.title}
-                          author={item.author}
-                          coverUrl={
-                            isInboxItem
-                              ? item.filesMoved
-                                ? api.getRecycledInboxCoverUrl(item.id)
-                                : null
-                              : item.hasCover && coverBookId
-                                ? `/api/books/${coverBookId}/cover${
-                                    item.coverHash ? `?v=${encodeURIComponent(item.coverHash)}` : ''
-                                  }`
-                                : null
-                          }
-                          className="h-full w-full"
-                        />
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {isVersionItem && item.bookId && !item.bookTrashed ? (
-                            <Link
-                              to={`/books/${item.bookId}`}
-                              className="truncate text-sm font-semibold text-stone-100 transition hover:text-amber-300"
-                            >
-                              {item.title}
-                            </Link>
-                          ) : (
-                            <p className="truncate text-sm font-semibold text-stone-100">
-                              {item.title}
-                            </p>
-                          )}
-                          {isVersionItem ? (
-                            <>
-                              <span className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-medium">
-                                <FileAudio className="h-2.5 w-2.5" />
-                                {item.versionLabel ?? 'Audio Version'}
-                              </span>
-                              {item.versionFormat && (
-                                <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium uppercase text-stone-300">
-                                  {item.versionFormat}
-                                </span>
-                              )}
-                              {item.libraryName && (
-                                <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
-                                  {item.libraryName}
-                                </span>
-                              )}
-                              {item.bookTrashed && (
-                                <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                                  Parent book in bin
-                                </span>
-                              )}
-                            </>
-                          ) : isInboxItem ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                              <Inbox className="h-2.5 w-2.5" />
-                              Inbox
-                            </span>
-                          ) : item.libraryName ? (
-                            <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
-                              {item.libraryName}
-                            </span>
-                          ) : null}
-                          {!item.filesMoved && (
-                            <span className="rounded-full border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[10px] font-medium text-stone-400">
-                              Files missing
-                            </span>
-                          )}
-                        </div>
-                        {item.author && (
-                          <p className="truncate text-xs text-stone-400">{item.author}</p>
-                        )}
-                        <p
-                          className="truncate font-mono text-[11px] text-stone-500"
-                          title={item.originalRelativePath}
+                  <div
+                    className={`overflow-hidden rounded-2xl border transition ${
+                      allInBatchSelected || someInBatchSelected
+                        ? 'border-amber-500/40 bg-amber-500/5'
+                        : 'border-stone-800/80 bg-stone-900/60 hover:border-stone-700/80'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-stretch">
+                      <div className="flex min-w-0 flex-1 items-stretch">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSelectBatch(entry.items);
+                          }}
+                          aria-label={`Select all ${entry.items.length} items in ${entry.label}`}
+                          className="flex shrink-0 cursor-pointer items-start pl-3.5 pr-1 pt-4 text-stone-400 hover:text-stone-100"
                         >
-                          {item.originalRelativePath}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
-                          <span>Deleted {formatRelativeDate(item.trashedAt)}</span>
-                          {item.trashedByUsername && <span>by {item.trashedByUsername}</span>}
-                          {isVersionItem && item.versionTrackCount ? (
-                            <span>
-                              {item.versionTrackCount}{' '}
-                              {item.versionTrackCount === 1 ? 'file' : 'files'}
+                          {allInBatchSelected ? (
+                            <CheckSquare className="h-4 w-4 text-amber-400" />
+                          ) : someInBatchSelected ? (
+                            <span className="flex h-4 w-4 items-center justify-center rounded border border-amber-400 bg-amber-500/20 text-amber-400">
+                              <Minus className="h-3 w-3" />
                             </span>
-                          ) : null}
-                          {item.sizeBytes !== null && <span>{formatBytes(item.sizeBytes)}</span>}
-                          {expiryText && <span className="text-amber-400/90">{expiryText}</span>}
-                        </div>
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandBatch(entry.batchId)}
+                          aria-expanded={isExpanded}
+                          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 py-3.5 pl-2 pr-3 text-left"
+                        >
+                          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-400">
+                            <Layers className="h-4 w-4" />
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-100">
+                                {isExpanded ? (
+                                  <ChevronDown className="h-4 w-4 shrink-0 text-stone-400" />
+                                ) : (
+                                  <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" />
+                                )}
+                                <span className="truncate">{entry.label}</span>
+                              </span>
+                              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                {entry.items.length} {batchNoun}
+                              </span>
+                              {entry.allInbox ? (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                                  <Inbox className="h-2.5 w-2.5" />
+                                  Inbox
+                                </span>
+                              ) : (
+                                entry.libraryNames.map((libName) => (
+                                  <span
+                                    key={libName}
+                                    className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300"
+                                  >
+                                    {libName}
+                                  </span>
+                                ))
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
+                              <span>Deleted {formatRelativeDate(entry.trashedAt)}</span>
+                              {entry.trashedByUsername && <span>by {entry.trashedByUsername}</span>}
+                              {entry.totalSizeBytes !== null && (
+                                <span>{formatBytes(entry.totalSizeBytes)}</span>
+                              )}
+                              {batchExpiryText && (
+                                <span className="text-amber-400/90">{batchExpiryText}</span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-3.5 pb-3.5 sm:py-3.5 sm:pl-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            requestRestore(batchIds);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                        >
+                          <ArchiveRestore className="h-3.5 w-3.5" />
+                          Restore All ({entry.items.length})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            requestPermanentDelete(batchIds);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete All
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:pl-2">
-                      <button
-                        type="button"
-                        disabled={busy || !canPlay || isLoadingThis}
-                        onClick={() => {
-                          if (isPreviewItem) {
-                            void handlePlayPreviewItem(item);
-                          } else if (isCurrentBook) {
-                            void player.togglePlay();
-                          } else {
-                            void player.playBook(item.id);
-                          }
-                        }}
-                        title={
-                          !canPlay
-                            ? 'Audio files are not available in Recycle Bin'
-                            : isPlayingThis
-                              ? `Pause ${displayTitle}`
-                              : `Play ${displayTitle}`
-                        }
-                        aria-label={
-                          isPlayingThis ? `Pause ${displayTitle}` : `Play ${displayTitle}`
-                        }
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
-                          isPlayingThis
-                            ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
-                            : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-                        }`}
-                      >
-                        {isLoadingThis ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            Loading…
-                          </>
-                        ) : isPlayingThis ? (
-                          <>
-                            <Pause className="h-3.5 w-3.5 fill-current" />
-                            Pause
-                          </>
-                        ) : (
-                          <>
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                            Play
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => requestRestore([item.id])}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-                      >
-                        <ArchiveRestore className="h-3.5 w-3.5" />
-                        Restore
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => requestPermanentDelete([item.id])}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                  {itemError && (
-                    <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                        <span className="break-words">{itemError}</span>
+                    {isExpanded && (
+                      <div className="space-y-2 border-t border-stone-800/80 bg-stone-950/35 p-2.5 sm:p-3">
+                        {entry.items.map((item) => renderItemRow(item, { nested: true }))}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setItemErrors((prev) => {
-                            const next = { ...prev };
-                            delete next[item.id];
-                            return next;
-                          })
-                        }
-                        aria-label="Dismiss error"
-                        className="shrink-0 rounded p-0.5 text-rose-300/70 hover:bg-rose-500/20 hover:text-rose-200"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               );
             })}
-
-            {totalPages > 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2.5">
-                <span className="text-xs text-stone-400">
-                  Showing {pageStartIndex + 1}–
-                  {Math.min(pageStartIndex + pageSize, filteredItems.length)} of{' '}
-                  {filteredItems.length}
-                  {hasSearch ? ` matching (${items.length} total)` : ''}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={clampedPage <= 1}
-                    onClick={() => handlePageChange(clampedPage - 1)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                    Prev
-                  </button>
-                  <span className="px-2 text-xs font-medium text-stone-300">
-                    Page {clampedPage} of {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={clampedPage >= totalPages}
-                    onClick={() => handlePageChange(clampedPage + 1)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Next
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         )}
       </SettingsPanel>

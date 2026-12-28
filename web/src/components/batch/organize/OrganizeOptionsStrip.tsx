@@ -8,8 +8,6 @@ import { Select } from '../../ui/Select';
 export type PreviewFilter = 'changes' | 'conflicts' | 'unchanged';
 export type MatchFilter = 'all' | 'matched' | 'unmatched';
 export type OrganizeSortBy = 'series' | 'author' | 'title';
-export const ORGANIZE_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
-export type OrganizePageSize = (typeof ORGANIZE_PAGE_SIZE_OPTIONS)[number];
 
 interface OrganizeOptionsStripProps {
   showTargetLibraryPicker: boolean;
@@ -37,8 +35,6 @@ interface OrganizeOptionsStripProps {
   onChangeFilter: (next: PreviewFilter) => void;
   sortBy: OrganizeSortBy;
   onChangeSortBy: (next: OrganizeSortBy) => void;
-  pageSize: OrganizePageSize;
-  onChangePageSize: (next: OrganizePageSize) => void;
   searchQuery: string;
   onChangeSearchQuery: (next: string) => void;
 }
@@ -69,8 +65,6 @@ export function OrganizeOptionsStrip({
   onChangeFilter,
   sortBy,
   onChangeSortBy,
-  pageSize,
-  onChangePageSize,
   searchQuery,
   onChangeSearchQuery,
 }: OrganizeOptionsStripProps) {
@@ -290,7 +284,7 @@ export function OrganizeOptionsStrip({
                     />
                   </button>
                 )}
-                <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:flex sm:flex-none">
+                <div className="min-w-0 flex-1 sm:flex-none">
                   <Select
                     id="organize-sort-by"
                     ariaLabel="Sort books by"
@@ -303,19 +297,6 @@ export function OrganizeOptionsStrip({
                       { value: 'author', label: 'Sort: Author' },
                       { value: 'title', label: 'Sort: Title' },
                     ]}
-                  />
-                  <Select
-                    id="organize-page-size"
-                    ariaLabel="Books per page"
-                    value={String(pageSize)}
-                    onChange={(v) => onChangePageSize(Number(v) as OrganizePageSize)}
-                    align="right"
-                    className="w-full sm:w-auto"
-                    triggerClassName="border-stone-800 sm:py-1"
-                    options={ORGANIZE_PAGE_SIZE_OPTIONS.map((size) => ({
-                      value: String(size),
-                      label: `Show: ${size}`,
-                    }))}
                   />
                 </div>
               </div>

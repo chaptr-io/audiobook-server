@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
+import { z } from 'zod';
 import { books, bookVersions, progress, tracks } from '../../db/schema';
 import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
 import { resolveCoverPath, resolvePathInsideRoot } from '../../lib/path-safety';
@@ -17,6 +18,7 @@ import {
   loadBookRelations,
   MAX_ABS_LOCAL_SESSIONS,
   MAX_ACTIVE_ABS_PLAYBACK_SESSIONS,
+  parseAbsJsonBody,
   pruneAbsPlaybackSessions,
   resolveActivePlaybackAccess,
   upsertBookProgress,
@@ -301,23 +303,23 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
       return c.json({ error: 'Playback session not found' }, 404);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
+    const parsed = await parseAbsJsonBody(
+      c,
+      z.object({
+        currentTime: z.number().optional().catch(undefined),
+        timeListened: z.number().optional().catch(undefined),
+      })
+    );
+    if (!parsed.ok) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
-    const body = rawBody as { currentTime?: unknown; timeListened?: unknown; duration?: unknown };
 
     active.lastUpdatedAtMs = nowMs;
     activePlaybackSessions.delete(active.id);
     activePlaybackSessions.set(active.id, active);
     upsertBookProgress(deps, auth.userId, active.bookId, {
-      currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
-      timeListened: typeof body.timeListened === 'number' ? body.timeListened : undefined,
+      currentTime: parsed.data.currentTime,
+      timeListened: parsed.data.timeListened,
     });
 
     return c.json({});
@@ -333,17 +335,18 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
     const access = resolveActivePlaybackAccess(deps, active, Date.now());
     if (access) {
-      try {
-        const rawBody: unknown = await c.req.json();
-        if (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)) {
-          const body = rawBody as { currentTime?: unknown; timeListened?: unknown };
-          upsertBookProgress(deps, auth.userId, active.bookId, {
-            currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
-            timeListened: typeof body.timeListened === 'number' ? body.timeListened : undefined,
-          });
-        }
-      } catch {
-        // body is optional on close
+      const parsed = await parseAbsJsonBody(
+        c,
+        z.object({
+          currentTime: z.number().optional().catch(undefined),
+          timeListened: z.number().optional().catch(undefined),
+        })
+      );
+      if (parsed.ok) {
+        upsertBookProgress(deps, auth.userId, active.bookId, {
+          currentTime: parsed.data.currentTime,
+          timeListened: parsed.data.timeListened,
+        });
       }
     }
 
@@ -358,23 +361,19 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
   router.post('/api/session/local', async (c) => {
     const auth = c.get('auth');
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
+    const parsed = await parseAbsJsonBody(
+      c,
+      z.object({
+        libraryItemId: z.string().optional().catch(undefined),
+        currentTime: z.number().optional().catch(undefined),
+        timeListening: z.number().optional().catch(undefined),
+      })
+    );
+    if (!parsed.ok) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
-    const body = rawBody as {
-      libraryItemId?: unknown;
-      currentTime?: unknown;
-      timeListening?: unknown;
-      duration?: unknown;
-    };
 
-    const bookId = typeof body.libraryItemId === 'string' ? body.libraryItemId : '';
+    const bookId = parsed.data.libraryItemId ?? '';
     if (!bookId) return c.json({ error: 'libraryItemId is required' }, 400);
 
     const book = deps.db
@@ -387,8 +386,8 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
     }
 
     upsertBookProgress(deps, auth.userId, bookId, {
-      currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
-      timeListened: typeof body.timeListening === 'number' ? body.timeListening : undefined,
+      currentTime: parsed.data.currentTime,
+      timeListened: parsed.data.timeListening,
     });
 
     return c.json({});
@@ -396,23 +395,20 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
   router.post('/api/session/local-all', async (c) => {
     const auth = c.get('auth');
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
+    const parsed = await parseAbsJsonBody(
+      c,
+      z.object({
+        sessions: z.unknown().optional(),
+      })
+    );
+    if (!parsed.ok) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
-    const body = rawBody as {
-      sessions?: unknown;
-    };
 
-    if (body.sessions !== undefined && !Array.isArray(body.sessions)) {
+    if (parsed.data.sessions !== undefined && !Array.isArray(parsed.data.sessions)) {
       return c.json({ error: 'sessions must be an array' }, 400);
     }
-    const list = Array.isArray(body.sessions) ? body.sessions : [];
+    const list = Array.isArray(parsed.data.sessions) ? parsed.data.sessions : [];
     if (list.length > MAX_ABS_LOCAL_SESSIONS) {
       return c.json({ error: `Too many sessions in batch (max ${MAX_ABS_LOCAL_SESSIONS})` }, 400);
     }

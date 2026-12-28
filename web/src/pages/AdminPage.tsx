@@ -281,10 +281,11 @@ export function AdminPage({
     <div className="space-y-5">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={<h1 className="truncate text-lg font-bold text-stone-100">Admin</h1>}
       />
 
-      <div className="mx-auto max-w-4xl space-y-5">
+      <div className="mx-auto max-w-6xl space-y-5">
         <SegmentedTabs
           ariaLabel="Admin sections"
           activeTab={activeTab}
@@ -403,7 +404,9 @@ export function AdminPage({
             />
           )}
 
-          {activeTab === 'data-sync' && <LazyDataSyncSettingsTab />}
+          {activeTab === 'data-sync' && (
+            <LazyDataSyncSettingsTab batchJobs={batchJobs} onBatchJobStarted={onBatchJobStarted} />
+          )}
 
           {activeTab === 'users' && (
             <LazyAdminUsersTab

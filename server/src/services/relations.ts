@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { chunkArray, queryInChunks } from '../lib/sql-chunks';
 import type { AppDatabase } from '../db';
 import {
@@ -25,6 +25,12 @@ import {
 } from '../lib/audible';
 import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/book-discovery';
 import { generateId } from '../lib/crypto';
+import {
+  detectDramatizedMetadata,
+  hasDramatizedSeriesSuffix,
+  stripDramatizedFromTitle,
+  stripDramatizedSeriesSuffix,
+} from '../lib/dramatized';
 import { normalizeAuthorNames, normalizeAuthorRole } from '../lib/metadata-utils';
 import { naturalCompare } from '../lib/natural-sort';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
@@ -415,11 +421,13 @@ export function syncBookRelations(
   });
 
   // Replace book_narrators
+  const insertedNarratorIds: string[] = [];
   db.delete(bookNarrators).where(eq(bookNarrators.bookId, bookId)).run();
   cleanNarrators.forEach((name, idx) => {
     const upserted = upsertNarrator(db, name, nowIso, updateNarratorCasing);
     canonicalNarrators.push(upserted.name);
     if (upserted.renamed) renamedNarratorIds.push(upserted.id);
+    insertedNarratorIds.push(upserted.id);
     db.insert(bookNarrators).values({ bookId, narratorId: upserted.id, position: idx }).run();
   });
 
@@ -442,6 +450,9 @@ export function syncBookRelations(
     }
     if (insertedAuthorIds.length > 0) {
       reconcileAuthorAudibleMissing(db, insertedAuthorIds);
+    }
+    if (insertedNarratorIds.length > 0) {
+      reconcileNarratorAudibleMissing(db, insertedNarratorIds);
     }
     reconcileTrackedBooksForOwnedBook(db, bookId);
   }
@@ -663,7 +674,85 @@ export function reconcileAuthorAudibleMissing(db: AppDatabase, authorIds: Iterab
 }
 
 /**
- * Reconciles cached Audible missing books for all series and authors linked to `bookId`,
+ * Re-filters cached Audible/Hardcover missing books (`audibleMissingJson` / `audibleMissingCount`)
+ * for the given narrator IDs against currently owned books so newly imported/edited books
+ * disappear from the narrator's cached discovery list automatically.
+ */
+export function reconcileNarratorAudibleMissing(
+  db: AppDatabase,
+  narratorIds: Iterable<string>
+): void {
+  const uniqueIds = Array.from(new Set(narratorIds)).filter(Boolean);
+  if (uniqueIds.length === 0) return;
+
+  const narratorRows = db
+    .select({
+      id: narrators.id,
+      audibleMissingJson: narrators.audibleMissingJson,
+      audibleMissingCount: narrators.audibleMissingCount,
+    })
+    .from(narrators)
+    .where(and(inArray(narrators.id, uniqueIds), isNotNull(narrators.audibleMissingJson)))
+    .all();
+
+  if (narratorRows.length === 0) return;
+
+  for (const n of narratorRows) {
+    if (!n.audibleMissingJson) continue;
+    let cachedMissing: AudibleAuthorBookItem[];
+    try {
+      const parsed = JSON.parse(n.audibleMissingJson);
+      if (!Array.isArray(parsed) || parsed.length === 0) continue;
+      cachedMissing = parsed as AudibleAuthorBookItem[];
+    } catch {
+      continue;
+    }
+
+    const ownedRows = db
+      .select({
+        id: books.id,
+        asin: books.asin,
+        title: books.title,
+      })
+      .from(bookNarrators)
+      .innerJoin(books, eq(books.id, bookNarrators.bookId))
+      .where(
+        and(eq(bookNarrators.narratorId, n.id), isNull(books.missingAt), isNull(books.trashedAt))
+      )
+      .all();
+
+    const relMap = loadBookRelationsMap(
+      db,
+      ownedRows.map((b) => b.id)
+    );
+    const ownedBooks = ownedRows.map((b) => ({
+      asin: b.asin,
+      title: b.title,
+      series: (relMap.get(b.id)?.seriesList ?? []).map((s) => ({
+        name: s.name,
+        sequence: s.sequence,
+      })),
+    }));
+
+    const nextMissing = filterMissingAudibleAuthorBooks(cachedMissing, ownedBooks);
+    const nextCount = countReleasedMissingBooks(nextMissing);
+
+    if (nextMissing.length !== cachedMissing.length || nextCount !== n.audibleMissingCount) {
+      const nowIso = new Date().toISOString();
+      db.update(narrators)
+        .set({
+          audibleMissingJson: JSON.stringify(nextMissing),
+          audibleMissingCount: nextCount,
+          updatedAt: nowIso,
+        })
+        .where(eq(narrators.id, n.id))
+        .run();
+    }
+  }
+}
+
+/**
+ * Reconciles cached Audible missing books for all series, authors, and narrators linked to `bookId`,
  * and removes any manually tracked single book that now matches `bookId`.
  */
 export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: string): void {
@@ -687,6 +776,17 @@ export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: strin
     reconcileAuthorAudibleMissing(
       db,
       authorRows.map((r) => r.authorId)
+    );
+  }
+  const narratorRows = db
+    .select({ narratorId: bookNarrators.narratorId })
+    .from(bookNarrators)
+    .where(eq(bookNarrators.bookId, bookId))
+    .all();
+  if (narratorRows.length > 0) {
+    reconcileNarratorAudibleMissing(
+      db,
+      narratorRows.map((r) => r.narratorId)
     );
   }
   reconcileTrackedBooksForOwnedBook(db, bookId);
@@ -1176,9 +1276,36 @@ export function backfillBookRelations(db: AppDatabase, sqlite: Database): void {
       and(
         isNull(books.missingAt),
         or(
-          sql`(${books.author} IS NOT NULL AND ${books.author} != '' AND NOT EXISTS (SELECT 1 FROM book_authors WHERE book_id = ${books.id}))`,
-          sql`(${books.narrator} IS NOT NULL AND ${books.narrator} != '' AND NOT EXISTS (SELECT 1 FROM book_narrators WHERE book_id = ${books.id}))`,
-          sql`(${books.series} IS NOT NULL AND ${books.series} != '' AND NOT EXISTS (SELECT 1 FROM book_series WHERE book_id = ${books.id}))`
+          and(
+            isNotNull(books.author),
+            ne(books.author, ''),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(bookAuthors)
+                .where(eq(bookAuthors.bookId, books.id))
+            )
+          ),
+          and(
+            isNotNull(books.narrator),
+            ne(books.narrator, ''),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(bookNarrators)
+                .where(eq(bookNarrators.bookId, books.id))
+            )
+          ),
+          and(
+            isNotNull(books.series),
+            ne(books.series, ''),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(bookSeries)
+                .where(eq(bookSeries.bookId, books.id))
+            )
+          )
         )
       )
     )
@@ -1551,6 +1678,197 @@ export function dedupeTypographicEntities(
     mergedSeries,
     mergedAuthors,
     mergedNarrators,
+    affectedBookIds: Array.from(affectedBookIds),
+  };
+}
+
+/**
+ * Idempotent startup migration that replaces legacy `(Dramatized)` / `[Dramatized Adaptation]`
+ * series-name suffixes with the first-class `books.dramatized` boolean, merges dramatized
+ * series into their canonical base series, and backfills `dramatized = true` on books whose
+ * metadata indicates a dramatized/GraphicAudio edition.
+ */
+export function migrateDramatizedSeriesAndBooks(
+  db: AppDatabase,
+  sqlite: Database
+): {
+  mergedSeries: number;
+  renamedSeries: number;
+  updatedBooks: number;
+  affectedBookIds: string[];
+} {
+  const allSeries = db.select().from(series).all();
+  const dramatizedSeriesList = allSeries.filter((s) => hasDramatizedSeriesSuffix(s.name));
+
+  const unsetBooks = db
+    .select({
+      id: books.id,
+      title: books.title,
+      subtitle: books.subtitle,
+      publisher: books.publisher,
+      narrator: books.narrator,
+      dramatized: books.dramatized,
+    })
+    .from(books)
+    .where(eq(books.dramatized, false))
+    .all();
+
+  const candidateBooksToFlag = unsetBooks.filter((b) =>
+    detectDramatizedMetadata({
+      title: b.title,
+      subtitle: b.subtitle,
+      publisher: b.publisher,
+      narrator: b.narrator,
+    })
+  );
+
+  if (dramatizedSeriesList.length === 0 && candidateBooksToFlag.length === 0) {
+    return { mergedSeries: 0, renamedSeries: 0, updatedBooks: 0, affectedBookIds: [] };
+  }
+
+  const nowIso = new Date().toISOString();
+  const affectedBookIds = new Set<string>();
+  const booksMarkedDramatized = new Set<string>();
+  let mergedSeries = 0;
+  let renamedSeries = 0;
+
+  const tx = sqlite.transaction(() => {
+    const seriesByLower = new Map<string, (typeof allSeries)[number]>();
+    for (const s of allSeries) {
+      seriesByLower.set(s.nameLower, s);
+    }
+
+    for (const dramSeries of dramatizedSeriesList) {
+      const stripped = stripDramatizedSeriesSuffix(dramSeries.name);
+      if (!stripped) continue;
+      const baseName = normalizeEntityTypography(stripped);
+      const baseLower = baseName.toLowerCase();
+
+      const links = db
+        .select()
+        .from(bookSeries)
+        .where(eq(bookSeries.seriesId, dramSeries.id))
+        .all();
+
+      for (const link of links) {
+        affectedBookIds.add(link.bookId);
+        booksMarkedDramatized.add(link.bookId);
+      }
+
+      const existingBase = seriesByLower.get(baseLower);
+      if (existingBase && existingBase.id !== dramSeries.id) {
+        mergedSeries++;
+        const baseLinks = db
+          .select({ bookId: bookSeries.bookId })
+          .from(bookSeries)
+          .where(eq(bookSeries.seriesId, existingBase.id))
+          .all();
+        const baseBookIds = new Set(baseLinks.map((r) => r.bookId));
+
+        for (const link of links) {
+          if (baseBookIds.has(link.bookId)) {
+            db.delete(bookSeries)
+              .where(
+                and(eq(bookSeries.bookId, link.bookId), eq(bookSeries.seriesId, dramSeries.id))
+              )
+              .run();
+          } else {
+            db.update(bookSeries)
+              .set({ seriesId: existingBase.id })
+              .where(
+                and(eq(bookSeries.bookId, link.bookId), eq(bookSeries.seriesId, dramSeries.id))
+              )
+              .run();
+            baseBookIds.add(link.bookId);
+          }
+        }
+
+        db.update(unmonitoredMissingBooks)
+          .set({ seriesId: existingBase.id })
+          .where(eq(unmonitoredMissingBooks.seriesId, dramSeries.id))
+          .run();
+
+        db.delete(series).where(eq(series.id, dramSeries.id)).run();
+        seriesByLower.delete(dramSeries.nameLower);
+
+        if (!existingBase.description && dramSeries.description) {
+          db.update(series)
+            .set({ description: dramSeries.description, updatedAt: nowIso })
+            .where(eq(series.id, existingBase.id))
+            .run();
+        }
+      } else {
+        renamedSeries++;
+        let updatedMissingJson = dramSeries.audibleMissingJson;
+        if (updatedMissingJson) {
+          try {
+            const parsed = JSON.parse(updatedMissingJson) as Array<Record<string, unknown>>;
+            if (Array.isArray(parsed)) {
+              updatedMissingJson = JSON.stringify(
+                parsed.map((item) => ({ ...item, dramatized: true }))
+              );
+            }
+          } catch {
+            // Keep as-is if malformed
+          }
+        }
+        db.update(series)
+          .set({
+            name: baseName,
+            nameLower: baseLower,
+            audibleMissingJson: updatedMissingJson,
+            updatedAt: nowIso,
+          })
+          .where(eq(series.id, dramSeries.id))
+          .run();
+        seriesByLower.delete(dramSeries.nameLower);
+        seriesByLower.set(baseLower, {
+          ...dramSeries,
+          name: baseName,
+          nameLower: baseLower,
+          audibleMissingJson: updatedMissingJson,
+        });
+      }
+    }
+
+    for (const b of candidateBooksToFlag) {
+      booksMarkedDramatized.add(b.id);
+      affectedBookIds.add(b.id);
+    }
+
+    if (booksMarkedDramatized.size > 0) {
+      const targetBooks = queryInChunks(Array.from(booksMarkedDramatized), (chunk) =>
+        db
+          .select({ id: books.id, title: books.title, dramatized: books.dramatized })
+          .from(books)
+          .where(inArray(books.id, chunk))
+          .all()
+      );
+      for (const b of targetBooks) {
+        const cleanedTitle = stripDramatizedFromTitle(b.title);
+        if (!b.dramatized || cleanedTitle !== b.title) {
+          db.update(books)
+            .set({
+              dramatized: true,
+              title: cleanedTitle,
+              updatedAt: nowIso,
+            })
+            .where(eq(books.id, b.id))
+            .run();
+        }
+      }
+    }
+
+    if (affectedBookIds.size > 0) {
+      refreshBookSummaries(db, Array.from(affectedBookIds), nowIso);
+    }
+  });
+
+  tx();
+  return {
+    mergedSeries,
+    renamedSeries,
+    updatedBooks: booksMarkedDramatized.size,
     affectedBookIds: Array.from(affectedBookIds),
   };
 }

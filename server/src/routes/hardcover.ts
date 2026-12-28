@@ -178,6 +178,13 @@ const syncAllRoute = createRoute({
   summary:
     'Start async bulk Hardcover sync for current user (optional JSON body { force?: boolean })',
   security: [{ BearerAuth: [] }],
+  middleware: [tolerateOptionalJsonBody] as const,
+  request: {
+    body: {
+      required: false,
+      content: { 'application/json': { schema: SyncAllBodySchema } },
+    },
+  },
   responses: {
     202: {
       description: 'Bulk sync job started',
@@ -406,21 +413,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
 
   router.openapi(testConnectionRoute, async (c) => {
     const auth = c.get('auth');
-    let token: string | null | undefined;
-    const rawBody = await c.req.text();
-    if (rawBody.trim().length > 0) {
-      let parsedJson: unknown;
-      try {
-        parsedJson = JSON.parse(rawBody);
-      } catch {
-        return c.json({ error: 'Invalid JSON body' }, 400);
-      }
-      const parsed = TestConnectionBodySchema.safeParse(parsedJson);
-      if (!parsed.success) {
-        return c.json({ error: 'Invalid token field; expected a string or null' }, 400);
-      }
-      token = parsed.data.token;
-    }
+    const token = c.req.valid('json')?.token;
     if (!deps.hardcoverSync) {
       return c.json({ ok: false, error: 'Hardcover sync service unavailable' }, 200);
     }
@@ -443,21 +436,7 @@ export function createHardcoverRoutes(deps: AppDependencies) {
     if (!settings.hasToken) {
       return c.json({ error: 'Connect a Hardcover API token before syncing' }, 400);
     }
-    let force = false;
-    const rawBody = await c.req.text();
-    if (rawBody.trim().length > 0) {
-      let parsedJson: unknown;
-      try {
-        parsedJson = JSON.parse(rawBody);
-      } catch {
-        return c.json({ error: 'Invalid JSON body' }, 400);
-      }
-      const parsed = SyncAllBodySchema.safeParse(parsedJson);
-      if (!parsed.success) {
-        return c.json({ error: 'Invalid force field; expected a boolean' }, 400);
-      }
-      force = parsed.data.force ?? false;
-    }
+    const force = c.req.valid('json')?.force ?? false;
     const job = deps.batchJobs.startHardcoverSync(auth.userId, deps.hardcoverSync, { force });
     return c.json({ jobId: job.jobId }, 202);
   });

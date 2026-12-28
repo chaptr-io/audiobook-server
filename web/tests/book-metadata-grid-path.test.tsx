@@ -303,4 +303,81 @@ describe('BookMetadataGrid file path display', () => {
 
     expect(container.textContent).toContain('AAC');
   });
+
+  it('links matched provider name to its web page and keeps timestamp toggle separate', () => {
+    const matchedBook: BookDetail = {
+      ...makeBookDetail(),
+      isMatched: true,
+      matchedSource: 'google_books',
+      matchedSourceUrl: 'https://books.google.com/books?id=reborn5',
+      matchedMethod: 'quick',
+      matchedAt: '2026-06-15T12:00:00Z',
+    };
+
+    const { getByRole, container, rerender } = render(
+      <MemoryRouter>
+        <BookMetadataGrid
+          displayBook={matchedBook}
+          detail={matchedBook}
+          hasFullDetail={true}
+          isAdmin={true}
+          isFinished={false}
+          progressPct={0}
+          assignedLibrary={null}
+          paths={libraryPaths('lib-1')}
+          audibleRegion="us"
+          resolvedClientTarget={null}
+          protocolHandlerEnabled={false}
+          onOpenPathHistory={() => {}}
+          onOpenClientFolderSetup={() => {}}
+          onFinishedDateSaved={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const providerLink = getByRole('link', { name: /google books/i });
+    expect(providerLink.getAttribute('href')).toBe('https://books.google.com/books?id=reborn5');
+    expect(providerLink.getAttribute('target')).toBe('_blank');
+    expect(providerLink.getAttribute('rel')).toBe('noopener noreferrer');
+
+    // Timestamp toggle is a separate sibling button (not wrapping the link)
+    const dateToggle = getByRole('button', { name: /show match date/i });
+    expect(dateToggle.contains(providerLink)).toBe(false);
+    fireEvent.click(dateToggle);
+    expect(dateToggle.getAttribute('aria-expanded')).toBe('true');
+
+    // Manual match stays non-link
+    const manualBook: BookDetail = {
+      ...makeBookDetail(),
+      isMatched: true,
+      matchedSource: 'manual',
+      matchedSourceUrl: null,
+      matchedMethod: 'manual',
+      matchedAt: '2026-06-15T12:00:00Z',
+    };
+
+    rerender(
+      <MemoryRouter>
+        <BookMetadataGrid
+          displayBook={manualBook}
+          detail={manualBook}
+          hasFullDetail={true}
+          isAdmin={true}
+          isFinished={false}
+          progressPct={0}
+          assignedLibrary={null}
+          paths={libraryPaths('lib-1')}
+          audibleRegion="us"
+          resolvedClientTarget={null}
+          protocolHandlerEnabled={false}
+          onOpenPathHistory={() => {}}
+          onOpenClientFolderSetup={() => {}}
+          onFinishedDateSaved={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(container.querySelector('a[href*="books.google.com"]')).toBeNull();
+    expect(container.textContent).toContain('Manual');
+  });
 });

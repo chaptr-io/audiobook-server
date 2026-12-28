@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { books, libraries, userHardcoverSettings } from '../src/db/schema';
+import { books, libraries, userHardcoverBooks, userHardcoverSettings } from '../src/db/schema';
 import { isHardcoverSyncUpToDate } from '../src/services/hardcover-sync';
 import { createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -840,5 +840,392 @@ describe('Hardcover Progress & Status Sync API', () => {
       { force: true }
     );
     expect(directRevoked.status).toBe('skipped');
+  });
+
+  it('recovers merged/deleted Hardcover book ID via canonical_id even for manual matches', async () => {
+    ctx = createTestContext();
+    const updatedUserBookIds: number[] = [];
+
+    ctx.deps.fetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        query: string;
+        variables?: Record<string, unknown>;
+      };
+
+      if (body.query.includes('HardcoverMe')) {
+        return Response.json({ data: { me: [{ id: 91, username: 'reader' }] } });
+      }
+
+      if (body.query.includes('GetUserBook')) {
+        const bookId = Number(body.variables?.bookId);
+        if (bookId === 9001) {
+          // Stale merged ID returns no user_book
+          return Response.json({ data: { me: [{ user_books: [] }] } });
+        }
+        if (bookId === 9002) {
+          // Canonical book already exists on user's Hardcover shelf as Read + 5.0 rating
+          return Response.json({
+            data: {
+              me: [
+                {
+                  user_books: [
+                    {
+                      id: 777,
+                      status_id: 3,
+                      edition_id: 4002,
+                      rating: 5,
+                      review_raw: null,
+                      user_book_reads: [
+                        {
+                          id: 888,
+                          edition_id: 4002,
+                          progress_seconds: 3600,
+                          progress_pages: null,
+                          started_at: '2026-01-01',
+                          finished_at: '2026-01-02',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          });
+        }
+      }
+
+      if (body.query.includes('InsertUserBook')) {
+        const obj = body.variables?.object as { book_id?: number } | undefined;
+        if (obj?.book_id === 9001) {
+          return Response.json({
+            data: {
+              insert_user_book: {
+                id: null,
+                error: "We weren't able to find that book. Was it deleted?",
+              },
+            },
+          });
+        }
+      }
+
+      if (body.query.includes('BookCanonicalId')) {
+        expect(body.variables?.bookId).toBe(9001);
+        return Response.json({
+          data: { books_by_pk: { id: 9001, canonical_id: 9002 } },
+        });
+      }
+
+      if (body.query.includes('BooksWithEditions')) {
+        expect(body.variables?.ids).toEqual([9002]);
+        return Response.json({
+          data: {
+            books: [
+              {
+                id: 9002,
+                title: 'Home World',
+                slug: 'home-world',
+                release_year: 2016,
+                cached_contributors: [{ author: { name: 'B.V. Larson' } }],
+                editions: [
+                  {
+                    id: 4002,
+                    book_id: 9002,
+                    title: 'Home World (Audiobook)',
+                    edition_format: 'Audiobook',
+                    asin: 'B01E9FHNEM',
+                    audio_seconds: 46500,
+                    pages: null,
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+
+      if (body.query.includes('UpdateUserBookRead')) {
+        return Response.json({
+          data: { update_user_book_read: { id: Number(body.variables?.id), error: null } },
+        });
+      }
+
+      if (body.query.includes('UpdateUserBook')) {
+        const id = Number(body.variables?.id);
+        updatedUserBookIds.push(id);
+        return Response.json({
+          data: { update_user_book: { id, error: null } },
+        });
+      }
+
+      return Response.json({ errors: [{ message: `Unhandled query: ${body.query}` }] });
+    };
+
+    const admin = await registerUser(ctx.app, 'alice', 'password1234', 'Web');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    await createMp3Fixture(join(ctx.audiobooksDir, 'HomeWorld.mp3'), {
+      durationSec: 120,
+      title: 'Home World',
+      artist: 'B. V. Larson',
+    });
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers });
+    const listJson = (await (await ctx.app.request('/api/books', { headers })).json()) as {
+      items: Array<{ id: string }>;
+    };
+    const bookId = listJson.items[0]!.id;
+    ctx.deps.db.update(books).set({ asin: 'B01E9FHNEM' }).where(eq(books.id, bookId)).run();
+
+    await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ token: 'hc_valid_token', enabled: true, autoSync: false }),
+    });
+    await ctx.app.request(`/api/books/${bookId}/progress`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ positionSec: 120, isFinished: true }),
+    });
+
+    // Seed a manual mapping pointing to the stale merged Hardcover book ID 9001
+    const now = new Date().toISOString();
+    ctx.deps.db
+      .insert(userHardcoverBooks)
+      .values({
+        id: 'hc-map-canonical-test',
+        userId: admin.body.user.id,
+        bookId,
+        hardcoverBookId: 9001,
+        hardcoverEditionId: 4001,
+        hardcoverSlug: 'home-world-undying-mercenaries-book-6',
+        hardcoverTitle: 'Home World: Undying Mercenaries, Book 6',
+        matchMethod: 'manual',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const syncRes = await ctx.app.request(`/api/hardcover/books/${bookId}/sync`, {
+      method: 'POST',
+      headers,
+    });
+    expect(syncRes.status).toBe(200);
+    const syncJson = (await syncRes.json()) as {
+      status: string;
+      mapping: {
+        hardcoverBookId: number;
+        hardcoverEditionId: number | null;
+        hardcoverTitle: string | null;
+        hardcoverSlug: string | null;
+        matchMethod: string;
+        lastError: string | null;
+      };
+    };
+    expect(syncJson.status).toBe('succeeded');
+    expect(syncJson.mapping.hardcoverBookId).toBe(9002);
+    expect(syncJson.mapping.hardcoverEditionId).toBe(4002);
+    expect(syncJson.mapping.hardcoverTitle).toBe('Home World');
+    expect(syncJson.mapping.hardcoverSlug).toBe('home-world');
+    expect(syncJson.mapping.matchMethod).toBe('manual');
+    expect(syncJson.mapping.lastError).toBeNull();
+    // Found and updated the existing Read shelf entry on the canonical book
+    expect(updatedUserBookIds).toEqual([777]);
+  });
+
+  it('auto-rematches auto-linked books when canonical_id is unavailable, but protects manual matches', async () => {
+    ctx = createTestContext();
+    let searchCalls = 0;
+
+    ctx.deps.fetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        query: string;
+        variables?: Record<string, unknown>;
+      };
+
+      if (body.query.includes('HardcoverMe')) {
+        return Response.json({ data: { me: [{ id: 92, username: 'reader2' }] } });
+      }
+
+      if (body.query.includes('GetUserBook')) {
+        return Response.json({ data: { me: [{ user_books: [] }] } });
+      }
+
+      if (body.query.includes('InsertUserBookRead')) {
+        return Response.json({ data: { insert_user_book_read: { id: 991, error: null } } });
+      }
+
+      if (body.query.includes('InsertUserBook')) {
+        const obj = body.variables?.object as { book_id?: number } | undefined;
+        if (obj?.book_id === 8001 || obj?.book_id === 8101) {
+          return Response.json({
+            data: {
+              insert_user_book: {
+                id: null,
+                error: "We weren't able to find that book. Was it deleted?",
+              },
+            },
+          });
+        }
+        return Response.json({ data: { insert_user_book: { id: 601, error: null } } });
+      }
+
+      if (body.query.includes('BookCanonicalId')) {
+        // Simulate Hardcover hiding merged/deleted rows from books_by_pk
+        return Response.json({ data: { books_by_pk: null } });
+      }
+
+      if (body.query.includes('SearchHardcoverBooks')) {
+        searchCalls++;
+        return Response.json({
+          data: {
+            search: {
+              results: {
+                hits: [
+                  {
+                    document: {
+                      id: 8002,
+                      title: 'Home World',
+                      slug: 'home-world',
+                      author_names: ['B.V. Larson'],
+                      release_year: 2016,
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      }
+
+      if (body.query.includes('BooksWithEditions')) {
+        return Response.json({
+          data: {
+            books: [
+              {
+                id: 8002,
+                title: 'Home World',
+                slug: 'home-world',
+                release_year: 2016,
+                cached_contributors: [{ author: { name: 'B.V. Larson' } }],
+                editions: [
+                  {
+                    id: 5002,
+                    book_id: 8002,
+                    title: 'Audiobook',
+                    edition_format: 'Audiobook',
+                    audio_seconds: 46500,
+                    pages: null,
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+
+      return Response.json({ errors: [{ message: `Unhandled query: ${body.query}` }] });
+    };
+
+    const admin = await registerUser(ctx.app, 'alice', 'password1234', 'Web');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    await createMp3Fixture(join(ctx.audiobooksDir, 'HomeWorldAuto.mp3'), {
+      durationSec: 120,
+      title: 'Home World',
+      artist: 'B. V. Larson',
+    });
+    await createMp3Fixture(join(ctx.audiobooksDir, 'ManualBook.mp3'), {
+      durationSec: 120,
+      title: 'Manual Book',
+      artist: 'Some Author',
+    });
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers });
+    const listJson = (await (await ctx.app.request('/api/books', { headers })).json()) as {
+      items: Array<{ id: string; title: string }>;
+    };
+    const autoBook = listJson.items.find((b) => b.title === 'Home World')!;
+    const manualBook = listJson.items.find((b) => b.title === 'Manual Book')!;
+
+    await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ token: 'hc_valid_token', enabled: true, autoSync: false }),
+    });
+
+    for (const id of [autoBook.id, manualBook.id]) {
+      await ctx.app.request(`/api/books/${id}/progress`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ positionSec: 120, isFinished: true }),
+      });
+    }
+
+    const now = new Date().toISOString();
+    ctx.deps.db
+      .insert(userHardcoverBooks)
+      .values([
+        {
+          id: 'hc-map-auto-deleted',
+          userId: admin.body.user.id,
+          bookId: autoBook.id,
+          hardcoverBookId: 8001,
+          hardcoverSlug: 'home-world-old',
+          hardcoverTitle: 'Home World: Undying Mercenaries, Book 6',
+          matchMethod: 'title_author',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'hc-map-manual-deleted',
+          userId: admin.body.user.id,
+          bookId: manualBook.id,
+          hardcoverBookId: 8101,
+          hardcoverSlug: 'manual-book-old',
+          hardcoverTitle: 'Manual Book (Old)',
+          matchMethod: 'manual',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    // 1. Auto-matched book recovers via strict auto-rematch when books_by_pk is null
+    const autoRes = await ctx.app.request(`/api/hardcover/books/${autoBook.id}/sync`, {
+      method: 'POST',
+      headers,
+    });
+    expect(autoRes.status).toBe(200);
+    const autoJson = (await autoRes.json()) as {
+      status: string;
+      mapping: { hardcoverBookId: number; hardcoverTitle: string | null; lastError: string | null };
+    };
+    expect(autoJson.status).toBe('succeeded');
+    expect(autoJson.mapping.hardcoverBookId).toBe(8002);
+    expect(autoJson.mapping.hardcoverTitle).toBe('Home World');
+    expect(autoJson.mapping.lastError).toBeNull();
+    expect(searchCalls).toBeGreaterThan(0);
+
+    // 2. Manual match does NOT fall back to heuristic search and reports an actionable message
+    const searchCallsBeforeManual = searchCalls;
+    const manualRes = await ctx.app.request(`/api/hardcover/books/${manualBook.id}/sync`, {
+      method: 'POST',
+      headers,
+    });
+    expect(manualRes.status).toBe(200);
+    const manualJson = (await manualRes.json()) as {
+      status: string;
+      message: string;
+      mapping: { hardcoverBookId: number; lastError: string | null };
+    };
+    expect(manualJson.status).toBe('failed');
+    expect(manualJson.message).toContain('Change match');
+    expect(manualJson.mapping.hardcoverBookId).toBe(8101);
+    expect(manualJson.mapping.lastError).toContain('Change match');
+    expect(searchCalls).toBe(searchCallsBeforeManual);
   });
 });

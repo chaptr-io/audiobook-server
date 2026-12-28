@@ -79,7 +79,7 @@ export function LibraryFormPage({
   if (isEditRoute && !library) {
     if (!librariesLoaded) {
       return (
-        <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
           <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-sm text-stone-300">
             <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
             <span>Loading library…</span>
@@ -88,7 +88,7 @@ export function LibraryFormPage({
       );
     }
     return (
-      <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-center">
           <p className="text-sm font-medium text-stone-200">Library not found.</p>
           <p className="mt-1 text-xs text-stone-400">
@@ -200,6 +200,14 @@ function LibraryFormContent({
     library && isLibraryIconName(library.icon) ? library.icon : 'headphones'
   );
   const [usePathFallback, setUsePathFallback] = useState<boolean>(library?.usePathFallback ?? true);
+  const [useCustomOrganization, setUseCustomOrganization] = useState<boolean>(() =>
+    Boolean(library?.hasCustomOrganization)
+  );
+  const [serverDefaultOrg, setServerDefaultOrg] = useState<LibraryOrganizationConfig>(() =>
+    library?.organization
+      ? { ...DEFAULT_ORGANIZATION_CONFIG, ...library.organization }
+      : { ...DEFAULT_ORGANIZATION_CONFIG }
+  );
   const [organization, setOrganization] = useState<LibraryOrganizationConfig>(() =>
     library?.organization
       ? { ...DEFAULT_ORGANIZATION_CONFIG, ...library.organization }
@@ -211,12 +219,36 @@ function LibraryFormContent({
   const [orgExpanded, setOrgExpanded] = useState<boolean>(
     () =>
       initialExpandOrganization ||
-      Boolean(library?.organization && isCustomOrganizationConfig(library.organization))
+      Boolean(
+        library?.hasCustomOrganization &&
+        library?.organization &&
+        isCustomOrganizationConfig(library.organization)
+      )
   );
 
+  useEffect(() => {
+    let active = true;
+    void api
+      .getDefaultOrganizationSettings()
+      .then((res) => {
+        if (!active) return;
+        const merged = { ...DEFAULT_ORGANIZATION_CONFIG, ...res };
+        setServerDefaultOrg(merged);
+        if (!library?.hasCustomOrganization) {
+          setOrganization(merged);
+        }
+      })
+      .catch(() => {
+        // Fallback to built-in defaults
+      });
+    return () => {
+      active = false;
+    };
+  }, [library?.hasCustomOrganization]);
+
   const orgValidationError = useMemo(
-    () => validateOrganizationConfigClient(organization),
-    [organization]
+    () => (useCustomOrganization ? validateOrganizationConfigClient(organization) : null),
+    [useCustomOrganization, organization]
   );
   const [folders, setFolders] = useState<EditableFolder[]>(
     library
@@ -348,19 +380,20 @@ function LibraryFormContent({
         ...(f.id ? { id: f.id } : {}),
         fullPath: f.fullPath,
       }));
+      const orgPayload = useCustomOrganization ? organization : null;
       const saved = isEdit
         ? await api.updateLibrary(library.id, {
             name: trimmedName,
             icon,
             usePathFallback,
-            organization,
+            organization: orgPayload,
             folders: folderPayload,
           })
         : await api.createLibrary({
             name: trimmedName,
             icon,
             usePathFallback,
-            organization,
+            organization: orgPayload,
             folders: folderPayload.map(({ fullPath }) => ({ fullPath })),
           });
       onSaved(saved, !isEdit);
@@ -381,6 +414,7 @@ function LibraryFormContent({
     <div className="min-h-full pb-28">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <h1 className="truncate text-lg font-bold text-stone-100">
             {browsing ? 'Browse for Folder' : isEdit ? 'Update Library' : 'New Library'}
@@ -389,7 +423,7 @@ function LibraryFormContent({
       />
 
       {/* Main Content */}
-      <div className="mx-auto max-w-3xl px-4 py-5 sm:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
         {browsing ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900/70 px-3 py-2">
@@ -761,15 +795,49 @@ function LibraryFormContent({
             </CollapsiblePanel>
 
             {/* Folder & File Organization */}
-            <div ref={schemaSectionRef} className="scroll-mt-20">
-              <LibraryOrganizationSchemaSection
-                organization={organization}
-                onChange={setOrganization}
-                expanded={orgExpanded}
-                onToggleExpanded={() => setOrgExpanded((v) => !v)}
-                libraryNamePreview={name.trim() || library?.name || 'Audiobooks'}
-                validationError={orgValidationError}
-              />
+            <div ref={schemaSectionRef} className="scroll-mt-20 space-y-2.5">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/50 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-stone-200">
+                    Override server default organization
+                  </div>
+                  <p className="text-[11px] text-stone-400">
+                    {useCustomOrganization
+                      ? 'This library uses its own custom folder and file naming rules.'
+                      : 'Inheriting the server-default organization schema (configured in Admin → Libraries).'}
+                  </p>
+                </div>
+                <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs text-stone-200">
+                  <input
+                    id="library-form-custom-org"
+                    name="useCustomOrganization"
+                    type="checkbox"
+                    checked={useCustomOrganization}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setUseCustomOrganization(next);
+                      if (next) {
+                        setOrgExpanded(true);
+                      } else {
+                        setOrganization(serverDefaultOrg);
+                      }
+                    }}
+                    className="h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
+                  />
+                  Custom
+                </label>
+              </div>
+
+              {useCustomOrganization && (
+                <LibraryOrganizationSchemaSection
+                  organization={organization}
+                  onChange={setOrganization}
+                  expanded={orgExpanded}
+                  onToggleExpanded={() => setOrgExpanded((v) => !v)}
+                  libraryNamePreview={name.trim() || library?.name || 'Audiobooks'}
+                  validationError={orgValidationError}
+                />
+              )}
             </div>
 
             {/* Footer */}

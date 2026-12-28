@@ -43,6 +43,7 @@ export const FIELD_LABELS: Record<string, string> = {
   isbn: 'ISBN',
   explicit: 'Explicit',
   abridged: 'Abridged',
+  dramatized: 'Dramatized',
   libraryId: 'Library',
   relativePath: 'Path',
   coverHash: 'Cover',

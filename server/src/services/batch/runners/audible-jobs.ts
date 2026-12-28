@@ -12,6 +12,7 @@ import {
 import {
   type AudibleRegion,
   countReleasedMissingBooks,
+  createAudibleRateLimitGate,
   fetchAudibleCoverImage,
   fetchRemoteImage,
   filterMissingAudibleAuthorBooks,
@@ -28,7 +29,11 @@ import { extractCoverPaletteJsonFromFile } from '../../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import { createAbortError, extractAndResizeCover, isAbortError } from '../../../lib/ffprobe';
 import { inspectImageFile } from '../../../lib/image-info';
-import { formatMatchSourceLabel, isBookMatched } from '../../../lib/match-status';
+import {
+  formatMatchSourceLabel,
+  isBookMatched,
+  normalizeMatchSourceUrl,
+} from '../../../lib/match-status';
 import {
   filterTranslatorAuthors,
   normalizeAuthorNames,
@@ -67,6 +72,8 @@ import type { BatchJobHost } from './host';
 
 export { QUICK_MATCH_OVERWRITE_FIELDS };
 
+export const QUICK_MATCH_CONCURRENCY = 3;
+
 export function startBatchQuickMatch(
   host: BatchJobHost,
   bookIds: string[],
@@ -91,8 +98,25 @@ export function startBatchQuickMatch(
     'quick_match',
     bookIds,
     resolvedOptions,
-    (jobId, queue, signal) =>
-      host.runSequentialJob(
+    (jobId, queue, signal) => {
+      const audibleRateLimitGate = createAudibleRateLimitGate();
+      const activeStages = new Map<string, string>();
+      const syncQuickMatchStage = (overrideStage?: string) => {
+        const current = host.getJobRef(jobId);
+        if (!current) return;
+        if (overrideStage) {
+          host.applyBookTelemetry(current, { stage: overrideStage });
+          return;
+        }
+        const firstStage = activeStages.values().next().value as string | undefined;
+        if (!firstStage) return;
+        const count = activeStages.size;
+        host.applyBookTelemetry(current, {
+          stage: count > 1 ? `${firstStage} (${count} active)` : firstStage,
+        });
+      };
+
+      return host.runSequentialJob(
         jobId,
         queue,
         async (bookId, book, jobSignal, itemOptions) => {
@@ -204,81 +228,79 @@ export function startBatchQuickMatch(
 
           const fetchFn = host.getFetchFn();
           const autoMatchSettings = getAutoMatchSettings(host.db);
-          const { match, confidence } = await runAutoMatchForBook({
-            input: matchInput,
-            region,
-            fetchFn,
-            signal: jobSignal,
-            abortMessage: 'Quick match cancelled',
-            isbn: book.isbn,
-            googleBooksApiKey: getGoogleBooksApiKey(host.db, host.config).apiKey ?? undefined,
-            hardcoverToken,
-            provider,
-            autoMatchSettings,
-            onAudibleRateLimitWait: ({ waitMs }) => {
-              const currentForWait = host.getJobRef(jobId);
-              if (currentForWait && currentForWait.currentBookId === bookId) {
-                const waitSec = Math.max(1, Math.ceil(waitMs / 1000));
-                host.applyBookTelemetry(currentForWait, {
-                  stage: `Rate limited by Audible — waiting ${waitSec}s…`,
-                });
-                host.events.emitBatchProgress(currentForWait);
-              }
-            },
-            onBeforeEnrich: () => {
-              const currentForEnrich = host.getJobRef(jobId);
-              if (currentForEnrich && currentForEnrich.currentBookId === bookId) {
-                host.applyBookTelemetry(currentForEnrich, {
-                  stage: 'Fetching metadata details',
-                  bookFraction: 0.45,
-                });
-              }
-            },
-          });
-
-          if (jobSignal.aborted) {
-            throw createAbortError('Quick match cancelled');
-          }
-
-          if (!match) {
-            return {
-              status: 'skipped',
-              message:
-                provider === 'audible'
-                  ? 'No confident Audible match found'
-                  : 'No confident match found across providers',
-              details: buildItemDetails([
-                { label: 'Provider', value: provider },
-                { label: 'Region', value: region.toUpperCase() },
-                confidence != null && {
-                  label: 'Best score',
-                  value: `${Math.round(confidence)}%`,
-                  tone: 'warning',
-                },
-              ]),
-            };
-          }
-
-          // Fetch remote cover image BEFORE mutating the DB so cancelling mid-download
-          // leaves the in-flight book completely untouched.
+          let match: Awaited<ReturnType<typeof runAutoMatchForBook>>['match'] = null;
+          let confidence: number | null = null;
           let remoteCover: { bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null = null;
-          if (match.coverUrl && (overwriteCover || !book.coverPath)) {
-            const currentForCover = host.getJobRef(jobId);
-            if (currentForCover && currentForCover.currentBookId === bookId) {
-              host.applyBookTelemetry(currentForCover, {
-                stage: 'Downloading cover artwork',
-                bookFraction: 0.7,
-              });
+          try {
+            const autoMatchResult = await runAutoMatchForBook({
+              input: matchInput,
+              region,
+              fetchFn,
+              signal: jobSignal,
+              abortMessage: 'Quick match cancelled',
+              isbn: book.isbn,
+              googleBooksApiKey: getGoogleBooksApiKey(host.db, host.config).apiKey ?? undefined,
+              hardcoverToken,
+              provider,
+              autoMatchSettings,
+              audibleRateLimitGate,
+              onStatus: (detail) => {
+                activeStages.set(bookId, detail);
+                syncQuickMatchStage();
+              },
+              onAudibleRateLimitWait: ({ waitMs }) => {
+                const waitSec = Math.max(1, Math.ceil(waitMs / 1000));
+                syncQuickMatchStage(`Rate limited by Audible — waiting ${waitSec}s…`);
+              },
+              onBeforeEnrich: () => {
+                activeStages.set(bookId, 'Fetching metadata details');
+                syncQuickMatchStage();
+              },
+            });
+            match = autoMatchResult.match;
+            confidence = autoMatchResult.confidence;
+
+            if (jobSignal.aborted) {
+              throw createAbortError('Quick match cancelled');
             }
-            try {
-              remoteCover =
-                match.source === 'audible' || match.source === 'audnexus'
-                  ? await fetchAudibleCoverImage(match.coverUrl, fetchFn, jobSignal)
-                  : await fetchRemoteImage(match.coverUrl, fetchFn, jobSignal);
-            } catch (err) {
-              if (jobSignal.aborted) throw err;
-              // Don't fail the metadata match if only cover download fails
+
+            if (!match) {
+              return {
+                status: 'skipped',
+                message:
+                  provider === 'audible'
+                    ? 'No confident Audible match found'
+                    : 'No confident match found across providers',
+                details: buildItemDetails([
+                  { label: 'Provider', value: provider },
+                  { label: 'Region', value: region.toUpperCase() },
+                  confidence != null && {
+                    label: 'Best score',
+                    value: `${Math.round(confidence)}%`,
+                    tone: 'warning',
+                  },
+                ]),
+              };
             }
+
+            // Fetch remote cover image BEFORE mutating the DB so cancelling mid-download
+            // leaves the in-flight book completely untouched.
+            if (match.coverUrl && (overwriteCover || !book.coverPath)) {
+              activeStages.set(bookId, 'Downloading cover artwork');
+              syncQuickMatchStage();
+              try {
+                remoteCover =
+                  match.source === 'audible' || match.source === 'audnexus'
+                    ? await fetchAudibleCoverImage(match.coverUrl, fetchFn, jobSignal)
+                    : await fetchRemoteImage(match.coverUrl, fetchFn, jobSignal);
+              } catch (err) {
+                if (jobSignal.aborted) throw err;
+                // Don't fail the metadata match if only cover download fails
+              }
+            }
+          } finally {
+            activeStages.delete(bookId);
+            syncQuickMatchStage();
           }
 
           if (jobSignal.aborted) {
@@ -408,6 +430,10 @@ export function startBatchQuickMatch(
             const nextAbridged = canOverwrite('abridged')
               ? match.abridged
               : liveBook.abridged || match.abridged;
+            const matchDramatized = Boolean(match.dramatized);
+            const nextDramatized = canOverwrite('dramatized')
+              ? matchDramatized
+              : liveBook.dramatized || matchDramatized;
 
             const summaries = syncBookRelations(
               host.db,
@@ -448,7 +474,9 @@ export function startBatchQuickMatch(
                 isbn: nextIsbn,
                 explicit: nextExplicit,
                 abridged: nextAbridged,
+                dramatized: nextDramatized,
                 matchedSource: match.source === 'audnexus' ? 'audible' : match.source,
+                matchedSourceUrl: normalizeMatchSourceUrl(match.sourceUrl),
                 matchedMethod: 'quick',
                 matchedAt: nowIso,
                 metadataUpdatedAt: nowIso,
@@ -588,8 +616,9 @@ export function startBatchQuickMatch(
         },
         'book_updated',
         signal,
-        { notifyPerItem: true }
-      ),
+        { notifyPerItem: true, concurrency: QUICK_MATCH_CONCURRENCY }
+      );
+    },
     {
       conflictingKinds: [
         'organize',

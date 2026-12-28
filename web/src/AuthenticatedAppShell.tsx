@@ -1,4 +1,3 @@
-import { Tooltip } from '@base-ui/react/tooltip';
 import { CloudOff, X } from 'lucide-react';
 import {
   type ComponentProps,
@@ -36,7 +35,7 @@ import {
 } from './components/layout/WorkspaceModals';
 import { WorkspaceRoutes } from './components/layout/WorkspaceRoutes';
 import { PlayerBar } from './components/player/PlayerBar';
-import { AppToaster } from './components/ui/AppToaster';
+import { AppToaster, showFeedbackSonnerToast } from './components/ui/AppToaster';
 import { useAuth } from './context/AuthContext';
 import {
   DownloadsProvider,
@@ -56,6 +55,7 @@ import {
   useLibraryWorkspaceData,
   type WorkspaceExternalBridge,
 } from './hooks/useLibraryWorkspaceData';
+import { adminApi } from './lib/api/admin';
 import { batchApi } from './lib/api/batch';
 import { browseApi } from './lib/api/browse';
 import { ApiError } from './lib/api/client';
@@ -90,7 +90,11 @@ import { resolveEffectiveThemeStyle } from './lib/theme-style';
 import type { TaskNotificationInput } from './lib/task-sonner';
 import { isCustomThemeId, resolveCustomVisualTheme } from './lib/themes';
 import { loadReadTaskKeys, saveReadTaskKeys } from './lib/toast-persistence';
-import { getFinishedToastKeys, getToastTraySummary } from './lib/toast-stack';
+import {
+  getFinishedToastKeys,
+  getToastTraySummary,
+  type UndoRecycleBatchStatus,
+} from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
@@ -199,11 +203,13 @@ function TaskSonnerBridge({
   summaryParams,
   hasAnyTasks,
   initialServerJobsHydrated,
+  onUndoRecycleBatch,
 }: {
   userId: string | null;
   summaryParams: TaskNotificationInput;
   hasAnyTasks: boolean;
   initialServerJobsHydrated: boolean;
+  onUndoRecycleBatch?: (batchId: string) => void;
 }) {
   const tasksTrayOpen = useContext(TasksTrayOpenContext);
   const { open: openTasksTray } = useContext(TasksTrayActionsContext);
@@ -229,6 +235,7 @@ function TaskSonnerBridge({
     tasksTrayOpen,
     hydrated: initialServerJobsHydrated && downloadsInitialHydrated,
     onOpenTask: handleOpenTask,
+    onUndoRecycleBatch,
   });
 
   return <AppToaster />;
@@ -1026,6 +1033,52 @@ function LibraryWorkspace() {
     [downloads]
   );
 
+  const [undoBatchStatusById, setUndoBatchStatusById] = useState<
+    Record<string, UndoRecycleBatchStatus>
+  >({});
+
+  const handleUndoRecycleBatch = useCallback(
+    async (batchId: string) => {
+      if (!isAdmin) return;
+      setUndoBatchStatusById((prev) => (prev[batchId] ? prev : { ...prev, [batchId]: 'undoing' }));
+      try {
+        const job = await adminApi.startRecycleRestoreByBatch(batchId);
+        upsertBatchJob(job);
+        setUndoBatchStatusById((prev) => ({ ...prev, [batchId]: 'undone' }));
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          setUndoBatchStatusById((prev) => ({ ...prev, [batchId]: 'unavailable' }));
+          showFeedbackSonnerToast({
+            id: `undo-unavailable:${batchId}`,
+            title: 'Nothing to restore',
+            description: 'Items were already restored or permanently deleted from the Recycle Bin.',
+            tone: 'info',
+          });
+        } else {
+          setUndoBatchStatusById((prev) => {
+            const next = { ...prev };
+            delete next[batchId];
+            return next;
+          });
+          showFeedbackSonnerToast({
+            id: `undo-error:${batchId}`,
+            title: 'Could not restore from Recycle Bin',
+            description: err instanceof Error && err.message ? err.message : 'Please try again.',
+            tone: 'error',
+          });
+        }
+      }
+    },
+    [isAdmin, upsertBatchJob]
+  );
+
+  const handleUndoRecycleBatchCallback = useCallback(
+    (batchId: string) => {
+      void handleUndoRecycleBatch(batchId);
+    },
+    [handleUndoRecycleBatch]
+  );
+
   const sharedBatchJobToastProps = {
     jobs: batchJobs,
     scans: scanProgressList,
@@ -1045,6 +1098,8 @@ function LibraryWorkspace() {
     onPauseJob: handlePauseBatchJob,
     onResumeJob: handleResumeBatchJob,
     onRetryJob: handleRetryJobCallback,
+    undoBatchStatusById,
+    onUndoRecycleBatch: isAdmin ? handleUndoRecycleBatchCallback : undefined,
     onDismissScan: handleDismissScan,
     onCancelScan: isAdmin ? handleCancelScanCallback : undefined,
     onRetryScan: isAdmin ? handleRetryScanCallback : undefined,
@@ -1600,6 +1655,7 @@ function LibraryWorkspace() {
             summaryParams={toastTraySummaryParams}
             hasAnyTasks={toastTraySummary.hasAny}
             initialServerJobsHydrated={initialServerJobsHydrated}
+            onUndoRecycleBatch={isAdmin ? handleUndoRecycleBatchCallback : undefined}
           />
 
           {/* Optional Reload / Blink Diagnostics Toast */}
@@ -1831,14 +1887,12 @@ export default function AuthenticatedAppShell() {
   useEffect(() => installFloatingPopupScrollContainment(), []);
 
   return (
-    <Tooltip.Provider delay={350} closeDelay={0}>
-      <DownloadsProvider>
-        <PlayerProvider>
-          <TasksTrayProvider>
-            <LibraryWorkspace />
-          </TasksTrayProvider>
-        </PlayerProvider>
-      </DownloadsProvider>
-    </Tooltip.Provider>
+    <DownloadsProvider>
+      <PlayerProvider>
+        <TasksTrayProvider>
+          <LibraryWorkspace />
+        </TasksTrayProvider>
+      </PlayerProvider>
+    </DownloadsProvider>
   );
 }

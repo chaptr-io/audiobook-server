@@ -147,6 +147,20 @@ class WebAssetCache(
             }
         }
 
+        fun isValidAssetContentType(requestUrl: String, contentType: String?): Boolean {
+            val ct = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+            if (ct.contains("text/html")) return false
+            val clean = requestUrl.substringBefore('?').substringBefore('#').lowercase()
+            return when {
+                clean.endsWith(".js") || clean.endsWith(".mjs") ->
+                    ct.contains("javascript") || ct.contains("ecmascript")
+                clean.endsWith(".css") -> ct == "text/css"
+                clean.endsWith(".woff2") ->
+                    ct.startsWith("font/") || ct == "application/octet-stream" || ct.isEmpty()
+                else -> false
+            }
+        }
+
         fun extractShellAssetPaths(htmlBytes: ByteArray): List<String> {
             if (htmlBytes.isEmpty()) return emptyList()
             val html = String(htmlBytes, Charsets.UTF_8)

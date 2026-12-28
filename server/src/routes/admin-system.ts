@@ -11,12 +11,14 @@ import {
   getAudioIdentifySettings,
   getAutoMatchSettings,
   getBookHistoryEnabled,
+  getDefaultOrganizationConfig,
   getDisableLocalLogin,
   getGoogleBooksSettingsSummary,
   setAllowRegistration,
   setAudioIdentifySettings,
   setAutoMatchSettings,
   setBookHistoryEnabled,
+  setDefaultOrganizationConfig,
   setDisableLocalLogin,
   setGoogleBooksApiKey,
 } from '../lib/app-settings';
@@ -39,6 +41,7 @@ import {
   AdminSettingsSchema,
   ErrorSchema,
   FilesystemBrowseResponseSchema,
+  LibraryOrganizationConfigSchema,
   UpdateAdminSettingsSchema,
 } from './schemas';
 
@@ -546,7 +549,6 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   const AutoMatchSettingsSchema = z.object({
     providers: z.array(AutoMatchProviderEntrySchema).min(1),
     enrichAudibleWithAudnexus: z.boolean(),
-    dramatizedInSeries: z.boolean(),
     minConfidence: z.number().int().min(40).max(95),
     confidentMatchThreshold: z.number().int().min(50).max(95),
   });
@@ -587,7 +589,6 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             schema: z.object({
               providers: z.array(AutoMatchProviderEntrySchema).min(1).optional(),
               enrichAudibleWithAudnexus: z.boolean().optional(),
-              dramatizedInSeries: z.boolean().optional(),
               minConfidence: z.number().int().min(40).max(95).optional(),
               confidentMatchThreshold: z.number().int().min(50).max(95).optional(),
             }),
@@ -626,6 +627,81 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
     const updated = setAutoMatchSettings(deps.db, body);
     return c.json(updated, 200);
+  });
+
+  const getOrganizationSettingsRoute = createRoute({
+    method: 'get',
+    path: '/organization-settings',
+    tags: ['Admin'],
+    summary: 'Get server-default folder and file organization settings (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: 'Server-default organization config',
+        content: { 'application/json': { schema: LibraryOrganizationConfigSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  const updateOrganizationSettingsRoute = createRoute({
+    method: 'put',
+    path: '/organization-settings',
+    tags: ['Admin'],
+    summary: 'Update server-default folder and file organization settings (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: LibraryOrganizationConfigSchema.partial(),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Updated server-default organization config',
+        content: { 'application/json': { schema: LibraryOrganizationConfigSchema } },
+      },
+      400: {
+        description: 'Invalid organization template',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getOrganizationSettingsRoute, (c) => {
+    return c.json(getDefaultOrganizationConfig(deps.db), 200);
+  });
+
+  router.openapi(updateOrganizationSettingsRoute, (c) => {
+    const body = c.req.valid('json');
+    try {
+      const updated = setDefaultOrganizationConfig(deps.db, body);
+      return c.json(updated, 200);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Invalid organization settings' },
+        400
+      );
+    }
   });
 
   const AudioIdentifyProviderSchema = z.enum(['gemini', 'openai_compatible']);

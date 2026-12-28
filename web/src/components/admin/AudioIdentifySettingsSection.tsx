@@ -7,10 +7,13 @@ import {
   Loader2,
   Plug,
   RefreshCw,
+  Save,
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { useAppQuery } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import type { AudioIdentifySettings } from '../../types/api';
 import { LockableSlider } from '../settings/LockableSlider';
 import { SettingSwitch } from '../ui/SettingSwitch';
@@ -56,7 +59,17 @@ export function AudioIdentifySettingsSection() {
   const [showKey, setShowKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showSavingSpinner, setShowSavingSpinner] = useState(false);
   const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    if (!saving) {
+      setShowSavingSpinner(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowSavingSpinner(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [saving]);
   const [geminiModels, setGeminiModels] =
     useState<Array<{ id: string; displayName: string }>>(FALLBACK_GEMINI_MODELS);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -80,37 +93,31 @@ export function AudioIdentifySettingsSection() {
     }
   }, []);
 
+  const settingsQuery = useAppQuery({
+    queryKey: queryKeys.admin.audioIdentifySettings(),
+    queryFn: () => api.getAudioIdentifySettings(),
+  });
+
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    api
-      .getAudioIdentifySettings()
-      .then((res) => {
-        if (!cancelled) {
-          setState(res);
-          if (res.provider === 'gemini' && res.hasApiKey) {
-            void loadLiveGeminiModels();
-          }
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setStatusMessage({
-            kind: 'error',
-            text:
-              err instanceof ApiError
-                ? err.message
-                : 'Failed to load audio identification settings',
-          });
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadLiveGeminiModels]);
+    if (!settingsQuery.data) return;
+    setState(settingsQuery.data);
+    setLoading(false);
+    if (settingsQuery.data.provider === 'gemini' && settingsQuery.data.hasApiKey) {
+      void loadLiveGeminiModels();
+    }
+  }, [settingsQuery.data, loadLiveGeminiModels]);
+
+  useEffect(() => {
+    if (!settingsQuery.isError) return;
+    setStatusMessage({
+      kind: 'error',
+      text:
+        settingsQuery.error instanceof ApiError
+          ? settingsQuery.error.message
+          : 'Failed to load audio identification settings',
+    });
+    setLoading(false);
+  }, [settingsQuery.isError, settingsQuery.error]);
 
   const geminiModelOptions = useMemo(() => {
     const opts = geminiModels.map((m) => ({
@@ -126,6 +133,7 @@ export function AudioIdentifySettingsSection() {
   }, [geminiModels, state.geminiModel, customModelMode]);
 
   const persist = async (patch: Parameters<typeof api.updateAudioIdentifySettings>[0]) => {
+    if (saving) return;
     setSaving(true);
     try {
       const updated = await api.updateAudioIdentifySettings(patch);
@@ -215,7 +223,7 @@ export function AudioIdentifySettingsSection() {
             <SettingSwitch
               checked={state.enabled}
               label="Enable Audio Intro Identification"
-              disabled={loading || saving}
+              disabled={loading}
               onToggle={() => {
                 const nextEnabled = !state.enabled;
                 setState((prev) => ({ ...prev, enabled: nextEnabled }));
@@ -236,7 +244,7 @@ export function AudioIdentifySettingsSection() {
               <Select
                 id="audio-identify-provider"
                 value={uiProviderChoice}
-                disabled={loading || saving}
+                disabled={loading}
                 onChange={(val) => {
                   const choice = val as UiProviderChoice;
                   if (choice === 'local_whisper') {
@@ -313,7 +321,7 @@ export function AudioIdentifySettingsSection() {
                 <Select
                   id="audio-identify-gemini-model"
                   value={customModelMode ? CUSTOM_GEMINI_MODEL_VALUE : state.geminiModel}
-                  disabled={loading || saving}
+                  disabled={loading}
                   onChange={(val) => {
                     if (val === CUSTOM_GEMINI_MODEL_VALUE) {
                       setCustomModelMode(true);
@@ -331,7 +339,7 @@ export function AudioIdentifySettingsSection() {
                     aria-label="Custom Gemini model ID"
                     value={state.geminiModel}
                     placeholder="gemini-3.5-flash-lite"
-                    disabled={loading || saving}
+                    disabled={loading}
                     onChange={(e) => setState((prev) => ({ ...prev, geminiModel: e.target.value }))}
                     onClear={() =>
                       setState((prev) => ({ ...prev, geminiModel: 'gemini-3.5-flash-lite' }))
@@ -354,7 +362,7 @@ export function AudioIdentifySettingsSection() {
                       ? state.openaiModel
                       : DEFAULT_LOCAL_WHISPER_MODEL
                   }
-                  disabled={loading || saving}
+                  disabled={loading}
                   onChange={(val) => {
                     setState((prev) => ({ ...prev, openaiModel: val }));
                     void persist({ openaiModel: val });
@@ -374,7 +382,7 @@ export function AudioIdentifySettingsSection() {
                   id="audio-identify-openai-model"
                   value={state.openaiModel}
                   placeholder="whisper-1 or Systran/faster-whisper-small"
-                  disabled={loading || saving}
+                  disabled={loading}
                   onChange={(e) => setState((prev) => ({ ...prev, openaiModel: e.target.value }))}
                   onClear={() => setState((prev) => ({ ...prev, openaiModel: 'whisper-1' }))}
                 />
@@ -404,7 +412,7 @@ export function AudioIdentifySettingsSection() {
                 id="audio-identify-base-url"
                 value={state.openaiBaseUrl}
                 placeholder="https://api.openai.com/v1 or http://whisper:8000/v1"
-                disabled={loading || saving}
+                disabled={loading}
                 onChange={(e) => {
                   const nextUrl = e.target.value;
                   setState((prev) => ({
@@ -450,7 +458,7 @@ export function AudioIdentifySettingsSection() {
                           ? 'AIza...'
                           : 'sk-... (optional for local)'
                     }
-                    disabled={loading || saving}
+                    disabled={loading}
                     onChange={(e) => setApiKeyDraft(e.target.value)}
                     className={`w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50 ${
                       apiKeyDraft ? 'pr-9' : ''
@@ -470,7 +478,7 @@ export function AudioIdentifySettingsSection() {
                 {state.hasApiKey && (
                   <button
                     type="button"
-                    disabled={loading || saving}
+                    disabled={loading}
                     onClick={() => void persist({ clearApiKey: true })}
                     className="inline-flex items-center gap-1 rounded-xl border border-stone-700 px-3 py-2 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
                   >
@@ -497,7 +505,7 @@ export function AudioIdentifySettingsSection() {
                 max={180}
                 step={5}
                 value={state.introSeconds}
-                disabled={loading || saving}
+                disabled={loading}
                 onChange={(e) =>
                   setState((prev) => ({ ...prev, introSeconds: Number(e.target.value) }))
                 }
@@ -518,7 +526,7 @@ export function AudioIdentifySettingsSection() {
                 max={120}
                 step={5}
                 value={state.outroSeconds}
-                disabled={loading || saving}
+                disabled={loading}
                 onChange={(e) =>
                   setState((prev) => ({ ...prev, outroSeconds: Number(e.target.value) }))
                 }
@@ -539,7 +547,7 @@ export function AudioIdentifySettingsSection() {
             <SettingSwitch
               checked={state.autoFallbackInInbox}
               label="Toggle automatic Inbox audio identification fallback"
-              disabled={loading || saving}
+              disabled={loading}
               onToggle={() => {
                 const nextVal = !state.autoFallbackInInbox;
                 setState((prev) => ({ ...prev, autoFallbackInInbox: nextVal }));
@@ -552,7 +560,7 @@ export function AudioIdentifySettingsSection() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={loading || saving}
+              disabled={loading || showSavingSpinner}
               onClick={() =>
                 void persist({
                   enabled: state.enabled,
@@ -568,7 +576,11 @@ export function AudioIdentifySettingsSection() {
               }
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
             >
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {showSavingSpinner ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
               Save Settings
             </button>
             <button

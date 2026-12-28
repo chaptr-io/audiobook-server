@@ -411,6 +411,7 @@ describe('Bookmarks & Player Preferences API', () => {
       customSearchLinks: [],
       searchLinksLayout: null,
       searchAllLibraries: false,
+      narratorDiscoveryIncludeHardcover: false,
       dailyGoalMinutes: 30,
       annualBooksGoal: 0,
       homeLayout: null,

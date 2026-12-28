@@ -169,7 +169,7 @@ export const ExpandableTaskItemRow = memo(function ExpandableTaskItemRow({
     </>
   );
 
-  const rowInteractiveClassName = `group flex min-w-0 flex-1 items-center text-left transition active:bg-stone-800/80 ${
+  const rowInteractiveClassName = `group flex min-w-0 flex-1 cursor-pointer items-center text-left transition active:bg-stone-800/80 ${
     compact ? 'gap-2 px-2.5 py-1.5' : 'min-h-[44px] gap-2.5 px-3 py-2'
   }`;
 

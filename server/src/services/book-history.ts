@@ -85,6 +85,7 @@ export const REVERTIBLE_BOOK_FIELDS = new Set<string>([
   'isbn',
   'explicit',
   'abridged',
+  'dramatized',
   'chapters',
   'coverHash',
 ]);
@@ -168,6 +169,7 @@ export const BOOK_HISTORY_FIELD_LABELS: Record<string, string> = {
   isbn: 'ISBN',
   explicit: 'Explicit',
   abridged: 'Abridged',
+  dramatized: 'Dramatized',
   libraryId: 'Library',
   relativePath: 'Path',
   coverHash: 'Cover',
@@ -206,6 +208,7 @@ export interface BookSnapshot {
   isbn: string | null;
   explicit: boolean;
   abridged: boolean;
+  dramatized: boolean;
   libraryId: string | null;
   relativePath: string;
   coverHash: string | null;
@@ -233,6 +236,7 @@ const SNAPSHOT_FIELD_ORDER: (keyof BookSnapshot)[] = [
   'isbn',
   'explicit',
   'abridged',
+  'dramatized',
   'libraryId',
   'relativePath',
   'coverHash',
@@ -261,6 +265,7 @@ export function snapshotBook(book: Book): BookSnapshot {
     isbn: book.isbn ?? null,
     explicit: Boolean(book.explicit),
     abridged: Boolean(book.abridged),
+    dramatized: Boolean(book.dramatized),
     libraryId: book.libraryId ?? null,
     relativePath: book.relativePath,
     coverHash: book.coverHash ?? null,

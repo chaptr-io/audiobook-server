@@ -28,6 +28,20 @@ export function normalizeMatchSource(raw: unknown): string | null {
   return cleaned.length > 0 && cleaned.length <= 64 ? cleaned : null;
 }
 
+export function normalizeMatchSourceUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2000) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const normalized = parsed.toString();
+    return normalized.length <= 2000 ? normalized : null;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeMatchMethod(raw: unknown): MatchMethod | null {
   if (typeof raw !== 'string') return null;
   const cleaned = raw.trim().toLowerCase();

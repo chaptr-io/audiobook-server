@@ -5,13 +5,13 @@ import { libraries, libraryFolders } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
 import {
-  DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
   mergeLibraryOrganizationConfig,
   parseLibraryOrganizationConfig,
   serializeLibraryOrganizationConfig,
   validateLibraryOrganizationConfig,
 } from '../lib/organizer-template';
 import { canAccessLibrary, getAccessScopeEtagKey } from '../lib/permissions';
+import { getDefaultOrganizationConfig } from '../lib/app-settings';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
   deleteLibraryFolderWithCleanup,
@@ -38,7 +38,7 @@ const CreateLibraryBodySchema = z
     name: z.string().trim().min(1, 'Library name is required').max(120),
     icon: iconSchema.optional().default('headphones'),
     usePathFallback: z.boolean().optional().default(true),
-    organization: LibraryOrganizationConfigPatchSchema.optional(),
+    organization: LibraryOrganizationConfigPatchSchema.nullable().optional(),
     folders: z
       .array(
         z.object({
@@ -55,7 +55,7 @@ const UpdateLibraryBodySchema = z
     name: z.string().trim().min(1).max(120).optional(),
     icon: iconSchema.optional(),
     usePathFallback: z.boolean().optional(),
-    organization: LibraryOrganizationConfigPatchSchema.optional(),
+    organization: LibraryOrganizationConfigPatchSchema.nullable().optional(),
     folders: z
       .array(
         z.object({
@@ -444,9 +444,9 @@ export function createLibraryRoutes(deps: AppDependencies) {
     const body = c.req.valid('json');
 
     let organizationConfigJson: string | null = null;
-    if (body.organization !== undefined) {
+    if (body.organization !== undefined && body.organization !== null) {
       const mergedOrg = mergeLibraryOrganizationConfig(
-        DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
+        getDefaultOrganizationConfig(deps.db),
         body.organization
       );
       const orgErr = validateLibraryOrganizationConfig(mergedOrg);
@@ -546,8 +546,13 @@ export function createLibraryRoutes(deps: AppDependencies) {
     }
 
     let nextOrganizationConfigJson = existing.organizationConfigJson;
-    if (body.organization !== undefined) {
-      const currentOrg = parseLibraryOrganizationConfig(existing.organizationConfigJson);
+    if (body.organization === null) {
+      nextOrganizationConfigJson = null;
+    } else if (body.organization !== undefined) {
+      const currentOrg = parseLibraryOrganizationConfig(
+        existing.organizationConfigJson,
+        getDefaultOrganizationConfig(deps.db)
+      );
       const mergedOrg = mergeLibraryOrganizationConfig(currentOrg, body.organization);
       const orgErr = validateLibraryOrganizationConfig(mergedOrg);
       if (orgErr) {

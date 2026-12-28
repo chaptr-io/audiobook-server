@@ -153,6 +153,15 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
                   : 'Missing'}
           </div>
 
+          {item.dramatized && (
+            <div
+              title="Dramatized adaptation"
+              className="pointer-events-none absolute right-1.5 top-1.5 rounded-full bg-violet-950/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-200 shadow ring-1 ring-violet-400/40 @[160px]:right-2 @[160px]:top-2 @[160px]:px-2 @[160px]:text-[10px]"
+            >
+              Dramatized
+            </div>
+          )}
+
           <SeriesSequenceBadge sequence={item.sequence} />
 
           {libraryLabel && (

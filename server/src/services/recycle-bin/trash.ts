@@ -35,6 +35,8 @@ export interface MoveBooksToRecycleBinPreloaded {
   folderRootMap?: ReadonlyMap<string, string>;
   sortedOtherActiveBookPaths?: readonly string[];
   skipEmitEvent?: boolean;
+  trashedBatchId?: string | null;
+  trashedBatchLabel?: string | null;
 }
 
 export function moveBooksToRecycleBin(
@@ -326,6 +328,8 @@ export function moveBooksToRecycleBin(
           trashedByUserId: actorUserId,
           trashedFilesMoved: filesMoved,
           trashedSizeBytes: sizeBytes,
+          trashedBatchId: preloaded?.trashedBatchId ?? null,
+          trashedBatchLabel: preloaded?.trashedBatchLabel ?? null,
           relativePath: newBookRelPath,
           updatedAt: nowIso,
         })

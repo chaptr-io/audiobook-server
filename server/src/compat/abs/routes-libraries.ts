@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { books, libraries, libraryFolders, progress } from '../../db/schema';
 import { canAccessLibrary } from '../../lib/permissions';
@@ -343,7 +343,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
           ...accessibleBookConds,
           eq(progress.userId, auth.userId),
           eq(progress.isFinished, false),
-          or(sql`${progress.positionSec} > 0`, isNotNull(progress.trackId))
+          or(gt(progress.positionSec, 0), isNotNull(progress.trackId))
         )
       )
       .orderBy(desc(progress.serverUpdatedAt))

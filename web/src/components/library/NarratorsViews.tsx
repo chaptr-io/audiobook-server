@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Trash2,
   UserRound,
 } from 'lucide-react';
 import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,6 +32,11 @@ import { writeSessionDetail } from '../../lib/detail-session-cache';
 import { readStoredAudibleRegion } from '../../lib/external-links';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
+import {
+  type DetailLibraryScope,
+  readStoredDetailLibraryScope,
+  writeStoredDetailLibraryScope,
+} from '../../lib/library-scope';
 import { canUserDownload } from '../../lib/permissions';
 import { narratorDetailQueryOptions, narratorSessionKey } from '../../lib/queries/detail-queries';
 import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
@@ -38,6 +44,7 @@ import { queryKeys } from '../../lib/query-keys';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { buildAuthorMissingBookItems } from '../../lib/series-missing';
 import { compareNarrators, type NarratorSortField, type SortDirection } from '../../lib/sort';
+import { buildLibraryNameMap } from '../../lib/useAllLibrariesSearchData';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -47,12 +54,14 @@ import { LibraryPage } from '../../pages/LibraryPage';
 import type {
   BatchJob,
   BookSummary,
+  LibrarySummary,
   NarratorAudibleMissingResponse,
   NarratorDetail,
   NarratorSummary,
   PreviewBook,
   SeriesSummary,
 } from '../../types/api';
+import { BatchDeleteModal } from '../batch/BatchDeleteModal';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
 import { BrowseSummaryBar } from '../ui/BrowseSummaryBar';
@@ -62,6 +71,7 @@ import type { SortDropdownOption } from '../ui/SortDropdown';
 import { PageHeader } from '../ui/PageHeader';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
 import { BookCover } from './BookCover';
+import { CheckNarratorProvidersModal } from './CheckNarratorProvidersModal';
 import {
   findDuplicateNarratorGroups,
   MergeDuplicateNarratorsModal,
@@ -712,9 +722,11 @@ export function NarratorsGridView({
 const EMPTY_SELECTED_IDS = new Set<string>();
 const NOOP_TOGGLE_SELECT = () => {};
 const NOOP_VISIBLE_BOOKS = () => {};
+const NARRATOR_LIBRARY_SCOPE_STORAGE_KEY = 'audiobook_narrator_library_scope';
 
 export function NarratorDetailView({
   libraryId,
+  libraries = [],
   seriesList = [],
   search = '',
   coverVersions,
@@ -728,8 +740,10 @@ export function NarratorDetailView({
   onToggleSelectBooks,
   isCheckingFileMetadata = false,
   onCheckFileMetadata,
+  onBatchJobStarted,
 }: {
   libraryId?: string;
+  libraries?: LibrarySummary[];
   seriesList?: SeriesSummary[];
   search?: string;
   coverVersions: Record<string, number>;
@@ -743,29 +757,50 @@ export function NarratorDetailView({
   onToggleSelectBooks?: (books: BookSummary[]) => void;
   isCheckingFileMetadata?: boolean;
   onCheckFileMetadata?: (onlyUnchecked: boolean) => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
 }) {
   const { id: narratorId } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const { customSearchLinks } = usePlayerPreferences();
+  const { customSearchLinks, narratorDiscoveryIncludeHardcover, updatePreferences } =
+    usePlayerPreferences();
   const queryClient = useAppQueryClient();
   const isAdmin = user?.role === 'admin';
   const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
+  const hasMultipleLibraries = libraries.length > 1;
+  const [libraryScope, setLibraryScope] = useState<DetailLibraryScope>(() =>
+    readStoredDetailLibraryScope(NARRATOR_LIBRARY_SCOPE_STORAGE_KEY)
+  );
+  const effectiveLibraryScope: DetailLibraryScope = hasMultipleLibraries ? libraryScope : 'current';
+  const queryLibraryId = effectiveLibraryScope === 'all' ? undefined : libraryId;
+  const libraryNameMap = useMemo(
+    () => (effectiveLibraryScope === 'all' ? buildLibraryNameMap(libraries) : undefined),
+    [effectiveLibraryScope, libraries]
+  );
+  const handleLibraryScopeChange = useCallback((next: DetailLibraryScope) => {
+    setLibraryScope(next);
+    writeStoredDetailLibraryScope(NARRATOR_LIBRARY_SCOPE_STORAGE_KEY, next);
+  }, []);
+
   const narratorQuery = useAppQuery({
-    ...narratorDetailQueryOptions(narratorId ?? '', libraryId),
+    ...narratorDetailQueryOptions(narratorId ?? '', queryLibraryId),
     enabled: Boolean(narratorId),
+    placeholderData: (prev) => (prev && prev.id === narratorId ? prev : undefined),
   });
   const detail = narratorId && narratorQuery.data?.id === narratorId ? narratorQuery.data : null;
 
   const audibleQueryKey = useMemo(
-    () => queryKeys.narrators.audibleMissing(narratorId ?? '', audibleRegion, libraryId ?? null),
-    [audibleRegion, libraryId, narratorId]
+    () =>
+      queryKeys.narrators.audibleMissing(narratorId ?? '', audibleRegion, queryLibraryId ?? null),
+    [audibleRegion, narratorId, queryLibraryId]
   );
   const audibleQuery = useAppQuery<NarratorAudibleMissingResponse>({
     queryKey: audibleQueryKey,
     queryFn: ({ signal }) =>
       api.getNarratorAudibleMissing(narratorId ?? '', {
         region: audibleRegion,
-        libraryId: libraryId ?? undefined,
+        libraryId: queryLibraryId ?? undefined,
+        includeHardcover: narratorDiscoveryIncludeHardcover,
         signal,
       }),
     enabled: false,
@@ -775,20 +810,25 @@ export function NarratorDetailView({
   const audibleData =
     narratorId && audibleQuery.data?.narratorId === narratorId ? audibleQuery.data : null;
 
+  const effectiveMissingItems = audibleData?.items ?? detail?.audibleMissingBooks ?? undefined;
+  const effectiveCheckedAt = audibleData?.checkedAt ?? detail?.audibleCheckedAt ?? null;
+  const effectiveIncludeHardcover =
+    audibleData?.includeHardcover ?? detail?.audibleIncludeHardcover ?? null;
+
   const setDetail = useCallback(
     (updater: NarratorDetail | null | ((prev: NarratorDetail | null) => NarratorDetail | null)) => {
       if (!narratorId) return;
-      const key = queryKeys.narrators.detail(narratorId, libraryId);
+      const key = queryKeys.narrators.detail(narratorId, queryLibraryId);
       const next = queryClient.setQueryData<NarratorDetail | undefined>(key, (prev) => {
         const current = prev ?? null;
         const resolved = typeof updater === 'function' ? updater(current) : updater;
         return resolved ?? undefined;
       });
       if (next && next.id === narratorId) {
-        writeSessionDetail(narratorSessionKey(narratorId, libraryId), next);
+        writeSessionDetail(narratorSessionKey(narratorId, queryLibraryId), next);
       }
     },
-    [libraryId, narratorId, queryClient]
+    [narratorId, queryClient, queryLibraryId]
   );
 
   const ambientCover = useMemo(() => {
@@ -808,8 +848,9 @@ export function NarratorDetailView({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(detail?.name ?? '');
   const [saving, setSaving] = useState(false);
-  const [checkingAudible, setCheckingAudible] = useState(false);
-  const [showMissing, setShowMissing] = useState(() => Boolean(audibleData));
+  const [checkingProviders, setCheckingProviders] = useState(false);
+  const [showProvidersModal, setShowProvidersModal] = useState(false);
+  const [showMissing, setShowMissing] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const setError = setActionError;
@@ -832,10 +873,12 @@ export function NarratorDetailView({
       editingRef.current = false;
       setActionError(null);
       setStatusMsg(null);
-      setCheckingAudible(false);
-      setShowMissing(Boolean(queryClient.getQueryData(audibleQueryKey)));
+      setCheckingProviders(false);
+      setShowProvidersModal(false);
+      setShowDeleteConfirm(false);
+      setShowMissing(true);
     }
-  }, [audibleQueryKey, detail?.id, narratorId, queryClient]);
+  }, [detail?.id, narratorId]);
 
   useEffect(() => {
     if (!detail) return;
@@ -849,6 +892,7 @@ export function NarratorDetailView({
   const downloads = useDownloads();
   const canDownload = canUserDownload(user);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const downloadSummary = useMemo(
     () =>
@@ -859,8 +903,8 @@ export function NarratorDetailView({
   );
 
   const narratorMissingEntries = useMemo(
-    () => buildAuthorMissingBookItems(audibleData?.items, customSearchLinks),
-    [audibleData?.items, customSearchLinks]
+    () => buildAuthorMissingBookItems(effectiveMissingItems, customSearchLinks),
+    [effectiveMissingItems, customSearchLinks]
   );
 
   const narratorReleasedMissingCount = useMemo(
@@ -873,46 +917,57 @@ export function NarratorDetailView({
     [narratorMissingEntries]
   );
 
-  const handleCheckAudibleMissing = async () => {
-    if (!detail || checkingAudible) return;
+  const handleCheckProviders = async () => {
+    if (!detail || checkingProviders) return;
     const targetNarratorId = detail.id;
-    setCheckingAudible(true);
+    setCheckingProviders(true);
     setError(null);
     setStatusMsg(null);
     try {
-      const res = await queryClient.fetchQuery({
-        queryKey: audibleQueryKey,
-        queryFn: ({ signal }) =>
-          api.getNarratorAudibleMissing(targetNarratorId, {
-            region: audibleRegion,
-            libraryId: libraryId ?? undefined,
-            signal,
-          }),
-        staleTime: 0,
+      const res = await api.refreshNarratorAudibleMissing(targetNarratorId, {
+        region: audibleRegion,
+        libraryId: queryLibraryId ?? undefined,
+        includeHardcover: narratorDiscoveryIncludeHardcover,
       });
       if (loadedNarratorIdRef.current !== targetNarratorId) return;
+      queryClient.setQueryData(audibleQueryKey, res);
+      setDetail((prev) =>
+        prev && prev.id === targetNarratorId
+          ? {
+              ...prev,
+              audibleMissingCount: res.missingCount,
+              audibleCheckedAt: res.checkedAt,
+              audibleCheckedRegion: res.region,
+              audibleIncludeHardcover: res.includeHardcover ?? false,
+              audibleMissingBooks: res.items,
+            }
+          : prev
+      );
+      setShowProvidersModal(false);
       setShowMissing(true);
+      const sourceLabel = res.includeHardcover ? 'Audible and Hardcover' : 'Audible';
       if (res.missingCount > 0 && res.upcomingCount > 0) {
         setStatusMsg(
-          `Found ${res.missingCount} missing ${res.missingCount === 1 ? 'book' : 'books'} and ${res.upcomingCount} upcoming ${res.upcomingCount === 1 ? 'release' : 'releases'} on Audible.`
+          `Found ${res.missingCount} missing ${res.missingCount === 1 ? 'book' : 'books'} and ${res.upcomingCount} upcoming ${res.upcomingCount === 1 ? 'release' : 'releases'} on ${sourceLabel}.`
         );
       } else if (res.missingCount > 0) {
         setStatusMsg(
-          `Found ${res.missingCount} missing ${res.missingCount === 1 ? 'book' : 'books'} on Audible.`
+          `Found ${res.missingCount} missing ${res.missingCount === 1 ? 'book' : 'books'} on ${sourceLabel}.`
         );
       } else if (res.upcomingCount > 0) {
         setStatusMsg(
-          `No released missing books found on Audible (${res.upcomingCount} upcoming ${res.upcomingCount === 1 ? 'release' : 'releases'}).`
+          `No released missing books found on ${sourceLabel} (${res.upcomingCount} upcoming ${res.upcomingCount === 1 ? 'release' : 'releases'}).`
         );
       } else {
-        setStatusMsg('No missing or upcoming books found on Audible for this narrator.');
+        setStatusMsg(`No missing or upcoming books found on ${sourceLabel} for this narrator.`);
       }
     } catch (err) {
       if (loadedNarratorIdRef.current !== targetNarratorId) return;
-      setError(err instanceof ApiError ? err.message : 'Audible lookup failed');
+      setShowProvidersModal(false);
+      setError(err instanceof ApiError ? err.message : 'Provider lookup failed');
     } finally {
       if (loadedNarratorIdRef.current === targetNarratorId) {
-        setCheckingAudible(false);
+        setCheckingProviders(false);
       }
     }
   };
@@ -955,14 +1010,14 @@ export function NarratorDetailView({
         : `${narratorReleasedMissingCount} missing`;
 
   const narratorManageMenu = {
-    label: checkingAudible
-      ? 'Checking Audible…'
+    label: checkingProviders
+      ? 'Checking Providers…'
       : downloadSummary?.isDownloading
         ? `Downloading ${downloadSummary.activePercent}%`
         : 'Manage',
     ariaLabel: `Manage ${detail.name}`,
     title: 'Manage narrator',
-    busy: checkingAudible || Boolean(downloadSummary?.isDownloading),
+    busy: checkingProviders || Boolean(downloadSummary?.isDownloading),
     active: editing || (showMissing && hasDiscoveredBooks),
     renderItems: (closeMenu: () => void) => (
       <>
@@ -993,10 +1048,10 @@ export function NarratorDetailView({
         <button
           type="button"
           role="menuitem"
-          disabled={checkingAudible || !downloads.isOnline}
+          disabled={checkingProviders || !downloads.isOnline}
           onClick={() => {
             closeMenu();
-            void handleCheckAudibleMissing();
+            setShowProvidersModal(true);
           }}
           className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -1004,9 +1059,9 @@ export function NarratorDetailView({
             aria-hidden="true"
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
           >
-            {checkingAudible ? (
+            {checkingProviders ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : audibleData?.checkedAt ? (
+            ) : effectiveCheckedAt ? (
               <RefreshCw className="h-3.5 w-3.5" />
             ) : (
               <Search className="h-3.5 w-3.5" />
@@ -1014,17 +1069,17 @@ export function NarratorDetailView({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-medium text-stone-100 group-hover:text-amber-200">
-              {checkingAudible
-                ? 'Checking Audible…'
-                : audibleData?.checkedAt
-                  ? 'Refresh Audible Books'
-                  : 'Check Audible for Books'}
+              {checkingProviders
+                ? 'Checking Providers…'
+                : effectiveCheckedAt
+                  ? 'Refresh Missing Books'
+                  : 'Check for Books'}
             </span>
             <span className="block truncate text-[11px] text-stone-400">
               {!downloads.isOnline
                 ? 'Requires an internet connection'
-                : audibleData?.checkedAt
-                  ? `Checked ${new Date(audibleData.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                : effectiveCheckedAt
+                  ? `Checked ${new Date(effectiveCheckedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
                   : 'Find missing & upcoming books by this narrator'}
             </span>
           </span>
@@ -1061,7 +1116,7 @@ export function NarratorDetailView({
                   showMissing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
                 }`}
               >
-                {showMissing ? 'Hide Audible Books' : 'Show Audible Books'}
+                {showMissing ? 'Hide Missing Books' : 'Show Missing Books'}
               </span>
               <span className="block truncate text-[11px] text-stone-400">
                 {discoveredCountLabel}
@@ -1122,6 +1177,44 @@ export function NarratorDetailView({
               </span>
             )}
           </button>
+        )}
+
+        {isAdmin && detail.books.length > 0 && (
+          <>
+            <ToolbarMenuSection label="Danger Zone" danger />
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!downloads.isOnline}
+              title={
+                !downloads.isOnline
+                  ? 'Reconnect to delete books'
+                  : `Delete all ${detail.books.length} ${detail.books.length === 1 ? 'book' : 'books'} via Recycle Bin or permanently`
+              }
+              onClick={() => {
+                closeMenu();
+                setShowDeleteConfirm(true);
+              }}
+              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+            >
+              <span
+                aria-hidden="true"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200 group-disabled:text-stone-400">
+                  Delete All Books
+                </span>
+                <span className="block truncate text-[11px] text-stone-400">
+                  {!downloads.isOnline
+                    ? 'Reconnect to delete books'
+                    : `Move ${detail.books.length === 1 ? '1 book' : `all ${detail.books.length} books`} to Recycle Bin or delete`}
+                </span>
+              </span>
+            </button>
+          </>
         )}
       </>
     ),
@@ -1209,12 +1302,41 @@ export function NarratorDetailView({
         authorMissingBooks={showMissing ? narratorMissingEntries : []}
         allowUnmonitorMissing={false}
         enableMissingDiscoveryControls
+        libraryScopeControl={
+          hasMultipleLibraries
+            ? {
+                value: effectiveLibraryScope,
+                onChange: handleLibraryScopeChange,
+              }
+            : undefined
+        }
+        libraryNameMap={libraryNameMap}
         emptyMessage={
           detail.books.length === 0
-            ? 'No audiobooks found for this narrator.'
+            ? effectiveLibraryScope === 'all'
+              ? 'No audiobooks found for this narrator across your libraries.'
+              : 'No audiobooks found for this narrator in this library.'
             : 'No audiobooks match your current filter.'
         }
       />
+
+      {showProvidersModal && (
+        <CheckNarratorProvidersModal
+          open={showProvidersModal}
+          narratorName={detail.name}
+          bookCount={detail.books.length}
+          audibleRegion={audibleRegion}
+          checkedAt={effectiveCheckedAt}
+          lastCheckedIncludedHardcover={effectiveIncludeHardcover}
+          includeHardcover={narratorDiscoveryIncludeHardcover}
+          submitting={checkingProviders}
+          onToggleIncludeHardcover={(enabled) =>
+            updatePreferences({ narratorDiscoveryIncludeHardcover: enabled })
+          }
+          onClose={() => setShowProvidersModal(false)}
+          onConfirm={() => void handleCheckProviders()}
+        />
+      )}
 
       {showDownloadModal && (
         <SeriesDownloadModal
@@ -1222,6 +1344,20 @@ export function NarratorDetailView({
           seriesName={detail.name}
           books={detail.books}
           onClose={() => setShowDownloadModal(false)}
+        />
+      )}
+
+      {showDeleteConfirm && detail.books.length > 0 && (
+        <BatchDeleteModal
+          books={detail.books}
+          title={`Delete All Books by "${detail.name}"?`}
+          batchLabel={`Narrator: ${detail.name}`}
+          onClose={() => setShowDeleteConfirm(false)}
+          onJobStarted={(job) => {
+            setShowDeleteConfirm(false);
+            onBatchJobStarted?.(job);
+            void navigate(libraryPaths(libraryId).narrators, { replace: true });
+          }}
         />
       )}
     </div>

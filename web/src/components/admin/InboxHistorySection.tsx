@@ -1,11 +1,13 @@
 import { ChevronDown, ChevronRight, History, Loader2, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { adminApi } from '../../lib/api/admin';
 import { ApiError } from '../../lib/api/client';
 import { formatDateTime } from '../../lib/format';
-import type { InboxHistoryEntry } from '../../types/api';
+import { useAppInfiniteQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { LoadMoreSentinel } from '../ui/LoadMoreSentinel';
 import { Select } from '../ui/Select';
 
 const ACTION_BADGES: Record<string, string> = {
@@ -15,42 +17,41 @@ const ACTION_BADGES: Record<string, string> = {
 };
 
 export function InboxHistorySection() {
+  const queryClient = useAppQueryClient();
   const [expanded, setExpanded] = useState(false);
-  const [entries, setEntries] = useState<InboxHistoryEntry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [clearError, setClearError] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState<'' | 'imported' | 'failed' | 'uploaded'>('');
 
-  const loadHistory = useCallback(
-    async (offset = 0, append = false) => {
-      if (append) setLoadingMore(true);
-      else setLoading(true);
-      setError(null);
-      try {
-        const res = await adminApi.getInboxHistory({
-          ...(actionFilter ? { action: actionFilter } : {}),
-          limit: 20,
-          offset,
-        });
-        setTotal(res.total);
-        setEntries((prev) => (append ? [...prev, ...res.entries] : res.entries));
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Failed to load inbox history');
-      } finally {
-        setLoading(false);
-        setLoadingMore(false);
-      }
+  const historyQuery = useAppInfiniteQuery({
+    queryKey: queryKeys.inbox.history(actionFilter),
+    enabled: expanded,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      adminApi.getInboxHistory({
+        ...(actionFilter ? { action: actionFilter } : {}),
+        limit: 20,
+        offset: pageParam,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.entries.length, 0);
+      return loaded < lastPage.total ? loaded : undefined;
     },
-    [actionFilter]
-  );
+  });
 
-  useEffect(() => {
-    if (!expanded) return;
-    void loadHistory(0, false);
-  }, [expanded, loadHistory]);
+  const entries = useMemo(
+    () => (historyQuery.data?.pages ?? []).flatMap((page) => page.entries),
+    [historyQuery.data]
+  );
+  const total = historyQuery.data?.pages[0]?.total ?? 0;
+  const loading = historyQuery.isPending;
+  const loadingMore = historyQuery.isFetchingNextPage;
+  const queryError = historyQuery.isError
+    ? historyQuery.error instanceof ApiError
+      ? historyQuery.error.message
+      : 'Failed to load inbox history'
+    : null;
+  const error = clearError ?? queryError;
 
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
@@ -60,14 +61,13 @@ export function InboxHistorySection() {
 
   const confirmClear = async () => {
     setClearing(true);
-    setError(null);
+    setClearError(null);
     try {
       await adminApi.clearInboxHistory();
-      setEntries([]);
-      setTotal(0);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.inbox.historyAll });
       setConfirmClearOpen(false);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to clear inbox history');
+      setClearError(err instanceof ApiError ? err.message : 'Failed to clear inbox history');
       setConfirmClearOpen(false);
     } finally {
       setClearing(false);
@@ -205,19 +205,12 @@ export function InboxHistorySection() {
             </div>
           )}
 
-          {entries.length < total && (
-            <div className="pt-1 text-center">
-              <button
-                type="button"
-                disabled={loadingMore}
-                onClick={() => void loadHistory(entries.length, true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:opacity-50"
-              >
-                {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Load more ({entries.length} of {total})
-              </button>
-            </div>
-          )}
+          <LoadMoreSentinel
+            hasMore={Boolean(historyQuery.hasNextPage)}
+            loading={loadingMore}
+            onLoadMore={() => void historyQuery.fetchNextPage()}
+            label={`Load more (${entries.length} of ${total})`}
+          />
         </div>
       )}
       {confirmClearOpen && (

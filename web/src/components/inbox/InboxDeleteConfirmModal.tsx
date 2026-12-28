@@ -2,6 +2,7 @@ import { AlertCircle, AlertTriangle, ArchiveRestore, Loader2, Trash2, X } from '
 import { useState } from 'react';
 import type { InboxStagedItem } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { RadioButtonOption, RadioGroup, RadioIndicator } from '../ui/RadioGroup';
 
 export type InboxDeleteMode = 'recycle_bin' | 'permanent';
 
@@ -80,25 +81,23 @@ export function InboxDeleteConfirmModal({
           ))}
         </div>
 
-        <div className="space-y-2" role="radiogroup" aria-label="Inbox deletion mode">
-          <label
-            htmlFor="inbox-delete-mode-recycle"
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+        <RadioGroup<InboxDeleteMode>
+          value={mode}
+          onValueChange={setMode}
+          disabled={deleting}
+          ariaLabel="Inbox deletion mode"
+          className="space-y-2"
+        >
+          <RadioButtonOption<InboxDeleteMode>
+            value="recycle_bin"
+            disabled={deleting}
+            className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
               mode === 'recycle_bin'
                 ? 'border-amber-500/50 bg-amber-500/10'
                 : 'border-stone-800 bg-stone-950/40 hover:border-stone-700'
             }`}
           >
-            <input
-              id="inbox-delete-mode-recycle"
-              type="radio"
-              name="inboxDeleteMode"
-              value="recycle_bin"
-              checked={mode === 'recycle_bin'}
-              disabled={deleting}
-              onChange={() => setMode('recycle_bin')}
-              className="mt-0.5 h-4 w-4 border-stone-700 bg-stone-900 accent-amber-500"
-            />
+            <RadioIndicator checked={mode === 'recycle_bin'} tone="amber" className="mt-0.5" />
             <div className="space-y-1 text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-stone-100">
                 <ArchiveRestore className="h-3.5 w-3.5 text-amber-400" />
@@ -112,26 +111,18 @@ export function InboxDeleteConfirmModal({
                 inbox anytime from Admin &rarr; Recycle Bin.
               </span>
             </div>
-          </label>
+          </RadioButtonOption>
 
-          <label
-            htmlFor="inbox-delete-mode-permanent"
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+          <RadioButtonOption<InboxDeleteMode>
+            value="permanent"
+            disabled={deleting}
+            className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
               mode === 'permanent'
                 ? 'border-rose-500/50 bg-rose-500/10'
                 : 'border-stone-800 bg-stone-950/40 hover:border-stone-700'
             }`}
           >
-            <input
-              id="inbox-delete-mode-permanent"
-              type="radio"
-              name="inboxDeleteMode"
-              value="permanent"
-              checked={mode === 'permanent'}
-              disabled={deleting}
-              onChange={() => setMode('permanent')}
-              className="mt-0.5 h-4 w-4 border-stone-700 bg-stone-900 accent-rose-500"
-            />
+            <RadioIndicator checked={mode === 'permanent'} tone="rose" className="mt-0.5" />
             <div className="space-y-1 text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-stone-100">
                 <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
@@ -142,8 +133,8 @@ export function InboxDeleteConfirmModal({
                 cannot be undone.
               </span>
             </div>
-          </label>
-        </div>
+          </RadioButtonOption>
+        </RadioGroup>
 
         {deleteError && (
           <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">

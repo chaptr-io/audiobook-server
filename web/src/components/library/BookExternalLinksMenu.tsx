@@ -254,6 +254,7 @@ export function ExternalLinksMenuInner({
                 }}
                 role="menu"
                 aria-label={ariaLabel}
+                initialFocus={popupRef}
                 style={scrollMaskStyle}
                 onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
                 className="animate-popover-in m-0 max-h-[var(--available-height)] w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"

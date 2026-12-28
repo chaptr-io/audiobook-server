@@ -586,21 +586,48 @@ class ApiClient(
         }
     }
 
+    fun fetchAssetBytesBlocking(
+        url: String,
+        cookieHeader: String? = null,
+        maxBytes: Int = 20 * 1024 * 1024,
+    ): ByteArray? =
+        runCatching {
+            val sameOrigin = isSameOriginAsServer(url)
+            val builder = Request.Builder()
+                .url(url)
+                .get()
+            if (sameOrigin && !cookieHeader.isNullOrBlank()) {
+                builder.header("Cookie", cookieHeader)
+            }
+            htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val ct = res.header("Content-Type")
+                if (!com.audiobookserver.app.ui.WebAssetCache.isValidAssetContentType(url, ct)) {
+                    return@use null
+                }
+                val contentLength = res.body.contentLength()
+                if (contentLength > maxBytes) return@use null
+                val out = java.io.ByteArrayOutputStream(
+                    if (contentLength in 1..maxBytes) contentLength.toInt() else 16 * 1024,
+                )
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                res.body.byteStream().use { stream ->
+                    while (true) {
+                        val read = stream.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) return@use null
+                        out.write(buf, 0, read)
+                    }
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+
     suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val sameOrigin = isSameOriginAsServer(url)
-                val builder = Request.Builder()
-                    .url(url)
-                    .get()
-                if (sameOrigin && !cookieHeader.isNullOrBlank()) {
-                    builder.header("Cookie", cookieHeader)
-                }
-                htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
-                    if (!res.isSuccessful) return@use null
-                    res.body.bytes().takeIf { it.isNotEmpty() }
-                }
-            }.getOrNull()
+            fetchAssetBytesBlocking(url, cookieHeader)
         }
 
     internal fun isSameOriginAsServer(url: String): Boolean {

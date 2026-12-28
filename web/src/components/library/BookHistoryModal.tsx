@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, History, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import {
   ACTION_LABELS,
@@ -7,8 +7,11 @@ import {
   getHistoryFieldLabel,
   getHistorySourceBadge,
 } from '../../lib/book-history-format';
+import { useAppInfiniteQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import type { BookHistoryChange, BookHistoryEntry } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { LoadMoreSentinel } from '../ui/LoadMoreSentinel';
 import { Modal } from '../ui/Modal';
 
 interface BookHistoryAccordionProps {
@@ -42,46 +45,50 @@ function useBookHistory({
   refreshKey?: string | null;
   onReverted: () => void;
 }) {
-  const [entries, setEntries] = useState<BookHistoryEntry[]>([]);
-  const [total, setTotal] = useState<number | null>(null);
-  const [enabled, setEnabled] = useState(true);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const queryClient = useAppQueryClient();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const prevRefreshKeyRef = useRef(refreshKey);
 
   const isBusy = Boolean(busyKey) || clearing;
 
-  const loadHistory = useCallback(
-    async (offset = 0, append = false) => {
-      if (append) {
-        setLoadingMore(true);
-      } else {
-        setLoading(true);
-      }
-      setError(null);
-      try {
-        const res = await api.getBookHistory(bookId, { limit: 30, offset });
-        setEnabled(res.enabled);
-        setTotal(res.total);
-        setEntries((prev) => (append ? [...prev, ...res.entries] : res.entries));
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Failed to load book history');
-      } finally {
-        setLoading(false);
-        setLoadingMore(false);
-      }
+  const historyQuery = useAppInfiniteQuery({
+    queryKey: queryKeys.books.history(bookId),
+    enabled: active,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.getBookHistory(bookId, { limit: 30, offset: pageParam }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.entries.length, 0);
+      return loaded < lastPage.total ? loaded : undefined;
     },
-    [bookId]
-  );
+  });
 
   useEffect(() => {
     if (!active) return;
     setNotice(null);
-    void loadHistory(0, false);
-  }, [active, refreshKey, loadHistory]);
+    if (prevRefreshKeyRef.current !== refreshKey) {
+      prevRefreshKeyRef.current = refreshKey;
+      void historyQuery.refetch();
+    }
+  }, [active, refreshKey, historyQuery.refetch]);
+
+  const entries = useMemo(
+    () => (historyQuery.data?.pages ?? []).flatMap((page) => page.entries),
+    [historyQuery.data]
+  );
+  const firstPage = historyQuery.data?.pages[0];
+  const total = firstPage ? firstPage.total : null;
+  const enabled = firstPage ? firstPage.enabled : true;
+  const loading = historyQuery.isPending;
+  const loadingMore = historyQuery.isFetchingNextPage;
+  const queryError = historyQuery.isError
+    ? historyQuery.error instanceof ApiError
+      ? historyQuery.error.message
+      : 'Failed to load book history'
+    : null;
+  const error = actionError ?? queryError;
 
   const [pendingRevert, setPendingRevert] = useState<{
     entry: BookHistoryEntry;
@@ -99,7 +106,7 @@ function useBookHistory({
     const { entry, field } = pendingRevert;
     const key = field ? `${entry.id}:${field}` : entry.id;
     setBusyKey(key);
-    setError(null);
+    setActionError(null);
     setNotice(null);
     try {
       const res = await api.revertBookHistory(bookId, entry.id, {
@@ -109,9 +116,9 @@ function useBookHistory({
       setNotice(`Reverted ${res.revertedFields.map((f) => getHistoryFieldLabel(f)).join(', ')}.`);
       setPendingRevert(null);
       onReverted();
-      await loadHistory(0, false);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.books.history(bookId) });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to revert change');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to revert change');
       setPendingRevert(null);
     } finally {
       setBusyKey(null);
@@ -120,15 +127,14 @@ function useBookHistory({
 
   const handleClearBookHistory = async () => {
     setClearing(true);
-    setError(null);
+    setActionError(null);
     setNotice(null);
     try {
       await api.clearBookHistory(bookId);
-      setEntries([]);
-      setTotal(0);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.books.history(bookId) });
       setNotice('Book history cleared.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to clear book history');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to clear book history');
     } finally {
       setClearing(false);
     }
@@ -145,7 +151,9 @@ function useBookHistory({
     error,
     notice,
     isBusy,
-    loadHistory,
+    loadMore: async () => {
+      await historyQuery.fetchNextPage();
+    },
     handleRevert,
     pendingRevert,
     cancelRevert: () => setPendingRevert(null),
@@ -377,19 +385,12 @@ function BookHistoryBody({
             );
           })}
 
-          {entries.length < total && (
-            <div className="pt-1 text-center">
-              <button
-                type="button"
-                disabled={loadingMore}
-                onClick={() => void onLoadMore()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800 disabled:opacity-50"
-              >
-                {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Load more ({entries.length} of {total})
-              </button>
-            </div>
-          )}
+          <LoadMoreSentinel
+            hasMore={entries.length < total}
+            loading={loadingMore}
+            onLoadMore={() => void onLoadMore()}
+            label={`Load more (${entries.length} of ${total})`}
+          />
         </div>
       )}
     </div>
@@ -508,7 +509,7 @@ export function BookHistoryAccordion({
     error,
     notice,
     isBusy,
-    loadHistory,
+    loadMore,
     handleRevert,
     pendingRevert,
     cancelRevert,
@@ -578,7 +579,7 @@ export function BookHistoryAccordion({
             notice={notice}
             isBusy={isBusy}
             onRevert={handleRevert}
-            onLoadMore={() => loadHistory(entries.length, true)}
+            onLoadMore={loadMore}
           />
         </div>
       )}

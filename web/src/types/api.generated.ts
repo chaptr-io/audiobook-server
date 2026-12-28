@@ -269,7 +269,6 @@ export interface paths {
           content: {
             "application/json": {
               confidentMatchThreshold: number;
-              dramatizedInSeries: boolean;
               enrichAudibleWithAudnexus: boolean;
               minConfidence: number;
               providers: {
@@ -296,7 +295,6 @@ export interface paths {
         content: {
           "application/json": {
             confidentMatchThreshold?: number;
-            dramatizedInSeries?: boolean;
             enrichAudibleWithAudnexus?: boolean;
             minConfidence?: number;
             providers?: {
@@ -311,7 +309,6 @@ export interface paths {
           content: {
             "application/json": {
               confidentMatchThreshold: number;
-              dramatizedInSeries: boolean;
               enrichAudibleWithAudnexus: boolean;
               minConfidence: number;
               providers: {
@@ -965,6 +962,65 @@ export interface paths {
       };
     };
   };
+  "/api/admin/organization-settings": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['LibraryOrganizationConfig'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    put: {
+      requestBody: {
+        content: {
+          "application/json": {
+            bookNumberPadding?: components['schemas']['BookNumberPadding'];
+            cleanEmptyFolders?: boolean;
+            groupMultiAuthorSeries?: boolean;
+            multiFileTemplate?: string;
+            renameAudioFiles?: boolean;
+            seriesFolderTemplate?: string;
+            singleFileTemplate?: string;
+            standaloneFolderTemplate?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['LibraryOrganizationConfig'];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/admin/recycle-bin": {
     get: {
       parameters: {
@@ -999,6 +1055,8 @@ export interface paths {
                 sourceKind: "folder" | "file" | null;
                 title: string;
                 trashedAt: string;
+                trashedBatchId: string | null;
+                trashedBatchLabel: string | null;
                 trashedByUserId: string | null;
                 trashedByUsername: string | null;
                 versionFormat?: string | null;
@@ -1245,7 +1303,8 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
-            bookIds: string[];
+            batchId?: string;
+            bookIds?: string[];
           };
         };
       };
@@ -1274,6 +1333,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -1282,7 +1346,8 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
-            bookIds: string[];
+            batchId?: string;
+            bookIds?: string[];
           };
         };
       };
@@ -1298,6 +1363,11 @@ export interface paths {
           };
         };
         "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -4428,6 +4498,32 @@ export interface paths {
       };
     };
   };
+  "/api/books/{id}/identify-audio/start": {
+    post: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components['schemas']['BatchJob'];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/books/{id}/match": {
     delete: {
       parameters: {
@@ -5287,6 +5383,7 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
+            batchLabel?: string;
             bookIds: string[];
             deleteFiles?: boolean;
             mode?: "recycle_bin" | "db_only" | "delete_files" | "permanent";
@@ -5442,6 +5539,37 @@ export interface paths {
         "200": {
           content: {
             "application/json": components['schemas']['BatchJob'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/batch/jobs/{jobId}/audio-identify-result": {
+    get: {
+      parameters: {
+        path: {
+          jobId: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['BatchAudioIdentifyResult'];
           };
         };
         "401": {
@@ -6501,6 +6629,13 @@ export interface paths {
   };
   "/api/hardcover/sync-all": {
     post: {
+      requestBody?: {
+        content: {
+          "application/json": {
+            force?: boolean;
+          };
+        };
+      };
       responses: {
         "202": {
           content: {
@@ -6678,6 +6813,41 @@ export interface paths {
       };
     };
   };
+  "/api/inbox/cover": {
+    get: {
+      parameters: {
+        query?: {
+          sourceRelativePath?: string;
+          trackRelativePath?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content?: never;
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/inbox/delete": {
     post: {
       requestBody: {
@@ -6719,6 +6889,7 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
+            batchLabel?: string;
             items: {
               author?: string | null;
               durationSec?: number;
@@ -6815,6 +6986,32 @@ export interface paths {
           };
         };
         "502": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/inbox/identify-audio/start": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": {
+            durationSec?: number | null;
+            itemKey?: string;
+            title?: string;
+            trackRelativePaths: string[];
+          };
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components['schemas']['BatchJob'];
+          };
+        };
+        "400": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -7701,6 +7898,43 @@ export interface paths {
           id: string;
         };
         query?: {
+          includeHardcover?: "0" | "1" | "true" | "false";
+          libraryId?: string;
+          region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['NarratorAudibleMissingResponse'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "502": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/narrators/{id}/audible-missing/refresh": {
+    post: {
+      parameters: {
+        path: {
+          id: string;
+        };
+        query?: {
+          includeHardcover?: "0" | "1" | "true" | "false";
           libraryId?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
         };
@@ -8230,6 +8464,7 @@ export interface paths {
           id: string;
         };
         query?: {
+          edition?: "standard" | "dramatized";
           libraryId?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
         };
@@ -8265,6 +8500,7 @@ export interface paths {
           id: string;
         };
         query?: {
+          edition?: "standard" | "dramatized";
           libraryId?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
         };
@@ -9203,6 +9439,46 @@ export interface paths {
       };
     };
   };
+  "/api/user-data/auto-sync/run-async": {
+    post: {
+      requestBody?: {
+        content: {
+          "application/json": {
+            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            direction?: "bidirectional" | "push" | "pull";
+            dryRun?: boolean;
+          };
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components['schemas']['BatchJob'];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/user-data/export": {
     get: {
       parameters: {
@@ -9372,6 +9648,7 @@ export interface paths {
                 authors?: string[];
                 bookKey: string;
                 description?: string | null;
+                dramatized?: boolean;
                 explicit?: boolean;
                 genres?: string[];
                 isbn?: string | null;
@@ -9379,6 +9656,7 @@ export interface paths {
                 matchedAt?: string | null;
                 matchedMethod?: string | null;
                 matchedSource?: string | null;
+                matchedSourceUrl?: string | null;
                 metadataUpdatedAt?: string | null;
                 narrators?: string[];
                 publishedDate?: string | null;
@@ -9486,6 +9764,16 @@ export interface paths {
                 authors?: {
                   audibleCheckedAt?: string | null;
                   audibleCheckedRegion?: string | null;
+                  audibleMissingCount?: number | null;
+                  audibleMissingJson?: string | null;
+                  name: string;
+                  nameLower: string;
+                  updatedAt: string;
+                }[];
+                narrators?: {
+                  audibleCheckedAt?: string | null;
+                  audibleCheckedRegion?: string | null;
+                  audibleIncludeHardcover?: boolean | null;
                   audibleMissingCount?: number | null;
                   audibleMissingJson?: string | null;
                   name: string;
@@ -9714,6 +10002,66 @@ export interface paths {
       };
     };
   };
+  "/api/user-data/remote-sync/async": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": {
+            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            direction: "bidirectional" | "push" | "pull";
+            dryRun?: boolean;
+            mode?: "merge" | "overwrite";
+            password: string;
+            remoteUrl: string;
+            username: string;
+          };
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components['schemas']['BatchJob'];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/user-data/sync-jobs/{jobId}/result": {
+    get: {
+      parameters: {
+        path: {
+          jobId: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['ServerSyncJobResultResponse'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/health": {
     get: {
       responses: {
@@ -9774,6 +10122,7 @@ export interface components {
       rating?: number | null;
       ratingCount?: number | null;
       source?: components['schemas']['MetadataProvider'];
+      sourceUrl?: string | null;
     });
     AudibleAuthorMissingBook: components['schemas']['AudibleSeriesMissingBook'] & ({
       seriesName: string | null;
@@ -9785,6 +10134,7 @@ export interface components {
       authors: string[];
       coverUrl: string | null;
       description: string | null;
+      dramatized?: boolean;
       durationSec: number | null;
       explicit: boolean;
       externalId?: string | null;
@@ -9827,6 +10177,7 @@ export interface components {
       audibleUrl: string;
       authors: string[];
       coverUrl: string | null;
+      dramatized?: boolean;
       durationSec: number | null;
       narrators: string[];
       publishedDate: string | null;
@@ -9980,6 +10331,22 @@ export interface components {
       force?: boolean;
       libraryId?: string;
     };
+    BatchAudioIdentifyResult: {
+      abridged: boolean | null;
+      authors: string[];
+      dramatized: boolean | null;
+      elapsedMs: number;
+      model: string;
+      narrators: string[];
+      provider: "gemini" | "openai_compatible";
+      publishedYear: number | null;
+      publisher: string | null;
+      series: string | null;
+      seriesIndex: string | null;
+      subtitle: string | null;
+      title: string | null;
+      transcript: string;
+    };
     BatchCheckFileMetadataRequest: {
       bookIds?: string[];
       libraryId?: string;
@@ -10005,6 +10372,7 @@ export interface components {
       totalDurationSec: number;
     };
     BatchDeleteRequest: {
+      batchLabel?: string;
       bookIds: string[];
       deleteFiles?: boolean;
       mode?: "recycle_bin" | "permanent" | "delete_files" | "db_only";
@@ -10032,10 +10400,12 @@ export interface components {
       failedCount: number;
       finishedAt: string | null;
       jobId: string;
-      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "sync_sidecars" | "organize" | "move_library" | "import" | "inbox_scan" | "analyze_loudness" | "detect_silence" | "backup" | "backup_restore" | "hardcover_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
+      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "sync_sidecars" | "organize" | "move_library" | "import" | "inbox_scan" | "analyze_loudness" | "detect_silence" | "identify_audio" | "backup" | "backup_restore" | "hardcover_sync" | "server_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
       ownerUserId?: string | null;
       percent: number;
       queuePosition?: number | null;
+      recycleBatchId?: string | null;
+      recycleBatchLabel?: string | null;
       results: components['schemas']['BatchJobItemResult'][];
       skippedCount: number;
       stage?: string | null;
@@ -10076,6 +10446,7 @@ export interface components {
           mode: "replace" | "add" | "remove";
           values: string[];
         };
+        dramatized?: boolean;
         explicit?: boolean;
         genres?: {
           mode: "replace" | "add" | "remove";
@@ -10109,7 +10480,7 @@ export interface components {
       bookIds: string[];
       excludeTranslators?: boolean;
       overwriteCover?: boolean;
-      overwriteFieldList?: ("title" | "subtitle" | "authors" | "narrators" | "series" | "publisher" | "published" | "genres" | "tags" | "language" | "asin" | "isbn" | "explicit" | "abridged" | "description")[];
+      overwriteFieldList?: ("title" | "subtitle" | "authors" | "narrators" | "series" | "publisher" | "published" | "genres" | "tags" | "language" | "asin" | "isbn" | "explicit" | "abridged" | "dramatized" | "description")[];
       overwriteFields?: boolean;
       provider?: components['schemas']['QuickMatchProvider'];
       region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
@@ -10300,6 +10671,7 @@ export interface components {
       coverUrl: string | null;
       createdAt: string;
       description: string | null;
+      dramatized?: boolean;
       durationSec: number;
       explicit: boolean;
       fileMetadataDiffCount: number | null;
@@ -10338,6 +10710,7 @@ export interface components {
       matchedAt: string | null;
       matchedMethod: components['schemas']['MatchMethod'] | null;
       matchedSource: string | null;
+      matchedSourceUrl?: string | null;
       missingAt: string | null;
       narrator: string | null;
       narrators: components['schemas']['NarratorRef'][];
@@ -10815,6 +11188,7 @@ export interface components {
       title?: string;
     };
     InboxDeleteRequest: {
+      batchLabel?: string;
       items: components['schemas']['InboxDeleteItemInput'][];
       mode?: "recycle_bin" | "permanent";
     };
@@ -10871,6 +11245,7 @@ export interface components {
       authors: string[];
       coverUrl?: string | null;
       description?: string | null;
+      dramatized?: boolean;
       durationSec?: number;
       explicit?: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
@@ -10885,6 +11260,7 @@ export interface components {
       matchedAt?: string | null;
       matchedMethod?: components['schemas']['MatchMethod'] | null;
       matchedSource?: string | null;
+      matchedSourceUrl?: string | null;
       matchStatus?: "matched" | "low_confidence" | "unmatched" | "manual";
       narrators: string[];
       publishedDate?: string | null;
@@ -10954,6 +11330,7 @@ export interface components {
       conflictReason: string | null;
       coverUrl: string | null;
       description: string | null;
+      dramatized?: boolean;
       duplicate: components['schemas']['InboxDuplicateWarning'] | null;
       durationSec: number;
       explicit: boolean;
@@ -10969,6 +11346,7 @@ export interface components {
       matchedAt: string | null;
       matchedMethod: components['schemas']['MatchMethod'] | null;
       matchedSource: string | null;
+      matchedSourceUrl?: string | null;
       matchStatus: "matched" | "low_confidence" | "unmatched" | "manual";
       narrators: string[];
       publishedDate: string | null;
@@ -11053,7 +11431,7 @@ export interface components {
       seriesFolderTemplate?: string;
       singleFileTemplate?: string;
       standaloneFolderTemplate?: string;
-    };
+    } | null;
     LibraryParentDirectory: {
       entries: components['schemas']['LibraryDirectoryEntry'][];
       fullPath: string;
@@ -11130,6 +11508,7 @@ export interface components {
       createdAt: string;
       displayOrder: number;
       folders: components['schemas']['LibraryFolder'][];
+      hasCustomOrganization?: boolean;
       icon: string;
       id: string;
       isScanning: boolean;
@@ -11187,6 +11566,7 @@ export interface components {
       asin: string | null;
       authors: string[];
       description: string | null;
+      dramatized?: boolean | null;
       explicit: boolean | null;
       genres: string[];
       hasCover: boolean | null;
@@ -11312,6 +11692,7 @@ export interface components {
     };
     NarratorAudibleMissingResponse: {
       checkedAt: string;
+      includeHardcover?: boolean;
       items: components['schemas']['AudibleAuthorMissingBook'][];
       missingCount: number;
       narratorId: string;
@@ -11320,6 +11701,11 @@ export interface components {
       upcomingCount: number;
     };
     NarratorDetail: {
+      audibleCheckedAt: string | null;
+      audibleCheckedRegion: string | null;
+      audibleIncludeHardcover: boolean | null;
+      audibleMissingBooks: components['schemas']['AudibleAuthorMissingBook'][] | null;
+      audibleMissingCount: number | null;
       bookCount: number;
       books: components['schemas']['BookSummary'][];
       id: string;
@@ -11548,6 +11934,7 @@ export interface components {
       homeLayout: components['schemas']['HomeSectionItem'][] | null;
       longForwardSec: number;
       longRewindSec: number;
+      narratorDiscoveryIncludeHardcover: boolean;
       pageTransitionMs: number;
       rewindSec: number;
       searchAllLibraries: boolean;
@@ -11838,6 +12225,9 @@ export interface components {
       trackedAuthorHint?: string | null;
       trackedLibraryId?: string | null;
       updatedAt: string;
+    };
+    ServerSyncJobResultResponse: components['schemas']['RemoteUserDataSyncResponse'] & {
+      settings?: components['schemas']['UserAutoSyncSettings'];
     };
     ServerYearInReview: {
       activeUsersCount: number;
@@ -12247,6 +12637,7 @@ export interface components {
       author?: string | null;
       authors?: string[];
       description?: string | null;
+      dramatized?: boolean;
       explicit?: boolean;
       genres?: string[];
       isbn?: string | null;
@@ -12457,6 +12848,7 @@ export interface components {
       homeLayout?: components['schemas']['HomeSectionItem'][] | null;
       longForwardSec?: number;
       longRewindSec?: number;
+      narratorDiscoveryIncludeHardcover?: boolean;
       pageTransitionMs?: number;
       rewindSec?: number;
       searchAllLibraries?: boolean;
@@ -12774,6 +13166,7 @@ export interface components {
         authors?: string[];
         bookKey: string;
         description?: string | null;
+        dramatized?: boolean;
         explicit?: boolean;
         genres?: string[];
         isbn?: string | null;
@@ -12781,6 +13174,7 @@ export interface components {
         matchedAt?: string | null;
         matchedMethod?: string | null;
         matchedSource?: string | null;
+        matchedSourceUrl?: string | null;
         metadataUpdatedAt?: string | null;
         narrators?: string[];
         publishedDate?: string | null;
@@ -12888,6 +13282,16 @@ export interface components {
         authors?: {
           audibleCheckedAt?: string | null;
           audibleCheckedRegion?: string | null;
+          audibleMissingCount?: number | null;
+          audibleMissingJson?: string | null;
+          name: string;
+          nameLower: string;
+          updatedAt: string;
+        }[];
+        narrators?: {
+          audibleCheckedAt?: string | null;
+          audibleCheckedRegion?: string | null;
+          audibleIncludeHardcover?: boolean | null;
           audibleMissingCount?: number | null;
           audibleMissingJson?: string | null;
           name: string;

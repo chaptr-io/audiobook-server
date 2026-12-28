@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { bundleAnalyzerPlugin } from 'rolldown/experimental';
@@ -10,6 +10,7 @@ import { visualizer } from 'rollup-plugin-visualizer';
 import { defineConfig, type Plugin, type PluginOption } from 'vite';
 
 const apiTarget = process.env.VITE_API_PROXY_TARGET ?? 'http://api:3000';
+const configDir = fileURLToPath(new URL('.', import.meta.url));
 const analyzeBundle = process.env.ANALYZE === '1' || process.env.ANALYZE === 'true';
 const analyzeOutDir = fileURLToPath(new URL('./.bundle-stats', import.meta.url));
 const ROLLDOWN_ANALYZE_FILES = [
@@ -175,10 +176,16 @@ function serveChangelogJson(): Plugin {
       });
     },
     async generateBundle() {
-      const [{ WEB_CHANGELOG }, { ANDROID_CHANGELOG }] = await Promise.all([
-        import('./src/data/web-changelog.ts'),
-        import('./src/data/android-changelog.ts'),
-      ]);
+      // Load via runtime file URLs so Vite's config watcher does not track changelog/version
+      // source files as config dependencies and restart the dev server on every version bump.
+      const webChangelogUrl = pathToFileURL(resolve(configDir, 'src/data/web-changelog.ts')).href;
+      const androidChangelogUrl = pathToFileURL(
+        resolve(configDir, 'src/data/android-changelog.ts')
+      ).href;
+      const [{ WEB_CHANGELOG }, { ANDROID_CHANGELOG }] = (await Promise.all([
+        import(/* @vite-ignore */ webChangelogUrl),
+        import(/* @vite-ignore */ androidChangelogUrl),
+      ])) as [{ WEB_CHANGELOG: unknown[] }, { ANDROID_CHANGELOG: unknown[] }];
       this.emitFile({
         type: 'asset',
         fileName: 'changelog.json',
@@ -400,6 +407,15 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
+    warmup: {
+      clientFiles: [
+        './src/main.tsx',
+        './src/App.tsx',
+        './src/AuthenticatedAppShell.tsx',
+        './src/pages/HomePage.tsx',
+        './src/index.css',
+      ],
+    },
     watch: {
       ignored: ['**/.bundle-stats/**'],
     },

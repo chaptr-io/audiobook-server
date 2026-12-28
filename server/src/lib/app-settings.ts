@@ -5,6 +5,14 @@ import { appSettings } from '../db/schema';
 import { AUDIBLE_REGIONS, type AudibleRegion } from './audible';
 import { decryptSecret, encryptSecret, generateId } from './crypto';
 import { METADATA_PROVIDERS, type MetadataProvider } from './metadata-providers/types';
+import {
+  DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
+  type LibraryOrganizationConfig,
+  mergeLibraryOrganizationConfig,
+  parseLibraryOrganizationConfig,
+  serializeLibraryOrganizationConfig,
+  validateLibraryOrganizationConfig,
+} from './organizer-template';
 
 const ALLOW_REGISTRATION_KEY = 'allow_registration';
 const DISABLE_LOCAL_LOGIN_KEY = 'disable_local_login';
@@ -517,7 +525,6 @@ export interface AutoMatchProviderEntry {
 export interface AutoMatchSettings {
   providers: AutoMatchProviderEntry[];
   enrichAudibleWithAudnexus: boolean;
-  dramatizedInSeries: boolean;
   minConfidence: number;
   confidentMatchThreshold: number;
 }
@@ -535,7 +542,6 @@ export const DEFAULT_AUTO_MATCH_SETTINGS: AutoMatchSettings = {
     { id: 'internet_archive', enabled: false },
   ],
   enrichAudibleWithAudnexus: true,
-  dramatizedInSeries: false,
   minConfidence: 60,
   confidentMatchThreshold: 85,
 };
@@ -590,11 +596,6 @@ export function normalizeAutoMatchSettings(
       ? raw.enrichAudibleWithAudnexus
       : DEFAULT_AUTO_MATCH_SETTINGS.enrichAudibleWithAudnexus;
 
-  const dramatizedInSeries =
-    typeof raw?.dramatizedInSeries === 'boolean'
-      ? raw.dramatizedInSeries
-      : DEFAULT_AUTO_MATCH_SETTINGS.dramatizedInSeries;
-
   const rawMin = raw?.minConfidence;
   const minConfidence =
     typeof rawMin === 'number' && Number.isFinite(rawMin) && rawMin > 0
@@ -610,7 +611,6 @@ export function normalizeAutoMatchSettings(
   return {
     providers,
     enrichAudibleWithAudnexus,
-    dramatizedInSeries,
     minConfidence,
     confidentMatchThreshold,
   };
@@ -641,7 +641,6 @@ export function setAutoMatchSettings(
   const next = normalizeAutoMatchSettings({
     providers: input.providers ?? current.providers,
     enrichAudibleWithAudnexus: input.enrichAudibleWithAudnexus ?? current.enrichAudibleWithAudnexus,
-    dramatizedInSeries: input.dramatizedInSeries ?? current.dramatizedInSeries,
     minConfidence: input.minConfidence ?? current.minConfidence,
     confidentMatchThreshold: input.confidentMatchThreshold ?? current.confidentMatchThreshold,
   });
@@ -872,4 +871,44 @@ export function setAudioIdentifySettings(
     .run();
 
   return getAudioIdentifySettings(db, config);
+}
+
+export const DEFAULT_ORGANIZATION_CONFIG_KEY = 'default_organization_config';
+
+export function getDefaultOrganizationConfig(db: AppDatabase): LibraryOrganizationConfig {
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, DEFAULT_ORGANIZATION_CONFIG_KEY))
+    .get();
+  return parseLibraryOrganizationConfig(row?.valueJson, DEFAULT_LIBRARY_ORGANIZATION_CONFIG);
+}
+
+export function setDefaultOrganizationConfig(
+  db: AppDatabase,
+  patch: Partial<LibraryOrganizationConfig>
+): LibraryOrganizationConfig {
+  const current = getDefaultOrganizationConfig(db);
+  const next = mergeLibraryOrganizationConfig(current, patch);
+  const err = validateLibraryOrganizationConfig(next);
+  if (err !== null) {
+    throw new Error(err);
+  }
+  const nowIso = new Date().toISOString();
+  const valueJson = serializeLibraryOrganizationConfig(next);
+  db.insert(appSettings)
+    .values({
+      key: DEFAULT_ORGANIZATION_CONFIG_KEY,
+      valueJson,
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: nowIso,
+      },
+    })
+    .run();
+  return next;
 }

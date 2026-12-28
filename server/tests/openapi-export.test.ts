@@ -21,6 +21,7 @@ const NON_JSON_API_OPERATIONS = new Set([
   'POST /api/books/batch/download',
   'GET /api/books/series-collage',
   'GET /api/events',
+  'GET /api/inbox/cover',
   'GET /api/inbox/stream',
   'HEAD /api/inbox/stream',
   'GET /api/mobile/android/apk',

@@ -11,6 +11,7 @@ import type {
   AudibleMatchConfidence,
   AudibleRegion,
   AudioIdentifyResult,
+  BatchJob,
   InboxStagedItem,
   QuickMatchProvider,
 } from '../../types/api';
@@ -55,6 +56,7 @@ export interface InboxManualMatchModalProps {
   onApplyMatch: (cand: AudibleBookMatch) => void;
   onApplyAudioCredits?: (detected: AudioIdentifyResult) => void;
   onAudioTranscriptDetected?: (transcript: string) => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
   onPreviewCover?: (cover: { src: string; title: string; subtitle?: string | null }) => void;
   previewActive?: boolean;
   previewPlaying?: boolean;
@@ -105,6 +107,7 @@ export function InboxManualMatchModal({
   onApplyMatch,
   onApplyAudioCredits,
   onAudioTranscriptDetected,
+  onBatchJobStarted,
   onPreviewCover,
   previewActive = false,
   previewPlaying = false,
@@ -478,15 +481,15 @@ export function InboxManualMatchModal({
             }}
             preserveEditionCredits={preserveAudioCredits}
             onPreserveEditionCreditsChange={setPreserveAudioCredits}
-            onIdentify={(signal) =>
-              api.identifyInboxAudio(
-                {
-                  trackRelativePaths: matchingItem.tracks.map((t) => t.sourceRelativePath),
-                  durationSec: matchingItem.durationSec > 0 ? matchingItem.durationSec : null,
-                },
-                signal
-              )
+            onStartIdentifyJob={() =>
+              api.startIdentifyInboxAudio({
+                trackRelativePaths: matchingItem.tracks.map((t) => t.sourceRelativePath),
+                durationSec: matchingItem.durationSec > 0 ? matchingItem.durationSec : null,
+                title: matchingItem.title,
+                itemKey: matchingItem.id,
+              })
             }
+            onBatchJobStarted={onBatchJobStarted}
             onUseForSearch={(detected) => {
               const nextTitle = detected.title
                 ? detected.dramatized && !/dramatized|graphic\s*audio/i.test(detected.title)
@@ -696,6 +699,11 @@ export function InboxManualMatchModal({
                       {cand.abridged && (
                         <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
                           Abridged
+                        </span>
+                      )}
+                      {cand.dramatized && (
+                        <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-medium text-violet-300">
+                          Dramatized
                         </span>
                       )}
                       {cand.explicit && (

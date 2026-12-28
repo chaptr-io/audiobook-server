@@ -39,7 +39,7 @@ import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerShallow } from '../context/PlayerContext';
-import { adminApi } from '../lib/api/admin';
+import { useQuickMatchProviderOptions } from '../hooks/useQuickMatchProviderOptions';
 import { ApiError } from '../lib/api/client';
 import { inboxApi } from '../lib/api/inbox';
 import { librariesApi } from '../lib/api/libraries';
@@ -57,7 +57,6 @@ import {
   summarizeSeriesLibraryState,
   toggleInboxItemsSelection,
 } from '../lib/inbox-helpers';
-import { buildQuickMatchProviderOptions } from '../lib/metadata-providers';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../lib/quick-match-fields';
 import { isBatchJobRunning } from '../lib/toast-stack';
 import { useVariableWindowVirtualizer } from '../lib/useWindowVirtualizer';
@@ -357,9 +356,7 @@ export function InboxPage({
   const [matchingItem, setMatchingItem] = useState<InboxStagedItem | null>(null);
   const [matchProvider, setMatchProvider] = useState<QuickMatchProvider>('auto');
   const [matchRegion, setMatchRegion] = useState<AudibleRegion>('us');
-  const [matchProviderOptions, setMatchProviderOptions] = useState(() =>
-    buildQuickMatchProviderOptions()
-  );
+  const matchProviderOptions = useQuickMatchProviderOptions(matchingItem !== null);
   const [matchQueryTitle, setMatchQueryTitle] = useState('');
   const [matchQueryAuthor, setMatchQueryAuthor] = useState('');
   const [matchQueryNarrator, setMatchQueryNarrator] = useState('');
@@ -1076,18 +1073,6 @@ export function InboxPage({
     setMatchConfidences({});
     setMatchHasSearched(false);
     setMatchSearchError(null);
-    void queryClient
-      .fetchQuery({
-        queryKey: queryKeys.inbox.autoMatchSettings(),
-        queryFn: () => adminApi.getAutoMatchSettings(),
-        staleTime: 60_000,
-      })
-      .then((res) => {
-        setMatchProviderOptions(buildQuickMatchProviderOptions(res.providers));
-      })
-      .catch(() => {
-        // Keep default options if settings fetch fails
-      });
   };
 
   const runAudibleSearch = async (
@@ -1170,6 +1155,7 @@ export function InboxPage({
       isbn: match.isbn ?? item.isbn,
       explicit: match.explicit,
       abridged: match.abridged,
+      dramatized: Boolean(match.dramatized),
       coverUrl: match.coverUrl ?? item.coverUrl,
       matchStatus: 'manual',
       matchConfidence: 100,
@@ -1178,6 +1164,7 @@ export function InboxPage({
         !match.source || match.source === 'audible' || match.source === 'audnexus'
           ? `audible:${match.region}`
           : match.source,
+      matchedSourceUrl: match.sourceUrl?.trim() || null,
       matchedMethod: 'manual',
       matchedAt: new Date().toISOString(),
     }));
@@ -1216,7 +1203,8 @@ export function InboxPage({
           author: it.authors.length > 0 ? it.authors.join(', ') : null,
           durationSec: it.durationSec,
         })),
-        mode
+        mode,
+        deleteTargets.length > 1 ? 'Inbox batch' : undefined
       );
       onBatchJobStarted?.(job);
       setDeleteTargets(null);
@@ -1262,6 +1250,7 @@ export function InboxPage({
       {/* Page Header & Controls */}
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={
           <>
             <h1 className="truncate text-lg font-bold text-stone-100">Inbox</h1>
@@ -1358,605 +1347,617 @@ export function InboxPage({
         }
       />
 
-      {config?.inboxPath && (
-        <div className="flex items-center justify-between gap-3 px-0.5 text-[11px] text-stone-500">
-          <span className="min-w-0 truncate font-mono">
-            Inbox: <span className="text-stone-400">{config.inboxPath}</span>
-          </span>
-          {scannedAt && (
-            <span className="shrink-0 tabular-nums">
-              Scanned {new Date(scannedAt).toLocaleTimeString()}
+      <div className="mx-auto max-w-6xl space-y-3">
+        {config?.inboxPath && (
+          <div className="flex items-center justify-between gap-3 px-0.5 text-[11px] text-stone-500">
+            <span className="min-w-0 truncate font-mono">
+              Inbox: <span className="text-stone-400">{config.inboxPath}</span>
             </span>
-          )}
-        </div>
-      )}
+            {scannedAt && (
+              <span className="shrink-0 tabular-nums">
+                Scanned {new Date(scannedAt).toLocaleTimeString()}
+              </span>
+            )}
+          </div>
+        )}
 
-      <InboxUploadModal
-        isOpen={uploadModalOpen}
-        inboxPath={config?.inboxPath ?? null}
-        isUploading={isUploading}
-        onClose={() => setUploadModalOpen(false)}
-        onStartUpload={(files, opts) => {
-          onStartUpload?.(files, {
-            autoScan: opts.autoScan,
-            region: regionInput,
-            autoQuickMatch: autoQuickMatchInput,
-          });
-        }}
-      />
-
-      {settingsOpen && (
-        <InboxConfigPanel
-          config={config}
-          libraries={libraries}
-          inboxPathInput={inboxPathInput}
-          defaultLibraryIdInput={defaultLibraryIdInput}
-          regionInput={regionInput}
-          autoQuickMatchInput={autoQuickMatchInput}
-          excludeTranslatorsInput={excludeTranslatorsInput}
-          writeSidecarInput={writeSidecarInput}
-          analyzeLoudnessInput={analyzeLoudnessInput}
-          routingRulesInput={routingRulesInput}
-          savingConfig={savingConfig}
-          configError={configError}
-          onInboxPathChange={setInboxPathInput}
-          onDefaultLibraryIdChange={setDefaultLibraryIdInput}
-          onRegionChange={setRegionInput}
-          onAutoQuickMatchChange={setAutoQuickMatchInput}
-          onExcludeTranslatorsChange={setExcludeTranslatorsInput}
-          onWriteSidecarChange={setWriteSidecarInput}
-          onAnalyzeLoudnessChange={setAnalyzeLoudnessInput}
-          onRoutingRulesChange={setRoutingRulesInput}
-          onOpenFolderBrowser={openFolderBrowser}
-          onSaveConfig={(e) => void handleSaveConfig(e)}
-          onClose={() => setSettingsOpen(false)}
+        <InboxUploadModal
+          isOpen={uploadModalOpen}
+          inboxPath={config?.inboxPath ?? null}
+          isUploading={isUploading}
+          onClose={() => setUploadModalOpen(false)}
+          onStartUpload={(files, opts) => {
+            onStartUpload?.(files, {
+              autoScan: opts.autoScan,
+              region: regionInput,
+              autoQuickMatch: autoQuickMatchInput,
+            });
+          }}
         />
-      )}
 
-      {scanError && (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-          <span>{scanError}</span>
-        </div>
-      )}
+        {settingsOpen && (
+          <InboxConfigPanel
+            config={config}
+            libraries={libraries}
+            inboxPathInput={inboxPathInput}
+            defaultLibraryIdInput={defaultLibraryIdInput}
+            regionInput={regionInput}
+            autoQuickMatchInput={autoQuickMatchInput}
+            excludeTranslatorsInput={excludeTranslatorsInput}
+            writeSidecarInput={writeSidecarInput}
+            analyzeLoudnessInput={analyzeLoudnessInput}
+            routingRulesInput={routingRulesInput}
+            savingConfig={savingConfig}
+            configError={configError}
+            onInboxPathChange={setInboxPathInput}
+            onDefaultLibraryIdChange={setDefaultLibraryIdInput}
+            onRegionChange={setRegionInput}
+            onAutoQuickMatchChange={setAutoQuickMatchInput}
+            onExcludeTranslatorsChange={setExcludeTranslatorsInput}
+            onWriteSidecarChange={setWriteSidecarInput}
+            onAnalyzeLoudnessChange={setAnalyzeLoudnessInput}
+            onRoutingRulesChange={setRoutingRulesInput}
+            onOpenFolderBrowser={openFolderBrowser}
+            onSaveConfig={(e) => void handleSaveConfig(e)}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
 
-      {showLockBanner && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
-        >
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
-          <div className="min-w-0 flex-1 truncate">
-            <span className="font-semibold text-amber-100">
-              {isImporting
-                ? 'Importing books…'
-                : isDeletingJob
-                  ? 'Deleting from inbox…'
-                  : 'Scanning inbox…'}
-            </span>{' '}
-            {(() => {
-              if (isImporting || isDeletingJob) {
-                const job = isImporting ? activeImportJob : activeDeleteJob;
-                if (job && job.totalBooks > 0) {
+        {scanError && (
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <span>{scanError}</span>
+          </div>
+        )}
+
+        {showLockBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+          >
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
+            <div className="min-w-0 flex-1 truncate">
+              <span className="font-semibold text-amber-100">
+                {isImporting
+                  ? 'Importing books…'
+                  : isDeletingJob
+                    ? 'Deleting from inbox…'
+                    : 'Scanning inbox…'}
+              </span>{' '}
+              {(() => {
+                if (isImporting || isDeletingJob) {
+                  const job = isImporting ? activeImportJob : activeDeleteJob;
+                  if (job && job.totalBooks > 0) {
+                    return (
+                      <span>
+                        ({job.completedBooks}/{job.totalBooks})
+                        {job.currentBookTitle ? ` — ${job.currentBookTitle}` : ''} · Controls are
+                        locked until this finishes.
+                      </span>
+                    );
+                  }
+                  return <span>Controls are locked until this finishes.</span>;
+                }
+                if (activeScanJob?.stage) {
                   return (
                     <span>
-                      ({job.completedBooks}/{job.totalBooks})
-                      {job.currentBookTitle ? ` — ${job.currentBookTitle}` : ''} · Controls are
-                      locked until this finishes.
+                      {activeScanJob.stage}
+                      {activeScanJob.totalBooks > 0
+                        ? ` (${activeScanJob.completedBooks}/${activeScanJob.totalBooks})`
+                        : ''}
+                      {activeScanJob.currentBookTitle ? ` — ${activeScanJob.currentBookTitle}` : ''}{' '}
+                      · Controls are locked until this finishes.
                     </span>
                   );
                 }
                 return <span>Controls are locked until this finishes.</span>;
-              }
-              if (activeScanJob?.stage) {
-                return (
-                  <span>
-                    {activeScanJob.stage}
-                    {activeScanJob.totalBooks > 0
-                      ? ` (${activeScanJob.completedBooks}/${activeScanJob.totalBooks})`
-                      : ''}
-                    {activeScanJob.currentBookTitle ? ` — ${activeScanJob.currentBookTitle}` : ''} ·
-                    Controls are locked until this finishes.
-                  </span>
-                );
-              }
-              return <span>Controls are locked until this finishes.</span>;
-            })()}
-          </div>
-        </div>
-      )}
-
-      {/* Empty / Scanning / Waiting State */}
-      {!loadingConfig && items.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-6 py-12 text-center">
-          {isScanning ? (
-            <>
-              <Loader2 className="mx-auto h-10 w-10 animate-spin text-amber-400" />
-              <h2 className="mt-3 text-base font-semibold text-stone-200">Scanning inbox…</h2>
-              <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
-                {activeScanJob?.stage ? (
-                  <>
-                    {activeScanJob.stage}
-                    {activeScanJob.totalBooks > 0
-                      ? ` (${activeScanJob.completedBooks}/${activeScanJob.totalBooks})`
-                      : ''}
-                    {activeScanJob.currentBookTitle ? ` — ${activeScanJob.currentBookTitle}` : ''}
-                  </>
-                ) : (
-                  'Discovering audiobooks and checking metadata…'
-                )}
-              </p>
-            </>
-          ) : config?.valid && liveInboxCount > 0 ? (
-            <>
-              <Inbox className="mx-auto h-10 w-10 text-amber-400" />
-              <h2 className="mt-3 text-base font-semibold text-stone-200">
-                {liveInboxCount} audiobook{liveInboxCount === 1 ? '' : 's'} waiting in inbox
-              </h2>
-              <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
-                Scan your inbox to probe audio tags, match on Audible, and preview library
-                placement.
-              </p>
-              <button
-                type="button"
-                onClick={openScanConfirmModal}
-                disabled={isInboxLocked}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Scan Inbox
-              </button>
-            </>
-          ) : (
-            <>
-              <Inbox className="mx-auto h-10 w-10 text-stone-600" />
-              <h2 className="mt-3 text-base font-semibold text-stone-200">
-                {scannedAt ? 'No audiobooks in inbox' : 'Ready to scan your inbox'}
-              </h2>
-              <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
-                {config?.valid
-                  ? `Drop .m4b, .mp3, .m4a, .opus, .ogg, or audio-only .mp4 audiobook files or folders into ${config.inboxPath} and click "Scan Inbox" to review and organize them.`
-                  : 'Configure a valid inbox directory above to get started.'}
-              </p>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Bulk Actions & Search Toolbar */}
-      {items.length > 0 && (
-        <div className="space-y-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-2.5 sm:p-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <ClearableInput
-                id="inbox-search"
-                name="inboxSearch"
-                type="search"
-                value={searchQuery}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                onClear={() => handleSearchChange('')}
-                placeholder="Search title, author, narrator, series, path…"
-                aria-label="Search inbox audiobooks"
-                clearLabel="Clear search"
-                clearSize="sm"
-                wrapperClassName="min-w-0 flex-1"
-                leftAdornment={
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-                }
-                className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-2 pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
-              />
-              {trimmedSearchQuery && (
-                <span className="shrink-0 text-xs text-stone-400 tabular-nums">
-                  {filteredItems.length} of {items.length}
-                </span>
-              )}
+              })()}
             </div>
-            <Select
-              id="inbox-group-mode"
-              ariaLabel="Inbox grouping mode"
-              value={groupMode}
-              onChange={(val) => handleGroupModeChange(val as InboxGroupMode)}
-              options={INBOX_GROUP_MODE_OPTIONS.map((opt) => ({
-                value: opt.value,
-                label: opt.label,
-              }))}
-              size="sm"
-              variant="surface"
-              className="sm:shrink-0"
-              triggerClassName="min-h-9 rounded-xl border-stone-800 bg-stone-950/70 text-xs font-medium text-stone-200"
-            />
           </div>
+        )}
 
-          <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
-            <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
-              <div className="flex min-w-0 items-center gap-2">
+        {/* Empty / Scanning / Waiting State */}
+        {!loadingConfig && items.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-6 py-12 text-center">
+            {isScanning ? (
+              <>
+                <Loader2 className="mx-auto h-10 w-10 animate-spin text-amber-400" />
+                <h2 className="mt-3 text-base font-semibold text-stone-200">Scanning inbox…</h2>
+                <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
+                  {activeScanJob?.stage ? (
+                    <>
+                      {activeScanJob.stage}
+                      {activeScanJob.totalBooks > 0
+                        ? ` (${activeScanJob.completedBooks}/${activeScanJob.totalBooks})`
+                        : ''}
+                      {activeScanJob.currentBookTitle ? ` — ${activeScanJob.currentBookTitle}` : ''}
+                    </>
+                  ) : (
+                    'Discovering audiobooks and checking metadata…'
+                  )}
+                </p>
+              </>
+            ) : config?.valid && liveInboxCount > 0 ? (
+              <>
+                <Inbox className="mx-auto h-10 w-10 text-amber-400" />
+                <h2 className="mt-3 text-base font-semibold text-stone-200">
+                  {liveInboxCount} audiobook{liveInboxCount === 1 ? '' : 's'} waiting in inbox
+                </h2>
+                <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
+                  Scan your inbox to probe audio tags, match on Audible, and preview library
+                  placement.
+                </p>
                 <button
                   type="button"
-                  onClick={handleToggleAll}
-                  disabled={filteredItems.length === 0 || isInboxLocked}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 md:gap-2 md:px-3"
+                  onClick={openScanConfirmModal}
+                  disabled={isInboxLocked}
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Check className="h-3.5 w-3.5 text-amber-400" />
-                  {allFilteredSelected ? 'Deselect All' : 'Select All'}
+                  <RefreshCw className="h-4 w-4" />
+                  Scan Inbox
                 </button>
+              </>
+            ) : (
+              <>
+                <Inbox className="mx-auto h-10 w-10 text-stone-600" />
+                <h2 className="mt-3 text-base font-semibold text-stone-200">
+                  {scannedAt ? 'No audiobooks in inbox' : 'Ready to scan your inbox'}
+                </h2>
+                <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
+                  {config?.valid
+                    ? `Drop .m4b, .mp3, .m4a, .opus, .ogg, or audio-only .mp4 audiobook files or folders into ${config.inboxPath} and click "Scan Inbox" to review and organize them.`
+                    : 'Configure a valid inbox directory above to get started.'}
+                </p>
+              </>
+            )}
+          </div>
+        )}
 
-                <span className="min-w-0 truncate text-xs text-stone-400 tabular-nums">
-                  {selectedItems.length} selected
-                  {selectedItems.length > 0 &&
-                    selectedReadyItems.length !== selectedItems.length && (
-                      <>
-                        {' · '}
-                        <span className="text-emerald-400">{selectedReadyItems.length} ready</span>
-                      </>
-                    )}
-                  {previewing && <span className="ml-1.5 text-amber-400">Updating…</span>}
-                </span>
+        {/* Bulk Actions & Search Toolbar */}
+        {items.length > 0 && (
+          <div className="space-y-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-2.5 sm:p-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <ClearableInput
+                  id="inbox-search"
+                  name="inboxSearch"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  onClear={() => handleSearchChange('')}
+                  placeholder="Search title, author, narrator, series, path…"
+                  aria-label="Search inbox audiobooks"
+                  clearLabel="Clear search"
+                  clearSize="sm"
+                  wrapperClassName="min-w-0 flex-1"
+                  leftAdornment={
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                  }
+                  className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-2 pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+                />
+                {trimmedSearchQuery && (
+                  <span className="shrink-0 text-xs text-stone-400 tabular-nums">
+                    {filteredItems.length} of {items.length}
+                  </span>
+                )}
+              </div>
+              <Select
+                id="inbox-group-mode"
+                ariaLabel="Inbox grouping mode"
+                value={groupMode}
+                onChange={(val) => handleGroupModeChange(val as InboxGroupMode)}
+                options={INBOX_GROUP_MODE_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: opt.label,
+                }))}
+                size="sm"
+                variant="surface"
+                className="sm:shrink-0"
+                triggerClassName="min-h-9 rounded-xl border-stone-800 bg-stone-950/70 text-xs font-medium text-stone-200"
+              />
+            </div>
+
+            <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
+              <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleAll}
+                    disabled={filteredItems.length === 0 || isInboxLocked}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 md:gap-2 md:px-3"
+                  >
+                    <Check className="h-3.5 w-3.5 text-amber-400" />
+                    {allFilteredSelected ? 'Deselect All' : 'Select All'}
+                  </button>
+
+                  <span className="min-w-0 truncate text-xs text-stone-400 tabular-nums">
+                    {selectedItems.length} selected
+                    {selectedItems.length > 0 &&
+                      selectedReadyItems.length !== selectedItems.length && (
+                        <>
+                          {' · '}
+                          <span className="text-emerald-400">
+                            {selectedReadyItems.length} ready
+                          </span>
+                        </>
+                      )}
+                    {previewing && <span className="ml-1.5 text-amber-400">Updating…</span>}
+                  </span>
+                </div>
+
+                {selectedItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openDeleteModal(selectedItems)}
+                    disabled={isScanning || isInboxLocked}
+                    aria-label={`Delete Selected (${selectedItems.length})`}
+                    title={`Delete Selected (${selectedItems.length})`}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
-              {selectedItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openDeleteModal(selectedItems)}
-                  disabled={isScanning || isInboxLocked}
-                  aria-label={`Delete Selected (${selectedItems.length})`}
-                  title={`Delete Selected (${selectedItems.length})`}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
+                {selectedItems.length > 0 && libraries.length > 1 && (
+                  <Select
+                    id="inbox-bulk-library"
+                    value=""
+                    placeholder="Assign library…"
+                    disabled={isInboxLocked}
+                    onChange={handleBulkAssignLibrary}
+                    ariaLabel="Set library for selected items"
+                    variant="surface"
+                    className="min-w-0 flex-1 md:flex-initial"
+                    triggerClassName="h-8 rounded-xl border-stone-700 md:px-3"
+                    options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                  />
+                )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
-              {selectedItems.length > 0 && libraries.length > 1 && (
-                <Select
-                  id="inbox-bulk-library"
-                  value=""
-                  placeholder="Assign library…"
-                  disabled={isInboxLocked}
-                  onChange={handleBulkAssignLibrary}
-                  ariaLabel="Set library for selected items"
-                  variant="surface"
-                  className="min-w-0 flex-1 md:flex-initial"
-                  triggerClassName="h-8 rounded-xl border-stone-700 md:px-3"
-                  options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
-                />
-              )}
-
-              {selectedItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openDeleteModal(selectedItems)}
-                  disabled={isScanning || isInboxLocked}
-                  className="hidden h-8 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Selected ({selectedItems.length})
-                </button>
-              )}
+                {selectedItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openDeleteModal(selectedItems)}
+                    disabled={isScanning || isInboxLocked}
+                    className="hidden h-8 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Selected ({selectedItems.length})
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Empty Search Results State */}
-      {items.length > 0 && filteredItems.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-6 py-10 text-center">
-          <Search className="mx-auto h-8 w-8 text-stone-600" />
-          <h2 className="mt-3 text-sm font-semibold text-stone-200">No matching audiobooks</h2>
-          <p className="mx-auto mt-1 max-w-md text-xs text-stone-400">
-            No staged audiobooks match “{trimmedSearchQuery}”.
-          </p>
-          <button
-            type="button"
-            onClick={() => handleSearchChange('')}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
-          >
-            Clear search
-          </button>
-        </div>
-      )}
+        {/* Empty Search Results State */}
+        {items.length > 0 && filteredItems.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-6 py-10 text-center">
+            <Search className="mx-auto h-8 w-8 text-stone-600" />
+            <h2 className="mt-3 text-sm font-semibold text-stone-200">No matching audiobooks</h2>
+            <p className="mx-auto mt-1 max-w-md text-xs text-stone-400">
+              No staged audiobooks match “{trimmedSearchQuery}”.
+            </p>
+            <button
+              type="button"
+              onClick={() => handleSearchChange('')}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
+            >
+              Clear search
+            </button>
+          </div>
+        )}
 
-      {/* Staged Items View */}
-      {groupedItems.length > 0 &&
-        (() => {
-          const sharedItemProps: InboxItemSharedProps = {
-            allItems: items,
-            groupMode,
-            libraries,
-            libraryById,
-            inboxPath: config?.inboxPath,
-            defaultAudibleRegion: config?.audibleRegion,
-            linksRegionOverride,
-            customSearchLinks,
-            searchLinksLayout,
-            expandedTracksById,
-            previewItemId,
-            previewPlaying,
-            previewLoading,
-            previewTimeSec,
-            previewError,
-            disableDelete: isScanning || isInboxLocked,
-            locked: isInboxLocked,
-            highlightedItemId,
-            splittingItemId,
-            onJumpToItem: handleJumpToItem,
-            onSplitItem: (it) => void handleSplitItem(it),
-            onUpdateItemAndPreview: updateItemAndPreview,
-            onUpdateItemsAndPreview: updateItemsAndPreview,
-            onToggleTracksExpanded: toggleTracksExpanded,
-            onToggleItemPreview: handleToggleItemPreviewStable,
-            onSeekItemPreview: handleSeekItemPreviewStable,
-            onOpenAudibleSearchModal: openAudibleSearchModal,
-            onOpenDeleteModal: handleOpenDeleteSingle,
-            onOpenCoverLightbox: setCoverLightbox,
-            onLinksRegionChange: handleLinksRegionChange,
-            onCustomSearchLinksChange: handleCustomSearchLinksChange,
-          };
+        {/* Staged Items View */}
+        {groupedItems.length > 0 &&
+          (() => {
+            const sharedItemProps: InboxItemSharedProps = {
+              allItems: items,
+              groupMode,
+              libraries,
+              libraryById,
+              inboxPath: config?.inboxPath,
+              defaultAudibleRegion: config?.audibleRegion,
+              linksRegionOverride,
+              customSearchLinks,
+              searchLinksLayout,
+              expandedTracksById,
+              previewItemId,
+              previewPlaying,
+              previewLoading,
+              previewTimeSec,
+              previewError,
+              disableDelete: isScanning || isInboxLocked,
+              locked: isInboxLocked,
+              highlightedItemId,
+              splittingItemId,
+              onJumpToItem: handleJumpToItem,
+              onSplitItem: (it) => void handleSplitItem(it),
+              onUpdateItemAndPreview: updateItemAndPreview,
+              onUpdateItemsAndPreview: updateItemsAndPreview,
+              onToggleTracksExpanded: toggleTracksExpanded,
+              onToggleItemPreview: handleToggleItemPreviewStable,
+              onSeekItemPreview: handleSeekItemPreviewStable,
+              onOpenAudibleSearchModal: openAudibleSearchModal,
+              onOpenDeleteModal: handleOpenDeleteSingle,
+              onOpenCoverLightbox: setCoverLightbox,
+              onLinksRegionChange: handleLinksRegionChange,
+              onCustomSearchLinksChange: handleCustomSearchLinksChange,
+            };
 
-          return (
-            <div ref={inboxListRef} className="relative" style={{ height: inboxVirtual.totalSize }}>
-              {inboxVirtual.virtualItems.map((virtualRow) => {
-                const group = groupedItems[virtualRow.index];
-                if (!group) return null;
+            return (
+              <div
+                ref={inboxListRef}
+                className="relative"
+                style={{ height: inboxVirtual.totalSize }}
+              >
+                {inboxVirtual.virtualItems.map((virtualRow) => {
+                  const group = groupedItems[virtualRow.index];
+                  if (!group) return null;
 
-                let content: React.ReactNode;
-                if (group.kind === 'standalone') {
-                  content = renderInboxStagedItemCard(group.item, sharedItemProps);
-                } else if (group.kind === 'folder') {
-                  const firstId = group.items[0]?.id;
-                  const folderIdSet = new Set(firstId ? findSameFolderItemIds(items, firstId) : []);
-                  const folderItemsAll = items.filter((it) => folderIdSet.has(it.id));
-                  const librarySummary = summarizeSeriesLibraryState(folderItemsAll);
-                  const cardGroupOptions = {
-                    libraryManagedByGroup: !librarySummary.isMixedLibrary,
-                    hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
-                  };
+                  let content: React.ReactNode;
+                  if (group.kind === 'standalone') {
+                    content = renderInboxStagedItemCard(group.item, sharedItemProps);
+                  } else if (group.kind === 'folder') {
+                    const firstId = group.items[0]?.id;
+                    const folderIdSet = new Set(
+                      firstId ? findSameFolderItemIds(items, firstId) : []
+                    );
+                    const folderItemsAll = items.filter((it) => folderIdSet.has(it.id));
+                    const librarySummary = summarizeSeriesLibraryState(folderItemsAll);
+                    const cardGroupOptions = {
+                      libraryManagedByGroup: !librarySummary.isMixedLibrary,
+                      hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
+                    };
 
-                  content = (
-                    <InboxFolderGroup
-                      folderPath={group.folderPath}
-                      items={group.items}
-                      allItems={items}
-                      libraries={libraries}
-                      libraryById={libraryById}
-                      locked={isInboxLocked}
-                      onUpdateItemsAndPreview={updateItemsAndPreview}
+                    content = (
+                      <InboxFolderGroup
+                        folderPath={group.folderPath}
+                        items={group.items}
+                        allItems={items}
+                        libraries={libraries}
+                        libraryById={libraryById}
+                        locked={isInboxLocked}
+                        onUpdateItemsAndPreview={updateItemsAndPreview}
+                      >
+                        {group.items.map((item) =>
+                          renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
+                        )}
+                      </InboxFolderGroup>
+                    );
+                  } else if (group.kind === 'narrator') {
+                    const firstId = group.items[0]?.id;
+                    const narratorIdSet = new Set(
+                      firstId ? findSameNarratorStandaloneItemIds(items, firstId) : []
+                    );
+                    const narratorItemsAll = items.filter((it) => narratorIdSet.has(it.id));
+                    const librarySummary = summarizeSeriesLibraryState(narratorItemsAll);
+                    const cardGroupOptions = {
+                      libraryManagedByGroup: !librarySummary.isMixedLibrary,
+                      hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
+                    };
+
+                    content = (
+                      <InboxNarratorGroup
+                        narratorName={group.narratorName}
+                        items={group.items}
+                        allItems={items}
+                        libraries={libraries}
+                        libraryById={libraryById}
+                        locked={isInboxLocked}
+                        onUpdateItemsAndPreview={updateItemsAndPreview}
+                      >
+                        {group.items.map((item) =>
+                          renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
+                        )}
+                      </InboxNarratorGroup>
+                    );
+                  } else {
+                    const firstId = group.items[0]?.id;
+                    const matchPrimaryNarrator = groupMode === 'series_narrator';
+                    const seriesIdSet = new Set(
+                      firstId ? findSameSeriesItemIds(items, firstId, { matchPrimaryNarrator }) : []
+                    );
+                    const seriesItemsAll = items.filter((it) => seriesIdSet.has(it.id));
+                    const librarySummary = summarizeSeriesLibraryState(seriesItemsAll);
+                    const cardGroupOptions = {
+                      libraryManagedByGroup: !librarySummary.isMixedLibrary,
+                      hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
+                    };
+
+                    content = (
+                      <InboxSeriesGroup
+                        seriesName={group.seriesName}
+                        matchPrimaryNarrator={matchPrimaryNarrator}
+                        items={group.items}
+                        allItems={items}
+                        libraries={libraries}
+                        libraryById={libraryById}
+                        locked={isInboxLocked}
+                        onUpdateItemsAndPreview={updateItemsAndPreview}
+                      >
+                        {group.items.map((item) =>
+                          renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
+                        )}
+                      </InboxSeriesGroup>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={virtualRow.key}
+                      ref={inboxVirtual.measureElement}
+                      data-index={virtualRow.index}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translateY(${virtualRow.start - inboxVirtual.scrollMargin}px)`,
+                      }}
                     >
-                      {group.items.map((item) =>
-                        renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
-                      )}
-                    </InboxFolderGroup>
+                      {content}
+                    </div>
                   );
-                } else if (group.kind === 'narrator') {
-                  const firstId = group.items[0]?.id;
-                  const narratorIdSet = new Set(
-                    firstId ? findSameNarratorStandaloneItemIds(items, firstId) : []
-                  );
-                  const narratorItemsAll = items.filter((it) => narratorIdSet.has(it.id));
-                  const librarySummary = summarizeSeriesLibraryState(narratorItemsAll);
-                  const cardGroupOptions = {
-                    libraryManagedByGroup: !librarySummary.isMixedLibrary,
-                    hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
-                  };
+                })}
+              </div>
+            );
+          })()}
 
-                  content = (
-                    <InboxNarratorGroup
-                      narratorName={group.narratorName}
-                      items={group.items}
-                      allItems={items}
-                      libraries={libraries}
-                      libraryById={libraryById}
-                      locked={isInboxLocked}
-                      onUpdateItemsAndPreview={updateItemsAndPreview}
-                    >
-                      {group.items.map((item) =>
-                        renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
-                      )}
-                    </InboxNarratorGroup>
-                  );
-                } else {
-                  const firstId = group.items[0]?.id;
-                  const matchPrimaryNarrator = groupMode === 'series_narrator';
-                  const seriesIdSet = new Set(
-                    firstId ? findSameSeriesItemIds(items, firstId, { matchPrimaryNarrator }) : []
-                  );
-                  const seriesItemsAll = items.filter((it) => seriesIdSet.has(it.id));
-                  const librarySummary = summarizeSeriesLibraryState(seriesItemsAll);
-                  const cardGroupOptions = {
-                    libraryManagedByGroup: !librarySummary.isMixedLibrary,
-                    hideSuggestionBadge: librarySummary.sharedSuggestion !== null,
-                  };
+        {browsing && (
+          <InboxDirBrowserModal
+            browseData={browseData}
+            browseLoading={browseLoading}
+            browseError={browseError}
+            onLoadDirectory={(dirPath) => void loadDirectory(dirPath)}
+            onSelectFolder={(dirPath) => {
+              setInboxPathInput(dirPath);
+              setBrowsing(false);
+            }}
+            onClose={() => setBrowsing(false)}
+          />
+        )}
 
-                  content = (
-                    <InboxSeriesGroup
-                      seriesName={group.seriesName}
-                      matchPrimaryNarrator={matchPrimaryNarrator}
-                      items={group.items}
-                      allItems={items}
-                      libraries={libraries}
-                      libraryById={libraryById}
-                      locked={isInboxLocked}
-                      onUpdateItemsAndPreview={updateItemsAndPreview}
-                    >
-                      {group.items.map((item) =>
-                        renderInboxStagedItemCard(item, sharedItemProps, cardGroupOptions)
-                      )}
-                    </InboxSeriesGroup>
-                  );
-                }
-
-                return (
-                  <div
-                    key={virtualRow.key}
-                    ref={inboxVirtual.measureElement}
-                    data-index={virtualRow.index}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      transform: `translateY(${virtualRow.start - inboxVirtual.scrollMargin}px)`,
-                    }}
-                  >
-                    {content}
-                  </div>
+        {matchingItem && (
+          <InboxManualMatchModal
+            matchingItem={matchingItem}
+            matchProvider={matchProvider}
+            matchRegion={matchRegion}
+            onBatchJobStarted={onBatchJobStarted}
+            providerOptions={matchProviderOptions}
+            matchQueryTitle={matchQueryTitle}
+            matchQueryAuthor={matchQueryAuthor}
+            matchQueryNarrator={matchQueryNarrator}
+            matchQueryAsin={matchQueryAsin}
+            matchSearching={matchSearching}
+            matchHasSearched={matchHasSearched}
+            matchSearchError={matchSearchError}
+            matchResults={matchResults}
+            matchConfidences={matchConfidences}
+            onProviderChange={(nextProvider) => {
+              setMatchProvider(nextProvider);
+              if (matchHasSearched) {
+                void runAudibleSearch(
+                  matchQueryTitle,
+                  matchQueryAuthor,
+                  matchQueryAsin,
+                  nextProvider,
+                  matchingItem,
+                  matchQueryNarrator,
+                  matchRegion
                 );
-              })}
-            </div>
-          );
-        })()}
-
-      {browsing && (
-        <InboxDirBrowserModal
-          browseData={browseData}
-          browseLoading={browseLoading}
-          browseError={browseError}
-          onLoadDirectory={(dirPath) => void loadDirectory(dirPath)}
-          onSelectFolder={(dirPath) => {
-            setInboxPathInput(dirPath);
-            setBrowsing(false);
-          }}
-          onClose={() => setBrowsing(false)}
-        />
-      )}
-
-      {matchingItem && (
-        <InboxManualMatchModal
-          matchingItem={matchingItem}
-          matchProvider={matchProvider}
-          matchRegion={matchRegion}
-          providerOptions={matchProviderOptions}
-          matchQueryTitle={matchQueryTitle}
-          matchQueryAuthor={matchQueryAuthor}
-          matchQueryNarrator={matchQueryNarrator}
-          matchQueryAsin={matchQueryAsin}
-          matchSearching={matchSearching}
-          matchHasSearched={matchHasSearched}
-          matchSearchError={matchSearchError}
-          matchResults={matchResults}
-          matchConfidences={matchConfidences}
-          onProviderChange={(nextProvider) => {
-            setMatchProvider(nextProvider);
-            if (matchHasSearched) {
+              }
+            }}
+            onRegionChange={(nextRegion) => {
+              setMatchRegion(nextRegion);
+              if (matchHasSearched) {
+                void runAudibleSearch(
+                  matchQueryTitle,
+                  matchQueryAuthor,
+                  matchQueryAsin,
+                  matchProvider,
+                  matchingItem,
+                  matchQueryNarrator,
+                  nextRegion
+                );
+              }
+            }}
+            onTitleChange={setMatchQueryTitle}
+            onAuthorChange={setMatchQueryAuthor}
+            onNarratorChange={setMatchQueryNarrator}
+            onAsinChange={setMatchQueryAsin}
+            onSearch={(overrides) =>
               void runAudibleSearch(
-                matchQueryTitle,
-                matchQueryAuthor,
-                matchQueryAsin,
-                nextProvider,
-                matchingItem,
-                matchQueryNarrator,
-                matchRegion
-              );
-            }
-          }}
-          onRegionChange={(nextRegion) => {
-            setMatchRegion(nextRegion);
-            if (matchHasSearched) {
-              void runAudibleSearch(
-                matchQueryTitle,
-                matchQueryAuthor,
-                matchQueryAsin,
+                overrides?.title ?? matchQueryTitle,
+                overrides?.author ?? matchQueryAuthor,
+                overrides?.asin ?? matchQueryAsin,
                 matchProvider,
                 matchingItem,
-                matchQueryNarrator,
-                nextRegion
-              );
+                overrides?.narrator ?? matchQueryNarrator,
+                matchRegion
+              )
             }
-          }}
-          onTitleChange={setMatchQueryTitle}
-          onAuthorChange={setMatchQueryAuthor}
-          onNarratorChange={setMatchQueryNarrator}
-          onAsinChange={setMatchQueryAsin}
-          onSearch={(overrides) =>
-            void runAudibleSearch(
-              overrides?.title ?? matchQueryTitle,
-              overrides?.author ?? matchQueryAuthor,
-              overrides?.asin ?? matchQueryAsin,
-              matchProvider,
-              matchingItem,
-              overrides?.narrator ?? matchQueryNarrator,
-              matchRegion
-            )
-          }
-          onApplyMatch={applyAudibleMatch}
-          onApplyAudioCredits={(detected) => {
-            if (!matchingItem) return;
-            updateItemAndPreview(matchingItem.id, (prev) => ({
-              ...prev,
-              title: detected.title || prev.title,
-              subtitle: detected.subtitle ?? prev.subtitle,
-              authors: detected.authors.length > 0 ? detected.authors : prev.authors,
-              narrators: detected.narrators.length > 0 ? detected.narrators : prev.narrators,
-              series: detected.series ?? prev.series,
-              seriesIndex: detected.seriesIndex ?? prev.seriesIndex,
-              publisher: detected.publisher ?? prev.publisher,
-              publishedYear: detected.publishedYear ?? prev.publishedYear,
-              abridged: detected.abridged ?? prev.abridged,
-              audioTranscript: detected.transcript?.trim() || prev.audioTranscript || null,
-              matchStatus: 'manual',
-              matchedMethod: 'manual',
-              matchedAt: new Date().toISOString(),
-            }));
-            closeAudibleSearchModal();
-          }}
-          onAudioTranscriptDetected={(transcript) => {
-            if (!matchingItem) return;
-            updateItemAndPreview(matchingItem.id, (prev) => ({
-              ...prev,
-              audioTranscript: transcript,
-            }));
-          }}
-          onPreviewCover={setCoverLightbox}
-          previewActive={previewItemId === matchingItem.id}
-          previewPlaying={previewPlaying}
-          previewLoading={previewLoading}
-          previewTimeSec={previewItemId === matchingItem.id ? previewTimeSec : 0}
-          previewError={previewError?.itemId === matchingItem.id ? previewError.message : null}
-          onTogglePreview={() => void handleToggleItemPreview(matchingItem)}
-          onSeekPreview={(deltaSec) => handleSeekItemPreview(matchingItem, deltaSec)}
-          onClose={closeAudibleSearchModal}
-        />
-      )}
+            onApplyMatch={applyAudibleMatch}
+            onApplyAudioCredits={(detected) => {
+              if (!matchingItem) return;
+              updateItemAndPreview(matchingItem.id, (prev) => ({
+                ...prev,
+                title: detected.title || prev.title,
+                subtitle: detected.subtitle ?? prev.subtitle,
+                authors: detected.authors.length > 0 ? detected.authors : prev.authors,
+                narrators: detected.narrators.length > 0 ? detected.narrators : prev.narrators,
+                series: detected.series ?? prev.series,
+                seriesIndex: detected.seriesIndex ?? prev.seriesIndex,
+                publisher: detected.publisher ?? prev.publisher,
+                publishedYear: detected.publishedYear ?? prev.publishedYear,
+                abridged: detected.abridged ?? prev.abridged,
+                dramatized: detected.dramatized ?? prev.dramatized,
+                audioTranscript: detected.transcript?.trim() || prev.audioTranscript || null,
+                matchStatus: 'manual',
+                matchedMethod: 'manual',
+                matchedAt: new Date().toISOString(),
+              }));
+              closeAudibleSearchModal();
+            }}
+            onAudioTranscriptDetected={(transcript) => {
+              if (!matchingItem) return;
+              updateItemAndPreview(matchingItem.id, (prev) => ({
+                ...prev,
+                audioTranscript: transcript,
+              }));
+            }}
+            onPreviewCover={setCoverLightbox}
+            previewActive={previewItemId === matchingItem.id}
+            previewPlaying={previewPlaying}
+            previewLoading={previewLoading}
+            previewTimeSec={previewItemId === matchingItem.id ? previewTimeSec : 0}
+            previewError={previewError?.itemId === matchingItem.id ? previewError.message : null}
+            onTogglePreview={() => void handleToggleItemPreview(matchingItem)}
+            onSeekPreview={(deltaSec) => handleSeekItemPreview(matchingItem, deltaSec)}
+            onClose={closeAudibleSearchModal}
+          />
+        )}
 
-      {coverLightbox && (
-        <CoverLightbox
-          src={coverLightbox.src}
-          title={coverLightbox.title}
-          subtitle={coverLightbox.subtitle}
-          onClose={closeCoverLightbox}
-        />
-      )}
+        {coverLightbox && (
+          <CoverLightbox
+            src={coverLightbox.src}
+            title={coverLightbox.title}
+            subtitle={coverLightbox.subtitle}
+            onClose={closeCoverLightbox}
+          />
+        )}
 
-      {scanConfirmOpen && (
-        <InboxScanConfirmModal
-          inboxPath={config?.inboxPath ?? null}
-          region={regionInput}
-          autoQuickMatch={autoQuickMatchInput}
-          items={items}
-          liveInboxCount={liveInboxCount}
-          scannedAt={scannedAt}
-          starting={scanning}
-          onConfirm={(opts) => void handleScanInbox(opts)}
-          onClose={() => setScanConfirmOpen(false)}
-        />
-      )}
+        {scanConfirmOpen && (
+          <InboxScanConfirmModal
+            inboxPath={config?.inboxPath ?? null}
+            region={regionInput}
+            autoQuickMatch={autoQuickMatchInput}
+            items={items}
+            liveInboxCount={liveInboxCount}
+            scannedAt={scannedAt}
+            starting={scanning}
+            onConfirm={(opts) => void handleScanInbox(opts)}
+            onClose={() => setScanConfirmOpen(false)}
+          />
+        )}
 
-      {deleteTargets && (
-        <InboxDeleteConfirmModal
-          targets={deleteTargets}
-          deleting={deleting}
-          deleteError={deleteError}
-          onConfirm={(mode) => void handleConfirmDelete(mode)}
-          onClose={() => {
-            setDeleteTargets(null);
-            setDeleteError(null);
-          }}
-        />
-      )}
+        {deleteTargets && (
+          <InboxDeleteConfirmModal
+            targets={deleteTargets}
+            deleting={deleting}
+            deleteError={deleteError}
+            onConfirm={(mode) => void handleConfirmDelete(mode)}
+            onClose={() => {
+              setDeleteTargets(null);
+              setDeleteError(null);
+            }}
+          />
+        )}
 
-      <InboxHistorySection />
+        <InboxHistorySection />
+      </div>
     </div>
   );
 }

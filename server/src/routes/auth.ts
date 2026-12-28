@@ -725,20 +725,10 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
   });
 
   router.openapi(refreshRoute, async (c) => {
-    let bodyToken: string | undefined;
-    let bodyUserId: string | undefined;
-    let shouldSetCookies = true;
-    const contentType = c.req.header('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      try {
-        const parsed = RefreshBodySchema.parse(await c.req.json());
-        bodyToken = parsed.refreshToken;
-        bodyUserId = parsed.userId;
-        shouldSetCookies = parsed.setCookies;
-      } catch {
-        // Ignore empty body when refreshing via cookie
-      }
-    }
+    const parsed = c.req.valid('json');
+    const bodyToken = parsed?.refreshToken;
+    const bodyUserId = parsed?.userId;
+    const shouldSetCookies = parsed?.setCookies ?? true;
 
     const isTargetedAccountSwitch = Boolean(bodyUserId && !bodyToken);
     const jarToken = bodyUserId
@@ -828,16 +818,7 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
     }
 
     if (!revoked) {
-      let bodyRefresh: string | undefined;
-      const contentType = c.req.header('content-type') ?? '';
-      if (contentType.includes('application/json')) {
-        try {
-          const parsed = LogoutBodySchema.parse(await c.req.json());
-          bodyRefresh = parsed.refreshToken;
-        } catch {
-          // ignore
-        }
-      }
+      const bodyRefresh = c.req.valid('json')?.refreshToken;
       const rawRefresh = bodyRefresh ?? getCookie(c, REFRESH_COOKIE_NAME);
       if (rawRefresh) {
         const hash = sha256Hex(rawRefresh);

@@ -9,12 +9,14 @@ import {
   archivedBookProgress,
   authors,
   bookAuthors,
+  bookNarrators,
   bookSeries,
   books,
   bookVersions,
   chapters,
   libraries,
   libraryFolders,
+  narrators,
   progress,
   series,
   trackedBooks,
@@ -390,6 +392,43 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
       .run();
 
     src.deps.db
+      .insert(narrators)
+      .values({
+        id: 'src-n1',
+        name: 'Michael Kramer',
+        nameLower: 'michael kramer',
+        audibleMissingCount: 1,
+        audibleMissingJson: JSON.stringify([
+          { ...seriesMissing[1], seriesName: 'Mistborn' },
+          { ...seriesMissing[2], seriesName: 'Mistborn' },
+        ]),
+        audibleCheckedAt: newerIso,
+        audibleCheckedRegion: 'us',
+        audibleIncludeHardcover: true,
+        createdAt: olderIso,
+        updatedAt: newerIso,
+      })
+      .run();
+    dst.deps.db
+      .insert(narrators)
+      .values({
+        id: 'dst-n1',
+        name: 'Michael Kramer',
+        nameLower: 'michael kramer',
+        createdAt: olderIso,
+        updatedAt: olderIso,
+      })
+      .run();
+    src.deps.db
+      .insert(bookNarrators)
+      .values({ bookId: 'src-b1', narratorId: 'src-n1', position: 0 })
+      .run();
+    dst.deps.db
+      .insert(bookNarrators)
+      .values({ bookId: 'dst-b1', narratorId: 'dst-n1', position: 0 })
+      .run();
+
+    src.deps.db
       .insert(unmonitoredMissingBooks)
       .values({
         key: 'asin:B002V5BA9K',
@@ -414,6 +453,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
         genresJson: JSON.stringify(['Fantasy', 'Epic Fantasy']),
         tagsJson: JSON.stringify(['cosmere']),
         matchedSource: 'audible',
+        matchedSourceUrl: 'https://www.audible.com/pd/B002V0QCYU',
         matchedMethod: 'asin',
         matchedAt: newerIso,
         rating: 4.8,
@@ -563,6 +603,14 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     expect(dstSeries.audibleMissingCount).toBe(1); // seq 2 released, seq 8 upcoming
     expect(dstSeries.description).toBe('Allomancy epic fantasy series.');
     const dstAuthor = dst.deps.db.select().from(authors).where(eq(authors.id, 'dst-a1')).get()!;
+    const dstNarrator = dst.deps.db
+      .select()
+      .from(narrators)
+      .where(eq(narrators.id, 'dst-n1'))
+      .get()!;
+    expect(dstNarrator.audibleCheckedAt).toBe(newerIso);
+    expect(dstNarrator.audibleIncludeHardcover).toBe(true);
+    expect(dstNarrator.audibleMissingCount).toBe(1);
     expect(dstAuthor.bio).toBe('Author of the Cosmere.');
     expect(dstAuthor.audibleMissingCount).toBe(1);
     const dstUnmonitored = dst.deps.db.select().from(unmonitoredMissingBooks).all();
@@ -572,6 +620,7 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     // Verify book metadata, ratings, loudness, chapters
     const dstBook = dst.deps.db.select().from(books).where(eq(books.id, 'dst-b1')).get()!;
     expect(dstBook.title).toBe('The Final Empire');
+    expect(dstBook.matchedSourceUrl).toBe('https://www.audible.com/pd/B002V0QCYU');
     expect(dstBook.rating).toBe(4.8);
     expect(dstBook.loudnessI).toBe(-18.4);
     const dstChapters = dst.deps.db

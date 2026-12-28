@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, like } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { z } from 'zod';
 import { bookmarks, books, listeningSessions, progress } from '../../db/schema';
 import { canAccessBook } from '../../lib/permissions';
 import { queryInChunks } from '../../lib/sql-chunks';
@@ -17,6 +18,7 @@ import {
   computeAbsOverallPositionsByBook,
   computeAbsSingleOverallPositionSec,
   loadBookRelations,
+  parseAbsJsonBody,
   upsertBookProgress,
 } from './routes-shared';
 
@@ -372,20 +374,20 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Not found' }, 404);
     }
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
+    const parsed = await parseAbsJsonBody(
+      c,
+      z.object({
+        currentTime: z.number().optional().catch(undefined),
+        isFinished: z.boolean().optional().catch(undefined),
+      })
+    );
+    if (!parsed.ok) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
-    const body = rawBody as { currentTime?: unknown; isFinished?: unknown };
 
     const updated = upsertBookProgress(deps, auth.userId, bookId, {
-      currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
-      isFinished: typeof body.isFinished === 'boolean' ? body.isFinished : undefined,
+      currentTime: parsed.data.currentTime,
+      isFinished: parsed.data.isFinished,
     });
     if (!updated) return c.json({ error: 'Not found' }, 404);
     return c.json({});
@@ -402,20 +404,18 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Not found' }, 404);
     }
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
+    const parsed = await parseAbsJsonBody(
+      c,
+      z.object({
+        time: z.number().finite().optional().catch(undefined),
+        title: z.string().optional().catch(undefined),
+      })
+    );
+    if (!parsed.ok) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
-    const body = rawBody as { time?: unknown; title?: unknown };
-    const time =
-      typeof body.time === 'number' && Number.isFinite(body.time) ? Math.max(0, body.time) : 0;
-    const title =
-      typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'Bookmark';
+    const time = parsed.data.time !== undefined ? Math.max(0, parsed.data.time) : 0;
+    const title = parsed.data.title?.trim() || 'Bookmark';
     const nowIso = new Date().toISOString();
 
     const bmId = randomUUID();
@@ -454,18 +454,18 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Not found' }, 404);
     }
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
+    const parsed = await parseAbsJsonBody(
+      c,
+      z.object({
+        time: z.number().optional().catch(undefined),
+        title: z.string().optional().catch(undefined),
+      })
+    );
+    if (!parsed.ok) {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
-    }
-    const body = rawBody as { time?: unknown; title?: unknown };
-    const time = typeof body.time === 'number' ? body.time : -1;
-    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const time = parsed.data.time ?? -1;
+    const title = parsed.data.title?.trim() ?? '';
     const existing = deps.db
       .select()
       .from(bookmarks)

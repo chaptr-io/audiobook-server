@@ -29,6 +29,23 @@ import com.audiobookserver.app.media.AudiobookMediaService
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 
+private fun buildCachedAssetResponse(requestUrl: String, bytes: ByteArray): WebResourceResponse {
+    val mime = WebAssetCache.mimeTypeFor(requestUrl)
+    val encoding = if (mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json")) {
+        "utf-8"
+    } else {
+        null
+    }
+    return WebResourceResponse(
+        mime,
+        encoding,
+        200,
+        "OK",
+        mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
+        ByteArrayInputStream(bytes),
+    )
+}
+
 internal fun MainActivity.createConfiguredWebView(
     ctx: Context,
     serverUrl: String,
@@ -41,6 +58,8 @@ internal fun MainActivity.createConfiguredWebView(
     return WebView(ctx).apply {
         setBackgroundColor(activity.currentThemeBackgroundColor())
         setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -184,20 +203,17 @@ internal fun MainActivity.createConfiguredWebView(
                     } else if (!request.isForMainFrame && reqUrl != null && WebAssetCache.isCacheableAssetUrl(reqUrl, currentServerUrl)) {
                         val cachedAsset = webAssetCache.readCachedAsset(currentServerUrl, reqUrl)
                         if (cachedAsset != null) {
-                            val mime = WebAssetCache.mimeTypeFor(reqUrl)
-                            val encoding = if (mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json")) {
-                                "utf-8"
-                            } else {
-                                null
+                            return buildCachedAssetResponse(reqUrl, cachedAsset)
+                        }
+                        if (hasActiveNetwork()) {
+                            val cookie = runCatching { CookieManager.getInstance().getCookie(reqUrl) }.getOrNull()
+                            val fetchedAsset = app.apiClient.fetchAssetBytesBlocking(reqUrl, cookie)
+                            if (fetchedAsset != null) {
+                                runCatching {
+                                    webAssetCache.writeCachedAsset(currentServerUrl, reqUrl, fetchedAsset)
+                                }
+                                return buildCachedAssetResponse(reqUrl, fetchedAsset)
                             }
-                            return WebResourceResponse(
-                                mime,
-                                encoding,
-                                200,
-                                "OK",
-                                mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
-                                ByteArrayInputStream(cachedAsset),
-                            )
                         }
                     } else if (!request.isForMainFrame) {
                         val coverBookId = WebCoverCache.extractSameOriginCoverBookId(reqUrl, currentServerUrl)

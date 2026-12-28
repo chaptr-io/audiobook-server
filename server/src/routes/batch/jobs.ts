@@ -20,6 +20,7 @@ import {
   cancelBatchJobRoute,
   dismissBatchJobRoute,
   dismissFinishedBatchJobsRoute,
+  getAudioIdentifyJobResultRoute,
   getBatchJobRoute,
   listBatchJobsRoute,
   pauseBatchJobRoute,
@@ -638,5 +639,17 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       deps.events.emitBatchJobsDismissed(auth.userId, auth.sessionId, [jobId]);
     }
     return c.json(result.job, 202);
+  });
+
+  router.openapi(getAudioIdentifyJobResultRoute, (c) => {
+    if (c.get('auth').role !== 'admin') {
+      return c.json({ error: 'Admin privileges required' }, 403);
+    }
+    const { jobId } = c.req.valid('param');
+    const entry = deps.batchJobs.getAudioIdentifyResult(jobId);
+    if (!entry) {
+      return c.json({ error: 'Audio identification result not found' }, 404);
+    }
+    return c.json(entry.result, 200);
   });
 }

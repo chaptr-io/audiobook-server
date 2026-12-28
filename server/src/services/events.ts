@@ -185,9 +185,11 @@ export type BatchJobKind =
   | 'inbox_scan'
   | 'analyze_loudness'
   | 'detect_silence'
+  | 'identify_audio'
   | 'backup'
   | 'backup_restore'
   | 'hardcover_sync'
+  | 'server_sync'
   | 'batch_delete'
   | 'recycle_restore'
   | 'recycle_delete'
@@ -282,6 +284,10 @@ export interface BatchJobState {
   canPause?: boolean;
   /** True when the job is paused and has persisted resume state. */
   canResume?: boolean;
+  /** Shared Recycle Bin batch ID for undoable `batch_delete` / `inbox_delete` recycle-bin jobs. */
+  recycleBatchId?: string | null;
+  /** Optional human-readable label for the Recycle Bin batch (e.g. "Author: Name"). */
+  recycleBatchLabel?: string | null;
 }
 
 export type LibraryUpdateReason =

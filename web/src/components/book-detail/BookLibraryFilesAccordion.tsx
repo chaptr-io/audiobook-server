@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { type Dispatch, type SetStateAction, useRef } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -15,7 +15,10 @@ import { formatBytes } from '../../lib/format';
 import { Menu } from '@base-ui/react/menu';
 import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { LibraryFilesTreeRow } from '../../lib/library-files-tree';
+import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail, LibraryFile } from '../../types/api';
+
+const LIBRARY_FILE_ROW_HEIGHT = 40;
 
 export interface BookLibraryFilesAccordionProps {
   detail: BookDetail | null;
@@ -54,6 +57,18 @@ export function BookLibraryFilesAccordion({
   onToggleSiblingDir,
   onDeleteLibraryFile,
 }: BookLibraryFilesAccordionProps) {
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const fileRowsKey = `${detail?.id ?? ''}:${libraryFileRows.length}`;
+  const { startIndex, endIndex, topPadding, bottomPadding } = useWindowVirtualizer({
+    count: open && detail ? libraryFileRows.length : 0,
+    rowHeight: LIBRARY_FILE_ROW_HEIGHT,
+    containerRef: tbodyRef,
+    overscan: 12,
+    rowGapPx: 0,
+    resetKey: fileRowsKey,
+  });
+  const visibleRows = endIndex >= startIndex ? libraryFileRows.slice(startIndex, endIndex + 1) : [];
+
   return (
     <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
       <button
@@ -110,8 +125,13 @@ export function BookLibraryFilesAccordion({
                   <th className="w-10 px-2 py-2.5 text-right sm:px-3" />
                 </tr>
               </thead>
-              <tbody>
-                {libraryFileRows.map((row) => {
+              <tbody ref={tbodyRef}>
+                {topPadding > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={4} style={{ height: `${topPadding}px`, padding: 0 }} />
+                  </tr>
+                )}
+                {visibleRows.map((row) => {
                   const pathPaddingLeft = 12 + Math.min(row.depth, 6) * 12;
 
                   if (row.kind === 'ancestor-dir' || row.kind === 'book-dir') {
@@ -378,6 +398,11 @@ export function BookLibraryFilesAccordion({
                     </tr>
                   );
                 })}
+                {bottomPadding > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={4} style={{ height: `${bottomPadding}px`, padding: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

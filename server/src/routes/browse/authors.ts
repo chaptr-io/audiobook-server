@@ -627,15 +627,9 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       return c.json({ error: 'Admin privileges required' }, 403);
     }
 
-    const rawBody = await c.req.json().catch(() => ({}));
-    const dryRun = Boolean(
-      rawBody && typeof rawBody === 'object' && (rawBody as { dryRun?: unknown }).dryRun === true
-    );
-    const removeTranslators = Boolean(
-      rawBody &&
-      typeof rawBody === 'object' &&
-      (rawBody as { removeTranslators?: unknown }).removeTranslators === true
-    );
+    const body = c.req.valid('json') ?? { dryRun: false, removeTranslators: false };
+    const dryRun = body.dryRun ?? false;
+    const removeTranslators = body.removeTranslators ?? false;
 
     const allAuthors = deps.db
       .select({

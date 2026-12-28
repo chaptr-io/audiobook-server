@@ -622,6 +622,7 @@ export function DownloadsPage() {
     <div className="space-y-4">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={<h1 className="truncate text-lg font-bold text-stone-100">Downloads</h1>}
         controls={
           (!isOnline || pendingSyncCount > 0) && (
@@ -652,7 +653,7 @@ export function DownloadsPage() {
         }
       />
 
-      <div className="mx-auto max-w-4xl space-y-4">
+      <div className="mx-auto max-w-6xl space-y-4">
         {/* Compact Storage Summary */}
         <div className="overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50">
           <div className="grid grid-cols-3 divide-x divide-stone-800/70">

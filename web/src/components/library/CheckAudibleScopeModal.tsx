@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import type { ScheduledTask } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { RadioButtonOption, RadioGroup, RadioIndicator } from '../ui/RadioGroup';
 
 export type CheckAudibleScope = 'all' | 'current';
 
@@ -43,7 +44,6 @@ export function CheckAudibleScopeModal({
   const [scope, setScope] = useState<CheckAudibleScope | null>(null);
   const [fetchedSchedules, setFetchedSchedules] = useState<ScheduledTask[]>([]);
   const titleId = useId();
-  const radioGroupName = useId();
 
   useEffect(() => {
     if (open) {
@@ -124,75 +124,75 @@ export function CheckAudibleScopeModal({
       </div>
 
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-5">
-        <label
-          className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-            scope === 'all'
-              ? 'border-amber-500/50 bg-amber-500/10'
-              : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-800/50'
-          }`}
+        <RadioGroup<CheckAudibleScope>
+          value={scope}
+          onValueChange={setScope}
+          disabled={submitting}
+          ariaLabel="Check scope"
+          className="space-y-2.5"
         >
-          <input
-            type="radio"
-            name={radioGroupName}
+          <RadioButtonOption<CheckAudibleScope>
             value="all"
-            checked={scope === 'all'}
-            onChange={() => setScope('all')}
             disabled={submitting}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
-          />
-          <span
-            aria-hidden="true"
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-              scope === 'all' ? 'bg-amber-500/20 text-amber-400' : 'bg-stone-800 text-stone-400'
+            className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+              scope === 'all'
+                ? 'border-amber-500/50 bg-amber-500/10'
+                : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-800/50'
             }`}
           >
-            <Globe className="h-3.5 w-3.5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium text-stone-100">All libraries</span>
-            <span className="mt-0.5 block text-xs text-stone-400">
-              Check {subjectLabel} across every library on the server.
+            <RadioIndicator checked={scope === 'all'} tone="amber" className="mt-0.5" />
+            <span
+              aria-hidden="true"
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                scope === 'all' ? 'bg-amber-500/20 text-amber-400' : 'bg-stone-800 text-stone-400'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5" />
             </span>
-          </span>
-        </label>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-stone-100">All libraries</span>
+              <span className="mt-0.5 block text-xs text-stone-400">
+                Check {subjectLabel} across every library on the server.
+              </span>
+            </span>
+          </RadioButtonOption>
 
-        <label
-          className={`flex items-start gap-3 rounded-xl border p-3.5 transition ${
-            !canCheckCurrent
-              ? 'cursor-not-allowed border-stone-800/70 bg-stone-950/30 opacity-50'
-              : scope === 'current'
-                ? 'cursor-pointer border-amber-500/50 bg-amber-500/10'
-                : 'cursor-pointer border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-800/50'
-          }`}
-        >
-          <input
-            type="radio"
-            name={radioGroupName}
+          <RadioButtonOption<CheckAudibleScope>
             value="current"
-            checked={scope === 'current'}
-            onChange={() => setScope('current')}
             disabled={submitting || !canCheckCurrent}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
-          />
-          <span
-            aria-hidden="true"
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-              scope === 'current' && canCheckCurrent
-                ? 'bg-amber-500/20 text-amber-400'
-                : 'bg-stone-800 text-stone-400'
+            className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+              !canCheckCurrent
+                ? 'cursor-not-allowed border-stone-800/70 bg-stone-950/30 opacity-50'
+                : scope === 'current'
+                  ? 'cursor-pointer border-amber-500/50 bg-amber-500/10'
+                  : 'cursor-pointer border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-800/50'
             }`}
           >
-            <Library className="h-3.5 w-3.5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium text-stone-100">Current library only</span>
-            <span className="mt-0.5 block truncate text-xs text-stone-400">
-              {libraryName
-                ? `Only check ${subjectLabel} in "${libraryName}".`
-                : `Only check ${subjectLabel} in the library you are currently viewing.`}
+            <RadioIndicator
+              checked={scope === 'current' && canCheckCurrent}
+              tone="amber"
+              className="mt-0.5"
+            />
+            <span
+              aria-hidden="true"
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                scope === 'current' && canCheckCurrent
+                  ? 'bg-amber-500/20 text-amber-400'
+                  : 'bg-stone-800 text-stone-400'
+              }`}
+            >
+              <Library className="h-3.5 w-3.5" />
             </span>
-          </span>
-        </label>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-stone-100">Current library only</span>
+              <span className="mt-0.5 block truncate text-xs text-stone-400">
+                {libraryName
+                  ? `Only check ${subjectLabel} in "${libraryName}".`
+                  : `Only check ${subjectLabel} in the library you are currently viewing.`}
+              </span>
+            </span>
+          </RadioButtonOption>
+        </RadioGroup>
 
         {subject === 'series' && (
           <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-400">

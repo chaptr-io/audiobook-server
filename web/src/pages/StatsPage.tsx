@@ -227,6 +227,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
       {/* Shared Page Header & Controls */}
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={<h1 className="truncate text-lg font-bold text-stone-100">Stats</h1>}
         controls={
           <>

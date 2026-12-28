@@ -84,5 +84,6 @@ export interface PlayerPreferencesPatch {
   customSearchLinks?: CustomSearchLink[];
   searchLinksLayout?: SearchLinkLayoutItem[] | null;
   searchAllLibraries?: boolean;
+  narratorDiscoveryIncludeHardcover?: boolean;
   homeLayout?: HomeSectionItem[] | null;
 }

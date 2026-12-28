@@ -89,6 +89,7 @@ export const QUICK_MATCH_OVERWRITE_FIELDS = [
   'isbn',
   'explicit',
   'abridged',
+  'dramatized',
   'description',
 ] as const;
 

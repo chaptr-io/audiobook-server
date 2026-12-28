@@ -140,7 +140,7 @@ export function LibrariesPage({
   };
 
   return (
-    <section className={embedded ? '' : 'mx-auto max-w-3xl space-y-5'}>
+    <section className={embedded ? '' : 'mx-auto max-w-6xl space-y-5'}>
       <div
         className={
           embedded

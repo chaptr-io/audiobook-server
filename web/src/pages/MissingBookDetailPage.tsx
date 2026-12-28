@@ -344,7 +344,7 @@ export function MissingBookDetailPage({
 
   if (error || (!detail && !preview)) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4">
+      <div className="mx-auto max-w-6xl space-y-4">
         <button
           type="button"
           onClick={() => navigate(paths.books)}

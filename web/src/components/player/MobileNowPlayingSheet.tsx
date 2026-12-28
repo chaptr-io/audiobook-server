@@ -1,3 +1,4 @@
+import { Menu } from '@base-ui/react/menu';
 import {
   AlertCircle,
   Bookmark as BookmarkIcon,
@@ -34,11 +35,13 @@ import {
   toRgbaCss,
 } from '../../lib/cover-palette';
 import { buildCoverUrl } from '../../lib/cover-url';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import { formatClock } from '../../lib/format';
 import { canUserDownload } from '../../lib/permissions';
 import { setPlayerSheetStatusBarPalette } from '../../lib/status-bar-color';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { BookCover } from '../library/BookCover';
+import { Modal } from '../ui/Modal';
 import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
 import { MobilePlayerDownloadDialog, useMobilePlayerDownload } from './controls/PlayerDownloadChip';
 import { SleepTimerPanel } from './controls/SleepTimerPanel';
@@ -159,7 +162,6 @@ function MobileNowPlayingSheetImpl({
   }, [cancelUnlockHold]);
 
   useModalBackHandler(() => setShowHeaderMenu(false), { enabled: showHeaderMenu });
-  useModalBackHandler(() => setActivePanel(null), { enabled: open && activePanel !== null });
   useModalBackHandler(() => {}, { enabled: controlsLocked, canClose: () => false });
 
   useEffect(() => {
@@ -221,12 +223,15 @@ function MobileNowPlayingSheetImpl({
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (controlsLocked || mobileDownload.downloadDialog !== null) return;
-      if (showHeaderMenu) {
-        setShowHeaderMenu(false);
-      } else if (activePanel !== null) {
-        setActivePanel(null);
-      } else if (activeModal === null) {
+      if (
+        controlsLocked ||
+        mobileDownload.downloadDialog !== null ||
+        showHeaderMenu ||
+        activePanel !== null
+      ) {
+        return;
+      }
+      if (activeModal === null) {
         onMinimizeRef.current();
       }
     };
@@ -423,96 +428,87 @@ function MobileNowPlayingSheetImpl({
                 </button>
 
                 <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowHeaderMenu((prev) => !prev)}
-                    aria-label="Player menu"
-                    aria-expanded={showHeaderMenu}
-                    aria-haspopup="menu"
-                    className="relative rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
-                  >
-                    <MoreHorizontal className="h-5 w-5" />
-                  </button>
+                  <Menu.Root open={showHeaderMenu} onOpenChange={setShowHeaderMenu} modal={false}>
+                    <Menu.Trigger
+                      aria-label="Player menu"
+                      className="relative cursor-pointer rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+                    >
+                      <MoreHorizontal className="h-5 w-5" />
+                    </Menu.Trigger>
 
-                  {showHeaderMenu && (
-                    <>
-                      <div
-                        aria-hidden="true"
-                        onClick={() => setShowHeaderMenu(false)}
-                        className="fixed inset-0 z-30"
-                      />
-                      <div
-                        role="menu"
-                        className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-md"
-                      >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setShowHeaderMenu(false);
-                            onOpenModal('settings');
-                          }}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
+                    {showHeaderMenu && (
+                      <Menu.Portal>
+                        <Menu.Positioner
+                          side="bottom"
+                          align="end"
+                          sideOffset={6}
+                          collisionPadding={getFloatingViewportPadding(8)}
+                          className="z-[64]"
                         >
-                          <Settings className="h-4 w-4 text-stone-400" />
-                          Player settings
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setShowHeaderMenu(false);
-                            onOpenModal('file-info');
-                          }}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
-                        >
-                          <Info className="h-4 w-4 text-stone-400" />
-                          File info
-                        </button>
-                        {mobileDownload.isDownloading && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setShowHeaderMenu(false);
-                              mobileDownload.setDownloadDialog('cancel');
-                            }}
-                            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
-                          >
-                            <X className="h-4 w-4 text-stone-400" />
-                            Cancel download
-                          </button>
-                        )}
-                        {!mobileDownload.isDownloading && mobileDownload.canRemoveDownload && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setShowHeaderMenu(false);
-                              mobileDownload.setDownloadDialog('remove');
-                            }}
-                            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
-                          >
-                            <Trash2 className="h-4 w-4 text-stone-400" />
-                            Remove download
-                          </button>
-                        )}
-                        <div className="my-1 border-t border-stone-800" />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setShowHeaderMenu(false);
-                            handleAnimatedClose();
-                          }}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-rose-400 transition hover:bg-stone-800"
-                        >
-                          <X className="h-4 w-4" />
-                          Close player
-                        </button>
-                      </div>
-                    </>
-                  )}
+                          <Menu.Popup className="animate-popover-in w-52 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-md outline-none">
+                            <Menu.List aria-label="Player menu" className="outline-none">
+                              <Menu.Item
+                                onClick={() => {
+                                  setShowHeaderMenu(false);
+                                  onOpenModal('settings');
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
+                              >
+                                <Settings className="h-4 w-4 text-stone-400" />
+                                Player settings
+                              </Menu.Item>
+                              <Menu.Item
+                                onClick={() => {
+                                  setShowHeaderMenu(false);
+                                  onOpenModal('file-info');
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
+                              >
+                                <Info className="h-4 w-4 text-stone-400" />
+                                File info
+                              </Menu.Item>
+                              {mobileDownload.isDownloading && (
+                                <Menu.Item
+                                  onClick={() => {
+                                    setShowHeaderMenu(false);
+                                    mobileDownload.setDownloadDialog('cancel');
+                                  }}
+                                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
+                                >
+                                  <X className="h-4 w-4 text-stone-400" />
+                                  Cancel download
+                                </Menu.Item>
+                              )}
+                              {!mobileDownload.isDownloading &&
+                                mobileDownload.canRemoveDownload && (
+                                  <Menu.Item
+                                    onClick={() => {
+                                      setShowHeaderMenu(false);
+                                      mobileDownload.setDownloadDialog('remove');
+                                    }}
+                                    className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
+                                  >
+                                    <Trash2 className="h-4 w-4 text-stone-400" />
+                                    Remove download
+                                  </Menu.Item>
+                                )}
+                              <Menu.Separator className="my-1 border-t border-stone-800" />
+                              <Menu.Item
+                                onClick={() => {
+                                  setShowHeaderMenu(false);
+                                  handleAnimatedClose();
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-rose-400 outline-none transition data-[highlighted]:bg-stone-800"
+                              >
+                                <X className="h-4 w-4" />
+                                Close player
+                              </Menu.Item>
+                            </Menu.List>
+                          </Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    )}
+                  </Menu.Root>
                 </div>
               </div>
             </div>
@@ -783,116 +779,108 @@ function MobileNowPlayingSheetImpl({
 
       {/* Bottom-sheet overlay for Speed / Sound / Sleep controls */}
       {open && activePanel !== null && (
-        <div
-          className="fixed inset-0 z-[48] flex flex-col justify-end bg-black/55 backdrop-blur-[2px] md:hidden"
-          style={{ paddingTop: 'var(--safe-inset-top, 0px)' }}
-          onClick={() => setActivePanel(null)}
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-          aria-label={
+        <Modal
+          variant="sheet"
+          onClose={() => setActivePanel(null)}
+          ariaLabel={
             activePanel === 'speed'
               ? 'Playback speed'
               : activePanel === 'boost'
                 ? 'Sound'
                 : 'Sleep timer'
           }
+          backdropClassName="bg-black/55 backdrop-blur-[2px] md:hidden"
+          viewportClassName="md:hidden"
+          panelClassName="rounded-t-2xl border-t border-stone-800 bg-stone-900 theme-sheet-shadow modal-sheet-safe-bottom sm:max-w-md sm:rounded-2xl sm:border"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-full w-full flex-col overflow-hidden rounded-t-2xl border-t border-stone-800 bg-stone-900 theme-sheet-shadow"
-            style={{ paddingBottom: 'var(--safe-inset-bottom)' }}
-          >
-            <div className="shrink-0 border-b border-stone-800/80 px-4 pb-2.5 pt-2">
-              <div className="mb-2 flex justify-center">
-                <span aria-hidden="true" className="h-1 w-10 rounded-full bg-stone-600/70" />
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-stone-100">
-                  {activePanel === 'speed'
-                    ? 'Playback speed'
-                    : activePanel === 'boost'
-                      ? 'Sound'
-                      : 'Sleep timer'}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setActivePanel(null)}
-                  aria-label="Close panel"
-                  className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+          <div className="shrink-0 border-b border-stone-800/80 px-4 pb-2.5 pt-2">
+            <div className="mb-2 flex justify-center sm:hidden">
+              <span aria-hidden="true" className="h-1 w-10 rounded-full bg-stone-600/70" />
             </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-4 pt-3">
-              {activePanel === 'speed' && (
-                <SpeedControlPanel
-                  variant="mobile"
-                  playbackRate={player.playbackRate}
-                  defaultPlaybackRate={player.defaultPlaybackRate}
-                  hasBookRateOverride={player.hasBookRateOverride}
-                  onChangeRate={player.setPlaybackRate}
-                  onResetToDefault={player.resetBookRateToDefault}
-                />
-              )}
-
-              {activePanel === 'boost' && (
-                <div className="space-y-3">
-                  <AudioBoostEqPanel
-                    variant="mobile"
-                    hasLoudnessAnalysis={Boolean(player.book?.loudness)}
-                    autoNormalizeEnabled={player.autoNormalizeEnabled}
-                    autoNormalizeGainDb={player.autoNormalizeGainDb}
-                    drcEnabled={player.drcEnabled}
-                    hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
-                    hasBookDrcOverride={player.hasBookDrcOverride}
-                    volumeBoostDb={player.volumeBoostDb}
-                    defaultVolumeBoostDb={player.defaultVolumeBoostDb}
-                    hasBookBoostOverride={player.hasBookBoostOverride}
-                    eqPreset={player.eqPreset}
-                    eqBands={player.eqBands}
-                    hasBookEqOverride={player.hasBookEqOverride}
-                    onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
-                    onSetDrcEnabled={player.setDrcEnabled}
-                    onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
-                    onResetBookDrcToDefault={player.resetBookDrcToDefault}
-                    onSetVolumeBoostDb={player.setVolumeBoostDb}
-                    onResetBookBoostToDefault={player.resetBookBoostToDefault}
-                    onSelectEqPreset={player.setEqPreset}
-                    onChangeEqBand={player.setEqBand}
-                    onResetBookEqToDefault={player.resetBookEqToDefault}
-                  />
-                </div>
-              )}
-
-              {activePanel === 'sleep' && (
-                <SleepTimerPanel
-                  variant="mobile"
-                  sleepTimer={player.sleepTimer}
-                  shakeToResetSleepTimer={player.shakeToResetSleepTimer}
-                  shakeToResetIntensity={player.shakeToResetIntensity}
-                  onSetSleepMinutes={player.setSleepMinutes}
-                  onSetSleepDurationSec={player.setSleepDurationSec}
-                  onSetSleepEndOfChapter={player.setSleepEndOfChapter}
-                  onToggleShakeToReset={() =>
-                    player.updatePreferences({
-                      shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
-                    })
-                  }
-                  onChangeShakeIntensity={(intensity) =>
-                    player.updatePreferences({
-                      shakeToResetIntensity: intensity,
-                    })
-                  }
-                  onClose={() => setActivePanel(null)}
-                />
-              )}
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-stone-100">
+                {activePanel === 'speed'
+                  ? 'Playback speed'
+                  : activePanel === 'boost'
+                    ? 'Sound'
+                    : 'Sleep timer'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActivePanel(null)}
+                aria-label="Close panel"
+                className="cursor-pointer rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           </div>
-        </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-4 pt-3">
+            {activePanel === 'speed' && (
+              <SpeedControlPanel
+                variant="mobile"
+                playbackRate={player.playbackRate}
+                defaultPlaybackRate={player.defaultPlaybackRate}
+                hasBookRateOverride={player.hasBookRateOverride}
+                onChangeRate={player.setPlaybackRate}
+                onResetToDefault={player.resetBookRateToDefault}
+              />
+            )}
+
+            {activePanel === 'boost' && (
+              <div className="space-y-3">
+                <AudioBoostEqPanel
+                  variant="mobile"
+                  hasLoudnessAnalysis={Boolean(player.book?.loudness)}
+                  autoNormalizeEnabled={player.autoNormalizeEnabled}
+                  autoNormalizeGainDb={player.autoNormalizeGainDb}
+                  drcEnabled={player.drcEnabled}
+                  hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
+                  hasBookDrcOverride={player.hasBookDrcOverride}
+                  volumeBoostDb={player.volumeBoostDb}
+                  defaultVolumeBoostDb={player.defaultVolumeBoostDb}
+                  hasBookBoostOverride={player.hasBookBoostOverride}
+                  eqPreset={player.eqPreset}
+                  eqBands={player.eqBands}
+                  hasBookEqOverride={player.hasBookEqOverride}
+                  onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
+                  onSetDrcEnabled={player.setDrcEnabled}
+                  onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
+                  onResetBookDrcToDefault={player.resetBookDrcToDefault}
+                  onSetVolumeBoostDb={player.setVolumeBoostDb}
+                  onResetBookBoostToDefault={player.resetBookBoostToDefault}
+                  onSelectEqPreset={player.setEqPreset}
+                  onChangeEqBand={player.setEqBand}
+                  onResetBookEqToDefault={player.resetBookEqToDefault}
+                />
+              </div>
+            )}
+
+            {activePanel === 'sleep' && (
+              <SleepTimerPanel
+                variant="mobile"
+                sleepTimer={player.sleepTimer}
+                shakeToResetSleepTimer={player.shakeToResetSleepTimer}
+                shakeToResetIntensity={player.shakeToResetIntensity}
+                onSetSleepMinutes={player.setSleepMinutes}
+                onSetSleepDurationSec={player.setSleepDurationSec}
+                onSetSleepEndOfChapter={player.setSleepEndOfChapter}
+                onToggleShakeToReset={() =>
+                  player.updatePreferences({
+                    shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
+                  })
+                }
+                onChangeShakeIntensity={(intensity) =>
+                  player.updatePreferences({
+                    shakeToResetIntensity: intensity,
+                  })
+                }
+                onClose={() => setActivePanel(null)}
+              />
+            )}
+          </div>
+        </Modal>
       )}
 
       {open && controlsLocked && (

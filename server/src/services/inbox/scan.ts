@@ -24,14 +24,14 @@ import type { QuickMatchBookInput } from '../../lib/audible-match';
 import { runAutoMatchForBook } from '../../lib/auto-match';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
+import { probeAudioFileFast } from '../../lib/fast-probe';
 import {
   createAbortError,
   isAbortError,
   isAudioOnlyMedia,
   type ProbeResult,
-  probeAudioFile,
 } from '../../lib/ffprobe';
-import type { MatchMethod } from '../../lib/match-status';
+import { type MatchMethod, normalizeMatchSourceUrl } from '../../lib/match-status';
 import { detectMultiBookFolderAnomaly } from '../../lib/multi-book-detector';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
@@ -341,7 +341,9 @@ export function buildInitialGroupMetadata(
     isbn: sidecar?.isbn ?? firstProbe?.isbn ?? null,
     explicit: sidecar?.explicit ?? firstProbe?.explicit ?? false,
     abridged: sidecar?.abridged ?? combined.abridged,
+    dramatized: sidecar?.dramatized ?? false,
     matchedSource: sidecar?.matchedSource ?? null,
+    matchedSourceUrl: sidecar?.matchedSourceUrl ?? null,
     matchedMethod: sidecar?.matchedMethod ?? null,
     matchedAt: sidecar?.matchedAt ?? null,
     audioTranscript: sidecar?.audioTranscript ?? null,
@@ -381,10 +383,7 @@ export async function runAutoQuickMatchForStagedBook(params: {
     ...params,
     abortMessage: 'Inbox scan cancelled',
     provider: 'auto',
-    autoMatchSettings: {
-      ...(params.autoMatchSettings ?? DEFAULT_AUTO_MATCH_SETTINGS),
-      dramatizedInSeries: false,
-    },
+    autoMatchSettings: params.autoMatchSettings ?? DEFAULT_AUTO_MATCH_SETTINGS,
   });
 }
 
@@ -651,10 +650,7 @@ export async function scanInbox(
   const skipMatched = options.skipMatched ?? false;
   const googleBooksApiKey = getGoogleBooksApiKey(db, config).apiKey ?? undefined;
   const hardcoverToken = options.hardcoverToken;
-  const autoMatchSettings = {
-    ...getAutoMatchSettings(db),
-    dramatizedInSeries: false,
-  };
+  const autoMatchSettings = getAutoMatchSettings(db);
   const audioIdentifyConfig = getAudioIdentifyResolvedConfig(db, config);
   const audioIdentifyLimiter = createConcurrencyLimiter(2);
   let audioIdentifyConsecutiveFailures = 0;
@@ -813,7 +809,7 @@ export async function scanInbox(
       const rawProbedFiles = await Promise.all(
         group.files.map(async (file) => {
           const probe = await probeLimiter.run(
-            () => probeAudioFile(file.absPath, options.signal).catch(() => null),
+            () => probeAudioFileFast(file.absPath, options.signal).catch(() => null),
             options.signal
           );
           return { file, probe };
@@ -913,6 +909,7 @@ export async function scanInbox(
       let isbn = localMeta.isbn;
       let explicit = localMeta.explicit;
       let abridged = localMeta.abridged;
+      let dramatized = localMeta.dramatized;
       const hasSidecarMatch = Boolean(
         localMeta.matchedSource || localMeta.matchedMethod || localMeta.matchedAt
       );
@@ -926,6 +923,7 @@ export async function scanInbox(
       let matchConfidence: number | null = null;
       let matchBreakdown: string | null = null;
       let matchedSource: string | null = localMeta.matchedSource;
+      let matchedSourceUrl: string | null = localMeta.matchedSourceUrl;
       let matchedMethod: MatchMethod | null = localMeta.matchedMethod;
       let matchedAt: string | null = localMeta.matchedAt;
       let audioTranscript: string | null = localMeta.audioTranscript;
@@ -993,6 +991,7 @@ export async function scanInbox(
           isbn,
           explicit,
           abridged,
+          dramatized,
           durationSec: totalDurationSec,
           sizeBytes: totalSizeBytes,
           hasLocalCover,
@@ -1001,6 +1000,7 @@ export async function scanInbox(
           matchConfidence,
           matchBreakdown,
           matchedSource,
+          matchedSourceUrl,
           matchedMethod,
           matchedAt,
           audioTranscript,
@@ -1152,9 +1152,11 @@ export async function scanInbox(
             isbn = m.isbn ?? isbn;
             explicit = m.explicit;
             abridged = m.abridged;
+            dramatized = Boolean(m.dramatized);
             coverUrl = resolveAutoMatchCoverUrl(m, hasLocalCover);
             matchedSource =
               m.source === 'audible' || m.source === 'audnexus' ? `audible:${m.region}` : m.source;
+            matchedSourceUrl = normalizeMatchSourceUrl(m.sourceUrl);
             matchedMethod = 'quick';
             matchedAt = new Date().toISOString();
             matchStatus =
@@ -1218,6 +1220,7 @@ export async function scanInbox(
             if (identified.publishedYear && !publishedYear)
               publishedYear = identified.publishedYear;
             if (identified.abridged !== null) abridged = identified.abridged;
+            if (identified.dramatized !== null) dramatized = identified.dramatized;
 
             const enrichedTitle = identified.title ?? localMeta.title;
             const enrichedAuthors =
@@ -1281,11 +1284,13 @@ export async function scanInbox(
                 isbn = m.isbn ?? isbn;
                 explicit = m.explicit;
                 abridged = m.abridged;
+                dramatized = Boolean(m.dramatized || identified.dramatized);
                 coverUrl = resolveAutoMatchCoverUrl(m, hasLocalCover);
                 matchedSource =
                   m.source === 'audible' || m.source === 'audnexus'
                     ? `audible:${m.region}`
                     : m.source;
+                matchedSourceUrl = normalizeMatchSourceUrl(m.sourceUrl);
                 matchedMethod = 'quick';
                 matchedAt = new Date().toISOString();
                 matchStatus =

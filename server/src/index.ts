@@ -21,7 +21,11 @@ import {
   runDailyMaintenance,
   shouldRunDailyMaintenanceCatchUp,
 } from './services/maintenance';
-import { backfillBookRelations, dedupeTypographicEntities } from './services/relations';
+import {
+  backfillBookRelations,
+  dedupeTypographicEntities,
+  migrateDramatizedSeriesAndBooks,
+} from './services/relations';
 import { LibraryScanner } from './services/scanner';
 import { TaskScheduler } from './services/scheduler';
 import { installConsoleLogCapture } from './services/server-logs';
@@ -60,6 +64,20 @@ if (deduped.mergedSeries > 0 || deduped.mergedAuthors > 0 || deduped.mergedNarra
   );
   if (deduped.affectedBookIds.length > 0) {
     syncBookSidecars({ db: conn.db, config }, deduped.affectedBookIds);
+  }
+}
+
+const dramatizedMigrated = migrateDramatizedSeriesAndBooks(conn.db, conn.sqlite);
+if (
+  dramatizedMigrated.mergedSeries > 0 ||
+  dramatizedMigrated.renamedSeries > 0 ||
+  dramatizedMigrated.updatedBooks > 0
+) {
+  console.log(
+    `[startup] Migrated dramatized editions: ${dramatizedMigrated.mergedSeries} merged series, ${dramatizedMigrated.renamedSeries} renamed series, ${dramatizedMigrated.updatedBooks} books`
+  );
+  if (dramatizedMigrated.affectedBookIds.length > 0) {
+    syncBookSidecars({ db: conn.db, config }, dramatizedMigrated.affectedBookIds);
   }
 }
 

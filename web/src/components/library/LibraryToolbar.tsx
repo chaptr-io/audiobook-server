@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import {
   type LibraryStatusFilter,
 } from '../../lib/library-filters';
 import type { libraryPaths } from '../../lib/library-routes';
+import type { DetailLibraryScope } from '../../lib/library-scope';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import type { LibrarySort, SortDirection } from '../../lib/sort';
 import type { BatchJob } from '../../types/api';
@@ -72,6 +74,7 @@ export interface AuthorMissingActions {
   canDownload?: boolean;
   onOpenDownloadModal?: () => void;
   onCancelDownloads?: () => void;
+  onDeleteAllBooks?: () => void;
 }
 
 export interface CustomManageMenuConfig {
@@ -83,10 +86,17 @@ export interface CustomManageMenuConfig {
   renderItems: (closeMenu: () => void) => ReactNode;
 }
 
+export interface LibraryScopeControlConfig {
+  value: DetailLibraryScope;
+  currentLabel?: string;
+  onChange: (next: DetailLibraryScope) => void;
+}
+
 interface LibraryToolbarProps {
   heading: string;
   headerLeading?: ReactNode;
   headerTitleSuffix?: ReactNode;
+  beforeSummary?: ReactNode;
   libraryId: string | null;
   libraryName?: string | null;
   paths: ReturnType<typeof libraryPaths>;
@@ -180,12 +190,14 @@ interface LibraryToolbarProps {
   sort: LibrarySort;
   sortDir: SortDirection;
   onSortChange: (nextSort: LibrarySort, nextDir: SortDirection) => void;
+  libraryScopeControl?: LibraryScopeControlConfig;
 }
 
 export function LibraryToolbar({
   heading,
   headerLeading,
   headerTitleSuffix,
+  beforeSummary,
   libraryId,
   libraryName = null,
   paths,
@@ -261,6 +273,7 @@ export function LibraryToolbar({
   sortDir,
   onSortChange,
   onBatchJobStarted,
+  libraryScopeControl,
 }: LibraryToolbarProps) {
   const [startingAudibleCheck, setStartingAudibleCheck] = useState(false);
   const [audibleScopeModalOpen, setAudibleScopeModalOpen] = useState(false);
@@ -713,6 +726,44 @@ export function LibraryToolbar({
                             )}
                           </>
                         )}
+
+                        {authorMissingActions.onDeleteAllBooks && totalBookCount > 0 && (
+                          <>
+                            <ToolbarMenuSection label="Danger Zone" danger />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={!isOnline}
+                              title={
+                                !isOnline
+                                  ? 'Reconnect to delete books'
+                                  : `Delete all ${totalBookCount} ${totalBookCount === 1 ? 'book' : 'books'} via Recycle Bin or permanently`
+                              }
+                              onClick={() => {
+                                setManageMenuOpen(false);
+                                authorMissingActions.onDeleteAllBooks?.();
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200 group-disabled:text-stone-400">
+                                  Delete All Books
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  {!isOnline
+                                    ? 'Reconnect to delete books'
+                                    : `Move ${totalBookCount === 1 ? '1 book' : `all ${totalBookCount} books`} to Recycle Bin or delete`}
+                                </span>
+                              </span>
+                            </button>
+                          </>
+                        )}
                       </>
                     )}
                     {!authorMissingActions && (
@@ -855,6 +906,8 @@ export function LibraryToolbar({
         }
       />
 
+      {beforeSummary}
+
       {/* Library count / duration & sort summary at top of body */}
       {selectedIssue !== 'recent_upcoming' && (
         <BrowseSummaryBar
@@ -883,6 +936,40 @@ export function LibraryToolbar({
                   ` · ${formatBytes(totalVisibleSizeBytes)}`}
               </>
             )
+          }
+          actions={
+            libraryScopeControl ? (
+              <div
+                role="group"
+                aria-label="Library scope"
+                className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={libraryScopeControl.value === 'current'}
+                  onClick={() => libraryScopeControl.onChange('current')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    libraryScopeControl.value === 'current'
+                      ? 'bg-stone-800 text-stone-100'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  {libraryScopeControl.currentLabel ?? 'Current Library'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={libraryScopeControl.value === 'all'}
+                  onClick={() => libraryScopeControl.onChange('all')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    libraryScopeControl.value === 'all'
+                      ? 'bg-stone-800 text-stone-100'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  All Libraries
+                </button>
+              </div>
+            ) : undefined
           }
           sort={{
             options: sortOptions,

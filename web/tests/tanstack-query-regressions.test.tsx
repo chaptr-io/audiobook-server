@@ -209,6 +209,7 @@ describe('TanStack Query migration regressions', () => {
     fireEvent.click(await findByRole('button', { name: /Manage/i }));
     fireEvent.click(await findByRole('menuitem', { name: /Edit Author/i }));
     expect(getByDisplayValue('Author Beta')).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Biography' }));
     expect(document.body.textContent).toContain('Bio Beta');
     expect(document.body.textContent).not.toContain('Bio Alpha');
     queryClient.clear();
@@ -232,8 +233,9 @@ describe('TanStack Query migration regressions', () => {
     queryClient.setQueryData(queryKeys.collections.list(), [col]);
     queryClient.setQueryData(queryKeys.home.collections(), [col]);
 
+    const getCollectionsSpy = spyOn(api, 'getCollections').mockResolvedValue({ items: [col] });
     spies.push(
-      spyOn(api, 'getCollections').mockResolvedValue({ items: [col] }),
+      getCollectionsSpy,
       spyOn(api, 'addBooksToCollection').mockResolvedValue({ addedCount: 1 })
     );
 
@@ -247,7 +249,8 @@ describe('TanStack Query migration regressions', () => {
     fireEvent.click(rowBtn);
 
     await waitFor(() => {
-      expect(queryClient.getQueryState(queryKeys.collections.list())?.isInvalidated).toBe(true);
+      // Active observer triggers an immediate refetch of collections.list() on invalidation
+      expect(getCollectionsSpy).toHaveBeenCalledTimes(1);
       expect(queryClient.getQueryState(queryKeys.home.collections())?.isInvalidated).toBe(true);
     });
     queryClient.clear();
@@ -374,14 +377,14 @@ describe('TanStack Query migration regressions', () => {
         { id: 'itunes' as const, enabled: true },
       ],
       enrichAudibleWithAudnexus: true,
-      dramatizedInSeries: true,
       minConfidence: 0.45,
       confidentMatchThreshold: 0.72,
     };
     queryClient.setQueryData(queryKeys.inbox.autoMatchSettings(), initial);
 
+    const getSettingsSpy = spyOn(api, 'getAutoMatchSettings').mockResolvedValue(initial);
     spies.push(
-      spyOn(api, 'getAutoMatchSettings').mockResolvedValue(initial),
+      getSettingsSpy,
       spyOn(api, 'updateAutoMatchSettings').mockResolvedValue({
         ...initial,
         enrichAudibleWithAudnexus: false,
@@ -396,13 +399,14 @@ describe('TanStack Query migration regressions', () => {
 
     const panelBtn = await findByRole('button', { name: /Auto Match Providers & Rules/i });
     fireEvent.click(panelBtn);
-    const resetBtn = await findByRole('button', { name: /Reset to Defaults/i });
+    const resetBtn = await findByRole('button', {
+      name: /Reset Quick Match acceptance floor to default/i,
+    });
     fireEvent.click(resetBtn);
 
     await waitFor(() => {
-      expect(queryClient.getQueryState(queryKeys.inbox.autoMatchSettings())?.isInvalidated).toBe(
-        true
-      );
+      // Active observer triggers an immediate refetch of inbox.autoMatchSettings() on invalidation
+      expect(getSettingsSpy).toHaveBeenCalledTimes(1);
     });
     queryClient.clear();
   });

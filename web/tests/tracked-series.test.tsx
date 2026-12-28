@@ -19,7 +19,7 @@ import { groupAndSortMissingBooksBySeries } from '../src/lib/library-display';
 import { libraryPaths } from '../src/lib/library-routes';
 import { summarizeSeriesBookStatus } from '../src/lib/series-metadata';
 import { SearchResultsPage } from '../src/pages/SearchResultsPage';
-import type { LibrarySummary, SeriesDetail, SeriesSummary } from '../src/types/api';
+import type { BatchJob, LibrarySummary, SeriesDetail, SeriesSummary } from '../src/types/api';
 import { setupDomEnvironment } from './helpers/dom-setup';
 
 const defaultOrg = {
@@ -150,7 +150,7 @@ function renderHeader(detail: SeriesDetail, libraryId = 'lib-1'): string {
 
 function LocationProbe() {
   const location = useLocation();
-  return <span data-testid="current-path">{location.pathname}</span>;
+  return <span data-testid="current-path">{`${location.pathname}${location.search}`}</span>;
 }
 
 function SeriesDetailRouteWrapper({ onEntityUpdated }: { onEntityUpdated: () => void }) {
@@ -607,6 +607,300 @@ describe('Tracked Series Web UI', () => {
       unmonitoredSpy.mockRestore();
       getSeriesSpy.mockRestore();
       updateSeriesSpy.mockRestore();
+      clearAppQueryCache();
+      clearUnmonitoredMissingBooksCache();
+      dom.cleanup();
+    }
+  });
+
+  it('returns to the previous page after deleting an empty/tracked series via Manage menu', async () => {
+    const dom = setupDomEnvironment();
+    const adminUser = {
+      id: 'admin-1',
+      username: 'admin',
+      role: 'admin' as const,
+      isActive: true,
+      permissions: {
+        canAccessAllLibraries: true,
+        allowedLibraryIds: [],
+        canDownload: true,
+        canAccessExplicit: true,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    window.localStorage.setItem(
+      'audiobook_cached_auth_v1',
+      JSON.stringify({ user: adminUser, sessionId: 'sess-1', nativeServerId: null })
+    );
+    window.history.replaceState({ idx: 1 }, '');
+
+    const detail = makeSeriesDetail({ trackedLibraryId: 'lib-1' });
+    const meSpy = spyOn(authApi, 'me').mockResolvedValue({ user: adminUser, sessionId: 'sess-1' });
+    const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockResolvedValue({
+      items: [],
+      keys: [],
+    });
+    const getSeriesSpy = spyOn(api, 'getSeries').mockResolvedValue(detail);
+    const deleteSeriesSpy = spyOn(api, 'deleteSeries').mockResolvedValue({
+      deleted: true,
+      id: detail.id,
+      affectedBookCount: 0,
+    });
+    const onEntityUpdated = mock(() => {});
+
+    try {
+      appQueryClient.setQueryData(queryKeys.series.detail(detail.id, 'lib-1'), detail);
+
+      const { getByLabelText, getByRole, getByTestId, findByRole } = render(
+        <AuthProvider>
+          <PlayerProvider>
+            <DownloadsProvider>
+              <MemoryRouter
+                initialEntries={['/missing', `/library/lib-1/series/${detail.id}`]}
+                initialIndex={1}
+              >
+                <LocationProbe />
+                <Routes>
+                  <Route path="/missing" element={<div>Missing Page</div>} />
+                  <Route path="/library/:libraryId/series" element={<div>Series List</div>} />
+                  <Route
+                    path="/library/:libraryId/series/:id"
+                    element={<SeriesDetailRouteWrapper onEntityUpdated={onEntityUpdated} />}
+                  />
+                </Routes>
+              </MemoryRouter>
+            </DownloadsProvider>
+          </PlayerProvider>
+        </AuthProvider>
+      );
+
+      fireEvent.click(getByLabelText('Manage series'));
+      fireEvent.click(await findByRole('menuitem', { name: /Delete Series/i }));
+      fireEvent.click(getByRole('button', { name: /Remove Tracked Series/i }));
+
+      await waitFor(() => {
+        expect(deleteSeriesSpy).toHaveBeenCalledWith(detail.id);
+      });
+
+      await waitFor(() => {
+        expect(getByTestId('current-path').textContent).toBe('/missing');
+      });
+    } finally {
+      await act(async () => {
+        cleanup();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      meSpy.mockRestore();
+      unmonitoredSpy.mockRestore();
+      getSeriesSpy.mockRestore();
+      deleteSeriesSpy.mockRestore();
+      clearAppQueryCache();
+      clearUnmonitoredMissingBooksCache();
+      dom.cleanup();
+    }
+  });
+
+  it('returns to the previous page after deleting a series with books via Manage menu', async () => {
+    const dom = setupDomEnvironment();
+    const adminUser = {
+      id: 'admin-1',
+      username: 'admin',
+      role: 'admin' as const,
+      isActive: true,
+      permissions: {
+        canAccessAllLibraries: true,
+        allowedLibraryIds: [],
+        canDownload: true,
+        canAccessExplicit: true,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    window.localStorage.setItem(
+      'audiobook_cached_auth_v1',
+      JSON.stringify({ user: adminUser, sessionId: 'sess-1', nativeServerId: null })
+    );
+    window.history.replaceState({ idx: 1 }, '');
+
+    const seriesBook = {
+      id: 'book-1',
+      libraryId: 'lib-1',
+      title: 'Book One',
+      subtitle: null,
+      author: 'John Scalzi',
+      authors: [{ id: 'author-1', name: 'John Scalzi' }],
+      narrator: null,
+      narrators: [],
+      series: 'Love, Death + Robots',
+      seriesIndex: '1',
+      seriesList: [{ id: 'series-ldr', name: 'Love, Death + Robots', sequence: '1' }],
+      durationSec: 3600,
+      sizeBytes: 1024,
+      coverUrl: null,
+      hasCover: false,
+      publishedYear: 2024,
+      genres: [],
+      tags: [],
+      missingAt: null,
+      progress: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    } as unknown as SeriesDetail['books'][number];
+
+    const detail = makeSeriesDetail({
+      tracked: false,
+      bookCount: 1,
+      books: [seriesBook],
+    });
+    const meSpy = spyOn(authApi, 'me').mockResolvedValue({ user: adminUser, sessionId: 'sess-1' });
+    const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockResolvedValue({
+      items: [],
+      keys: [],
+    });
+    const getSeriesSpy = spyOn(api, 'getSeries').mockResolvedValue(detail);
+    const startBatchDeleteSpy = spyOn(api, 'startBatchDelete').mockResolvedValue({
+      jobId: 'job-delete-1',
+      type: 'batch_delete',
+      status: 'running',
+      totalBooks: 1,
+      completedBooks: 0,
+      succeededBooks: 0,
+      failedBooks: 0,
+      skippedBooks: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      results: [],
+    } as unknown as BatchJob);
+    const onEntityUpdated = mock(() => {});
+
+    try {
+      appQueryClient.setQueryData(queryKeys.series.detail(detail.id, 'lib-1'), detail);
+
+      const { getByLabelText, getByRole, getByTestId, findByRole } = render(
+        <AuthProvider>
+          <PlayerProvider>
+            <DownloadsProvider>
+              <MemoryRouter
+                initialEntries={['/authors/author-1', `/library/lib-1/series/${detail.id}`]}
+                initialIndex={1}
+              >
+                <LocationProbe />
+                <Routes>
+                  <Route path="/authors/:id" element={<div>Author Page</div>} />
+                  <Route path="/library/:libraryId/series" element={<div>Series List</div>} />
+                  <Route
+                    path="/library/:libraryId/series/:id"
+                    element={<SeriesDetailRouteWrapper onEntityUpdated={onEntityUpdated} />}
+                  />
+                </Routes>
+              </MemoryRouter>
+            </DownloadsProvider>
+          </PlayerProvider>
+        </AuthProvider>
+      );
+
+      fireEvent.click(getByLabelText('Manage series'));
+      fireEvent.click(await findByRole('menuitem', { name: /Delete Series/i }));
+      fireEvent.click(getByRole('button', { name: /Move 1 to Recycle Bin/i }));
+
+      await waitFor(() => {
+        expect(startBatchDeleteSpy).toHaveBeenCalled();
+      });
+
+      await waitFor(() => {
+        expect(getByTestId('current-path').textContent).toBe('/authors/author-1');
+      });
+    } finally {
+      await act(async () => {
+        cleanup();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      meSpy.mockRestore();
+      unmonitoredSpy.mockRestore();
+      getSeriesSpy.mockRestore();
+      startBatchDeleteSpy.mockRestore();
+      clearAppQueryCache();
+      clearUnmonitoredMissingBooksCache();
+      dom.cleanup();
+    }
+  });
+
+  it('falls back to the series list after deleting a series when there is no prior in-app history', async () => {
+    const dom = setupDomEnvironment();
+    const adminUser = {
+      id: 'admin-1',
+      username: 'admin',
+      role: 'admin' as const,
+      isActive: true,
+      permissions: {
+        canAccessAllLibraries: true,
+        allowedLibraryIds: [],
+        canDownload: true,
+        canAccessExplicit: true,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    window.localStorage.setItem(
+      'audiobook_cached_auth_v1',
+      JSON.stringify({ user: adminUser, sessionId: 'sess-1', nativeServerId: null })
+    );
+    window.history.replaceState({ idx: 0 }, '');
+
+    const detail = makeSeriesDetail({ trackedLibraryId: 'lib-1' });
+    const meSpy = spyOn(authApi, 'me').mockResolvedValue({ user: adminUser, sessionId: 'sess-1' });
+    const unmonitoredSpy = spyOn(browseApi, 'getUnmonitoredMissingBooks').mockResolvedValue({
+      items: [],
+      keys: [],
+    });
+    const getSeriesSpy = spyOn(api, 'getSeries').mockResolvedValue(detail);
+    const deleteSeriesSpy = spyOn(api, 'deleteSeries').mockResolvedValue({
+      deleted: true,
+      id: detail.id,
+      affectedBookCount: 0,
+    });
+    const onEntityUpdated = mock(() => {});
+
+    try {
+      appQueryClient.setQueryData(queryKeys.series.detail(detail.id, 'lib-1'), detail);
+
+      const { getByLabelText, getByRole, getByTestId, findByRole } = render(
+        <AuthProvider>
+          <PlayerProvider>
+            <DownloadsProvider>
+              <MemoryRouter initialEntries={[`/library/lib-1/series/${detail.id}`]}>
+                <LocationProbe />
+                <Routes>
+                  <Route path="/library/:libraryId/books" element={<div>Series List</div>} />
+                  <Route
+                    path="/library/:libraryId/series/:id"
+                    element={<SeriesDetailRouteWrapper onEntityUpdated={onEntityUpdated} />}
+                  />
+                </Routes>
+              </MemoryRouter>
+            </DownloadsProvider>
+          </PlayerProvider>
+        </AuthProvider>
+      );
+
+      fireEvent.click(getByLabelText('Manage series'));
+      fireEvent.click(await findByRole('menuitem', { name: /Delete Series/i }));
+      fireEvent.click(getByRole('button', { name: /Remove Tracked Series/i }));
+
+      await waitFor(() => {
+        expect(deleteSeriesSpy).toHaveBeenCalledWith(detail.id);
+      });
+
+      await waitFor(() => {
+        expect(getByTestId('current-path').textContent).toBe(libraryPaths('lib-1').series);
+      });
+    } finally {
+      await act(async () => {
+        cleanup();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      meSpy.mockRestore();
+      unmonitoredSpy.mockRestore();
+      getSeriesSpy.mockRestore();
+      deleteSeriesSpy.mockRestore();
       clearAppQueryCache();
       clearUnmonitoredMissingBooksCache();
       dom.cleanup();

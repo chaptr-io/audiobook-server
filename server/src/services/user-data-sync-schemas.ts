@@ -335,6 +335,18 @@ export const PortableAuthorMissingSchema = z.object({
 });
 export type PortableAuthorMissing = z.infer<typeof PortableAuthorMissingSchema>;
 
+export const PortableNarratorMissingSchema = z.object({
+  name: z.string().min(1),
+  nameLower: z.string().min(1),
+  audibleMissingCount: z.number().int().nullable().optional().default(null),
+  audibleMissingJson: z.string().nullable().optional().default(null),
+  audibleCheckedAt: z.string().nullable().optional().default(null),
+  audibleCheckedRegion: z.string().nullable().optional().default(null),
+  audibleIncludeHardcover: z.boolean().nullable().optional().default(null),
+  updatedAt: z.string().min(1),
+});
+export type PortableNarratorMissing = z.infer<typeof PortableNarratorMissingSchema>;
+
 export const PortableUnmonitoredMissingBookSchema = z.object({
   key: z.string().min(1),
   asin: z.string().nullable().optional().default(null),
@@ -373,6 +385,7 @@ export const PortableTrackedBookSchema = z.object({
 export const PortableMissingAndUpcomingSchema = z.object({
   series: z.array(PortableSeriesMissingSchema).default([]),
   authors: z.array(PortableAuthorMissingSchema).default([]),
+  narrators: z.array(PortableNarratorMissingSchema).optional().default([]),
   unmonitored: z.array(PortableUnmonitoredMissingBookSchema).default([]),
   trackedBooks: z.array(PortableTrackedBookSchema).default([]),
 });
@@ -420,7 +433,9 @@ export const PortableBookMetadataSchema = z.object({
   isbn: z.string().nullable().optional().default(null),
   explicit: z.boolean().optional().default(false),
   abridged: z.boolean().optional().default(false),
+  dramatized: z.boolean().optional().default(false),
   matchedSource: z.string().nullable().optional().default(null),
+  matchedSourceUrl: z.string().nullable().optional(),
   matchedMethod: z.string().nullable().optional().default(null),
   matchedAt: z.string().nullable().optional().default(null),
   audioTranscript: z.string().nullable().optional(),

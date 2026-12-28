@@ -16,8 +16,10 @@ import { backupsApi } from '../../lib/api/backups';
 import { ApiError } from '../../lib/api/client';
 import { DownloadSpeedTracker } from '../../lib/download-speed';
 import { formatBytes, formatDateTime, formatRelativeTime } from '../../lib/format';
+import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
+import { queryKeys } from '../../lib/query-keys';
 import { isBatchJobRunning } from '../../lib/toast-stack';
-import type { BackupItem, BackupTrigger, BatchJob, LiveBackupBreakdown } from '../../types/api';
+import type { BackupItem, BackupTrigger, BatchJob } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
@@ -49,12 +51,8 @@ export function BackupsTab({
   defaultCreateOpen = false,
   onBatchJobStarted,
 }: BackupsTabProps) {
-  const [backups, setBackups] = useState<BackupItem[]>([]);
-  const [totalSizeBytes, setTotalSizeBytes] = useState(0);
-  const [currentBreakdown, setCurrentBreakdown] = useState<LiveBackupBreakdown | null>(null);
+  const queryClient = useAppQueryClient();
   const [expandedBackups, setExpandedBackups] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [creating, setCreating] = useState(false);
   const [includeCovers, setIncludeCovers] = useState(false);
   const activeBackupJob =
@@ -92,27 +90,30 @@ export function BackupsTab({
   } | null>(null);
 
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const backupsQuery = useAppQuery({
+    queryKey: queryKeys.admin.backups(),
+    queryFn: () => backupsApi.getBackups(),
+  });
+
+  const backups = backupsQuery.data?.backups ?? [];
+  const totalSizeBytes = backupsQuery.data?.totalSizeBytes ?? 0;
+  const currentBreakdown = backupsQuery.data?.currentBreakdown ?? null;
+  const loading = backupsQuery.isPending;
+  const hasLoadedOnce = backupsQuery.isSuccess || backupsQuery.isError;
+  const queryError = backupsQuery.isError
+    ? backupsQuery.error instanceof ApiError
+      ? backupsQuery.error.message
+      : 'Failed to load backups'
+    : null;
+  const error = actionError ?? queryError;
+  const setError = setActionError;
 
   const loadBackups = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await backupsApi.getBackups();
-      setBackups(res.backups);
-      setTotalSizeBytes(res.totalSizeBytes);
-      setCurrentBreakdown(res.currentBreakdown ?? null);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load backups');
-    } finally {
-      setLoading(false);
-      setHasLoadedOnce(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadBackups();
-  }, [loadBackups]);
+    setActionError(null);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.admin.backups() });
+  }, [queryClient]);
 
   useEffect(() => {
     let shouldReload = false;

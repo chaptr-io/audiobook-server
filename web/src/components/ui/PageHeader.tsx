@@ -15,6 +15,8 @@ export interface PageHeaderProps {
   singleRow?: boolean;
   /** Optional extra content rendered below the main toolbar row inside the sticky bar. */
   children?: ReactNode;
+  /** Optional class applied to the inner content rows (e.g. `mx-auto max-w-6xl`) to align with a centered page body while keeping the sticky bar full-bleed. */
+  innerClassName?: string;
   className?: string;
 }
 
@@ -26,6 +28,7 @@ export function PageHeader({
   controlsClassName,
   singleRow = false,
   children,
+  innerClassName = '',
   className = '',
 }: PageHeaderProps) {
   const stickyClasses = sticky
@@ -49,7 +52,7 @@ export function PageHeader({
         <div
           className={`flex ${singleRow ? 'items-center gap-2 sm:gap-3' : 'flex-wrap items-center gap-2.5 sm:gap-3'} ${
             left ? 'justify-between' : 'justify-end'
-          }`}
+          } ${innerClassName}`.trim()}
         >
           {left && (
             <div
@@ -73,7 +76,17 @@ export function PageHeader({
           )}
         </div>
       )}
-      {children && (sticky ? <div data-sticky-header-children="true">{children}</div> : children)}
+      {children &&
+        (sticky || innerClassName ? (
+          <div
+            data-sticky-header-children={sticky ? 'true' : undefined}
+            className={innerClassName || undefined}
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        ))}
     </div>
   );
 }

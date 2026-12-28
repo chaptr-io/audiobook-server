@@ -20,6 +20,7 @@ import {
   type MatchMethod,
   normalizeMatchMethod,
   normalizeMatchSource,
+  normalizeMatchSourceUrl,
   normalizeMatchTimestamp,
 } from './match-status';
 import {
@@ -77,7 +78,9 @@ export interface SidecarMetadata {
   isbn?: string | null;
   explicit?: boolean;
   abridged?: boolean;
+  dramatized?: boolean;
   matchedSource?: string | null;
+  matchedSourceUrl?: string | null;
   matchedMethod?: MatchMethod | null;
   matchedAt?: string | null;
   audioTranscript?: string | null;
@@ -672,7 +675,11 @@ function parseSidecarMetadataJson(rawText: string, sourcePath?: string): Sidecar
 
     const explicit = parseLooseBoolean(parsed['explicit']);
     const abridged = parseLooseBoolean(parsed['abridged']);
+    const dramatized = parseLooseBoolean(parsed['dramatized']);
     const matchedSource = normalizeMatchSource(parsed['matchedSource'] ?? parsed['matched_source']);
+    const matchedSourceUrl = normalizeMatchSourceUrl(
+      parsed['matchedSourceUrl'] ?? parsed['matched_source_url']
+    );
     const matchedMethod = normalizeMatchMethod(parsed['matchedMethod'] ?? parsed['matched_method']);
     const matchedAt = normalizeMatchTimestamp(parsed['matchedAt'] ?? parsed['matched_at']);
 
@@ -728,7 +735,9 @@ function parseSidecarMetadataJson(rawText: string, sourcePath?: string): Sidecar
 
     if (explicit !== undefined) result.explicit = explicit;
     if (abridged !== undefined) result.abridged = abridged;
+    if (dramatized !== undefined) result.dramatized = dramatized;
     if (matchedSource !== null) result.matchedSource = matchedSource;
+    if (matchedSourceUrl !== null) result.matchedSourceUrl = matchedSourceUrl;
     if (matchedMethod !== null) result.matchedMethod = matchedMethod;
     if (matchedAt !== null) result.matchedAt = matchedAt;
 
@@ -813,7 +822,9 @@ export function writeSidecarMetadata(
     isbn: string | null;
     explicit: boolean;
     abridged: boolean;
+    dramatized?: boolean;
     matchedSource?: string | null;
+    matchedSourceUrl?: string | null;
     matchedMethod?: string | null;
     matchedAt?: string | null;
     audioTranscript?: string | null;
@@ -866,6 +877,7 @@ export function writeSidecarMetadata(
       isbn: data.isbn,
       explicit: data.explicit,
       abridged: data.abridged,
+      dramatized: Boolean(data.dramatized),
     };
 
     if (needsLosslessAuthors) payload['authors'] = authorsList;
@@ -914,26 +926,32 @@ export function writeSidecarMetadata(
 
     const hasExplicitMatchArgs =
       data.matchedSource !== undefined ||
+      data.matchedSourceUrl !== undefined ||
       data.matchedMethod !== undefined ||
       data.matchedAt !== undefined;
     if (hasExplicitMatchArgs) {
       delete payload['matched_source'];
+      delete payload['matched_source_url'];
       delete payload['matched_method'];
       delete payload['matched_at'];
 
       const nextMatchedSource = normalizeMatchSource(data.matchedSource);
+      const nextMatchedSourceUrl = normalizeMatchSourceUrl(data.matchedSourceUrl);
       const nextMatchedMethod = normalizeMatchMethod(data.matchedMethod);
       const nextMatchedAt = normalizeMatchTimestamp(data.matchedAt);
 
       if (nextMatchedSource || nextMatchedAt) {
         if (nextMatchedSource) payload['matchedSource'] = nextMatchedSource;
         else delete payload['matchedSource'];
+        if (nextMatchedSourceUrl) payload['matchedSourceUrl'] = nextMatchedSourceUrl;
+        else delete payload['matchedSourceUrl'];
         if (nextMatchedMethod) payload['matchedMethod'] = nextMatchedMethod;
         else delete payload['matchedMethod'];
         if (nextMatchedAt) payload['matchedAt'] = nextMatchedAt;
         else delete payload['matchedAt'];
       } else {
         delete payload['matchedSource'];
+        delete payload['matchedSourceUrl'];
         delete payload['matchedMethod'];
         delete payload['matchedAt'];
       }

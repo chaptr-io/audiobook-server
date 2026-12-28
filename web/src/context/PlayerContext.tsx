@@ -1346,6 +1346,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                         id: b.id,
                         title: b.title,
                         sequence: bPrimary?.sequence ?? b.seriesIndex ?? null,
+                        dramatized: Boolean(b.dramatized),
                         isFinished: Boolean(b.progress?.isFinished),
                       }
                     : null;
@@ -1356,7 +1357,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 finishedBook.id,
                 primary.sequence,
                 candidates,
-                { includeDecimals }
+                {
+                  includeDecimals,
+                  preferredDramatized: Boolean(finishedBook.dramatized),
+                }
               );
               if (found) {
                 nextBook = { id: found.id, isFinished: found.isFinished };
@@ -1968,6 +1972,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       customSearchLinks: prefs.customSearchLinks,
       searchLinksLayout: prefs.searchLinksLayout,
       searchAllLibraries: prefs.searchAllLibraries,
+      narratorDiscoveryIncludeHardcover: prefs.narratorDiscoveryIncludeHardcover,
       homeLayout: prefs.homeLayout,
       bookmarks,
       bookmarkReturnPosition,
@@ -2327,6 +2332,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       customSearchLinks: prefs.customSearchLinks,
       searchLinksLayout: prefs.searchLinksLayout,
       searchAllLibraries: prefs.searchAllLibraries,
+      narratorDiscoveryIncludeHardcover: prefs.narratorDiscoveryIncludeHardcover,
       homeLayout: prefs.homeLayout,
       setUseChapterTrack,
       setRewindSec,

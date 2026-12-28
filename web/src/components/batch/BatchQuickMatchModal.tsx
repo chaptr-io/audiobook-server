@@ -40,11 +40,8 @@ const REGIONS: Array<{ code: AudibleRegion; label: string }> = [
   { code: 'jp', label: 'Japan (.co.jp)' },
 ];
 
-import {
-  DEFAULT_MATCH_PROVIDER,
-  providerSupportsRegion,
-  QUICK_MATCH_PROVIDER_OPTIONS,
-} from '../../lib/metadata-providers';
+import { useQuickMatchProviderOptions } from '../../hooks/useQuickMatchProviderOptions';
+import { DEFAULT_MATCH_PROVIDER, providerSupportsRegion } from '../../lib/metadata-providers';
 
 export function BatchQuickMatchModal({
   books,
@@ -52,6 +49,7 @@ export function BatchQuickMatchModal({
   onClose,
   onStarted,
 }: BatchQuickMatchModalProps) {
+  const providerOptions = useQuickMatchProviderOptions();
   const [provider, setProvider] = useState<QuickMatchProvider>(DEFAULT_MATCH_PROVIDER);
   const [region, setRegion] = useState<AudibleRegion>('us');
   const [overwriteFields, setOverwriteFields] = useState(true);
@@ -147,10 +145,10 @@ export function BatchQuickMatchModal({
                 scopeLabel ? (
                   <>
                     <span className="font-medium text-stone-300">{scopeLabel}</span> — automatically
-                    search Audible and apply the best confident match.
+                    search metadata providers and apply the best confident match.
                   </>
                 ) : (
-                  'Automatically search Audible and apply the best confident match.'
+                  'Automatically search metadata providers and apply the best confident match.'
                 )
               ) : scopeLabel ? (
                 <>
@@ -195,7 +193,7 @@ export function BatchQuickMatchModal({
               onChange={(v) => setProvider(v as QuickMatchProvider)}
               size="md"
               className="w-full"
-              options={QUICK_MATCH_PROVIDER_OPTIONS}
+              options={providerOptions}
             />
           </div>
 

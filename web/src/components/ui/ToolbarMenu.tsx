@@ -127,12 +127,13 @@ export function ToolbarMenu({
                   popupRef.current = el;
                   setPopupEl(el);
                 }}
-                aria-label={resolvedMenuLabel}
                 style={scrollMaskStyle}
                 onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
                 className={`animate-popover-in max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl outline-none ${panelClassName}`}
               >
-                {children}
+                <Menu.List aria-label={resolvedMenuLabel} className="outline-none">
+                  {children}
+                </Menu.List>
               </Menu.Popup>
             </Menu.Positioner>
           </Menu.Portal>

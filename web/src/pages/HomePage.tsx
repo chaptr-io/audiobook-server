@@ -1319,7 +1319,7 @@ export function HomePage({
       renderedBlocks.push(
         <div
           key={`${current.id}+${next.id}`}
-          className={`grid grid-cols-1 gap-5 ${
+          className={`grid max-w-5xl grid-cols-1 gap-5 ${
             firstIsHero
               ? 'xl:grid-cols-[minmax(0,1fr)_316px]'
               : 'xl:grid-cols-[316px_minmax(0,1fr)]'
@@ -1336,7 +1336,11 @@ export function HomePage({
     const colId = parseCollectionSectionId(current.id);
     const node = colId ? renderPinnedCollectionShelf(colId) : sectionRenderers[current.id]?.();
     if (node) {
-      renderedBlocks.push(<div key={current.id}>{node}</div>);
+      renderedBlocks.push(
+        <div key={current.id} className={current.id === 'hero' ? 'max-w-3xl' : undefined}>
+          {node}
+        </div>
+      );
     }
   }
 

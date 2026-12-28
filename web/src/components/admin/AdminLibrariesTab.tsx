@@ -3,6 +3,7 @@ import type { LibrarySummary } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { SettingSwitch } from '../ui/SettingSwitch';
 import { ClientFolderSetupPanel } from './ClientFolderSetupPanel';
+import { ServerOrganizationSettingsSection } from './ServerOrganizationSettingsSection';
 
 interface AdminLibrariesTabProps {
   libraries: LibrarySummary[];
@@ -84,6 +85,8 @@ export function AdminLibrariesTab({
           onLibraryDeleted={onLibraryDeleted}
         />
       </SettingsPanel>
+
+      <ServerOrganizationSettingsSection />
 
       <SettingsPanel
         title="Book Change History"

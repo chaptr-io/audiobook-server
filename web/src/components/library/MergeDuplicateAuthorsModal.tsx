@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import type { AuthorSummary, BatchJob } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { RadioButtonOption, RadioGroup, RadioIndicator } from '../ui/RadioGroup';
 
 export interface DuplicateAuthorGroup {
   key: string;
@@ -232,32 +233,33 @@ export function MergeDuplicateAuthorsModal({
                   </button>
                 </div>
 
-                <div className="space-y-1.5">
+                <RadioGroup<string>
+                  value={selectedTargetId}
+                  onValueChange={(authorId) =>
+                    setTargetByGroup((prev) => ({
+                      ...prev,
+                      [group.key]: authorId,
+                    }))
+                  }
+                  disabled={isBusy}
+                  ariaLabel="Select author to keep"
+                  className="space-y-1.5"
+                >
                   {group.authors.map((author) => {
                     const isTarget = author.id === selectedTargetId;
                     return (
-                      <label
+                      <RadioButtonOption<string>
                         key={author.id}
-                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition ${
+                        value={author.id}
+                        disabled={isBusy}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${
                           isTarget
                             ? 'border-amber-500/40 bg-amber-500/10 text-stone-100'
                             : 'border-stone-800/80 bg-stone-900/60 text-stone-300 hover:border-stone-700'
                         }`}
                       >
                         <span className="flex min-w-0 items-center gap-2">
-                          <input
-                            type="radio"
-                            name={`merge-target-${group.key}`}
-                            checked={isTarget}
-                            disabled={isBusy}
-                            onChange={() =>
-                              setTargetByGroup((prev) => ({
-                                ...prev,
-                                [group.key]: author.id,
-                              }))
-                            }
-                            className="h-3.5 w-3.5 accent-amber-500"
-                          />
+                          <RadioIndicator checked={isTarget} size="sm" tone="amber" />
                           <span className="truncate font-medium">{author.name}</span>
                           {isTarget && (
                             <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
@@ -275,10 +277,10 @@ export function MergeDuplicateAuthorsModal({
                             {author.bookCount} {author.bookCount === 1 ? 'book' : 'books'}
                           </span>
                         </span>
-                      </label>
+                      </RadioButtonOption>
                     );
                   })}
-                </div>
+                </RadioGroup>
               </div>
             );
           })

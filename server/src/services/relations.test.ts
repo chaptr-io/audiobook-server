@@ -225,6 +225,73 @@ describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
     expect(row.audibleMissingJson).toBeNull();
   });
 
+  test('removes newly imported book from cached narrator audibleMissingJson', () => {
+    const narratorId = 'narrator-reconcile-1';
+    conn.db
+      .insert(narrators)
+      .values({
+        id: narratorId,
+        name: 'Ray Porter',
+        nameLower: 'ray porter',
+        audibleMissingCount: 2,
+        audibleMissingJson: JSON.stringify([
+          {
+            asin: 'B000NARR01',
+            title: 'Project Hail Mary',
+            subtitle: null,
+            authors: ['Andy Weir'],
+            narrators: ['Ray Porter'],
+            seriesName: null,
+            sequence: null,
+            coverUrl: null,
+            publishedDate: '2021-05-04',
+            durationSec: 58000,
+            rating: 4.9,
+            ratingCount: 100000,
+            language: 'english',
+            region: 'us',
+            audibleUrl: 'https://www.audible.com/pd/B000NARR01',
+          },
+          {
+            asin: 'B000NARR02',
+            title: 'We Are Legion (We Are Bob)',
+            subtitle: null,
+            authors: ['Dennis E. Taylor'],
+            narrators: ['Ray Porter'],
+            seriesName: 'Bobiverse',
+            sequence: '1',
+            coverUrl: null,
+            publishedDate: '2016-09-20',
+            durationSec: 35000,
+            rating: 4.7,
+            ratingCount: 50000,
+            language: 'english',
+            region: 'us',
+            audibleUrl: 'https://www.audible.com/pd/B000NARR02',
+          },
+        ]),
+        audibleCheckedAt: now,
+        audibleCheckedRegion: 'us',
+        audibleIncludeHardcover: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    insertBook({ id: 'book-narr-1', title: 'Project Hail Mary', asin: 'B000NARR01' });
+    syncBookRelations(conn.db, 'book-narr-1', {
+      authors: ['Andy Weir'],
+      narrators: ['Ray Porter'],
+      series: [],
+    });
+
+    const row = conn.db.select().from(narrators).where(eq(narrators.id, narratorId)).get()!;
+    expect(row.audibleMissingCount).toBe(1);
+    expect(JSON.parse(row.audibleMissingJson!).map((b: { asin: string }) => b.asin)).toEqual([
+      'B000NARR02',
+    ]);
+  });
+
   test('cleanupOrphanedEntities removes unreferenced entities while preserving linked ones and authors with bio or image', () => {
     insertBook({ id: 'book-keep', title: 'Kept Book' });
     syncBookRelations(conn.db, 'book-keep', {

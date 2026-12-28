@@ -251,64 +251,6 @@ export interface RunAutoMatchResult {
   breakdown: string | null;
 }
 
-const DRAMATIZED_TITLE_BRACKET_RE = /\s*[[(]\s*dramatized(?:\s+adaptation)?\s*[\])]/gi;
-const DRAMATIZED_TITLE_SEPARATOR_RE = /\s*[:\-–—]\s*dramatized(?:\s+adaptation)?\s*$/i;
-const DRAMATIZED_SERIES_SUFFIX_RE = /[[(]\s*dramatized(?:\s+adaptation)?\s*[\])]\s*$/i;
-
-function appendDramatizedSeriesSuffix(seriesName: string): string {
-  const trimmed = seriesName.trim();
-  if (!trimmed) return trimmed;
-  if (DRAMATIZED_SERIES_SUFFIX_RE.test(trimmed)) return trimmed;
-  return `${trimmed} (Dramatized)`;
-}
-
-/**
- * When enabled and the matched book belongs to at least one series, strips
- * dramatized tags (e.g. `[Dramatized Adaptation]`, `(Dramatized)`) from the
- * title and appends `(Dramatized)` to each series name. Standalones (no series)
- * are left unchanged.
- */
-export function applyDramatizedSeriesRule(
-  match: AudibleBookMatch,
-  enabled: boolean
-): AudibleBookMatch {
-  if (!enabled || match.seriesList.length === 0) {
-    return match;
-  }
-
-  let foundDramatized = false;
-  let cleanedTitle = match.title.replace(DRAMATIZED_TITLE_BRACKET_RE, () => {
-    foundDramatized = true;
-    return '';
-  });
-  cleanedTitle = cleanedTitle.replace(DRAMATIZED_TITLE_SEPARATOR_RE, () => {
-    foundDramatized = true;
-    return '';
-  });
-
-  if (!foundDramatized) {
-    return match;
-  }
-
-  cleanedTitle = cleanedTitle
-    .replace(/\s{2,}/g, ' ')
-    .replace(/[\s:–—-]+$/, '')
-    .trim();
-
-  if (!cleanedTitle) {
-    return match;
-  }
-
-  return {
-    ...match,
-    title: cleanedTitle,
-    seriesList: match.seriesList.map((entry) => ({
-      ...entry,
-      name: appendDramatizedSeriesSuffix(entry.name),
-    })),
-  };
-}
-
 const PROVIDER_DISPLAY_LABELS: Record<string, string> = {
   audible: 'Audible',
   itunes: 'iTunes',
@@ -634,8 +576,6 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
       signal
     );
   }
-
-  finalMatch = applyDramatizedSeriesRule(finalMatch, autoMatchSettings.dramatizedInSeries);
 
   return {
     match: finalMatch,

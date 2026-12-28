@@ -24,11 +24,8 @@ import {
 } from '../../lib/external-links';
 import { formatDurationLong, formatPublishedDate } from '../../lib/format';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
-import {
-  DEFAULT_MATCH_PROVIDER,
-  providerSupportsRegion,
-  QUICK_MATCH_PROVIDER_OPTIONS,
-} from '../../lib/metadata-providers';
+import { useQuickMatchProviderOptions } from '../../hooks/useQuickMatchProviderOptions';
+import { DEFAULT_MATCH_PROVIDER, providerSupportsRegion } from '../../lib/metadata-providers';
 import {
   filterTranslatorAuthors,
   normalizeAuthorNames,
@@ -42,6 +39,7 @@ import type {
   AudibleRegion,
   AudibleSearchInfo,
   AudioIdentifyResult,
+  BatchJob,
   BookDetail,
   BookSummary,
   EmbedJob,
@@ -56,6 +54,7 @@ import {
 import { MatchSourceBadge } from '../shared/MatchSourceBadge';
 import { RatingBadge } from '../shared/RatingBadge';
 import { ClearableInput } from '../ui/ClearableInput';
+import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
 import { Select } from '../ui/Select';
 
@@ -88,14 +87,15 @@ type SelectableFieldKey =
   | 'isbn'
   | 'explicit'
   | 'abridged'
+  | 'dramatized'
   | 'description';
 
 interface BookMatchPanelProps {
   detail: BookDetail;
   coverVersion?: number;
   initialRegion?: AudibleRegion;
-  stickyTopOffset?: number;
   onRegionChange?: (region: AudibleRegion) => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
   onClose: () => void;
   onApplied: (result: {
     book: BookSummary;
@@ -134,6 +134,7 @@ function defaultSelectionForMatch(match: AudibleBookMatch): Record<SelectableFie
     isbn: true,
     explicit: true,
     abridged: true,
+    dramatized: true,
     description: true,
   };
 }
@@ -146,8 +147,8 @@ export function BookMatchPanel({
   detail,
   coverVersion = 0,
   initialRegion,
-  stickyTopOffset = 0,
   onRegionChange,
+  onBatchJobStarted,
   onClose,
   onApplied,
 }: BookMatchPanelProps) {
@@ -172,7 +173,6 @@ export function BookMatchPanel({
   }, [initialRegion]);
 
   const [searching, setSearching] = useState(false);
-  const [markingManual, setMarkingManual] = useState(false);
   const [applyingAudioCredits, setApplyingAudioCredits] = useState(false);
   const savedAudioResult = detail.audioTranscript?.trim()
     ? parseSavedAudioTranscript(detail.audioTranscript.trim())
@@ -203,14 +203,15 @@ export function BookMatchPanel({
   const [searchInfo, setSearchInfo] = useState<AudibleSearchInfo | null>(null);
   const [lastSearchMode, setLastSearchMode] = useState<'auto' | 'manual'>('auto');
   const searchSeqRef = useRef(0);
-  const selectedMatchRef = useRef<HTMLDivElement | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
+  const providerOptions = useQuickMatchProviderOptions();
   const [selectedMatch, setSelectedMatch] = useState<AudibleBookMatch | null>(null);
   const providerLabel = selectedMatch
     ? formatMatchSourceLabel(selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source)
     : provider === 'auto'
       ? 'Auto'
-      : (QUICK_MATCH_PROVIDER_OPTIONS.find((p) => p.value === provider)?.label ?? 'Auto');
+      : (providerOptions.find((p) => p.value === provider)?.label ?? 'Auto');
   const [selectedFields, setSelectedFields] = useState<Record<SelectableFieldKey, boolean>>(() => ({
     cover: true,
     title: true,
@@ -227,6 +228,7 @@ export function BookMatchPanel({
     isbn: true,
     explicit: true,
     abridged: true,
+    dramatized: true,
     description: true,
   }));
   const [writeSidecar, setWriteSidecar] = useState(true);
@@ -385,8 +387,7 @@ export function BookMatchPanel({
   };
 
   useEffect(() => {
-    if (!selectedMatch) return;
-    selectedMatchRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    bodyScrollRef.current?.scrollTo?.({ top: 0 });
   }, [selectedMatch]);
 
   const toggleField = (key: SelectableFieldKey) => {
@@ -413,6 +414,7 @@ export function BookMatchPanel({
       embedAudio,
       excludeTranslators,
       source: selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source,
+      sourceUrl: selectedMatch.sourceUrl?.trim() || null,
     };
 
     if (selectedFields.title && selectedMatch.title) {
@@ -457,6 +459,9 @@ export function BookMatchPanel({
     }
     if (selectedFields.abridged) {
       payload.abridged = selectedMatch.abridged;
+    }
+    if (selectedFields.dramatized) {
+      payload.dramatized = Boolean(selectedMatch.dramatized);
     }
     if (selectedFields.description) {
       payload.description = selectedMatch.description;
@@ -614,6 +619,13 @@ export function BookMatchPanel({
           available: true,
         },
         {
+          key: 'dramatized',
+          label: 'Dramatized',
+          current: detail.dramatized ? 'Yes' : 'No',
+          incoming: selectedMatch.dramatized ? 'Yes' : 'No',
+          available: true,
+        },
+        {
           key: 'description',
           label: 'Description',
           current: detail.description ?? '',
@@ -648,1011 +660,1047 @@ export function BookMatchPanel({
     };
   }, [primaryFilePath]);
 
+  const isBusy = applying || applyingAudioCredits;
+
   return (
-    <div className="space-y-4 rounded-2xl border border-amber-500/30 bg-stone-900/80 p-4 sm:p-5">
+    <Modal
+      onClose={onClose}
+      disableClose={isBusy}
+      ariaLabelledBy="book-match-modal-title"
+      panelClassName="theme-modal-shadow max-w-4xl rounded-2xl border border-stone-800 bg-stone-900 text-stone-100"
+    >
       {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-amber-400" />
-          <h3 className="text-sm font-semibold text-stone-100">Match with {providerLabel}</h3>
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <h2
+              id="book-match-modal-title"
+              className="truncate text-sm font-semibold text-stone-100 sm:text-base"
+            >
+              Match with {providerLabel}
+            </h2>
+            <p className="truncate text-xs text-stone-400">{detail.title}</p>
+          </div>
         </div>
         <button
           type="button"
+          disabled={isBusy}
           onClick={onClose}
-          className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
           aria-label="Close metadata matcher"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      {/* Search Form */}
-      {!selectedMatch && (
-        <>
-          <form onSubmit={handleSubmitSearch} className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-5">
-                <label
-                  htmlFor="audible-match-title"
-                  className="mb-1 block text-[11px] text-stone-400"
-                >
-                  Title
-                </label>
-                <ClearableInput
-                  id="audible-match-title"
-                  name="title"
-                  type="text"
-                  clearSize="sm"
-                  value={searchTitle}
-                  onChange={(e) => setSearchTitle(e.target.value)}
-                  onClear={() => setSearchTitle('')}
-                  clearLabel="Clear title"
-                  placeholder="Book title"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-              </div>
-              <div className="sm:col-span-4">
-                <label
-                  htmlFor="audible-match-author"
-                  className="mb-1 block text-[11px] text-stone-400"
-                >
-                  Author
-                </label>
-                <ClearableInput
-                  id="audible-match-author"
-                  name="author"
-                  type="text"
-                  clearSize="sm"
-                  value={searchAuthor}
-                  onChange={(e) => setSearchAuthor(e.target.value)}
-                  onClear={() => setSearchAuthor('')}
-                  clearLabel="Clear author"
-                  placeholder="Optional author"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label
-                  htmlFor="audible-match-narrator"
-                  className="mb-1 block text-[11px] text-stone-400"
-                >
-                  Narrator
-                </label>
-                <ClearableInput
-                  id="audible-match-narrator"
-                  name="narrator"
-                  type="text"
-                  clearSize="sm"
-                  value={searchNarrator}
-                  onChange={(e) => setSearchNarrator(e.target.value)}
-                  onClear={() => setSearchNarrator('')}
-                  clearLabel="Clear narrator"
-                  placeholder="Optional narrator"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-              </div>
-              <div className="sm:col-span-4">
-                <label
-                  htmlFor="audible-match-series"
-                  className="mb-1 block text-[11px] text-stone-400"
-                >
-                  Series
-                </label>
-                <ClearableInput
-                  id="audible-match-series"
-                  name="series"
-                  type="text"
-                  clearSize="sm"
-                  value={searchSeries}
-                  onChange={(e) => setSearchSeries(e.target.value)}
-                  onClear={() => setSearchSeries('')}
-                  clearLabel="Clear series"
-                  placeholder="Optional series"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="audible-match-series-index"
-                  className="mb-1 block text-[11px] text-stone-400"
-                >
-                  Number
-                </label>
-                <ClearableInput
-                  id="audible-match-series-index"
-                  name="seriesIndex"
-                  type="text"
-                  clearSize="sm"
-                  value={searchSeriesIndex}
-                  onChange={(e) => setSearchSeriesIndex(e.target.value)}
-                  onClear={() => setSearchSeriesIndex('')}
-                  clearLabel="Clear series number"
-                  placeholder="#"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-              </div>
-              <div className="sm:col-span-4">
-                <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
-                  Provider
-                </label>
-                <Select
-                  id="match-provider"
-                  value={provider}
-                  onChange={(v) => {
-                    const next = v as QuickMatchProvider;
-                    setProvider(next);
-                    const nextAsin = next === 'audible' || next === 'auto' ? searchAsin : undefined;
-                    const nextIsbn = next !== 'audible' ? searchIsbn : undefined;
-                    const hasManualInput = Boolean(
-                      searchTitle.trim() ||
-                      searchAuthor.trim() ||
-                      searchNarrator.trim() ||
-                      nextAsin?.trim() ||
-                      nextIsbn?.trim()
-                    );
-                    void runSearch({
-                      mode: hasManualInput ? 'manual' : 'auto',
-                      title: searchTitle,
-                      author: searchAuthor,
-                      narrator: searchNarrator,
-                      asin: nextAsin,
-                      isbn: nextIsbn,
-                      region,
-                      provider: next,
-                    });
-                  }}
-                  className="w-full"
-                  triggerClassName="py-2"
-                  options={QUICK_MATCH_PROVIDER_OPTIONS}
-                />
-              </div>
-              {provider === 'audible' ? (
-                <div className="sm:col-span-3">
-                  <label
-                    htmlFor="audible-match-asin"
-                    className="mb-1 block text-[11px] text-stone-400"
-                  >
-                    ASIN (direct)
-                  </label>
-                  <ClearableInput
-                    id="audible-match-asin"
-                    name="asin"
-                    type="text"
-                    clearSize="sm"
-                    value={searchAsin}
-                    onChange={(e) => setSearchAsin(e.target.value)}
-                    onClear={() => setSearchAsin('')}
-                    clearLabel="Clear ASIN"
-                    placeholder="B0..."
-                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                  />
-                </div>
-              ) : provider === 'auto' ? (
-                <div className="sm:col-span-3">
-                  <label
-                    htmlFor="audible-match-auto-id"
-                    className="mb-1 block text-[11px] text-stone-400"
-                  >
-                    ASIN / ISBN
-                  </label>
-                  <ClearableInput
-                    id="audible-match-auto-id"
-                    name="asinOrIsbn"
-                    type="text"
-                    clearSize="sm"
-                    value={searchAsin || searchIsbn}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const trimmed = val.trim();
-                      if (!trimmed) {
-                        setSearchAsin('');
-                        setSearchIsbn('');
-                      } else if (/^B0[A-Z0-9]{8}$/i.test(trimmed)) {
-                        setSearchAsin(val);
-                        setSearchIsbn('');
-                      } else {
-                        setSearchIsbn(val);
-                        setSearchAsin('');
-                      }
-                    }}
-                    onClear={() => {
-                      setSearchAsin('');
-                      setSearchIsbn('');
-                    }}
-                    clearLabel="Clear ASIN or ISBN"
-                    placeholder="B0... or 978..."
-                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                  />
-                </div>
-              ) : (
-                <div className="sm:col-span-3">
-                  <label
-                    htmlFor="audible-match-isbn"
-                    className="mb-1 block text-[11px] text-stone-400"
-                  >
-                    ISBN (optional)
-                  </label>
-                  <ClearableInput
-                    id="audible-match-isbn"
-                    name="isbn"
-                    type="text"
-                    clearSize="sm"
-                    value={searchIsbn}
-                    onChange={(e) => setSearchIsbn(e.target.value)}
-                    onClear={() => setSearchIsbn('')}
-                    clearLabel="Clear ISBN"
-                    placeholder="978..."
-                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                  />
-                </div>
-              )}
-              <div className="sm:col-span-3">
-                <label
-                  htmlFor="audible-match-region"
-                  className="mb-1 block text-[11px] text-stone-400"
-                >
-                  Region
-                </label>
-                <Select
-                  id="audible-match-region"
-                  value={region}
-                  disabled={!providerSupportsRegion(provider)}
-                  onChange={(next) => {
-                    if (!isValidAudibleRegion(next)) return;
-                    setRegion(next);
-                    writeStoredAudibleRegion(next);
-                    onRegionChange?.(next);
-                    const nextAsin =
-                      provider === 'audible' || provider === 'auto' ? searchAsin : undefined;
-                    const nextIsbn = provider !== 'audible' ? searchIsbn : undefined;
-                    const hasManualInput = Boolean(
-                      searchTitle.trim() ||
-                      searchAuthor.trim() ||
-                      searchNarrator.trim() ||
-                      nextAsin?.trim() ||
-                      nextIsbn?.trim()
-                    );
-                    void runSearch({
-                      mode: lastSearchMode === 'manual' && hasManualInput ? 'manual' : 'auto',
-                      title: searchTitle,
-                      author: searchAuthor,
-                      narrator: searchNarrator,
-                      asin: nextAsin,
-                      isbn: nextIsbn,
-                      region: next,
-                      provider,
-                    });
-                  }}
-                  className="w-full"
-                  triggerClassName="py-2"
-                  options={REGION_OPTIONS}
-                />
-              </div>
-              <div className="flex items-end sm:col-span-2">
-                <button
-                  type="submit"
-                  disabled={searching}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
-                  title="Search metadata"
-                >
-                  {searching ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Search className="h-3.5 w-3.5" />
-                  )}
-                  <span>Search</span>
-                </button>
-              </div>
-            </div>
-            <div className="pt-1">
-              <AudioIdentifyPanel
-                initialTranscript={detail.audioTranscript}
-                disabled={searching}
-                onResultChange={(res) => setDetectedAudio(res ?? savedAudioResult)}
-                preserveEditionCredits={preserveAudioCredits}
-                onPreserveEditionCreditsChange={setPreserveAudioCredits}
-                onIdentify={(signal) => api.identifyBookAudio(detail.id, signal)}
-                onUseForSearch={(detected) => {
-                  const nextTitle = detected.title
-                    ? detected.dramatized && !/dramatized|graphic\s*audio/i.test(detected.title)
-                      ? `${detected.title} (GraphicAudio)`
-                      : detected.title
-                    : searchTitle;
-                  const nextAuthor = detected.authors[0] ?? searchAuthor;
-                  const nextNarrator = detected.narrators[0] ?? searchNarrator;
-                  setSearchTitle(nextTitle);
-                  setSearchAuthor(nextAuthor);
-                  setSearchNarrator(nextNarrator);
-                  if (detected.series) {
-                    setSearchSeries(detected.series);
-                    setSearchSeriesIndex(detected.seriesIndex ?? '');
-                  }
-                  setSearchAsin('');
-                  setSearchIsbn('');
-                  void runSearch({
-                    mode: 'manual',
-                    title: nextTitle,
-                    author: nextAuthor,
-                    narrator: nextNarrator,
-                    region,
-                    provider,
-                  });
-                }}
-              />
-            </div>
+      {/* Selected Match Action Bar */}
+      {selectedMatch && (
+        <div className="shrink-0 border-b border-stone-800 bg-stone-950/80 px-4 py-2.5 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={applying}
+              onClick={() => setSelectedMatch(null)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-stone-400 transition hover:text-amber-300 disabled:opacity-50"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to results
+            </button>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {(() => {
+                const selectedLink = buildMatchProviderLink(selectedMatch);
+                return selectedLink ? (
+                  <a
+                    href={selectedLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={selectedLink.title}
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    {selectedLink.label}
+                  </a>
+                ) : null;
+              })()}
+              <button
+                type="button"
+                disabled={applying}
+                onClick={() => void handleApply()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60 sm:px-4"
+              >
+                {applying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                Apply Selected Metadata
+                {selectedCount > 0 ? ` (${selectedCount})` : ''}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Scrollable Modal Body */}
+      <div ref={bodyScrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+        {/* Search Form */}
+        {!selectedMatch && (
+          <>
+            <form onSubmit={handleSubmitSearch} className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="audible-match-title"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    Title
+                  </label>
+                  <ClearableInput
+                    id="audible-match-title"
+                    name="title"
+                    type="text"
+                    clearSize="sm"
+                    value={searchTitle}
+                    onChange={(e) => setSearchTitle(e.target.value)}
+                    onClear={() => setSearchTitle('')}
+                    clearLabel="Clear title"
+                    placeholder="Book title"
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="audible-match-author"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    Author
+                  </label>
+                  <ClearableInput
+                    id="audible-match-author"
+                    name="author"
+                    type="text"
+                    clearSize="sm"
+                    value={searchAuthor}
+                    onChange={(e) => setSearchAuthor(e.target.value)}
+                    onClear={() => setSearchAuthor('')}
+                    clearLabel="Clear author"
+                    placeholder="Optional author"
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label
+                    htmlFor="audible-match-narrator"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    Narrator
+                  </label>
+                  <ClearableInput
+                    id="audible-match-narrator"
+                    name="narrator"
+                    type="text"
+                    clearSize="sm"
+                    value={searchNarrator}
+                    onChange={(e) => setSearchNarrator(e.target.value)}
+                    onClear={() => setSearchNarrator('')}
+                    clearLabel="Clear narrator"
+                    placeholder="Optional narrator"
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div className="sm:col-span-6">
+                  <label
+                    htmlFor="audible-match-series"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    Series
+                  </label>
+                  <ClearableInput
+                    id="audible-match-series"
+                    name="series"
+                    type="text"
+                    clearSize="sm"
+                    value={searchSeries}
+                    onChange={(e) => setSearchSeries(e.target.value)}
+                    onClear={() => setSearchSeries('')}
+                    clearLabel="Clear series"
+                    placeholder="Optional series"
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="audible-match-series-index"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    Number
+                  </label>
+                  <ClearableInput
+                    id="audible-match-series-index"
+                    name="seriesIndex"
+                    type="text"
+                    clearSize="sm"
+                    value={searchSeriesIndex}
+                    onChange={(e) => setSearchSeriesIndex(e.target.value)}
+                    onClear={() => setSearchSeriesIndex('')}
+                    clearLabel="Clear series number"
+                    placeholder="#"
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                  />
+                </div>
+                {provider === 'audible' ? (
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="audible-match-asin"
+                      className="mb-1 block text-[11px] text-stone-400"
+                    >
+                      ASIN (direct)
+                    </label>
+                    <ClearableInput
+                      id="audible-match-asin"
+                      name="asin"
+                      type="text"
+                      clearSize="sm"
+                      value={searchAsin}
+                      onChange={(e) => setSearchAsin(e.target.value)}
+                      onClear={() => setSearchAsin('')}
+                      clearLabel="Clear ASIN"
+                      placeholder="B0..."
+                      className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                ) : provider === 'auto' ? (
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="audible-match-auto-id"
+                      className="mb-1 block text-[11px] text-stone-400"
+                    >
+                      ASIN / ISBN
+                    </label>
+                    <ClearableInput
+                      id="audible-match-auto-id"
+                      name="asinOrIsbn"
+                      type="text"
+                      clearSize="sm"
+                      value={searchAsin || searchIsbn}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const trimmed = val.trim();
+                        if (!trimmed) {
+                          setSearchAsin('');
+                          setSearchIsbn('');
+                        } else if (/^B0[A-Z0-9]{8}$/i.test(trimmed)) {
+                          setSearchAsin(val);
+                          setSearchIsbn('');
+                        } else {
+                          setSearchIsbn(val);
+                          setSearchAsin('');
+                        }
+                      }}
+                      onClear={() => {
+                        setSearchAsin('');
+                        setSearchIsbn('');
+                      }}
+                      clearLabel="Clear ASIN or ISBN"
+                      placeholder="B0... or 978..."
+                      className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                ) : (
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="audible-match-isbn"
+                      className="mb-1 block text-[11px] text-stone-400"
+                    >
+                      ISBN (optional)
+                    </label>
+                    <ClearableInput
+                      id="audible-match-isbn"
+                      name="isbn"
+                      type="text"
+                      clearSize="sm"
+                      value={searchIsbn}
+                      onChange={(e) => setSearchIsbn(e.target.value)}
+                      onClear={() => setSearchIsbn('')}
+                      clearLabel="Clear ISBN"
+                      placeholder="978..."
+                      className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                )}
+                <div className="sm:col-span-5">
+                  <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
+                    Provider
+                  </label>
+                  <Select
+                    id="match-provider"
+                    value={provider}
+                    onChange={(v) => {
+                      const next = v as QuickMatchProvider;
+                      setProvider(next);
+                      const nextAsin =
+                        next === 'audible' || next === 'auto' ? searchAsin : undefined;
+                      const nextIsbn = next !== 'audible' ? searchIsbn : undefined;
+                      const hasManualInput = Boolean(
+                        searchTitle.trim() ||
+                        searchAuthor.trim() ||
+                        searchNarrator.trim() ||
+                        nextAsin?.trim() ||
+                        nextIsbn?.trim()
+                      );
+                      void runSearch({
+                        mode: hasManualInput ? 'manual' : 'auto',
+                        title: searchTitle,
+                        author: searchAuthor,
+                        narrator: searchNarrator,
+                        asin: nextAsin,
+                        isbn: nextIsbn,
+                        region,
+                        provider: next,
+                      });
+                    }}
+                    className="w-full"
+                    triggerClassName="py-2"
+                    options={providerOptions}
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="audible-match-region"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    Region
+                  </label>
+                  <Select
+                    id="audible-match-region"
+                    value={region}
+                    disabled={!providerSupportsRegion(provider)}
+                    onChange={(next) => {
+                      if (!isValidAudibleRegion(next)) return;
+                      setRegion(next);
+                      writeStoredAudibleRegion(next);
+                      onRegionChange?.(next);
+                      const nextAsin =
+                        provider === 'audible' || provider === 'auto' ? searchAsin : undefined;
+                      const nextIsbn = provider !== 'audible' ? searchIsbn : undefined;
+                      const hasManualInput = Boolean(
+                        searchTitle.trim() ||
+                        searchAuthor.trim() ||
+                        searchNarrator.trim() ||
+                        nextAsin?.trim() ||
+                        nextIsbn?.trim()
+                      );
+                      void runSearch({
+                        mode: lastSearchMode === 'manual' && hasManualInput ? 'manual' : 'auto',
+                        title: searchTitle,
+                        author: searchAuthor,
+                        narrator: searchNarrator,
+                        asin: nextAsin,
+                        isbn: nextIsbn,
+                        region: next,
+                        provider,
+                      });
+                    }}
+                    className="w-full"
+                    triggerClassName="py-2"
+                    options={REGION_OPTIONS}
+                  />
+                </div>
+                <div className="flex items-end sm:col-span-3">
+                  <button
+                    type="submit"
+                    disabled={searching}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+                    title="Search metadata"
+                  >
+                    {searching ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Search className="h-3.5 w-3.5" />
+                    )}
+                    <span>Search</span>
+                  </button>
+                </div>
+              </div>
+
               <p className="text-[11px] text-stone-500">
                 Tip: Entering an exact 10-character ASIN bypasses title search. Local duration:{' '}
                 <span className="text-stone-300">{formatDurationLong(detail.durationSec)}</span>.
               </p>
-              {!detail.isMatched && (
-                <button
-                  type="button"
-                  disabled={markingManual}
-                  onClick={async () => {
-                    setMarkingManual(true);
-                    try {
-                      const res = await api.markBookManualMatch(detail.id, true);
-                      onApplied({
-                        book: res.book,
-                        sidecarWritten: res.sidecarWritten,
-                        coverUpdated: false,
-                        coverError: null,
-                        embedJob: null,
-                      });
-                    } catch (err) {
-                      setSearchError(
-                        err instanceof Error
-                          ? err.message
-                          : 'Failed to mark book as manually verified'
-                      );
-                    } finally {
-                      setMarkingManual(false);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-50"
-                  title="Mark this book as verified without an external metadata provider"
-                >
-                  {markingManual ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  )}
-                  Mark as Manually Verified
-                </button>
-              )}
-            </div>
-          </form>
+            </form>
 
-          {suggestedQueries.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-stone-800/90 bg-stone-950/70">
-              <div className="flex items-center justify-between border-b border-stone-800/70 px-3 py-1.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-400">
-                  <Sparkles className="h-3 w-3 shrink-0 text-amber-400/80" aria-hidden="true" />
-                  Suggestions
-                </span>
-                <span className="text-[10px] text-stone-500">Tap to search</span>
-              </div>
-              <div className="divide-y divide-stone-800/60">
-                {suggestedQueries.map((suggestion) => {
-                  const isActive =
-                    Boolean(searchInfo) &&
-                    (suggestion.asin
-                      ? searchInfo?.mode === 'asin' &&
-                        searchInfo.appliedTitle.toUpperCase() === suggestion.asin.toUpperCase()
-                      : searchInfo?.appliedTitle.trim().toLowerCase() ===
-                          suggestion.title.trim().toLowerCase() &&
-                        searchInfo.appliedAuthor.trim().toLowerCase() ===
-                          (suggestion.author ?? '').trim().toLowerCase());
-                  return (
-                    <button
-                      key={`${suggestion.source}:${suggestion.asin ?? `${suggestion.title}::${suggestion.author ?? ''}`}`}
-                      type="button"
-                      disabled={searching}
-                      onClick={() => handleRunSuggestion(suggestion)}
-                      className={`group flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] transition disabled:opacity-50 ${
-                        isActive
-                          ? 'bg-amber-500/15 text-amber-200'
-                          : 'text-stone-200 hover:bg-stone-900/80 hover:text-stone-100'
-                      }`}
-                      title={`Search ${providerLabel} with ${suggestion.sourceLabel.toLowerCase()}: ${suggestion.label}`}
-                    >
-                      <span
-                        className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium leading-none ${
+            {suggestedQueries.length > 0 && (
+              <div className="overflow-hidden rounded-lg border border-stone-800/90 bg-stone-950/70">
+                <div className="flex items-center justify-between border-b border-stone-800/70 px-3 py-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-400">
+                    <Sparkles className="h-3 w-3 shrink-0 text-amber-400/80" aria-hidden="true" />
+                    Suggestions
+                  </span>
+                  <span className="text-[10px] text-stone-500">Tap to search</span>
+                </div>
+                <div className="divide-y divide-stone-800/60">
+                  {suggestedQueries.map((suggestion) => {
+                    const isActive =
+                      Boolean(searchInfo) &&
+                      (suggestion.asin
+                        ? searchInfo?.mode === 'asin' &&
+                          searchInfo.appliedTitle.toUpperCase() === suggestion.asin.toUpperCase()
+                        : searchInfo?.appliedTitle.trim().toLowerCase() ===
+                            suggestion.title.trim().toLowerCase() &&
+                          searchInfo.appliedAuthor.trim().toLowerCase() ===
+                            (suggestion.author ?? '').trim().toLowerCase());
+                    return (
+                      <button
+                        key={`${suggestion.source}:${suggestion.asin ?? `${suggestion.title}::${suggestion.author ?? ''}`}`}
+                        type="button"
+                        disabled={searching}
+                        onClick={() => handleRunSuggestion(suggestion)}
+                        className={`group flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] transition disabled:opacity-50 ${
                           isActive
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'bg-stone-800/90 text-stone-400'
+                            ? 'bg-amber-500/15 text-amber-200'
+                            : 'text-stone-200 hover:bg-stone-900/80 hover:text-stone-100'
                         }`}
+                        title={`Search ${providerLabel} with ${suggestion.sourceLabel.toLowerCase()}: ${suggestion.label}`}
                       >
-                        {suggestion.sourceLabel}
-                      </span>
-                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                        {suggestion.asin ? (
-                          <span className="truncate font-mono">{suggestion.label}</span>
+                        <span
+                          className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium leading-none ${
+                            isActive
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-stone-800/90 text-stone-400'
+                          }`}
+                        >
+                          {suggestion.sourceLabel}
+                        </span>
+                        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                          {suggestion.asin ? (
+                            <span className="truncate font-mono">{suggestion.label}</span>
+                          ) : (
+                            <>
+                              <span className="min-w-0 truncate">{suggestion.title}</span>
+                              {suggestion.author && (
+                                <>
+                                  <span
+                                    className={
+                                      isActive
+                                        ? 'shrink-0 text-amber-400/50'
+                                        : 'shrink-0 text-stone-600'
+                                    }
+                                    aria-hidden="true"
+                                  >
+                                    ·
+                                  </span>
+                                  <span
+                                    className={`max-w-[40%] shrink-0 truncate ${
+                                      isActive ? 'text-amber-300/80' : 'text-stone-400'
+                                    }`}
+                                  >
+                                    {suggestion.author}
+                                  </span>
+                                </>
+                              )}
+                            </>
+                          )}
+                        </span>
+                        {isActive ? (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                            aria-hidden="true"
+                          />
                         ) : (
-                          <>
-                            <span className="min-w-0 truncate">{suggestion.title}</span>
-                            {suggestion.author && (
-                              <>
-                                <span
-                                  className={
-                                    isActive
-                                      ? 'shrink-0 text-amber-400/50'
-                                      : 'shrink-0 text-stone-600'
-                                  }
-                                  aria-hidden="true"
-                                >
-                                  ·
-                                </span>
-                                <span
-                                  className={`max-w-[40%] shrink-0 truncate ${
-                                    isActive ? 'text-amber-300/80' : 'text-stone-400'
-                                  }`}
-                                >
-                                  {suggestion.author}
-                                </span>
-                              </>
-                            )}
-                          </>
+                          <Search
+                            className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-amber-400"
+                            aria-hidden="true"
+                          />
                         )}
-                      </span>
-                      {isActive ? (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
-                      ) : (
-                        <Search
-                          className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-amber-400"
-                          aria-hidden="true"
-                        />
-                      )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {splitFilePath && (
+              <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-3 py-2">
+                <FolderOpen
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                  aria-hidden="true"
+                />
+                <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed">
+                  <span className="text-stone-300">{splitFilePath.dir}</span>
+                  <span className="font-semibold text-stone-100">{splitFilePath.file}</span>
+                </code>
+                {extraTrackCount > 0 && (
+                  <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+                    +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <AudioIdentifyPanel
+              initialTranscript={detail.audioTranscript}
+              disabled={searching}
+              onResultChange={(res) => setDetectedAudio(res ?? savedAudioResult)}
+              preserveEditionCredits={preserveAudioCredits}
+              onPreserveEditionCreditsChange={setPreserveAudioCredits}
+              onStartIdentifyJob={() => api.startIdentifyBookAudio(detail.id)}
+              onBatchJobStarted={onBatchJobStarted}
+              onUseForSearch={(detected) => {
+                const nextTitle = detected.title
+                  ? detected.dramatized && !/dramatized|graphic\s*audio/i.test(detected.title)
+                    ? `${detected.title} (GraphicAudio)`
+                    : detected.title
+                  : searchTitle;
+                const nextAuthor = detected.authors[0] ?? searchAuthor;
+                const nextNarrator = detected.narrators[0] ?? searchNarrator;
+                setSearchTitle(nextTitle);
+                setSearchAuthor(nextAuthor);
+                setSearchNarrator(nextNarrator);
+                if (detected.series) {
+                  setSearchSeries(detected.series);
+                  setSearchSeriesIndex(detected.seriesIndex ?? '');
+                }
+                setSearchAsin('');
+                setSearchIsbn('');
+                void runSearch({
+                  mode: 'manual',
+                  title: nextTitle,
+                  author: nextAuthor,
+                  narrator: nextNarrator,
+                  region,
+                  provider,
+                });
+              }}
+            />
+
+            {searchError && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {searchError}
+              </div>
+            )}
+
+            {!searching && searchInfo?.note && results.length > 0 && (
+              <div className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-3 py-2 text-[11px] text-amber-200/90">
+                <Info className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+                <span>{searchInfo.note}</span>
+              </div>
+            )}
+
+            {detectedAudio && hasDetectedAudioDetails(detectedAudio) && (
+              <AudioTranscriptMatchCard
+                detected={detectedAudio}
+                fallbackTitle={detail.title}
+                fallbackAuthors={detail.authors.map((a) => a.name)}
+                fallbackSeriesList={
+                  searchSeries.trim()
+                    ? [{ name: searchSeries.trim(), sequence: searchSeriesIndex.trim() || null }]
+                    : detail.seriesList.length > 0
+                      ? detail.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+                      : detail.series
+                        ? [{ name: detail.series, sequence: detail.seriesIndex }]
+                        : []
+                }
+                coverUrl={buildCoverUrl(detail.coverUrl, {
+                  version: coverVersion,
+                  size: 'full',
+                })}
+                durationSec={detail.durationSec}
+                language={detail.language}
+                genres={detail.genres}
+                tags={detail.tags}
+                description={detail.description}
+                applying={applyingAudioCredits}
+                onApply={async () => {
+                  setApplyingAudioCredits(true);
+                  setSearchError(null);
+                  try {
+                    const updated = await api.updateBook(detail.id, {
+                      ...(detectedAudio.title ? { title: detectedAudio.title } : {}),
+                      ...(detectedAudio.subtitle !== null
+                        ? { subtitle: detectedAudio.subtitle }
+                        : {}),
+                      ...(detectedAudio.authors.length > 0
+                        ? { authors: detectedAudio.authors }
+                        : {}),
+                      ...(detectedAudio.narrators.length > 0
+                        ? { narrators: detectedAudio.narrators }
+                        : {}),
+                      ...(detectedAudio.series || searchSeries.trim()
+                        ? {
+                            seriesList: [
+                              {
+                                name: detectedAudio.series ?? searchSeries.trim(),
+                                sequence:
+                                  detectedAudio.seriesIndex ?? (searchSeriesIndex.trim() || null),
+                              },
+                            ],
+                          }
+                        : {}),
+                      ...(detectedAudio.publisher ? { publisher: detectedAudio.publisher } : {}),
+                      ...(detectedAudio.publishedYear
+                        ? { publishedYear: detectedAudio.publishedYear }
+                        : {}),
+                      ...(detectedAudio.abridged !== null
+                        ? { abridged: detectedAudio.abridged }
+                        : {}),
+                      ...(detectedAudio.dramatized !== null
+                        ? { dramatized: detectedAudio.dramatized }
+                        : {}),
+                      writeSidecar: true,
+                    });
+                    const marked = await api.markBookManualMatch(detail.id, true);
+                    onApplied({
+                      book: marked.book ?? updated.book,
+                      sidecarWritten: marked.sidecarWritten,
+                      coverUpdated: false,
+                      coverError: null,
+                      embedJob: null,
+                    });
+                  } catch (err) {
+                    setSearchError(
+                      err instanceof Error ? err.message : 'Failed to apply detected credits'
+                    );
+                  } finally {
+                    setApplyingAudioCredits(false);
+                  }
+                }}
+              />
+            )}
+
+            {searching ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-stone-400">
+                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                Searching {providerLabel}...
+              </div>
+            ) : hasSearched && results.length === 0 ? (
+              <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-6 text-center text-xs text-stone-400">
+                <p>
+                  No matches found on {providerLabel}
+                  {provider === 'audible' || provider === 'itunes'
+                    ? ` (${region.toUpperCase()})`
+                    : ''}
+                  . Try simplifying the title, clearing the author, or entering{' '}
+                  {provider === 'audible' ? 'the Audible ASIN' : 'an ISBN'} directly.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {searchAsin.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextTitle = searchTitle || detail.title;
+                        if (!searchTitle) setSearchTitle(nextTitle);
+                        setSearchAsin('');
+                        void runSearch({
+                          mode: 'manual',
+                          title: nextTitle,
+                          author: searchAuthor,
+                          narrator: searchNarrator,
+                          asin: '',
+                          isbn: searchIsbn,
+                          region,
+                        });
+                      }}
+                      className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200"
+                    >
+                      Clear ASIN &amp; search title
                     </button>
+                  )}
+                  {searchAuthor.trim() && searchTitle.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchAuthor('');
+                        void runSearch({
+                          mode: 'manual',
+                          title: searchTitle,
+                          author: '',
+                          narrator: searchNarrator,
+                          asin: '',
+                          isbn: searchIsbn,
+                          region,
+                        });
+                      }}
+                      className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200"
+                    >
+                      Retry without author
+                    </button>
+                  )}
+                  {lastSearchMode === 'manual' && (
+                    <button
+                      type="button"
+                      onClick={() => void runSearch({ mode: 'auto', region })}
+                      className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/20"
+                    >
+                      Run Smart Match
+                    </button>
+                  )}
+                  {suggestedQueries.slice(0, 2).map((sq) => (
+                    <button
+                      key={`empty:${sq.source}:${sq.asin ?? `${sq.title}::${sq.author ?? ''}`}`}
+                      type="button"
+                      onClick={() => handleRunSuggestion(sq)}
+                      className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200"
+                    >
+                      Try &ldquo;{sq.label}&rdquo;
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {scoredResults.map(({ match, confidence }) => {
+                  const seriesText = formatSeriesList(match.seriesList);
+                  const pubYearText = match.publishedYear
+                    ? String(match.publishedYear)
+                    : formatPublishedDate(match.publishedDate, match.publishedYear);
+                  const confidenceBadgeClass =
+                    confidence.score >= 85
+                      ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                      : confidence.score >= 60
+                        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                        : 'bg-stone-800 text-stone-400 ring-1 ring-stone-700';
+
+                  const sourceLabel = formatMatchSourceLabel(
+                    match.source === 'audnexus' ? 'audible' : match.source
+                  );
+
+                  return (
+                    <div
+                      key={getMatchKey(match)}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleSelectCandidate(match)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectCandidate(match);
+                        }
+                      }}
+                      className="flex w-full cursor-pointer items-start gap-3.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3 text-left transition hover:border-amber-500/50 hover:bg-stone-900"
+                    >
+                      <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
+                        {match.coverUrl ? (
+                          <img
+                            src={match.coverUrl}
+                            alt={match.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[10px] text-stone-500">
+                            No cover
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                              <span className="text-sm font-semibold text-stone-100">
+                                {match.title}
+                              </span>
+                              {match.subtitle && (
+                                <span className="truncate text-xs text-stone-400">
+                                  {match.subtitle}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-300">
+                              {match.authors.length > 0 && (
+                                <span>by {match.authors.join(', ')}</span>
+                              )}
+                              {match.narrators.length > 0 && (
+                                <span className="text-stone-400">
+                                  • Narrators: {match.narrators.join(', ')}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 flex-col items-end gap-1">
+                            {pubYearText && (
+                              <span className="text-xs font-medium text-stone-300">
+                                {pubYearText}
+                              </span>
+                            )}
+                            <span
+                              title={confidence.breakdown}
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${confidenceBadgeClass}`}
+                            >
+                              Confidence: {confidence.score}%
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-stone-400">
+                          <MatchSourceBadge
+                            match={match}
+                            sourceLabel={sourceLabel}
+                            stopPropagation
+                          />
+                          {match.rating != null && match.rating > 0 && (
+                            <RatingBadge
+                              rating={match.rating}
+                              ratingCount={match.ratingCount}
+                              compact
+                            />
+                          )}
+                          {match.durationSec && (
+                            <span
+                              className={
+                                confidence.durationLabel
+                                  ? 'font-medium text-emerald-300'
+                                  : 'text-stone-300'
+                              }
+                            >
+                              Duration: {formatDurationLong(match.durationSec)}
+                              {confidence.durationLabel ? ` (${confidence.durationLabel})` : ''}
+                            </span>
+                          )}
+                          {seriesText && (
+                            <span className="rounded bg-stone-800/90 px-1.5 py-0.5 text-amber-300/90">
+                              {seriesText}
+                            </span>
+                          )}
+                          {match.publisher && <span>{match.publisher}</span>}
+                          <span className="font-mono text-stone-500">{match.asin}</span>
+                        </div>
+
+                        {match.description && (
+                          <RichText
+                            content={match.description}
+                            inline
+                            className="line-clamp-2 pt-0.5 text-[11px] leading-relaxed text-stone-500 [&_strong]:text-stone-300"
+                          />
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
+          </>
+        )}
 
-          {splitFilePath && (
-            <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-3 py-2">
-              <FolderOpen
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
-                aria-hidden="true"
-              />
-              <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed">
-                <span className="text-stone-300">{splitFilePath.dir}</span>
-                <span className="font-semibold text-stone-100">{splitFilePath.file}</span>
-              </code>
-              {extraTrackCount > 0 && (
-                <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
-                  +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
-                </span>
-              )}
-            </div>
-          )}
-
-          {searchError && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {searchError}
-            </div>
-          )}
-
-          {!searching && searchInfo?.note && results.length > 0 && (
-            <div className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-3 py-2 text-[11px] text-amber-200/90">
-              <Info className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
-              <span>{searchInfo.note}</span>
-            </div>
-          )}
-
-          {detectedAudio && hasDetectedAudioDetails(detectedAudio) && (
-            <AudioTranscriptMatchCard
-              detected={detectedAudio}
-              fallbackTitle={detail.title}
-              fallbackAuthors={detail.authors.map((a) => a.name)}
-              fallbackSeriesList={
-                searchSeries.trim()
-                  ? [{ name: searchSeries.trim(), sequence: searchSeriesIndex.trim() || null }]
-                  : detail.seriesList.length > 0
-                    ? detail.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-                    : detail.series
-                      ? [{ name: detail.series, sequence: detail.seriesIndex }]
-                      : []
-              }
-              coverUrl={buildCoverUrl(detail.coverUrl, {
-                version: coverVersion,
-                size: 'full',
-              })}
-              durationSec={detail.durationSec}
-              language={detail.language}
-              genres={detail.genres}
-              tags={detail.tags}
-              description={detail.description}
-              applying={applyingAudioCredits}
-              onApply={async () => {
-                setApplyingAudioCredits(true);
-                setSearchError(null);
-                try {
-                  const updated = await api.updateBook(detail.id, {
-                    ...(detectedAudio.title ? { title: detectedAudio.title } : {}),
-                    ...(detectedAudio.subtitle !== null
-                      ? { subtitle: detectedAudio.subtitle }
-                      : {}),
-                    ...(detectedAudio.authors.length > 0 ? { authors: detectedAudio.authors } : {}),
-                    ...(detectedAudio.narrators.length > 0
-                      ? { narrators: detectedAudio.narrators }
-                      : {}),
-                    ...(detectedAudio.series || searchSeries.trim()
-                      ? {
-                          seriesList: [
-                            {
-                              name: detectedAudio.series ?? searchSeries.trim(),
-                              sequence:
-                                detectedAudio.seriesIndex ?? (searchSeriesIndex.trim() || null),
-                            },
-                          ],
-                        }
-                      : {}),
-                    ...(detectedAudio.publisher ? { publisher: detectedAudio.publisher } : {}),
-                    ...(detectedAudio.publishedYear
-                      ? { publishedYear: detectedAudio.publishedYear }
-                      : {}),
-                    ...(detectedAudio.abridged !== null
-                      ? { abridged: detectedAudio.abridged }
-                      : {}),
-                    writeSidecar: true,
-                  });
-                  const marked = await api.markBookManualMatch(detail.id, true);
-                  onApplied({
-                    book: marked.book ?? updated.book,
-                    sidecarWritten: marked.sidecarWritten,
-                    coverUpdated: false,
-                    coverError: null,
-                    embedJob: null,
-                  });
-                } catch (err) {
-                  setSearchError(
-                    err instanceof Error ? err.message : 'Failed to apply detected credits'
-                  );
-                } finally {
-                  setApplyingAudioCredits(false);
-                }
-              }}
-            />
-          )}
-
-          {searching ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-xs text-stone-400">
-              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-              Searching {providerLabel}...
-            </div>
-          ) : hasSearched && results.length === 0 ? (
-            <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-6 text-center text-xs text-stone-400">
-              <p>
-                No matches found on {providerLabel}
-                {provider === 'audible' || provider === 'itunes'
-                  ? ` (${region.toUpperCase()})`
-                  : ''}
-                . Try simplifying the title, clearing the author, or entering{' '}
-                {provider === 'audible' ? 'the Audible ASIN' : 'an ISBN'} directly.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {searchAsin.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextTitle = searchTitle || detail.title;
-                      if (!searchTitle) setSearchTitle(nextTitle);
-                      setSearchAsin('');
-                      void runSearch({
-                        mode: 'manual',
-                        title: nextTitle,
-                        author: searchAuthor,
-                        narrator: searchNarrator,
-                        asin: '',
-                        isbn: searchIsbn,
-                        region,
-                      });
+        {/* Field-by-field Preview & Selective Apply */}
+        {selectedMatch && (
+          <div className="space-y-4">
+            {/* Save & Author Filter Options */}
+            <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 sm:px-3.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                  <input
+                    id="audible-match-write-sidecar"
+                    name="writeSidecar"
+                    type="checkbox"
+                    checked={writeSidecar}
+                    onChange={(e) => setWriteSidecar(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                  />
+                  Also save sidecar <code className="text-amber-300">metadata.json</code>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                  <input
+                    id="audible-match-embed-audio"
+                    name="embedAudio"
+                    type="checkbox"
+                    checked={embedAudio}
+                    onChange={(e) => setEmbedAudio(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                  />
+                  Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} with{' '}
+                  <code className="text-amber-300">mutagen</code>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                  <input
+                    id="audible-match-exclude-translators"
+                    name="excludeTranslators"
+                    type="checkbox"
+                    checked={excludeTranslators}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setExcludeTranslators(next);
+                      writeStoredExcludeTranslators(next);
                     }}
-                    className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200"
-                  >
-                    Clear ASIN &amp; search title
-                  </button>
-                )}
-                {searchAuthor.trim() && searchTitle.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchAuthor('');
-                      void runSearch({
-                        mode: 'manual',
-                        title: searchTitle,
-                        author: '',
-                        narrator: searchNarrator,
-                        asin: '',
-                        isbn: searchIsbn,
-                        region,
-                      });
-                    }}
-                    className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200"
-                  >
-                    Retry without author
-                  </button>
-                )}
-                {lastSearchMode === 'manual' && (
-                  <button
-                    type="button"
-                    onClick={() => void runSearch({ mode: 'auto', region })}
-                    className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/20"
-                  >
-                    Run Smart Match
-                  </button>
-                )}
-                {suggestedQueries.slice(0, 2).map((sq) => (
-                  <button
-                    key={`empty:${sq.source}:${sq.asin ?? `${sq.title}::${sq.author ?? ''}`}`}
-                    type="button"
-                    onClick={() => handleRunSuggestion(sq)}
-                    className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200"
-                  >
-                    Try &ldquo;{sq.label}&rdquo;
-                  </button>
-                ))}
+                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                  />
+                  Exclude translators from authors
+                </label>
               </div>
             </div>
-          ) : (
-            <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-              {scoredResults.map(({ match, confidence }) => {
-                const seriesText = formatSeriesList(match.seriesList);
-                const pubYearText = match.publishedYear
-                  ? String(match.publishedYear)
-                  : formatPublishedDate(match.publishedDate, match.publishedYear);
-                const confidenceBadgeClass =
-                  confidence.score >= 85
-                    ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                    : confidence.score >= 60
-                      ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
-                      : 'bg-stone-800 text-stone-400 ring-1 ring-stone-700';
 
-                const sourceLabel = formatMatchSourceLabel(
-                  match.source === 'audnexus' ? 'audible' : match.source
+            {applyError && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {applyError}
+              </div>
+            )}
+
+            {/* Side-by-side Cover Comparison Row */}
+            {selectedMatch.coverUrl &&
+              (() => {
+                const currentCoverSrc = buildCoverUrl(detail.coverUrl, {
+                  version: coverVersion,
+                  size: 'full',
+                });
+
+                const currentPixels = currentCoverDims
+                  ? currentCoverDims.w * currentCoverDims.h
+                  : null;
+                const audiblePixels = audibleCoverDims
+                  ? audibleCoverDims.w * audibleCoverDims.h
+                  : null;
+
+                let resolutionBadge: { label: string; className: string } | null = null;
+                if (!currentCoverSrc && audibleCoverDims) {
+                  resolutionBadge = {
+                    label: 'New cover',
+                    className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
+                  };
+                } else if (currentPixels !== null && audiblePixels !== null) {
+                  if (audiblePixels > currentPixels) {
+                    resolutionBadge = {
+                      label: 'Higher resolution',
+                      className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
+                    };
+                  } else if (audiblePixels === currentPixels) {
+                    resolutionBadge = {
+                      label: 'Same resolution',
+                      className: 'bg-stone-800 text-stone-300 ring-1 ring-stone-700',
+                    };
+                  } else {
+                    resolutionBadge = {
+                      label: 'Lower resolution',
+                      className: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40',
+                    };
+                  }
+                }
+
+                const candidateIsRectangular = isRectangularDims(audibleCoverDims);
+                const currentIsSquare = Boolean(
+                  currentCoverDims && !isRectangularDims(currentCoverDims)
                 );
 
                 return (
                   <div
-                    key={getMatchKey(match)}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => handleSelectCandidate(match)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleSelectCandidate(match);
-                      }
-                    }}
-                    className="flex w-full cursor-pointer items-start gap-3.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3 text-left transition hover:border-amber-500/50 hover:bg-stone-900"
+                    onClick={() => toggleField('cover')}
+                    className={`cursor-pointer rounded-xl border p-3.5 transition ${
+                      selectedFields.cover
+                        ? 'border-amber-500/35 bg-amber-500/[0.06]'
+                        : 'border-stone-800 bg-stone-950/60 opacity-70 hover:opacity-100'
+                    }`}
                   >
-                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
-                      {match.coverUrl ? (
-                        <img
-                          src={match.coverUrl}
-                          alt={match.title}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-cover"
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-100"
+                      >
+                        <input
+                          id="audible-match-field-cover"
+                          name="selectedFields.cover"
+                          type="checkbox"
+                          checked={selectedFields.cover}
+                          onChange={() => toggleField('cover')}
+                          className="h-4 w-4 rounded border-stone-700 bg-stone-950 accent-amber-500"
                         />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[10px] text-stone-500">
-                          No cover
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                            <span className="text-sm font-semibold text-stone-100">
-                              {match.title}
-                            </span>
-                            {match.subtitle && (
-                              <span className="truncate text-xs text-stone-400">
-                                {match.subtitle}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-300">
-                            {match.authors.length > 0 && <span>by {match.authors.join(', ')}</span>}
-                            {match.narrators.length > 0 && (
-                              <span className="text-stone-400">
-                                • Narrators: {match.narrators.join(', ')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          {pubYearText && (
-                            <span className="text-xs font-medium text-stone-300">
-                              {pubYearText}
-                            </span>
-                          )}
+                        Update Cover Art from {providerLabel}
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {candidateIsRectangular && (
                           <span
-                            title={confidence.breakdown}
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${confidenceBadgeClass}`}
-                          >
-                            Confidence: {confidence.score}%
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-stone-400">
-                        <MatchSourceBadge match={match} sourceLabel={sourceLabel} stopPropagation />
-                        {match.rating != null && match.rating > 0 && (
-                          <RatingBadge
-                            rating={match.rating}
-                            ratingCount={match.ratingCount}
-                            compact
-                          />
-                        )}
-                        {match.durationSec && (
-                          <span
-                            className={
-                              confidence.durationLabel
-                                ? 'font-medium text-emerald-300'
-                                : 'text-stone-300'
+                            className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-500/35"
+                            title={
+                              currentIsSquare
+                                ? 'Candidate cover is rectangular while your current cover is square'
+                                : 'Candidate cover is rectangular'
                             }
                           >
-                            Duration: {formatDurationLong(match.durationSec)}
-                            {confidence.durationLabel ? ` (${confidence.durationLabel})` : ''}
+                            Rectangular
                           </span>
                         )}
-                        {seriesText && (
-                          <span className="rounded bg-stone-800/90 px-1.5 py-0.5 text-amber-300/90">
-                            {seriesText}
+                        {resolutionBadge && (
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${resolutionBadge.className}`}
+                          >
+                            {resolutionBadge.label}
                           </span>
                         )}
-                        {match.publisher && <span>{match.publisher}</span>}
-                        <span className="font-mono text-stone-500">{match.asin}</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
+                      {/* Current Cover */}
+                      <div className="flex items-center gap-3 rounded-lg border border-stone-800/80 bg-stone-950/70 p-2.5">
+                        {currentCoverSrc ? (
+                          <a
+                            href={currentCoverSrc}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Open current cover full size"
+                            className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-700 bg-stone-900 transition hover:border-amber-400"
+                          >
+                            <img
+                              src={currentCoverSrc}
+                              alt="Current cover"
+                              loading="lazy"
+                              decoding="async"
+                              onLoad={(e) =>
+                                setCurrentCoverDims({
+                                  w: e.currentTarget.naturalWidth,
+                                  h: e.currentTarget.naturalHeight,
+                                })
+                              }
+                              className="h-full w-full object-cover"
+                            />
+                          </a>
+                        ) : (
+                          <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-[10px] text-stone-500">
+                            None
+                          </div>
+                        )}
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
+                            Current
+                          </div>
+                          <div className="font-mono text-xs text-stone-200">
+                            {currentCoverSrc
+                              ? currentCoverDims
+                                ? `${currentCoverDims.w} × ${currentCoverDims.h} px`
+                                : 'Loading…'
+                              : 'No cover'}
+                          </div>
+                        </div>
                       </div>
 
-                      {match.description && (
-                        <RichText
-                          content={match.description}
-                          inline
-                          className="line-clamp-2 pt-0.5 text-[11px] leading-relaxed text-stone-500 [&_strong]:text-stone-300"
-                        />
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
+                      <div className="hidden justify-center text-stone-500 sm:flex">
+                        <ArrowRight className="h-4 w-4" />
+                      </div>
 
-      {/* Field-by-field Preview & Selective Apply */}
-      {selectedMatch && (
-        <div
-          ref={selectedMatchRef}
-          className="space-y-4"
-          style={{
-            scrollMarginTop: `calc(var(--app-sticky-top, 65px) + ${stickyTopOffset}px + 0.5rem)`,
-          }}
-        >
-          {/* Sticky Top Action Bar: Navigation & Apply CTA */}
-          <div
-            className="sticky z-20 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md sm:px-3.5 sm:py-2.5"
-            style={{
-              top: `calc(var(--app-sticky-top, 65px) + ${stickyTopOffset}px + 0.5rem)`,
-            }}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedMatch(null)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-stone-400 transition hover:text-amber-300"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to results
-              </button>
-
-              <div className="flex items-center gap-2">
-                {(() => {
-                  const selectedLink = buildMatchProviderLink(selectedMatch);
-                  return selectedLink ? (
-                    <a
-                      href={selectedLink.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={selectedLink.title}
-                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      {selectedLink.label}
-                    </a>
-                  ) : null;
-                })()}
-                <button
-                  type="button"
-                  disabled={applying}
-                  onClick={() => void handleApply()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60 sm:px-4"
-                >
-                  {applying ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Check className="h-3.5 w-3.5" />
-                  )}
-                  Apply Selected Metadata
-                  {selectedCount > 0 ? ` (${selectedCount})` : ''}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Save & Author Filter Options */}
-          <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 sm:px-3.5">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                <input
-                  id="audible-match-write-sidecar"
-                  name="writeSidecar"
-                  type="checkbox"
-                  checked={writeSidecar}
-                  onChange={(e) => setWriteSidecar(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                />
-                Also save sidecar <code className="text-amber-300">metadata.json</code>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                <input
-                  id="audible-match-embed-audio"
-                  name="embedAudio"
-                  type="checkbox"
-                  checked={embedAudio}
-                  onChange={(e) => setEmbedAudio(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                />
-                Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} with{' '}
-                <code className="text-amber-300">mutagen</code>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                <input
-                  id="audible-match-exclude-translators"
-                  name="excludeTranslators"
-                  type="checkbox"
-                  checked={excludeTranslators}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    setExcludeTranslators(next);
-                    writeStoredExcludeTranslators(next);
-                  }}
-                  className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                />
-                Exclude translators from authors
-              </label>
-            </div>
-          </div>
-
-          {applyError && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {applyError}
-            </div>
-          )}
-
-          {/* Side-by-side Cover Comparison Row */}
-          {selectedMatch.coverUrl &&
-            (() => {
-              const currentCoverSrc = buildCoverUrl(detail.coverUrl, {
-                version: coverVersion,
-                size: 'full',
-              });
-
-              const currentPixels = currentCoverDims
-                ? currentCoverDims.w * currentCoverDims.h
-                : null;
-              const audiblePixels = audibleCoverDims
-                ? audibleCoverDims.w * audibleCoverDims.h
-                : null;
-
-              let resolutionBadge: { label: string; className: string } | null = null;
-              if (!currentCoverSrc && audibleCoverDims) {
-                resolutionBadge = {
-                  label: 'New cover',
-                  className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
-                };
-              } else if (currentPixels !== null && audiblePixels !== null) {
-                if (audiblePixels > currentPixels) {
-                  resolutionBadge = {
-                    label: 'Higher resolution',
-                    className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
-                  };
-                } else if (audiblePixels === currentPixels) {
-                  resolutionBadge = {
-                    label: 'Same resolution',
-                    className: 'bg-stone-800 text-stone-300 ring-1 ring-stone-700',
-                  };
-                } else {
-                  resolutionBadge = {
-                    label: 'Lower resolution',
-                    className: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40',
-                  };
-                }
-              }
-
-              const candidateIsRectangular = isRectangularDims(audibleCoverDims);
-              const currentIsSquare = Boolean(
-                currentCoverDims && !isRectangularDims(currentCoverDims)
-              );
-
-              return (
-                <div
-                  onClick={() => toggleField('cover')}
-                  className={`cursor-pointer rounded-xl border p-3.5 transition ${
-                    selectedFields.cover
-                      ? 'border-amber-500/35 bg-amber-500/[0.06]'
-                      : 'border-stone-800 bg-stone-950/60 opacity-70 hover:opacity-100'
-                  }`}
-                >
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      onClick={(e) => e.stopPropagation()}
-                      className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-100"
-                    >
-                      <input
-                        id="audible-match-field-cover"
-                        name="selectedFields.cover"
-                        type="checkbox"
-                        checked={selectedFields.cover}
-                        onChange={() => toggleField('cover')}
-                        className="h-4 w-4 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                      />
-                      Update Cover Art from {providerLabel}
-                    </label>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {candidateIsRectangular && (
-                        <span
-                          className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-500/35"
-                          title={
-                            currentIsSquare
-                              ? 'Candidate cover is rectangular while your current cover is square'
-                              : 'Candidate cover is rectangular'
-                          }
-                        >
-                          Rectangular
-                        </span>
-                      )}
-                      {resolutionBadge && (
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${resolutionBadge.className}`}
-                        >
-                          {resolutionBadge.label}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
-                    {/* Current Cover */}
-                    <div className="flex items-center gap-3 rounded-lg border border-stone-800/80 bg-stone-950/70 p-2.5">
-                      {currentCoverSrc ? (
+                      {/* Audible Cover */}
+                      <div className="flex items-center gap-3 rounded-lg border border-amber-500/25 bg-stone-950/70 p-2.5">
                         <a
-                          href={currentCoverSrc}
+                          href={selectedMatch.coverUrl}
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          title="Open current cover full size"
+                          title={`Open ${providerLabel} cover full size`}
                           className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-700 bg-stone-900 transition hover:border-amber-400"
                         >
                           <img
-                            src={currentCoverSrc}
-                            alt="Current cover"
+                            src={selectedMatch.coverUrl}
+                            alt={selectedMatch.title}
                             loading="lazy"
                             decoding="async"
                             onLoad={(e) =>
-                              setCurrentCoverDims({
+                              setAudibleCoverDims({
                                 w: e.currentTarget.naturalWidth,
                                 h: e.currentTarget.naturalHeight,
                               })
@@ -1660,163 +1708,117 @@ export function BookMatchPanel({
                             className="h-full w-full object-cover"
                           />
                         </a>
-                      ) : (
-                        <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-[10px] text-stone-500">
-                          None
-                        </div>
-                      )}
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
-                          Current
-                        </div>
-                        <div className="font-mono text-xs text-stone-200">
-                          {currentCoverSrc
-                            ? currentCoverDims
-                              ? `${currentCoverDims.w} × ${currentCoverDims.h} px`
-                              : 'Loading…'
-                            : 'No cover'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="hidden justify-center text-stone-500 sm:flex">
-                      <ArrowRight className="h-4 w-4" />
-                    </div>
-
-                    {/* Audible Cover */}
-                    <div className="flex items-center gap-3 rounded-lg border border-amber-500/25 bg-stone-950/70 p-2.5">
-                      <a
-                        href={selectedMatch.coverUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        title={`Open ${providerLabel} cover full size`}
-                        className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-700 bg-stone-900 transition hover:border-amber-400"
-                      >
-                        <img
-                          src={selectedMatch.coverUrl}
-                          alt={selectedMatch.title}
-                          loading="lazy"
-                          decoding="async"
-                          onLoad={(e) =>
-                            setAudibleCoverDims({
-                              w: e.currentTarget.naturalWidth,
-                              h: e.currentTarget.naturalHeight,
-                            })
-                          }
-                          className="h-full w-full object-cover"
-                        />
-                      </a>
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-[11px] font-medium uppercase tracking-wider text-amber-300">
-                          {providerLabel}
-                        </div>
-                        <div className="font-mono text-xs font-semibold text-stone-100">
-                          {audibleCoverDims
-                            ? `${audibleCoverDims.w} × ${audibleCoverDims.h} px`
-                            : 'Loading…'}
-                        </div>
-                        <div className="text-[10px] text-stone-400">
-                          Preserves up to 2400 × 2400 px
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-[11px] font-medium uppercase tracking-wider text-amber-300">
+                            {providerLabel}
+                          </div>
+                          <div className="font-mono text-xs font-semibold text-stone-100">
+                            {audibleCoverDims
+                              ? `${audibleCoverDims.w} × ${audibleCoverDims.h} px`
+                              : 'Loading…'}
+                          </div>
+                          <div className="text-[10px] text-stone-400">
+                            Preserves up to 2400 × 2400 px
+                          </div>
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })()}
+                );
+              })()}
 
-          {/* Field Comparison Table */}
-          <div className="max-h-[34rem] overflow-auto rounded-xl border border-stone-800 bg-stone-950/50">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 z-10 bg-stone-950 text-[11px] font-semibold text-stone-400">
-                <tr className="border-b border-stone-800">
-                  <th className="w-10 px-3 py-2 text-center">Use</th>
-                  <th className="w-28 px-3 py-2">Field</th>
-                  <th className="px-3 py-2">Current</th>
-                  <th className="px-3 py-2 text-amber-300">{providerLabel}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {previewRows.map((row) => (
-                  <tr
-                    key={row.key}
-                    onClick={() => toggleField(row.key)}
-                    className={`cursor-pointer border-b border-stone-800/40 transition last:border-b-0 ${
-                      selectedFields[row.key]
-                        ? 'bg-amber-500/[0.06] hover:bg-amber-500/10'
-                        : 'opacity-60 hover:bg-stone-900/50'
-                    }`}
-                  >
-                    <td className="px-3 py-2 text-center align-top">
-                      <input
-                        id={`audible-match-field-${row.key}`}
-                        name={`selectedFields.${row.key}`}
-                        aria-label={`Apply ${row.label}`}
-                        type="checkbox"
-                        checked={selectedFields[row.key]}
-                        onChange={() => toggleField(row.key)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="mt-0.5 h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                      />
-                    </td>
-                    <td className="px-3 py-2 align-top text-[11px] font-medium uppercase tracking-wider text-stone-400">
-                      {row.label}
-                    </td>
-                    <td
-                      className={`max-w-xs px-3 py-2 align-top text-stone-400 ${
-                        row.mono ? 'font-mono' : ''
-                      } ${row.multiline ? 'leading-relaxed' : 'break-words'}`}
-                    >
-                      {row.current ? (
-                        row.key === 'description' ? (
-                          <RichText
-                            content={row.current}
-                            allowLinks={false}
-                            className="[&_strong]:text-stone-200"
-                          />
-                        ) : (
-                          row.current
-                        )
-                      ) : (
-                        <span className="text-stone-600">—</span>
-                      )}
-                    </td>
-                    <td
-                      className={`max-w-xs px-3 py-2 align-top text-stone-100 ${
-                        row.mono ? 'font-mono' : ''
-                      } ${row.multiline ? 'leading-relaxed' : 'break-words'}`}
-                    >
-                      {row.incoming ? (
-                        row.key === 'description' ? (
-                          <RichText
-                            content={row.incoming}
-                            allowLinks={false}
-                            className="[&_strong]:text-stone-50"
-                          />
-                        ) : (
-                          <>
-                            <span>{row.incoming}</span>
-                            {row.key === 'authors' && excludedTranslatorCount > 0 && (
-                              <span className="mt-0.5 block text-[11px] text-amber-300/80">
-                                ({excludedTranslatorCount}{' '}
-                                {excludedTranslatorCount === 1 ? 'translator' : 'translators'}{' '}
-                                excluded)
-                              </span>
-                            )}
-                          </>
-                        )
-                      ) : (
-                        <span className="text-stone-600">— (clears field)</span>
-                      )}
-                    </td>
+            {/* Field Comparison Table */}
+            <div className="overflow-x-auto rounded-xl border border-stone-800 bg-stone-950/50">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="bg-stone-950 text-[11px] font-semibold text-stone-400">
+                  <tr className="border-b border-stone-800">
+                    <th className="w-10 px-3 py-2 text-center">Use</th>
+                    <th className="w-28 px-3 py-2">Field</th>
+                    <th className="px-3 py-2">Current</th>
+                    <th className="px-3 py-2 text-amber-300">{providerLabel}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {previewRows.map((row) => (
+                    <tr
+                      key={row.key}
+                      onClick={() => toggleField(row.key)}
+                      className={`cursor-pointer border-b border-stone-800/40 transition last:border-b-0 ${
+                        selectedFields[row.key]
+                          ? 'bg-amber-500/[0.06] hover:bg-amber-500/10'
+                          : 'opacity-60 hover:bg-stone-900/50'
+                      }`}
+                    >
+                      <td className="px-3 py-2 text-center align-top">
+                        <input
+                          id={`audible-match-field-${row.key}`}
+                          name={`selectedFields.${row.key}`}
+                          aria-label={`Apply ${row.label}`}
+                          type="checkbox"
+                          checked={selectedFields[row.key]}
+                          onChange={() => toggleField(row.key)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-0.5 h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                        />
+                      </td>
+                      <td className="px-3 py-2 align-top text-[11px] font-medium uppercase tracking-wider text-stone-400">
+                        {row.label}
+                      </td>
+                      <td
+                        className={`max-w-xs px-3 py-2 align-top text-stone-400 ${
+                          row.mono ? 'font-mono' : ''
+                        } ${row.multiline ? 'leading-relaxed' : 'break-words'}`}
+                      >
+                        {row.current ? (
+                          row.key === 'description' ? (
+                            <RichText
+                              content={row.current}
+                              allowLinks={false}
+                              className="[&_strong]:text-stone-200"
+                            />
+                          ) : (
+                            row.current
+                          )
+                        ) : (
+                          <span className="text-stone-600">—</span>
+                        )}
+                      </td>
+                      <td
+                        className={`max-w-xs px-3 py-2 align-top text-stone-100 ${
+                          row.mono ? 'font-mono' : ''
+                        } ${row.multiline ? 'leading-relaxed' : 'break-words'}`}
+                      >
+                        {row.incoming ? (
+                          row.key === 'description' ? (
+                            <RichText
+                              content={row.incoming}
+                              allowLinks={false}
+                              className="[&_strong]:text-stone-50"
+                            />
+                          ) : (
+                            <>
+                              <span>{row.incoming}</span>
+                              {row.key === 'authors' && excludedTranslatorCount > 0 && (
+                                <span className="mt-0.5 block text-[11px] text-amber-300/80">
+                                  ({excludedTranslatorCount}{' '}
+                                  {excludedTranslatorCount === 1 ? 'translator' : 'translators'}{' '}
+                                  excluded)
+                                </span>
+                              )}
+                            </>
+                          )
+                        ) : (
+                          <span className="text-stone-600">— (clears field)</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </Modal>
   );
 }

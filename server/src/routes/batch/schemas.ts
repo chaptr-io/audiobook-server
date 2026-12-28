@@ -54,6 +54,7 @@ export const BatchMetadataBodySchema = z
       tags: StringListPatchSchema.optional(),
       explicit: z.boolean().optional(),
       abridged: z.boolean().optional(),
+      dramatized: z.boolean().optional(),
     }),
     writeSidecar: z.boolean().optional().default(true),
   })
@@ -64,6 +65,7 @@ export const BatchDeleteBodySchema = z
     bookIds: BatchBookIdsSchema,
     deleteFiles: z.boolean().optional().default(false),
     mode: z.enum(['recycle_bin', 'permanent', 'delete_files', 'db_only']).optional(),
+    batchLabel: z.string().trim().min(1).max(120).optional(),
   })
   .openapi('BatchDeleteRequest');
 
@@ -293,6 +295,7 @@ export const batchDeleteStartRoute = createRoute({
             bookIds: z.array(z.string().uuid()).min(1).max(2000),
             mode: z.enum(['recycle_bin', 'db_only', 'delete_files', 'permanent']).optional(),
             deleteFiles: z.boolean().optional(),
+            batchLabel: z.string().trim().min(1).max(120).optional(),
           }),
         },
       },
@@ -930,5 +933,56 @@ export const dismissFinishedBatchJobsRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+export const BatchAudioIdentifyResultSchema = z
+  .object({
+    provider: z.enum(['gemini', 'openai_compatible']),
+    model: z.string(),
+    title: z.string().nullable(),
+    subtitle: z.string().nullable(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    series: z.string().nullable(),
+    seriesIndex: z.string().nullable(),
+    publisher: z.string().nullable(),
+    publishedYear: z.number().int().nullable(),
+    abridged: z.boolean().nullable(),
+    dramatized: z.boolean().nullable(),
+    transcript: z.string(),
+    elapsedMs: z.number().int().nonnegative(),
+  })
+  .openapi('BatchAudioIdentifyResult');
+
+export const getAudioIdentifyJobResultRoute = createRoute({
+  method: 'get',
+  path: '/jobs/{jobId}/audio-identify-result',
+  tags: ['Batch Operations'],
+  summary: 'Get the completed audio identification result for an identify_audio job (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().uuid(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Completed audio identification result',
+      content: {
+        'application/json': {
+          schema: BatchAudioIdentifyResultSchema,
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Audio identification result not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });

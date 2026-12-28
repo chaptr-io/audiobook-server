@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { createTestContext, registerUser, type TestContext } from '../../../tests/helpers/test-app';
 import { batchJobs } from '../../db/schema';
 import { BatchJobManager } from '../../services/batch-jobs';
+import { filterIdsForRetry } from '../../services/batch/retry-payload';
 import type { BatchJobState } from '../../services/events';
 
 describe('POST /api/books/batch/jobs/:jobId/retry', () => {
@@ -214,5 +215,30 @@ describe('POST /api/books/batch/jobs/:jobId/retry', () => {
       headers: { Authorization: `Bearer ${admin.body.accessToken}` },
     });
     expect(conflictRes.status).toBe(409);
+  });
+
+  it('filterIdsForRetry returns empty array for completed job when no failed IDs remain in results', () => {
+    const ids = ['b1', 'b2', 'b3'];
+    const result = filterIdsForRetry(ids, {
+      status: 'completed',
+      results: [
+        { bookId: 'b2', title: 'Book 2', status: 'succeeded' },
+        { bookId: 'b3', title: 'Book 3', status: 'succeeded' },
+      ],
+    });
+    expect(result).toEqual([]);
+  });
+
+  it('filterIdsForRetry still retries only failed IDs on completed job when present', () => {
+    const ids = ['b1', 'b2', 'b3'];
+    const result = filterIdsForRetry(ids, {
+      status: 'completed',
+      results: [
+        { bookId: 'b1', title: 'Book 1', status: 'succeeded' },
+        { bookId: 'b2', title: 'Book 2', status: 'failed', message: 'boom' },
+        { bookId: 'b3', title: 'Book 3', status: 'succeeded' },
+      ],
+    });
+    expect(result).toEqual(['b2']);
   });
 });

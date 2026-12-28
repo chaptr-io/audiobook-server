@@ -676,6 +676,7 @@ export function AddSeriesPage({
     <div className="space-y-5 pb-10">
       <PageHeader
         singleRow
+        innerClassName="mx-auto max-w-6xl"
         left={<h1 className="truncate text-lg font-bold text-stone-100">Add New</h1>}
         controls={
           <button
@@ -697,7 +698,7 @@ export function AddSeriesPage({
         }
       />
 
-      <div className="mx-auto max-w-5xl space-y-4">
+      <div className="mx-auto max-w-6xl space-y-4">
         <form onSubmit={handleSubmit} className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <ClearableInput
