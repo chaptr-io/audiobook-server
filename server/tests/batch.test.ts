@@ -719,6 +719,91 @@ describe('Batch Operations API (Phase 1)', () => {
     expect(formRes.status).toBe(200);
     const formExtracted = parseStoreZip(new Uint8Array(await formRes.arrayBuffer()));
     expect(formExtracted.size).toBe(2);
+
+    // 3. Ticketed GET flow (used by Web + Android WebView DownloadManager)
+    const ticketRes = await ctx.app.request('/api/books/batch/download/ticket', {
+      method: 'POST',
+      headers: {
+        Cookie: regular.cookieHeader,
+        Origin: 'http://localhost',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ bookIds: ids }),
+    });
+    expect(ticketRes.status).toBe(200);
+    const { ticket, expiresInSec } = (await ticketRes.json()) as {
+      ticket: string;
+      expiresInSec: number;
+    };
+    expect(ticket.length).toBeGreaterThan(10);
+    expect(expiresInSec).toBeGreaterThan(0);
+
+    // First GET (simulates WebView probing headers) + second GET (simulates Android DownloadManager)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const getRes = await ctx.app.request(
+        `/api/books/batch/download?ticket=${encodeURIComponent(ticket)}`,
+        {
+          method: 'GET',
+          headers: { Cookie: regular.cookieHeader },
+        }
+      );
+      expect(getRes.status).toBe(200);
+      expect(getRes.headers.get('content-type')).toBe('application/zip');
+      expect(getRes.headers.get('content-disposition')).toContain('audiobooks-2-items.zip');
+      const getExtracted = parseStoreZip(new Uint8Array(await getRes.arrayBuffer()));
+      expect(getExtracted.size).toBe(2);
+      expect(getExtracted.get('First Dawn/01.mp3')).toEqual(expectedMp31);
+      expect(getExtracted.get('Second Dusk/01.mp3')).toEqual(expectedMp32);
+    }
+
+    // Cross-user ticket reuse is rejected
+    const crossUserRes = await ctx.app.request(
+      `/api/books/batch/download?ticket=${encodeURIComponent(ticket)}`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
+    expect(crossUserRes.status).toBe(400);
+
+    // Unknown ticket is rejected
+    const badTicketRes = await ctx.app.request(
+      '/api/books/batch/download?ticket=not-a-real-ticket',
+      {
+        method: 'GET',
+        headers: { Cookie: regular.cookieHeader },
+      }
+    );
+    expect(badTicketRes.status).toBe(400);
+
+    // User without download permission is rejected on ticket creation and GET download
+    const noDlUser = await registerUser(ctx.app, 'nodl');
+    const permRes = await ctx.app.request(`/api/admin/users/${noDlUser.body.user.id}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${admin.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ canDownload: false }),
+    });
+    expect(permRes.status).toBe(200);
+    const forbiddenTicketRes = await ctx.app.request('/api/books/batch/download/ticket', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${noDlUser.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ bookIds: ids }),
+    });
+    expect(forbiddenTicketRes.status).toBe(403);
+    const forbiddenGetRes = await ctx.app.request(
+      `/api/books/batch/download?ticket=${encodeURIComponent(ticket)}`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${noDlUser.body.accessToken}` },
+      }
+    );
+    expect(forbiddenGetRes.status).toBe(403);
     expect(admin.body.user.role).toBe('admin');
   });
 

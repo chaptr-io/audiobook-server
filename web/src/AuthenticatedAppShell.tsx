@@ -367,6 +367,7 @@ function LibraryWorkspace() {
     updateActiveBookMetadata: s.updateActiveBookMetadata,
     refreshActiveBookMetadata: s.refreshActiveBookMetadata,
     pageTransitionMs: s.pageTransitionMs,
+    uiLocale: s.uiLocale,
     theme: s.theme,
     customThemes: s.customThemes,
     favoriteThemes: s.favoriteThemes,

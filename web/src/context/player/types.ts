@@ -1,3 +1,4 @@
+import type { UiLocalePreference } from '../../i18n';
 import type { EqBands, EqPresetId } from '../../lib/audio-eq';
 import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
 import type { BookTimeline, TimelineChapter } from '../../lib/chapters';
@@ -106,6 +107,7 @@ export interface PlayerStateContextValue {
   searchAllLibraries: boolean;
   narratorDiscoveryIncludeHardcover: boolean;
   homeLayout: HomeSectionItem[] | null;
+  uiLocale: UiLocalePreference;
   bookmarks: Bookmark[];
   bookmarkReturnPosition: BookmarkReturnPosition | null;
   sleepTimer: SleepTimerMode;
@@ -247,6 +249,7 @@ export type PlayerPreferencesContextValue = Pick<
   | 'searchAllLibraries'
   | 'narratorDiscoveryIncludeHardcover'
   | 'homeLayout'
+  | 'uiLocale'
   | 'setUseChapterTrack'
   | 'setRewindSec'
   | 'setForwardSec'

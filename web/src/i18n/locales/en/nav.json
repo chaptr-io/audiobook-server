@@ -1,0 +1,45 @@
+{
+  "brand": "Audiobooks",
+  "sections": {
+    "browse": "Browse",
+    "library": "Library",
+    "manage": "Manage",
+    "account": "Account"
+  },
+  "items": {
+    "home": "Home",
+    "library": "Library",
+    "authors": "Authors",
+    "narrators": "Narrators",
+    "series": "Series",
+    "collections": "Collections",
+    "downloads": "Downloads",
+    "stats": "Stats",
+    "notes": "Notes",
+    "history": "History",
+    "inbox": "Inbox",
+    "issues": "Issues",
+    "recycleBin": "Recycle Bin",
+    "themes": "Themes",
+    "settings": "Settings",
+    "admin": "Admin",
+    "scanLibraries": "Scan Libraries",
+    "switchAccount": "Switch Account",
+    "whatsNew": "What's new",
+    "changelog": "Changelog",
+    "signOut": "Sign out"
+  },
+  "status": {
+    "liveSyncConnected": "Live sync connected",
+    "liveSyncReconnecting": "Live sync reconnecting"
+  },
+  "search": {
+    "placeholder": "Search books, authors, series…",
+    "ariaLabel": "Search library"
+  },
+  "menu": {
+    "open": "Open navigation menu",
+    "close": "Close navigation menu",
+    "more": "More"
+  }
+}

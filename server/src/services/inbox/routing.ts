@@ -289,20 +289,7 @@ function matchLibraryByMetadata(
   metadata: SuggestTargetLibraryMetadata,
   opts: { requireFolders: boolean }
 ): DiscoveryLibrarySuggestion | null {
-  // 1. Ordered custom routing rules
-  for (const rule of routingRules) {
-    if (!rule.enabled) continue;
-    if (!isLibraryEligible(ctx, rule.libraryId, opts.requireFolders)) continue;
-    if (matchesRoutingRule(rule, metadata)) {
-      return {
-        libraryId: rule.libraryId,
-        reason: `Matches rule: ${rule.field} "${rule.pattern}"`,
-        matchType: 'rule',
-      };
-    }
-  }
-
-  // 2. Existing series match (owned books first, then tracked 0-book series)
+  // 1. Existing series match (owned books first, then tracked 0-book series)
   if (metadata.series) {
     const normSeries = normalizeForMatch(metadata.series);
     if (normSeries) {
@@ -326,6 +313,19 @@ function matchLibraryByMetadata(
           matchType: 'series',
         };
       }
+    }
+  }
+
+  // 2. Ordered custom routing rules
+  for (const rule of routingRules) {
+    if (!rule.enabled) continue;
+    if (!isLibraryEligible(ctx, rule.libraryId, opts.requireFolders)) continue;
+    if (matchesRoutingRule(rule, metadata)) {
+      return {
+        libraryId: rule.libraryId,
+        reason: `Matches rule: ${rule.field} "${rule.pattern}"`,
+        matchType: 'rule',
+      };
     }
   }
 
@@ -518,7 +518,7 @@ export function suggestTargetLibrary(
     }
   }
 
-  // 2-5. Ordered rules, existing/tracked series, existing author, genre affinity, library name
+  // 2-5. Existing/tracked series, ordered rules, existing author, genre affinity, library name
   const metadataMatch = matchLibraryByMetadata(ctx, routingRules, metadata, {
     requireFolders: true,
   });

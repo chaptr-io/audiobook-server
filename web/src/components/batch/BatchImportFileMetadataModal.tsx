@@ -17,7 +17,6 @@ export function BatchImportFileMetadataModal({
   onClose,
   onStarted,
 }: BatchImportFileMetadataModalProps) {
-  const [writeSidecar, setWriteSidecar] = useState(true);
   const [importCover, setImportCover] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -41,7 +40,7 @@ export function BatchImportFileMetadataModal({
     try {
       const job = await api.batchImportFileMetadata({
         ...(library ? { libraryId: library.id } : { bookIds: (books ?? []).map((b) => b.id) }),
-        writeSidecar,
+        writeSidecar: true,
         importCover,
       });
       onStarted(job);
@@ -99,27 +98,6 @@ export function BatchImportFileMetadataModal({
             <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/50 p-3.5">
               <label className="flex cursor-pointer items-start gap-2.5 text-xs">
                 <input
-                  id="batch-import-write-sidecar"
-                  name="writeSidecar"
-                  type="checkbox"
-                  checked={writeSidecar}
-                  onChange={(e) => setWriteSidecar(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
-                />
-                <span>
-                  <strong className="block font-medium text-stone-200">
-                    Also update sidecar <code className="text-amber-300">metadata.json</code>
-                  </strong>
-                  <span className="text-stone-500">
-                    Writes the corrected metadata back to each book&apos;s{' '}
-                    <code className="text-stone-400">metadata.json</code> while preserving extra
-                    fields such as chapters.
-                  </span>
-                </span>
-              </label>
-
-              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-                <input
                   id="batch-import-cover"
                   name="importCover"
                   type="checkbox"
@@ -132,8 +110,7 @@ export function BatchImportFileMetadataModal({
                     Also import embedded cover art
                   </strong>
                   <span className="text-stone-500">
-                    Replaces cached covers (and sidecar covers when sidecar updates are enabled)
-                    with embedded audio artwork.
+                    Replaces cached and sidecar covers with embedded audio artwork.
                   </span>
                 </span>
               </label>
@@ -145,24 +122,19 @@ export function BatchImportFileMetadataModal({
                 <strong className="font-semibold text-amber-100">Overwrite warning:</strong>{' '}
                 Starting this import will overwrite existing{' '}
                 <strong className="font-medium text-amber-100">database metadata</strong>
-                {writeSidecar && importCover ? (
+                {importCover ? (
                   <>
                     , <code className="text-amber-100">metadata.json</code> sidecar files, and{' '}
                     <strong className="font-medium text-amber-100">
                       existing cover art (cached &amp; sidecar)
                     </strong>
                   </>
-                ) : writeSidecar ? (
+                ) : (
                   <>
                     {' '}
                     and <code className="text-amber-100">metadata.json</code> sidecar files
                   </>
-                ) : importCover ? (
-                  <>
-                    {' '}
-                    and <strong className="font-medium text-amber-100">existing cover art</strong>
-                  </>
-                ) : null}{' '}
+                )}{' '}
                 for any tags present in the audio files. Your audio files themselves will not be
                 modified.
               </p>
@@ -228,15 +200,13 @@ export function BatchImportFileMetadataModal({
                 Overwrites existing <strong className="text-stone-200">database metadata</strong>{' '}
                 for populated audio tags
               </li>
-              {writeSidecar && (
-                <li>
-                  Overwrites <code className="text-amber-300">metadata.json</code> sidecar files
-                </li>
-              )}
+              <li>
+                Overwrites <code className="text-amber-300">metadata.json</code> sidecar files
+              </li>
               {importCover && (
                 <li>
-                  Replaces <strong className="text-stone-200">existing cover art</strong>
-                  {writeSidecar ? ' (cached & sidecar)' : ' (cached)'}
+                  Replaces <strong className="text-stone-200">existing cover art</strong> (cached
+                  &amp; sidecar)
                 </li>
               )}
             </ul>

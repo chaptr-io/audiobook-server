@@ -124,35 +124,38 @@ describe('suggestLibraryForDiscovery', () => {
       },
     ];
 
-    // 1. Rule beats series and author
-    const ruleHit = suggestLibraryForDiscovery(ctx, rules, {
+    // 1. Existing owned series beats custom routing rules and author
+    const ownedSeriesHit = suggestLibraryForDiscovery(ctx, rules, {
       title: 'Owned Book 2',
       series: 'Owned LitRPG Series',
       authors: ['Jane Thriller'],
       publisher: 'Special Press',
       genres: ['Science Fiction'],
     });
-    expect(ruleHit?.libraryId).toBe(LIB_FICTION);
-    expect(ruleHit?.matchType).toBe('rule');
-
-    // 2. Existing owned series beats author
-    const ownedSeriesHit = suggestLibraryForDiscovery(ctx, rules, {
-      title: 'Owned Book 2',
-      series: 'Owned LitRPG Series',
-      authors: ['Jane Thriller'],
-    });
     expect(ownedSeriesHit?.libraryId).toBe(LIB_LITRPG);
     expect(ownedSeriesHit?.matchType).toBe('series');
 
-    // 3. Tracked 0-book series beats author
+    // 2. Tracked 0-book series beats custom routing rules and author
     const trackedSeriesHit = suggestLibraryForDiscovery(ctx, rules, {
       title: 'Tracked Book 1',
       series: 'Tracked Space Saga',
       authors: ['Jane Thriller'],
+      publisher: 'Special Press',
     });
     expect(trackedSeriesHit?.libraryId).toBe(LIB_SCIFI);
     expect(trackedSeriesHit?.matchType).toBe('series');
     expect(trackedSeriesHit?.reason).toContain('Tracked Space Saga');
+
+    // 3. Custom routing rule beats existing author and genre
+    const ruleHit = suggestLibraryForDiscovery(ctx, rules, {
+      title: 'New Rule Book',
+      series: 'Brand New Series',
+      authors: ['Shared Author'],
+      publisher: 'Special Press',
+      genres: ['Science Fiction'],
+    });
+    expect(ruleHit?.libraryId).toBe(LIB_FICTION);
+    expect(ruleHit?.matchType).toBe('rule');
 
     // 4. Existing author beats genre
     const authorHit = suggestLibraryForDiscovery(ctx, rules, {

@@ -79,6 +79,18 @@ export interface InboxLibrarySuggestion {
   matchType: InboxSuggestionMatchType;
 }
 
+export interface InboxConflictTarget {
+  kind: 'book' | 'inbox_item';
+  bookId: string | null;
+  peerItemId: string | null;
+  libraryId: string | null;
+  libraryName: string | null;
+  title: string;
+  missing?: boolean;
+  relation?: 'same' | 'ancestor' | 'descendant';
+  relativePath?: string | null;
+}
+
 export interface InboxDuplicateWarning {
   bookId: string;
   peerItemId?: string | null;
@@ -136,6 +148,8 @@ export interface InboxStagedItem {
   manualTargetRelativePath: string | null;
   status: 'ready' | 'conflict';
   conflictReason: string | null;
+  conflictTarget?: InboxConflictTarget | null;
+  potentialConflictTargets?: InboxConflictTarget[];
   warnings: string[];
   duplicate: InboxDuplicateWarning | null;
   folderAnomaly?: InboxFolderAnomaly | null;

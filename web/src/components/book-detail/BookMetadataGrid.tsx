@@ -10,7 +10,9 @@ import {
   EyeOff,
   FolderOpen,
   History,
+  Loader2,
   Monitor,
+  RefreshCw,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -82,6 +84,7 @@ interface BookMetadataGridProps {
   protocolHandlerEnabled: boolean;
   onOpenPathHistory: () => void;
   onOpenClientFolderSetup?: () => void;
+  onCheckFileMetadata?: () => Promise<void> | void;
   onFinishedDateSaved: (progress: Progress) => void;
   onHardcoverMappingChanged?: (mapping: HardcoverBookMapping | null) => void;
 }
@@ -101,6 +104,7 @@ export function BookMetadataGrid({
   protocolHandlerEnabled,
   onOpenPathHistory,
   onOpenClientFolderSetup,
+  onCheckFileMetadata,
   onFinishedDateSaved,
   onHardcoverMappingChanged,
 }: BookMetadataGridProps) {
@@ -117,6 +121,28 @@ export function BookMetadataGrid({
   const [finishedDateInput, setFinishedDateInput] = useState('');
   const [savingFinishedDate, setSavingFinishedDate] = useState(false);
   const [reviewsModalOpen, setReviewsModalOpen] = useState(false);
+  const [checkingFileMetadata, setCheckingFileMetadata] = useState(false);
+  const [fileMetadataCheckError, setFileMetadataCheckError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCheckingFileMetadata(false);
+    setFileMetadataCheckError(null);
+  }, [displayBook.id]);
+
+  const handleCheckFileMetadata = useCallback(async () => {
+    if (!onCheckFileMetadata || checkingFileMetadata) return;
+    setCheckingFileMetadata(true);
+    setFileMetadataCheckError(null);
+    try {
+      await onCheckFileMetadata();
+    } catch (err) {
+      setFileMetadataCheckError(
+        err instanceof Error ? err.message : 'Failed to check file metadata'
+      );
+    } finally {
+      setCheckingFileMetadata(false);
+    }
+  }, [onCheckFileMetadata, checkingFileMetadata]);
 
   const toggleStatusDate = useCallback((field: 'matched' | 'organized' | 'loudness') => {
     setRevealedStatusDates((prev) => ({ ...prev, [field]: !prev[field] }));
@@ -771,6 +797,26 @@ export function BookMetadataGrid({
                     </span>
                   )}
               </span>
+            ) : onCheckFileMetadata ? (
+              <div className="inline-flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={checkingFileMetadata}
+                  onClick={() => void handleCheckFileMetadata()}
+                  title="Check embedded audio file metadata against database"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200 disabled:opacity-60"
+                >
+                  {checkingFileMetadata ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5 text-stone-400" />
+                  )}
+                  <span>{checkingFileMetadata ? 'Checking…' : 'Not checked'}</span>
+                </button>
+                {fileMetadataCheckError && (
+                  <span className="text-xs text-red-400">{fileMetadataCheckError}</span>
+                )}
+              </div>
             ) : (
               <span className="text-stone-500">Not checked</span>
             )}

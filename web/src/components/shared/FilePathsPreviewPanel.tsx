@@ -79,9 +79,8 @@ export function FilePathsPreviewPanel({
   tracksExpanded,
   onToggleTracksExpanded,
 }: FilePathsPreviewPanelProps) {
-  const [sourceExpanded, setSourceExpanded] = useState(source.defaultExpanded ?? false);
   const [destinationExpanded, setDestinationExpanded] = useState(
-    destination?.defaultExpanded ?? false
+    destination?.defaultExpanded ?? source.defaultExpanded ?? false
   );
 
   const showDestination = Boolean(
@@ -92,76 +91,77 @@ export function FilePathsPreviewPanel({
 
   return (
     <div id={id} className="space-y-3 rounded-xl border border-stone-800/90 bg-stone-950/60 p-3">
-      {/* Source Folder Path & Filename(s) */}
+      {/* Destination (Source & Destination Paths) */}
       <div className="space-y-1">
         <button
           type="button"
-          aria-expanded={sourceExpanded}
-          onClick={() => setSourceExpanded((prev) => !prev)}
+          aria-expanded={destinationExpanded}
+          onClick={() => setDestinationExpanded((prev) => !prev)}
           className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 transition hover:text-stone-200"
         >
-          {sourceExpanded ? (
+          {destinationExpanded ? (
             <ChevronDown className="h-3.5 w-3.5" />
           ) : (
             <ChevronRight className="h-3.5 w-3.5" />
           )}
-          <span>Source</span>
+          <span>Destination</span>
         </button>
 
-        {sourceExpanded && (
-          <div className="rounded-lg border border-stone-800/80 bg-stone-900/70 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed">
-            {renderPathSegments(source.rootPrefix, source.relativePath, source.firstFilename)}
-            {sourceExtraCount > 0 && (
-              <button
-                type="button"
-                onClick={onToggleTracksExpanded}
-                className="ml-1.5 inline-block rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+        {destinationExpanded && (
+          <div className="space-y-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-stone-200">
+            <div className="flex items-start gap-1.5">
+              <span
+                aria-label="Source"
+                title="Source"
+                className="select-none font-bold text-rose-400"
               >
-                +{sourceExtraCount} more
-              </button>
+                -
+              </span>
+              <div className="min-w-0 flex-1">
+                {renderPathSegments(source.rootPrefix, source.relativePath, source.firstFilename)}
+                {sourceExtraCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onToggleTracksExpanded}
+                    className="ml-1.5 inline-block rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+                  >
+                    +{sourceExtraCount} more
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showDestination && destination && (
+              <div className="flex items-start gap-1.5 border-t border-stone-800/80 pt-1.5">
+                <span
+                  aria-label="Destination"
+                  title="Destination"
+                  className="select-none font-bold text-emerald-400"
+                >
+                  +
+                </span>
+                <div className="min-w-0 flex-1">
+                  {renderPathSegments(
+                    destination.rootPrefix,
+                    destination.relativePath,
+                    destination.firstFilename
+                  )}
+                  {destExtraCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onToggleTracksExpanded}
+                      className="ml-1.5 inline-block rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+                    >
+                      +{destExtraCount} more
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         )}
         {source.footer}
       </div>
-
-      {/* Destination Path */}
-      {showDestination && destination && (
-        <div className="space-y-1">
-          <button
-            type="button"
-            aria-expanded={destinationExpanded}
-            onClick={() => setDestinationExpanded((prev) => !prev)}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 transition hover:text-stone-200"
-          >
-            {destinationExpanded ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5" />
-            )}
-            <span>Destination</span>
-          </button>
-
-          {destinationExpanded && (
-            <div className="rounded-lg border border-stone-800 bg-stone-900/90 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-stone-200">
-              {renderPathSegments(
-                destination.rootPrefix,
-                destination.relativePath,
-                destination.firstFilename
-              )}
-              {destExtraCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onToggleTracksExpanded}
-                  className="ml-1.5 inline-block rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 transition hover:bg-amber-500/20"
-                >
-                  +{destExtraCount} more
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Track Filenames */}
       {tracks.length > 0 && (

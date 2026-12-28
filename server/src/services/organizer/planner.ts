@@ -31,6 +31,7 @@ import {
   validateLibraryOrganizationConfig,
 } from '../../lib/organizer-template';
 import {
+  getPathOverlapRelation,
   isEmptyDir,
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
@@ -65,14 +66,7 @@ export function describeBookPathConflict(
 ): { reason: string; conflictBook: OrganizeConflictBookRef } {
   const targetRel = normalizeRelPosix(targetRelativePath);
   const otherRel = normalizeRelPosix(other.relativePath);
-  const relation: OrganizeConflictBookRef['relation'] = isStrictlyDescendantCaseInsensitive(
-    targetRel,
-    otherRel
-  )
-    ? 'ancestor'
-    : isStrictlyDescendantCaseInsensitive(otherRel, targetRel)
-      ? 'descendant'
-      : 'same';
+  const relation: OrganizeConflictBookRef['relation'] = getPathOverlapRelation(targetRel, otherRel);
 
   const isMissing = Boolean(other.missingAt);
   const conflictBook: OrganizeConflictBookRef = {
@@ -118,6 +112,22 @@ export function describeBookPathConflict(
     reason: `Target folder matches existing book "${other.title}" (${otherRel})`,
     conflictBook,
   };
+}
+
+function describeBatchPathConflict(
+  targetRelativePath: string,
+  otherTitle: string,
+  otherRelativePath: string
+): string {
+  const otherRel = normalizeRelPosix(otherRelativePath);
+  const relation = getPathOverlapRelation(targetRelativePath, otherRel);
+  if (relation === 'ancestor') {
+    return `Target folder is nested inside "${otherTitle}"'s target folder (${otherRel}) in this batch — edit metadata or set a custom path on one of the books`;
+  }
+  if (relation === 'descendant') {
+    return `Target folder would contain "${otherTitle}"'s target folder (${otherRel}) in this batch — edit metadata or set a custom path on one of the books`;
+  }
+  return `Target folder matches "${otherTitle}"'s target folder (${otherRel}) in this batch — edit metadata or set a custom path on one of the books`;
 }
 
 function compareBooksBySeriesAndNumber(a: Book, b: Book): number {
@@ -1378,12 +1388,20 @@ export async function planOrganization(
         for (const anc of activeAncestors) {
           if (anc.item.status === 'move') {
             anc.item.status = 'conflict';
-            anc.item.reason = `Target folder conflicts with "${cur.item.title}" in this batch`;
+            anc.item.reason = describeBatchPathConflict(
+              anc.item.targetRelativePath,
+              cur.item.title,
+              cur.item.targetRelativePath
+            );
           }
         }
         if (cur.item.status === 'move') {
           cur.item.status = 'conflict';
-          cur.item.reason = `Target folder conflicts with "${first.item.title}" in this batch`;
+          cur.item.reason = describeBatchPathConflict(
+            cur.item.targetRelativePath,
+            first.item.title,
+            first.item.targetRelativePath
+          );
         }
       }
       activeAncestors.push(cur);
@@ -1579,7 +1597,7 @@ export async function planOrganization(
               }
             } else {
               item.status = 'conflict';
-              item.reason = 'Destination path already exists on disk and is not empty';
+              item.reason = `Destination folder already exists on disk with untracked files (${item.targetRelativePath}) — scan the library if it's an existing book, remove or move the folder on disk, or choose a different destination`;
               changed = true;
             }
           }

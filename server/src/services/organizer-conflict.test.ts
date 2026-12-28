@@ -847,7 +847,8 @@ describe('ensureAncestorDirCasing', () => {
       { scope: 'book', bookId: 'book-conflict-audio-dst' }
     );
     expect(audioPlan.plan.items[0]!.status).toBe('conflict');
-    expect(audioPlan.plan.items[0]!.reason).toContain('not empty');
+    expect(audioPlan.plan.items[0]!.reason).toContain('untracked files');
+    expect(audioPlan.plan.items[0]!.reason).toContain(dstDirRel);
 
     // Replace audio file with an unrecognized user file (.epub) -> still conflict
     rmSync(join(folderRoot, dstDirRel, 'other-audio.m4b'));
@@ -858,7 +859,104 @@ describe('ensureAncestorDirCasing', () => {
       { scope: 'book', bookId: 'book-conflict-audio-dst' }
     );
     expect(epubPlan.plan.items[0]!.status).toBe('conflict');
-    expect(epubPlan.plan.items[0]!.reason).toContain('not empty');
+    expect(epubPlan.plan.items[0]!.reason).toContain('untracked files');
+    expect(epubPlan.plan.items[0]!.reason).toContain(dstDirRel);
+  });
+
+  test('explains intra-batch organizer conflicts with overlap relation and conflicting path', async () => {
+    const now = new Date().toISOString();
+    const srcA = 'Unsorted/Book A';
+    const srcB = 'Unsorted/Book B';
+    mkdirSync(join(folderRoot, srcA), { recursive: true });
+    mkdirSync(join(folderRoot, srcB), { recursive: true });
+    writeFileSync(join(folderRoot, srcA, 'track.m4b'), 'audio-a');
+    writeFileSync(join(folderRoot, srcB, 'track.m4b'), 'audio-b');
+
+    conn.db
+      .insert(books)
+      .values([
+        {
+          id: 'book-batch-parent',
+          libraryId: 'lib-1',
+          folderId: 'folder-1',
+          relativePath: srcA,
+          title: "The Android's Dream",
+          author: 'John Scalzi',
+          series: null,
+          seriesIndex: null,
+          durationSec: 120,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'book-batch-child',
+          libraryId: 'lib-1',
+          folderId: 'folder-1',
+          relativePath: srcB,
+          title: 'Judge Sn Goes Golfing',
+          author: 'John Scalzi',
+          series: "The Android's Dream",
+          seriesIndex: '1.5',
+          durationSec: 60,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values([
+        {
+          id: 'track-batch-parent',
+          bookId: 'book-batch-parent',
+          trackIndex: 0,
+          relativePath: `${srcA}/track.m4b`,
+          filename: 'track.m4b',
+          mimeType: 'audio/mp4',
+          durationSec: 120,
+          sizeBytes: 7,
+          mtimeMs: 1,
+          fingerprint: 'fp-batch-parent',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'track-batch-child',
+          bookId: 'book-batch-child',
+          trackIndex: 0,
+          relativePath: `${srcB}/track.m4b`,
+          filename: 'track.m4b',
+          mimeType: 'audio/mp4',
+          durationSec: 60,
+          sizeBytes: 7,
+          mtimeMs: 1,
+          fingerprint: 'fp-batch-child',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const fakeConfig = { AUDIOBOOKS_DIR: folderRoot, DATA_DIR: tempDir } as AppConfig;
+    const fakeEmbedder = {
+      isBookActive: () => false,
+      getJob: () => null,
+    } as unknown as MetadataEmbedder;
+
+    const batchPlan = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'books', bookIds: ['book-batch-parent', 'book-batch-child'] }
+    );
+
+    const parentItem = batchPlan.plan.items.find((it) => it.bookId === 'book-batch-parent');
+    const childItem = batchPlan.plan.items.find((it) => it.bookId === 'book-batch-child');
+    expect(parentItem?.status).toBe('conflict');
+    expect(parentItem?.reason).toContain('would contain "Judge Sn Goes Golfing"\'s target folder');
+    expect(childItem?.status).toBe('conflict');
+    expect(childItem?.reason).toContain(
+      "is nested inside \"The Android's Dream\"'s target folder (John Scalzi/The Android's Dream)"
+    );
   });
 
   test('rewrites non-primary .versions track relativePath in SQLite when organizing a folder book', async () => {

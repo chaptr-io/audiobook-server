@@ -1,0 +1,30 @@
+{
+  "title": "Settings",
+  "subtitle": "Configure your playback, audio, appearance, and account preferences.",
+  "tabs": {
+    "playback": "Playback",
+    "audio": "Audio",
+    "sleepTimer": "Sleep Timer",
+    "display": "Display",
+    "searchLinks": "Search Links",
+    "hardcover": "Hardcover",
+    "devices": "Devices",
+    "password": "Password"
+  },
+  "display": {
+    "languageTitle": "Interface Language",
+    "languageDescription": "Choose the display language for menus, controls, and dates. Audiobook catalog metadata and search regions stay independent.",
+    "languageLabel": "Display language",
+    "languageAuto": "Auto (Browser / Device — {{resolved}})",
+    "languageEnglish": "English",
+    "languageSpanish": "Español (Spanish)",
+    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "appearanceTitle": "Appearance & Themes",
+    "appearanceDescription": "Customize colors, surface elevation, and chrome style.",
+    "openThemes": "Open Themes",
+    "pageTransitionsTitle": "Page Transitions",
+    "pageTransitionsDescription": "Control animation speed when navigating between views.",
+    "diagnosticsTitle": "Diagnostics",
+    "diagnosticsDescription": "Enable reload diagnostics logging for troubleshooting."
+  }
+}

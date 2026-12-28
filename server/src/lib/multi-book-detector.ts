@@ -1,4 +1,5 @@
 import { basename, extname } from 'node:path';
+import { areSequentialBookPartFiles } from '../services/scanner/walk-and-group';
 
 export type MultiBookFolderAnomalyKind = 'duplicate_encodes' | 'multiple_books';
 
@@ -12,6 +13,7 @@ export interface MultiBookTrackInput {
   filename: string;
   durationSec: number;
   title?: string | null;
+  album?: string | null;
   chapters?: ReadonlyArray<{ title?: string | null }> | null;
 }
 
@@ -24,6 +26,18 @@ const GENERIC_RESTART_CHAPTER_RE =
 
 const PART_OR_DISC_LABEL_RE =
   /(?:\b(?:part|pt\.?|disc|disk|cd|file|track|side)\s*0*\d+|\[\s*\d+\s*[-/]\s*\d+\s*\]|\bp0*\d+\b|\b[a-z]{3,}\d{4,}\b|\b\d{2}\s*$)/i;
+
+const TRAILING_DISC_OR_PART_SUFFIX_RE =
+  /(?:[\s\-–_,.:]+|\s*[([]\s*)(?:(?:disc|disk|cd|part|pt\.?|side)\s*[-–_.:#]?\s*\d+(?:\s*(?:of|\/)\s*\d+)?|\d+\s*(?:of|\/)\s*\d+)\s*[)\]]?\s*$/i;
+
+function normalizeAlbumForComparison(raw: string): string {
+  return raw
+    .trim()
+    .replace(TRAILING_DISC_OR_PART_SUFFIX_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
 
 function isLongBookTrack(track: MultiBookTrackInput): boolean {
   if (track.durationSec >= MIN_LONG_TRACK_SEC) return true;
@@ -53,6 +67,22 @@ export function detectMultiBookFolderAnomaly(
 
   const longTracks = tracks.filter(isLongBookTrack);
   if (longTracks.length < 2) {
+    // Shorter works (e.g. short stories, novellas, podcast episodes) in one folder:
+    // flag when tracks carry distinct non-part embedded album tags and filenames are
+    // not sequential parts of a single book.
+    if (areSequentialBookPartFiles(tracks.map((t) => t.filename))) {
+      return null;
+    }
+    const normalizedAlbums = tracks
+      .map((t) => (t.album ? normalizeAlbumForComparison(t.album) : ''))
+      .filter((a) => a.length > 0 && !PART_OR_DISC_LABEL_RE.test(a));
+    if (new Set(normalizedAlbums).size >= 2) {
+      return {
+        kind: 'multiple_books',
+        trackCount: tracks.length,
+        message: `Looks like ${tracks.length} separate books in one folder — split before importing so each gets its own folder and match.`,
+      };
+    }
     return null;
   }
 

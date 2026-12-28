@@ -99,6 +99,7 @@ function makeServerPrefs(overrides: Partial<PlayerPreferences> = {}): PlayerPref
     themeStyle: makeServerThemeStyle({ radius: 'sharp' }),
     androidTheme: null,
     androidThemeStyle: null,
+    uiLocale: 'auto',
     updatedAt: null,
     ...overrides,
   };

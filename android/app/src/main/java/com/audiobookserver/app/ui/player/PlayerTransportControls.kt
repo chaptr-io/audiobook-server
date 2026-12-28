@@ -52,8 +52,6 @@ internal fun PlayerTransportControls(
     showChapterSkipButtons: Boolean,
     hasChapters: Boolean,
     canNavigateChapters: Boolean,
-    longSkipFeedback: String?,
-    onLongSkipFeedback: (String) -> Unit,
     onTogglePlay: () -> Unit,
     onSkip: (Double) -> Unit,
     onPrevChapter: () -> Unit,
@@ -63,20 +61,7 @@ internal fun PlayerTransportControls(
 ) {
     val theme = LocalVisualTheme.current
 
-    // Long-press feedback badge
-    Box(
-        modifier = Modifier.height(22.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (longSkipFeedback != null) {
-            Text(
-                text = "Skipped $longSkipFeedback",
-                color = theme.accent,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
+    Spacer(modifier = Modifier.height(14.dp))
 
     // Main Transport Controls
     Row(
@@ -105,10 +90,7 @@ internal fun PlayerTransportControls(
             seconds = playerState.rewindSec,
             contentDescription = "Rewind ${playerState.rewindSec}s (hold for -$longRewindLabel)",
             onClick = { onSkip(-playerState.rewindSec.toDouble()) },
-            onLongClick = {
-                onSkip(-playerState.longRewindSec.toDouble())
-                onLongSkipFeedback("-$longRewindLabel")
-            },
+            onLongClick = { onSkip(-playerState.longRewindSec.toDouble()) },
         )
 
         // Play / Pause (M3E circle when paused ↔ spring-morphed squircle when playing)
@@ -174,10 +156,7 @@ internal fun PlayerTransportControls(
             seconds = playerState.forwardSec,
             contentDescription = "Forward ${playerState.forwardSec}s (hold for +$longForwardLabel)",
             onClick = { onSkip(playerState.forwardSec.toDouble()) },
-            onLongClick = {
-                onSkip(playerState.longForwardSec.toDouble())
-                onLongSkipFeedback("+$longForwardLabel")
-            },
+            onLongClick = { onSkip(playerState.longForwardSec.toDouble()) },
         )
 
         if (showChapterSkipButtons) {

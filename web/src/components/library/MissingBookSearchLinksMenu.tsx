@@ -9,14 +9,11 @@ import {
   readStoredAudibleRegion,
   readStoredSearchLinksLayout,
 } from '../../lib/external-links';
-import {
-  getFloatingViewportPadding,
-  mapHorizontalAlign,
-  usePopoverScrollMask,
-} from '../../lib/floating-viewport';
+import { getFloatingViewportPadding, mapHorizontalAlign } from '../../lib/floating-viewport';
 import type { MissingSeriesBookItem } from '../../lib/series-missing';
 import type { AudibleRegion, SearchLinkLayoutItem } from '../../types/api';
 import { EXTERNAL_LINK_SITE_VISUALS } from './external-link-visuals';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 
 export interface MissingBookSearchLinksMenuProps {
   item: MissingSeriesBookItem;
@@ -44,7 +41,6 @@ export function MissingBookSearchLinksMenu({
     searchLinksLayout: s.searchLinksLayout,
   }));
   const [menuOpen, setMenuOpen] = useState(false);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
 
   const effectiveLayout =
     controlledLayout !== undefined
@@ -62,8 +58,6 @@ export function MissingBookSearchLinksMenu({
       }),
     [item, audibleRegion, seriesName, effectiveLayout]
   );
-
-  const scrollMaskStyle = usePopoverScrollMask(menuOpen, popupEl, links.length);
 
   const menuOpenRef = useRef(menuOpen);
   menuOpenRef.current = menuOpen;
@@ -103,69 +97,69 @@ export function MissingBookSearchLinksMenu({
               className="z-[64]"
             >
               <Menu.Popup
-                ref={setPopupEl}
                 aria-label={`Search links for ${ariaTargetLabel}`}
-                style={scrollMaskStyle}
-                className="animate-popover-in m-0 max-h-[var(--available-height)] w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"
+                className="animate-popover-in m-0 flex max-h-[var(--available-height)] w-56 flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"
               >
-                <div className="py-1">
-                  {links.length > 0 ? (
-                    links.map((link) => {
-                      const siteKey: ExternalLinkSiteId =
-                        link.siteId ??
-                        (link.id in EXTERNAL_LINK_SITE_VISUALS
-                          ? (link.id as ExternalLinkSiteId)
-                          : 'custom');
-                      const visual = EXTERNAL_LINK_SITE_VISUALS[siteKey];
-                      const Icon = visual.icon;
-                      const linkAriaLabel =
-                        link.siteId === 'audible' && item.source === 'audible'
-                          ? `View ${item.title} on Audible`
-                          : `Search ${link.label} for ${item.title}`;
-                      return (
-                        <Menu.LinkItem
-                          key={link.id}
-                          href={link.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={linkAriaLabel}
-                          onClick={() => setOpenState(false)}
-                          className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none data-[highlighted]:bg-stone-800/90"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ring-1 ${visual.badgeClass}`}
+                <ScrollableMenuArea>
+                  <div className="py-1">
+                    {links.length > 0 ? (
+                      links.map((link) => {
+                        const siteKey: ExternalLinkSiteId =
+                          link.siteId ??
+                          (link.id in EXTERNAL_LINK_SITE_VISUALS
+                            ? (link.id as ExternalLinkSiteId)
+                            : 'custom');
+                        const visual = EXTERNAL_LINK_SITE_VISUALS[siteKey];
+                        const Icon = visual.icon;
+                        const linkAriaLabel =
+                          link.siteId === 'audible' && item.source === 'audible'
+                            ? `View ${item.title} on Audible`
+                            : `Search ${link.label} for ${item.title}`;
+                        return (
+                          <Menu.LinkItem
+                            key={link.id}
+                            href={link.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={linkAriaLabel}
+                            onClick={() => setOpenState(false)}
+                            className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none data-[highlighted]:bg-stone-800/90"
                           >
-                            <Icon className="h-3.5 w-3.5" />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
-                            {link.label}
-                          </span>
-                          <ExternalLink
-                            aria-hidden="true"
-                            className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
-                          />
-                        </Menu.LinkItem>
-                      );
-                    })
-                  ) : (
-                    <p className="px-3 py-2.5 text-xs text-stone-400">No search links enabled.</p>
-                  )}
-                </div>
-                <div className="border-t border-stone-800/90 bg-stone-950/40 p-1.5">
-                  <Menu.Item
-                    render={
-                      <Link to="/settings?tab=search-links" onClick={() => setOpenState(false)} />
-                    }
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800/90 hover:text-amber-200 focus:bg-stone-800/90 focus:text-amber-200 focus:outline-none data-[highlighted]:bg-stone-800/90 data-[highlighted]:text-amber-200"
-                  >
-                    <SlidersHorizontal
-                      className="h-3.5 w-3.5 shrink-0 text-amber-400"
-                      aria-hidden="true"
-                    />
-                    <span>Customize links</span>
-                  </Menu.Item>
-                </div>
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ring-1 ${visual.badgeClass}`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
+                              {link.label}
+                            </span>
+                            <ExternalLink
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
+                            />
+                          </Menu.LinkItem>
+                        );
+                      })
+                    ) : (
+                      <p className="px-3 py-2.5 text-xs text-stone-400">No search links enabled.</p>
+                    )}
+                  </div>
+                  <div className="border-t border-stone-800/90 bg-stone-950/40 p-1.5">
+                    <Menu.Item
+                      render={
+                        <Link to="/settings?tab=search-links" onClick={() => setOpenState(false)} />
+                      }
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800/90 hover:text-amber-200 focus:bg-stone-800/90 focus:text-amber-200 focus:outline-none data-[highlighted]:bg-stone-800/90 data-[highlighted]:text-amber-200"
+                    >
+                      <SlidersHorizontal
+                        className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                        aria-hidden="true"
+                      />
+                      <span>Customize links</span>
+                    </Menu.Item>
+                  </div>
+                </ScrollableMenuArea>
               </Menu.Popup>
             </Menu.Positioner>
           </Menu.Portal>

@@ -256,19 +256,19 @@ export function InboxConfigPanel({
                 </span>
               </li>
               <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
-                  2. Custom Rules
-                </span>
-                <span className="text-[11px] leading-relaxed text-stone-400">
-                  Your rules below, checked from top to bottom.
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
                 <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                  3. Existing Series
+                  2. Existing Series
                 </span>
                 <span className="text-[11px] leading-relaxed text-stone-400">
                   Matches a series already in one of your libraries.
+                </span>
+              </li>
+              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
+                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
+                  3. Custom Rules
+                </span>
+                <span className="text-[11px] leading-relaxed text-stone-400">
+                  Your rules below, checked from top to bottom.
                 </span>
               </li>
               <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">

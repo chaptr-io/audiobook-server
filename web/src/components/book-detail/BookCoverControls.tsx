@@ -5,6 +5,7 @@ import { ApiError, api } from '../../lib/api';
 import { handleMenuItemsKeyDown, useFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { BookDetail, BookSummary } from '../../types/api';
 import { ClearableInput, type ClearableInputElement } from '../ui/ClearableInput';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 import { CoverImageSearchModal } from './CoverImageSearchModal';
 
 export interface BookCoverControlsProps {
@@ -162,79 +163,87 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
                   aria-label="Change cover options"
                   initialFocus={popupRef}
                   onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
-                  className="animate-popover-in max-h-[var(--available-height)] min-w-[10.5rem] overflow-y-auto rounded-xl border border-stone-700 bg-stone-950/95 p-1 theme-popover-shadow backdrop-blur outline-none"
+                  className="animate-popover-in flex max-h-[var(--available-height)] min-w-[10.5rem] flex-col overflow-hidden rounded-xl border border-stone-700 bg-stone-950/95 theme-popover-shadow backdrop-blur outline-none"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={uploadingCover}
-                    onClick={() => {
-                      closePopover();
-                      fileInputRef.current?.click();
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-stone-100 transition hover:bg-amber-500 hover:text-stone-950 focus:bg-amber-500 focus:text-stone-950 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <ImagePlus className="h-3.5 w-3.5 shrink-0" />
-                    Upload image
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={uploadingCover}
-                    onClick={() => setPopoverMode('url')}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-stone-100 transition hover:bg-amber-500 hover:text-stone-950 focus:bg-amber-500 focus:text-stone-950 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Link2 className="h-3.5 w-3.5 shrink-0" />
-                    Import from URL
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={uploadingCover}
-                    onClick={() => {
-                      closePopover();
-                      setCoverSearchOpen(true);
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-stone-100 transition hover:bg-amber-500 hover:text-stone-950 focus:bg-amber-500 focus:text-stone-950 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Search className="h-3.5 w-3.5 shrink-0" />
-                    Search images
-                  </button>
+                  <ScrollableMenuArea surface="950" className="p-1">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={uploadingCover}
+                      onClick={() => {
+                        closePopover();
+                        fileInputRef.current?.click();
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-stone-100 transition hover:bg-amber-500 hover:text-stone-950 focus:bg-amber-500 focus:text-stone-950 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5 shrink-0" />
+                      Upload image
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={uploadingCover}
+                      onClick={() => setPopoverMode('url')}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-stone-100 transition hover:bg-amber-500 hover:text-stone-950 focus:bg-amber-500 focus:text-stone-950 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Link2 className="h-3.5 w-3.5 shrink-0" />
+                      Import from URL
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={uploadingCover}
+                      onClick={() => {
+                        closePopover();
+                        setCoverSearchOpen(true);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-stone-100 transition hover:bg-amber-500 hover:text-stone-950 focus:bg-amber-500 focus:text-stone-950 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Search className="h-3.5 w-3.5 shrink-0" />
+                      Search images
+                    </button>
+                  </ScrollableMenuArea>
                 </Popover.Popup>
               ) : (
                 <Popover.Popup
                   role="dialog"
                   aria-label="Import cover from URL"
-                  className="animate-popover-in max-h-[var(--available-height)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-stone-700 bg-stone-950/95 p-2 theme-popover-shadow backdrop-blur outline-none"
+                  className="animate-popover-in flex max-h-[var(--available-height)] w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-stone-700 bg-stone-950/95 theme-popover-shadow backdrop-blur outline-none"
                 >
-                  <form
-                    onSubmit={(e) => void handleCoverFromUrl(e)}
-                    className="flex items-center gap-1.5"
-                  >
-                    <ClearableInput
-                      ref={urlInputRef}
-                      id="book-cover-url"
-                      name="coverUrl"
-                      type="url"
-                      aria-label="Cover image URL"
-                      clearSize="sm"
-                      value={coverUrlInput}
-                      onChange={(e) => setCoverUrlInput(e.target.value)}
-                      onClear={() => setCoverUrlInput('')}
-                      clearLabel="Clear cover URL"
-                      placeholder="https://... (JPEG/PNG/WebP)"
-                      required
-                      wrapperClassName="min-w-0 flex-1"
-                      className="max-h-28 w-full !overflow-y-auto break-all rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 outline-none focus:border-amber-500"
-                    />
-                    <button
-                      type="submit"
-                      disabled={uploadingCover || !coverUrlInput.trim()}
-                      className="shrink-0 cursor-pointer rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  <ScrollableMenuArea surface="950" className="p-2">
+                    <form
+                      onSubmit={(e) => void handleCoverFromUrl(e)}
+                      className="flex items-center gap-1.5"
                     >
-                      {uploadingCover ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Fetch'}
-                    </button>
-                  </form>
+                      <ClearableInput
+                        ref={urlInputRef}
+                        id="book-cover-url"
+                        name="coverUrl"
+                        type="url"
+                        aria-label="Cover image URL"
+                        clearSize="sm"
+                        value={coverUrlInput}
+                        onChange={(e) => setCoverUrlInput(e.target.value)}
+                        onClear={() => setCoverUrlInput('')}
+                        clearLabel="Clear cover URL"
+                        placeholder="https://... (JPEG/PNG/WebP)"
+                        required
+                        wrapperClassName="min-w-0 flex-1"
+                        className="max-h-28 w-full !overflow-y-auto break-all rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={uploadingCover || !coverUrlInput.trim()}
+                        className="shrink-0 cursor-pointer rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {uploadingCover ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          'Fetch'
+                        )}
+                      </button>
+                    </form>
+                  </ScrollableMenuArea>
                 </Popover.Popup>
               )}
             </Popover.Positioner>

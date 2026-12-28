@@ -1,4 +1,9 @@
 import {
+  normalizeUiLocalePreference,
+  readStoredUiLocale,
+  type UiLocalePreference,
+} from '../../i18n';
+import {
   normalizeCustomSearchLinks,
   normalizeSearchLinksLayout,
   readStoredCustomSearchLinks,
@@ -193,6 +198,7 @@ export interface StoredPlayerPreferences {
   searchAllLibraries: boolean;
   narratorDiscoveryIncludeHardcover: boolean;
   homeLayout: HomeSectionItem[] | null;
+  uiLocale: UiLocalePreference;
 }
 
 export const DEFAULT_PREFS: StoredPlayerPreferences = {
@@ -240,6 +246,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   searchAllLibraries: false,
   narratorDiscoveryIncludeHardcover: false,
   homeLayout: null,
+  uiLocale: 'auto',
 };
 
 export function clampSkipSeconds(value: unknown, fallback: number): number {
@@ -417,6 +424,8 @@ export function normalizePreferences(
         : readStoredSearchLinksLayout(),
     searchAllLibraries: Boolean(raw.searchAllLibraries),
     narratorDiscoveryIncludeHardcover: Boolean(raw.narratorDiscoveryIncludeHardcover),
+    uiLocale:
+      raw.uiLocale !== undefined ? normalizeUiLocalePreference(raw.uiLocale) : readStoredUiLocale(),
     homeLayout: Array.isArray(raw.homeLayout)
       ? raw.homeLayout
           .filter(
@@ -512,6 +521,7 @@ export function resolveServerPreferencesForClient(
       : resolveRemoteAppearanceForMode(serverPrefs, isAndroid, syncMode);
   return normalizePreferences({
     ...serverPrefs,
+    uiLocale: normalizeUiLocalePreference(serverPrefs.uiLocale),
     theme: appearance.theme,
     themeStyle: appearance.themeStyle,
     sleepTimerKind: localPrefs.sleepTimerKind,

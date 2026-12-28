@@ -1,7 +1,14 @@
 import { and, count, desc, eq, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { MiddlewareHandler } from 'hono';
 import type { AppDatabase } from '../db';
-import { type ActivityLogRow, activityLog, books, libraries, users } from '../db/schema';
+import {
+  type ActivityLogRow,
+  activityLog,
+  books,
+  collections,
+  libraries,
+  users,
+} from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { getClientIp } from '../lib/rate-limit';
 import type { TrustProxyPolicy } from '../lib/request-security';
@@ -491,7 +498,7 @@ function classifyHttpMutation(
   method: string,
   path: string
 ): { category: ActivityCategory; action: string; summary: string } | null {
-  // Skip high-frequency or already-instrumented endpoints
+  // Skip high-frequency, read-only, or already-instrumented endpoints
   if (
     /^\/api\/books\/[^/]+\/progress$/.test(path) ||
     path.startsWith('/api/sessions') ||
@@ -505,7 +512,23 @@ function classifyHttpMutation(
     /^\/api\/libraries\/[^/]+\/scan/.test(path) ||
     path === '/api/libraries/scan' ||
     path.startsWith('/api/inbox/import') ||
-    path.startsWith('/api/inbox/upload')
+    path.startsWith('/api/inbox/upload') ||
+    path === '/api/organize/preview' ||
+    (method === 'POST' && path === '/api/admin/backups') ||
+    (method === 'POST' &&
+      /^\/api\/admin\/backups\/(?:[^/]+\/restore(?:\/start)?|restore-upload(?:\/start)?)$/.test(
+        path
+      )) ||
+    (method === 'POST' && /^\/api\/admin\/sso\/providers\/[^/]+\/test$/.test(path)) ||
+    path === '/api/hardcover/sync-all' ||
+    path === '/api/hardcover/test' ||
+    path === '/api/hardcover/search' ||
+    path === '/api/series/track' ||
+    path.startsWith('/api/authors/merge') ||
+    path.startsWith('/api/narrators/merge') ||
+    path === '/api/authors/audnexus/search' ||
+    path.endsWith('/audible-missing/refresh') ||
+    /\/batch\/(match|check-audible)$/.test(path)
   ) {
     return null;
   }
@@ -564,6 +587,36 @@ function classifyHttpMutation(
         summary: 'Cleared book change history',
       };
     }
+    if (rest.startsWith('backups') && method === 'DELETE') {
+      return {
+        category: 'admin',
+        action: 'backup_delete',
+        summary: 'Deleted backup',
+      };
+    }
+    if (rest.startsWith('schedules')) {
+      if (rest.endsWith('/run')) {
+        return {
+          category: 'admin',
+          action: 'schedule_run',
+          summary: 'Triggered scheduled task',
+        };
+      }
+      const verb = method === 'POST' ? 'Created' : method === 'DELETE' ? 'Deleted' : 'Updated';
+      return {
+        category: 'admin',
+        action: `schedule_${method.toLowerCase()}`,
+        summary: `${verb} scheduled task`,
+      };
+    }
+    if (rest.startsWith('sso')) {
+      const verb = method === 'POST' ? 'Created' : method === 'DELETE' ? 'Deleted' : 'Updated';
+      return {
+        category: 'admin',
+        action: `sso_provider_${method.toLowerCase()}`,
+        summary: `${verb} SSO provider`,
+      };
+    }
     return {
       category: 'admin',
       action: `admin_${method.toLowerCase()}`,
@@ -603,6 +656,126 @@ function classifyHttpMutation(
     return { category: 'user', action: 'preferences_update', summary: 'Updated user preferences' };
   }
 
+  // Collections
+  if (path.startsWith('/api/collections')) {
+    if (path.endsWith('/books/reorder')) {
+      return {
+        category: 'user',
+        action: 'collection_reorder',
+        summary: 'Reordered collection books',
+      };
+    }
+    if (/\/books(\/|$)/.test(path)) {
+      return method === 'DELETE'
+        ? {
+            category: 'user',
+            action: 'collection_book_remove',
+            summary: 'Removed book from collection',
+          }
+        : {
+            category: 'user',
+            action: 'collection_book_add',
+            summary: 'Added book to collection',
+          };
+    }
+    const verb = method === 'POST' ? 'Created' : method === 'DELETE' ? 'Deleted' : 'Updated';
+    return {
+      category: 'user',
+      action: `collection_${method.toLowerCase()}`,
+      summary: `${verb} collection`,
+    };
+  }
+
+  // Hardcover (bulk sync-all is already logged by HardcoverSyncService)
+  if (path.startsWith('/api/hardcover/')) {
+    if (path === '/api/hardcover/settings') {
+      return {
+        category: 'sync',
+        action: 'hardcover_settings_update',
+        summary: 'Updated Hardcover settings',
+      };
+    }
+    if (/^\/api\/hardcover\/books\/[^/]+\/match$/.test(path)) {
+      return method === 'DELETE'
+        ? {
+            category: 'sync',
+            action: 'hardcover_book_unmatch',
+            summary: 'Unlinked Hardcover book',
+          }
+        : {
+            category: 'sync',
+            action: 'hardcover_book_match',
+            summary: 'Linked Hardcover book',
+          };
+    }
+    if (/^\/api\/hardcover\/books\/[^/]+\/sync$/.test(path)) {
+      return {
+        category: 'sync',
+        action: 'hardcover_book_sync',
+        summary: 'Synced book to Hardcover',
+      };
+    }
+    return null;
+  }
+
+  // Catalog entities (authors, narrators, series)
+  if (path === '/api/authors/normalize-roles') {
+    return {
+      category: 'book',
+      action: 'author_normalize_roles',
+      summary: 'Normalized author roles',
+    };
+  }
+  if (/^\/api\/authors\/[^/]+\/image$/.test(path)) {
+    return method === 'DELETE'
+      ? { category: 'book', action: 'author_image_delete', summary: 'Deleted author image' }
+      : { category: 'book', action: 'author_image_update', summary: 'Updated author image' };
+  }
+  if (/^\/api\/authors\/[^/]+\/audnexus\/apply$/.test(path)) {
+    return {
+      category: 'book',
+      action: 'author_audnexus_apply',
+      summary: 'Applied Audnexus author metadata',
+    };
+  }
+  if (/^\/api\/authors\/[^/]+$/.test(path) && method === 'PATCH') {
+    return { category: 'book', action: 'author_update', summary: 'Updated author' };
+  }
+  if (/^\/api\/narrators\/[^/]+$/.test(path) && method === 'PATCH') {
+    return { category: 'book', action: 'narrator_update', summary: 'Updated narrator' };
+  }
+  if (/^\/api\/series\/[^/]+$/.test(path)) {
+    if (method === 'DELETE') {
+      return { category: 'book', action: 'series_delete', summary: 'Deleted series' };
+    }
+    if (method === 'PATCH') {
+      return { category: 'book', action: 'series_update', summary: 'Updated series' };
+    }
+  }
+
+  // Tracked books & missing-book monitoring
+  if (path.startsWith('/api/tracked-books')) {
+    const verb = method === 'POST' ? 'Added' : method === 'DELETE' ? 'Removed' : 'Updated';
+    return {
+      category: 'user',
+      action: `tracked_book_${method.toLowerCase()}`,
+      summary: `${verb} tracked book`,
+    };
+  }
+  if (path.startsWith('/api/missing-books/unmonitored')) {
+    return method === 'DELETE'
+      ? {
+          category: 'user',
+          action: 'missing_book_monitor',
+          summary: 'Restored monitored missing book',
+        }
+      : {
+          category: 'user',
+          action: 'missing_book_unmonitor',
+          summary: 'Muted missing book',
+        };
+  }
+
   // Inbox (non-import/upload, e.g. delete/dismiss)
   if (path.startsWith('/api/inbox')) {
     const verb = method === 'DELETE' ? 'Deleted' : 'Updated';
@@ -613,16 +786,24 @@ function classifyHttpMutation(
     };
   }
 
-  // Books (deletes, restores, etc. — edits/covers/chapters are already logged by bookHistory)
+  // Books (deletes, file deletes, user ratings — edits/covers/chapters are already logged by bookHistory)
   if (path.startsWith('/api/books/')) {
-    if (method === 'DELETE') {
+    if (/^\/api\/books\/[^/]+\/user-rating$/.test(path)) {
+      return method === 'DELETE'
+        ? { category: 'user', action: 'user_rating_delete', summary: 'Cleared book rating' }
+        : { category: 'user', action: 'user_rating_update', summary: 'Rated book' };
+    }
+    if (/^\/api\/books\/[^/]+\/files$/.test(path) && method === 'DELETE') {
+      return { category: 'book', action: 'book_file_delete', summary: 'Deleted book file' };
+    }
+    if (method === 'DELETE' && /^\/api\/books\/[^/]+$/.test(path)) {
       return { category: 'book', action: 'book_delete', summary: 'Deleted book' };
     }
     return null;
   }
 
-  // Organize
-  if (path.startsWith('/api/organize')) {
+  // Organize (execute only; preview is read-only)
+  if (path === '/api/organize/execute') {
     return { category: 'book', action: 'organize_apply', summary: 'Organized library files' };
   }
 
@@ -785,7 +966,9 @@ export function createActivityAuditMiddleware(
     let targetLabel: string | null = null;
     const adminUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)/);
     const libraryMatch = path.match(/^\/api\/libraries\/([^/]+)/);
-    const bookMatch = path.match(/^\/api\/books\/([^/]+)/);
+    const bookMatch =
+      path.match(/^\/api\/books\/([^/]+)/) ?? path.match(/^\/api\/hardcover\/books\/([^/]+)/);
+    const collectionMatch = path.match(/^\/api\/collections\/([^/]+)/);
     if (adminUserMatch?.[1]) {
       targetType = 'user';
       targetId = safeDecodePathParam(adminUserMatch[1]);
@@ -820,6 +1003,19 @@ export function createActivityAuditMiddleware(
         .where(eq(books.id, targetId))
         .get();
       targetLabel = bookRow?.title ?? null;
+    } else if (collectionMatch?.[1]) {
+      targetType = 'collection';
+      targetId = safeDecodePathParam(collectionMatch[1]);
+      const colRow = db
+        .select({ name: collections.name })
+        .from(collections)
+        .where(eq(collections.id, targetId))
+        .get();
+      targetLabel =
+        colRow?.name ?? (typeof summaryFields?.name === 'string' ? summaryFields.name : null);
+    } else if (path === '/api/collections' && typeof summaryFields?.name === 'string') {
+      targetType = 'collection';
+      targetLabel = summaryFields.name;
     }
 
     await next();
@@ -854,7 +1050,10 @@ export function createActivityAuditMiddleware(
       classified.category === 'auth' && actorUsername
         ? `${classified.summary}: ${actorUsername}`
         : targetLabel &&
-            (targetType === 'user' || targetType === 'library' || targetType === 'book')
+            (targetType === 'user' ||
+              targetType === 'library' ||
+              targetType === 'book' ||
+              targetType === 'collection')
           ? `${classified.summary}: ${targetLabel}`
           : classified.summary;
 

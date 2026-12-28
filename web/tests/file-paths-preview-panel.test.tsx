@@ -85,7 +85,7 @@ describe('FilePathsPreviewPanel', () => {
     expect(html).not.toContain('/audiobooks/_litrpg//');
   });
 
-  it('collapses source, destination, and track filenames by default', () => {
+  it('collapses destination and track filenames by default without a separate source dropdown', () => {
     const html = renderToStaticMarkup(
       <FilePathsPreviewPanel
         destination={{
@@ -110,17 +110,46 @@ describe('FilePathsPreviewPanel', () => {
       />
     );
 
-    expect(html).toContain('<span>Source</span>');
+    expect(html).not.toContain('<span>Source</span>');
     expect(html).toContain('<span>Destination</span>');
     expect(html).toContain('Track filenames (1)');
     expect(html).not.toContain('Source.m4b');
     expect(html).not.toContain('Target.m4b');
-    expect((html.match(/aria-expanded="false"/g) ?? []).length).toBe(3);
+    expect((html.match(/aria-expanded="false"/g) ?? []).length).toBe(2);
+  });
+
+  it('shows source with red minus and destination with green plus inside the destination dropdown', () => {
+    const html = renderToStaticMarkup(
+      <FilePathsPreviewPanel
+        destination={{
+          rootPrefix: '/audiobooks/_litrpg/',
+          relativePath: 'Author/Book',
+          firstFilename: 'Target.m4b',
+          defaultExpanded: true,
+        }}
+        source={{
+          rootPrefix: '/inbox/',
+          relativePath: 'Book',
+          firstFilename: 'Source.m4b',
+        }}
+        tracksExpanded={false}
+        onToggleTracksExpanded={() => {}}
+      />
+    );
+
+    expect(html).not.toContain('<span>Source</span>');
+    expect(html).toContain('<span>Destination</span>');
+    expect(html).toContain('aria-label="Source"');
+    expect(html).toContain('text-rose-400">-</span>');
+    expect(html).toContain('Source.m4b');
+    expect(html).toContain('aria-label="Destination"');
+    expect(html).toContain('text-emerald-400">+</span>');
+    expect(html).toContain('Target.m4b');
   });
 });
 
 describe('OrganizePlanItemRow standalone file paths', () => {
-  it('collapses source and destination by default', () => {
+  it('collapses destination by default without a separate source dropdown', () => {
     const noop = () => {};
     const html = renderToStaticMarkup(
       <MemoryRouter>
@@ -143,7 +172,7 @@ describe('OrganizePlanItemRow standalone file paths', () => {
     );
 
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('<span>Source</span>');
+    expect(html).not.toContain('<span>Source</span>');
     expect(html).toContain('<span>Destination</span>');
     expect(html).not.toContain('Draconic Core 01 - Beginnings.m4b');
   });

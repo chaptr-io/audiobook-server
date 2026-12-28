@@ -1,3 +1,4 @@
+import { getActiveResolvedLocale, onActiveLocaleChange } from '../i18n';
 import type { AuthorSummary, BookSummary, NarratorSummary } from '../types/api';
 import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from './progress';
 
@@ -54,9 +55,19 @@ export function isValidLibrarySort(val: string | null): val is LibrarySort {
 
 export type AuthorSortField = 'name' | 'last_first' | 'books' | 'duration' | 'added' | 'updated';
 
-const naturalCollator = new Intl.Collator('en', {
+let collatorLocale = getActiveResolvedLocale();
+let naturalCollator = new Intl.Collator(collatorLocale, {
   numeric: true,
   sensitivity: 'base',
+});
+
+onActiveLocaleChange((nextLocale) => {
+  if (nextLocale === collatorLocale) return;
+  collatorLocale = nextLocale;
+  naturalCollator = new Intl.Collator(nextLocale, {
+    numeric: true,
+    sensitivity: 'base',
+  });
 });
 
 export function naturalCompare(a: string, b: string): number {

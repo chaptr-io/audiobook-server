@@ -37,6 +37,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -142,7 +143,8 @@ fun OfflineNowPlayingSheet(
     var scrubValueSec by remember { mutableFloatStateOf(0f) }
     var activePanel by remember { mutableStateOf<OfflineSheetPanel?>(null) }
     var controlsLocked by remember { mutableStateOf(false) }
-    var longSkipFeedback by remember { mutableStateOf<String?>(null) }
+    var skipBadgeDeltaSec by remember(bookDetail?.id) { mutableStateOf<Double?>(null) }
+    var skipBadgeSeq by remember(bookDetail?.id) { mutableIntStateOf(0) }
 
     val paletteCacheKey = remember(serverId, bookDetail?.id, bookDetail?.coverUrl, playerState.bookId, coverBitmap) {
         val id = bookDetail?.id?.takeIf { it.isNotBlank() }
@@ -187,10 +189,10 @@ fun OfflineNowPlayingSheet(
         activePanel = null
     }
 
-    LaunchedEffect(longSkipFeedback) {
-        if (longSkipFeedback != null) {
-            delay(900L)
-            longSkipFeedback = null
+    LaunchedEffect(skipBadgeSeq, skipBadgeDeltaSec) {
+        if (skipBadgeDeltaSec != null) {
+            delay(ThumbOnlyScrubberMath.SKIP_FEEDBACK_DURATION_MS)
+            skipBadgeDeltaSec = null
         }
     }
 
@@ -625,10 +627,12 @@ fun OfflineNowPlayingSheet(
                     displayedRemaining = displayedRemaining,
                     scrubberLocked = scrubberLocked,
                     isPlaying = playerState.isPlaying && !playerState.isBuffering && motionState.targetExpanded,
+                    skipBadgeLabel = ThumbOnlyScrubberMath.formatSkipPillLabel(skipBadgeDeltaSec),
                     undoSeekPreviousOverallSec = undoSeekPreviousOverallSec,
                     bookmarkReturnOverallSec = playerState.bookmarkReturnOverallSec,
                     onPreviewChange = { previewVal ->
                         if (previewVal != null) {
+                            skipBadgeDeltaSec = null
                             isScrubbing = true
                             scrubValueSec = previewVal
                         } else {
@@ -664,10 +668,15 @@ fun OfflineNowPlayingSheet(
                     showChapterSkipButtons = preferences.showChapterSkipButtons,
                     hasChapters = hasChapters,
                     canNavigateChapters = canNavigateChapters,
-                    longSkipFeedback = longSkipFeedback,
-                    onLongSkipFeedback = { longSkipFeedback = it },
                     onTogglePlay = controls.onTogglePlay,
-                    onSkip = controls.onSkip,
+                    onSkip = { deltaSec ->
+                        skipBadgeDeltaSec = ThumbOnlyScrubberMath.accumulateSkipDelta(
+                            skipBadgeDeltaSec,
+                            deltaSec,
+                        )
+                        skipBadgeSeq += 1
+                        controls.onSkip(deltaSec)
+                    },
                     onPrevChapter = controls.onPrevChapter,
                     onNextChapter = controls.onNextChapter,
                     onPrevTrack = controls.onPrevTrack,

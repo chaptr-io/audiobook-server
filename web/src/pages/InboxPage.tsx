@@ -23,6 +23,7 @@ import {
   type InboxDeleteMode,
 } from '../components/inbox/InboxDeleteConfirmModal';
 import { InboxDirBrowserModal } from '../components/inbox/InboxDirBrowserModal';
+import { InboxImportConfirmModal } from '../components/inbox/InboxImportConfirmModal';
 import { InboxManualMatchModal } from '../components/inbox/InboxManualMatchModal';
 import {
   InboxScanConfirmModal,
@@ -202,6 +203,7 @@ export function InboxPage({
   );
   const [scanning, setScanning] = useState(false);
   const [scanConfirmOpen, setScanConfirmOpen] = useState(false);
+  const [importConfirmOpen, setImportConfirmOpen] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -283,8 +285,8 @@ export function InboxPage({
     [sortedItems, searchQuery, libraryNameById]
   );
   const groupedItems = useMemo(
-    () => groupInboxItems(filteredItems, groupMode),
-    [filteredItems, groupMode]
+    () => groupInboxItems(filteredItems, groupMode, items),
+    [filteredItems, groupMode, items]
   );
 
   const inboxVirtual = useVariableWindowVirtualizer({
@@ -603,6 +605,9 @@ export function InboxPage({
     setBrowsing(false);
     cancelInFlightMatchSearch();
     setMatchingItem(null);
+    if (!importing) {
+      setImportConfirmOpen(false);
+    }
     if (!deleting) {
       setDeleteTargets(null);
       setDeleteError(null);
@@ -611,6 +616,7 @@ export function InboxPage({
     cancelInFlightMatchSearch,
     cancelInFlightPreview,
     deleting,
+    importing,
     isInboxLocked,
     previewItemId,
     stopItemPreview,
@@ -1052,6 +1058,7 @@ export function InboxPage({
         analyzeLoudnessInput
       );
       onBatchJobStarted?.(job);
+      setImportConfirmOpen(false);
     } catch (err) {
       setScanError(err instanceof ApiError ? err.message : 'Failed to start inbox import');
     } finally {
@@ -1323,10 +1330,33 @@ export function InboxPage({
               <span className="hidden sm:inline">{isScanning ? 'Scanning…' : 'Scan Inbox'}</span>
             </button>
 
+            {selectedItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openDeleteModal(selectedItems)}
+                disabled={isScanning || isInboxLocked}
+                aria-label={`Delete Selected (${selectedItems.length})`}
+                title={`Delete Selected (${selectedItems.length})`}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto md:gap-1.5 md:px-3"
+              >
+                {isDeletingJob ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="hidden md:inline lg:hidden">Delete ({selectedItems.length})</span>
+                <span className="hidden lg:inline">Delete Selected ({selectedItems.length})</span>
+              </button>
+            )}
+
             {items.length > 0 && (
               <button
                 type="button"
-                onClick={() => void handleImportSelected()}
+                onClick={() => {
+                  if (selectedReadyItems.length > 0 && !isInboxLocked) {
+                    setImportConfirmOpen(true);
+                  }
+                }}
                 disabled={selectedReadyItems.length === 0 || isScanning || isInboxLocked}
                 aria-label={`Import Selected (${selectedReadyItems.length})`}
                 title={`Import Selected (${selectedReadyItems.length})`}
@@ -1559,49 +1589,32 @@ export function InboxPage({
             </div>
 
             <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
-              <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleToggleAll}
-                    disabled={filteredItems.length === 0 || isInboxLocked}
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 md:gap-2 md:px-3"
-                  >
-                    <Check className="h-3.5 w-3.5 text-amber-400" />
-                    {allFilteredSelected ? 'Deselect All' : 'Select All'}
-                  </button>
+              <div className="flex min-w-0 items-center gap-2 md:gap-3">
+                <button
+                  type="button"
+                  onClick={handleToggleAll}
+                  disabled={filteredItems.length === 0 || isInboxLocked}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 md:gap-2 md:px-3"
+                >
+                  <Check className="h-3.5 w-3.5 text-amber-400" />
+                  {allFilteredSelected ? 'Deselect All' : 'Select All'}
+                </button>
 
-                  <span className="min-w-0 truncate text-xs text-stone-400 tabular-nums">
-                    {selectedItems.length} selected
-                    {selectedItems.length > 0 &&
-                      selectedReadyItems.length !== selectedItems.length && (
-                        <>
-                          {' · '}
-                          <span className="text-emerald-400">
-                            {selectedReadyItems.length} ready
-                          </span>
-                        </>
-                      )}
-                    {previewing && <span className="ml-1.5 text-amber-400">Updating…</span>}
-                  </span>
-                </div>
-
-                {selectedItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => openDeleteModal(selectedItems)}
-                    disabled={isScanning || isInboxLocked}
-                    aria-label={`Delete Selected (${selectedItems.length})`}
-                    title={`Delete Selected (${selectedItems.length})`}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <span className="min-w-0 truncate text-xs text-stone-400 tabular-nums">
+                  {selectedItems.length} selected
+                  {selectedItems.length > 0 &&
+                    selectedReadyItems.length !== selectedItems.length && (
+                      <>
+                        {' · '}
+                        <span className="text-emerald-400">{selectedReadyItems.length} ready</span>
+                      </>
+                    )}
+                  {previewing && <span className="ml-1.5 text-amber-400">Updating…</span>}
+                </span>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
-                {selectedItems.length > 0 && libraries.length > 1 && (
+              {selectedItems.length > 0 && libraries.length > 1 && (
+                <div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
                   <Select
                     id="inbox-bulk-library"
                     value=""
@@ -1614,20 +1627,8 @@ export function InboxPage({
                     triggerClassName="h-8 rounded-xl border-stone-700 md:px-3"
                     options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
                   />
-                )}
-
-                {selectedItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => openDeleteModal(selectedItems)}
-                    disabled={isScanning || isInboxLocked}
-                    className="hidden h-8 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete Selected ({selectedItems.length})
-                  </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1940,6 +1941,19 @@ export function InboxPage({
             starting={scanning}
             onConfirm={(opts) => void handleScanInbox(opts)}
             onClose={() => setScanConfirmOpen(false)}
+          />
+        )}
+
+        {importConfirmOpen && (
+          <InboxImportConfirmModal
+            items={selectedReadyItems}
+            skippedSelectedCount={Math.max(0, selectedItems.length - selectedReadyItems.length)}
+            libraryById={libraryById}
+            writeSidecar={writeSidecarInput}
+            analyzeLoudness={analyzeLoudnessInput}
+            importing={importing}
+            onConfirm={() => void handleImportSelected()}
+            onClose={() => setImportConfirmOpen(false)}
           />
         )}
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { computePopoverScrollMask, getFloatingViewportPadding } from '../src/lib/floating-viewport';
+import { getFloatingViewportPadding } from '../src/lib/floating-viewport';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 describe('getFloatingViewportPadding', () => {
@@ -68,30 +68,5 @@ describe('getFloatingViewportPadding', () => {
       input.remove();
       window.matchMedia = origMatchMedia;
     }
-  });
-});
-
-describe('computePopoverScrollMask', () => {
-  it('returns undefined when content fits without overflowing', () => {
-    expect(computePopoverScrollMask(0, 300, 300)).toBeUndefined();
-    expect(computePopoverScrollMask(0, 300, 301)).toBeUndefined();
-  });
-
-  it('fades bottom edge only when scrolled to top and overflowing below', () => {
-    expect(computePopoverScrollMask(0, 200, 350)).toBe(
-      'linear-gradient(to bottom, black 0px, black calc(100% - 22px), rgba(0, 0, 0, 0.25) 100%)'
-    );
-  });
-
-  it('fades both top and bottom edges when scrolled partway', () => {
-    expect(computePopoverScrollMask(40, 200, 350)).toBe(
-      'linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0px, black 22px, black calc(100% - 22px), rgba(0, 0, 0, 0.25) 100%)'
-    );
-  });
-
-  it('fades top edge only when scrolled to the bottom', () => {
-    expect(computePopoverScrollMask(150, 200, 350)).toBe(
-      'linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0px, black 22px, black 100%)'
-    );
   });
 });

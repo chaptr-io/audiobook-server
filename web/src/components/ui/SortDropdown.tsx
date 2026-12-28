@@ -1,8 +1,9 @@
 import { Popover } from '@base-ui/react/popover';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useId, useRef, useState } from 'react';
-import { getFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { SortDirection } from '../../lib/sort';
+import { ScrollableMenuArea } from './ScrollableMenuArea';
 
 export interface SortDropdownOption<T extends string> {
   value: T;
@@ -36,13 +37,11 @@ export function SortDropdown<T extends string>({
 }: SortDropdownProps<T>) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const selectedIndex = options.findIndex((opt) => opt.value === value);
   const activeOption = selectedIndex >= 0 ? options[selectedIndex] : options[0];
   const listboxId = useId();
-  const scrollMaskStyle = usePopoverScrollMask(open, popupEl, options.length);
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -150,49 +149,49 @@ export function SortDropdown<T extends string>({
             >
               <Popover.Popup
                 id={listboxId}
-                ref={setPopupEl}
                 role="listbox"
                 aria-label={ariaLabel}
                 initialFocus={false}
-                style={scrollMaskStyle}
                 onKeyDown={handleKeyDown}
-                className="animate-popover-in m-0 max-h-[var(--available-height)] w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl outline-none"
+                className="animate-popover-in m-0 flex max-h-[var(--available-height)] w-52 flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"
               >
-                {options.map((opt, idx) => {
-                  const isSelected = opt.value === value;
-                  const isHighlighted = idx === activeIndex;
-                  return (
-                    <button
-                      key={opt.value}
-                      id={`${listboxId}-opt-${idx}`}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onMouseEnter={() => setActiveIndex(idx)}
-                      onClick={() => handleSelect(opt)}
-                      title={
-                        isSelected
-                          ? `Click again to sort ${direction === 'asc' ? 'descending' : 'ascending'}`
-                          : `Sort by ${opt.label}`
-                      }
-                      className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                        isSelected
-                          ? 'bg-amber-500/12 font-medium text-amber-300'
-                          : isHighlighted
-                            ? 'bg-stone-800 text-stone-100'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                      }`}
-                    >
-                      <span className="truncate">{opt.label}</span>
-                      {isSelected &&
-                        (direction === 'asc' ? (
-                          <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        ) : (
-                          <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        ))}
-                    </button>
-                  );
-                })}
+                <ScrollableMenuArea className="py-1">
+                  {options.map((opt, idx) => {
+                    const isSelected = opt.value === value;
+                    const isHighlighted = idx === activeIndex;
+                    return (
+                      <button
+                        key={opt.value}
+                        id={`${listboxId}-opt-${idx}`}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onMouseEnter={() => setActiveIndex(idx)}
+                        onClick={() => handleSelect(opt)}
+                        title={
+                          isSelected
+                            ? `Click again to sort ${direction === 'asc' ? 'descending' : 'ascending'}`
+                            : `Sort by ${opt.label}`
+                        }
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : isHighlighted
+                              ? 'bg-stone-800 text-stone-100'
+                              : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {isSelected &&
+                          (direction === 'asc' ? (
+                            <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          ) : (
+                            <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          ))}
+                      </button>
+                    );
+                  })}
+                </ScrollableMenuArea>
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>

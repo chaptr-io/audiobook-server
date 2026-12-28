@@ -397,6 +397,7 @@ export function createApp(deps: AppDependencies) {
   for (const p of [
     '/api/books/batch/convert',
     '/api/books/batch/download',
+    '/api/books/batch/download/ticket',
     '/api/books/:id/convert-preview',
     '/api/books/:id/embed',
     '/api/books/:id/chapters/detect-silence',

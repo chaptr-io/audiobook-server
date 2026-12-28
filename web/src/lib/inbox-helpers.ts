@@ -113,14 +113,18 @@ export function getSourceDisplayInfo(
 
 export type InboxGroupMode = 'author_series' | 'series_narrator' | 'folder';
 
+function normalizeSourceRelativePath(sourceRelativePath: string | null | undefined): string {
+  return (sourceRelativePath ?? '')
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .trim();
+}
+
 export function getInboxParentFolder(
   sourceRelativePath: string | null | undefined,
   sourceKind?: InboxStagedItem['sourceKind']
 ): string {
-  const normalized = (sourceRelativePath ?? '')
-    .replace(/\\/g, '/')
-    .replace(/^\/+|\/+$/g, '')
-    .trim();
+  const normalized = normalizeSourceRelativePath(sourceRelativePath);
   if (!normalized) return '';
   const lastSlash = normalized.lastIndexOf('/');
   if (lastSlash > 0) return normalized.slice(0, lastSlash);
@@ -183,27 +187,70 @@ export function findSameNarratorStandaloneItemIds(
     .map((item) => item.id);
 }
 
-export function findSameFolderItemIds(
-  items: ReadonlyArray<
-    Pick<InboxStagedItem, 'id'> & {
-      sourceRelativePath?: string | null;
-      sourceKind?: InboxStagedItem['sourceKind'];
+type FolderGroupableInboxItem = Pick<InboxStagedItem, 'id'> & {
+  series?: string | null;
+  sourceRelativePath?: string | null;
+  sourceKind?: InboxStagedItem['sourceKind'];
+};
+
+function getNormalizedParentDir(sourceRelativePath: string | null | undefined): string {
+  const normalized = normalizeSourceRelativePath(sourceRelativePath);
+  if (!normalized) return '';
+  const lastSlash = normalized.lastIndexOf('/');
+  return lastSlash > 0 ? normalized.slice(0, lastSlash) : '';
+}
+
+function resolveInboxFolderPathMap<T extends FolderGroupableInboxItem>(
+  items: ReadonlyArray<T>,
+  contextItems: ReadonlyArray<FolderGroupableInboxItem> = items
+): Map<string, string> {
+  // Any directory that is a strict ancestor of another book's parent directory
+  // is a higher-level container (e.g. an author/collection folder holding both
+  // individual book folders and nested series folders). Keep direct book
+  // folders inside such a container in their own folder rather than collapsing
+  // them together under the container.
+  const containerDirs = new Set<string>();
+  for (const item of contextItems) {
+    const parentDir = getNormalizedParentDir(item.sourceRelativePath);
+    if (!parentDir) continue;
+    const parts = parentDir.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      containerDirs.add(normalizeInboxFolderKey(parts.slice(0, i).join('/')));
     }
-  >,
+  }
+
+  const result = new Map<string, string>();
+  for (const item of items) {
+    const normalized = normalizeSourceRelativePath(item.sourceRelativePath);
+    if (!normalized) {
+      result.set(item.id, '');
+      continue;
+    }
+    const parentDir = getNormalizedParentDir(normalized);
+    if (item.sourceKind === 'folder') {
+      if (!parentDir || containerDirs.has(normalizeInboxFolderKey(parentDir))) {
+        result.set(item.id, normalized);
+      } else {
+        result.set(item.id, parentDir);
+      }
+    } else {
+      result.set(item.id, parentDir);
+    }
+  }
+  return result;
+}
+
+export function findSameFolderItemIds(
+  items: ReadonlyArray<FolderGroupableInboxItem>,
   targetItemId: string
 ): string[] {
   const target = items.find((item) => item.id === targetItemId);
   if (!target) return [];
-  const key = normalizeInboxFolderKey(
-    getInboxParentFolder(target.sourceRelativePath, target.sourceKind)
-  );
+  const folderMap = resolveInboxFolderPathMap(items);
+  const key = normalizeInboxFolderKey(folderMap.get(target.id));
   if (!key) return [target.id];
   return items
-    .filter(
-      (item) =>
-        normalizeInboxFolderKey(getInboxParentFolder(item.sourceRelativePath, item.sourceKind)) ===
-        key
-    )
+    .filter((item) => normalizeInboxFolderKey(folderMap.get(item.id)) === key)
     .map((item) => item.id);
 }
 
@@ -490,11 +537,16 @@ export function groupInboxItems<
     sourceRelativePath?: string;
     sourceKind?: InboxStagedItem['sourceKind'];
   },
->(items: ReadonlyArray<T>, mode: InboxGroupMode = 'author_series'): InboxDisplayGroup<T>[] {
+>(
+  items: ReadonlyArray<T>,
+  mode: InboxGroupMode = 'author_series',
+  contextItems?: ReadonlyArray<FolderGroupableInboxItem>
+): InboxDisplayGroup<T>[] {
   const rawGroups: InboxDisplayGroup<T>[] = [];
   if (mode === 'folder') {
+    const folderMap = resolveInboxFolderPathMap(items, contextItems ?? items);
     for (const item of items) {
-      const folderPath = getInboxParentFolder(item.sourceRelativePath, item.sourceKind);
+      const folderPath = folderMap.get(item.id) ?? '';
       if (folderPath) {
         const normKey = normalizeInboxFolderKey(folderPath);
         const prev = rawGroups[rawGroups.length - 1];
@@ -597,10 +649,11 @@ export function sortInboxStagedItems<
     sourceKind?: InboxStagedItem['sourceKind'];
   },
 >(items: ReadonlyArray<T>, mode: InboxGroupMode = 'author_series'): T[] {
+  const folderMap = mode === 'folder' ? resolveInboxFolderPathMap(items) : null;
   return [...items].sort((a, b) => {
     if (mode === 'folder') {
-      const folderA = getInboxParentFolder(a.sourceRelativePath, a.sourceKind);
-      const folderB = getInboxParentFolder(b.sourceRelativePath, b.sourceKind);
+      const folderA = folderMap?.get(a.id) ?? '';
+      const folderB = folderMap?.get(b.id) ?? '';
       if (folderA && !folderB) return -1;
       if (!folderA && folderB) return 1;
       if (folderA && folderB) {

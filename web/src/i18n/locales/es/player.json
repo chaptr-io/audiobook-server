@@ -1,0 +1,30 @@
+{
+  "controls": {
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "previousChapter": "Capítulo anterior",
+    "nextChapter": "Siguiente capítulo",
+    "rewind": "Retroceder {{seconds}} segundos",
+    "forward": "Avanzar {{seconds}} segundos",
+    "expandPlayer": "Expandir reproductor",
+    "collapsePlayer": "Contraer reproductor",
+    "closePlayer": "Cerrar reproductor",
+    "mute": "Silenciar",
+    "unmute": "Activar sonido",
+    "volume": "Volumen",
+    "playbackSpeed": "Velocidad de reproducción",
+    "chapters": "Capítulos",
+    "bookmarks": "Marcadores",
+    "sleepTimer": "Temporizador",
+    "history": "Historial de reproducción",
+    "audioSettings": "Ajustes de audio y reproductor",
+    "equalizer": "Ecualizador"
+  },
+  "status": {
+    "buffering": "Cargando audio…",
+    "playingOffline": "Reproduciendo sin conexión",
+    "chapterProgress": "Capítulo {{current}} de {{total}}",
+    "sleepTimerRemaining": "Temporizador: {{time}}",
+    "endOfChapter": "Fin del capítulo"
+  }
+}

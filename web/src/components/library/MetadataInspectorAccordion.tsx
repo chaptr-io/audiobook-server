@@ -84,7 +84,6 @@ export function MetadataInspectorAccordion({
   const [showRawTags, setShowRawTags] = useState(false);
   const [confirmImportSource, setConfirmImportSource] = useState<'sidecar' | 'file' | null>(null);
   const [importCover, setImportCover] = useState(true);
-  const [writeSidecarOnFileImport, setWriteSidecarOnFileImport] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fetchSeqRef = useRef(0);
@@ -153,7 +152,7 @@ export function MetadataInspectorAccordion({
         source,
         trackId: source === 'file' ? (targetTrackId ?? data?.file.trackId ?? undefined) : undefined,
         importCover,
-        writeSidecar: source === 'file' ? writeSidecarOnFileImport : false,
+        writeSidecar: source === 'file',
       });
       if (prevBookIdRef.current !== targetBookId) return;
       setConfirmImportSource(null);
@@ -722,7 +721,6 @@ export function MetadataInspectorAccordion({
                               Boolean(data.file.cover) &&
                                 isCoverDifferent(data.databaseCover, data.file.cover).different
                             );
-                            setWriteSidecarOnFileImport(true);
                             setImportError(null);
                           }}
                           className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
@@ -1034,8 +1032,9 @@ export function MetadataInspectorAccordion({
 
             {confirmImportSource === 'file' ? (
               <p className="text-xs leading-relaxed text-stone-300">
-                This will overwrite database metadata fields with all populated tags from the
-                embedded audio file. Tags absent from the audio file will keep their current
+                This will overwrite database metadata fields and update{' '}
+                <code className="text-amber-300">metadata.json</code> with all populated tags from
+                the embedded audio file. Tags absent from the audio file will keep their current
                 database values. Chapters and listening progress stay untouched.
               </p>
             ) : (
@@ -1045,29 +1044,6 @@ export function MetadataInspectorAccordion({
                 source will be cleared in the database so both match. Your chapters and listening
                 progress stay untouched.
               </p>
-            )}
-
-            {confirmImportSource === 'file' && (
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3 text-xs">
-                <input
-                  id="metadata-inspector-write-sidecar"
-                  name="writeSidecarOnFileImport"
-                  type="checkbox"
-                  checked={writeSidecarOnFileImport}
-                  onChange={(e) => setWriteSidecarOnFileImport(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                />
-                <span>
-                  <strong className="block font-medium text-stone-200">
-                    Also update sidecar <code className="text-amber-300">metadata.json</code>
-                  </strong>
-                  <span className="text-[11px] text-stone-400">
-                    Writes the updated metadata back to{' '}
-                    <code className="text-stone-300">metadata.json</code> while preserving any extra
-                    fields (such as chapters).
-                  </span>
-                </span>
-              </label>
             )}
 
             {(() => {

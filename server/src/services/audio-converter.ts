@@ -21,10 +21,11 @@ import { createConcurrencyLimiter } from '../lib/concurrency';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
 import { createAbortError, isAbortError, probeAudioFile } from '../lib/ffprobe';
 import {
-  probeTrackFileMetadataSnapshot,
+  buildCachedFileMetadataSnapshotFromProbe,
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
 import { copyFileWithProgress } from '../lib/file-transfer';
+import { extractEmbeddedCoverBytes } from '../lib/image-info';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { FFMPEG_SINGLE_THREAD_ARGS } from '../lib/spawn-utils';
 import {
@@ -285,18 +286,22 @@ export function buildAudioCodecArgs(opts: {
   bitrate: ConvertBitratePreset;
   mono?: boolean;
   allowStreamCopy?: boolean;
+  omitFaststart?: boolean;
 }): string[] {
+  const containerArgs = opts.omitFaststart
+    ? ['-f', 'mp4']
+    : ['-movflags', '+faststart', '-f', 'mp4'];
   if (opts.format === 'm4b') {
     if (opts.bitrate === 'auto' && opts.allowStreamCopy) {
-      return ['-c:a', 'copy', '-movflags', '+faststart', '-f', 'mp4'];
+      return ['-c:a', 'copy', ...containerArgs];
     }
     const targetBitrate = opts.bitrate === 'auto' ? '64k' : opts.bitrate;
-    return ['-c:a', 'aac', '-b:a', targetBitrate, '-movflags', '+faststart', '-f', 'mp4'];
+    return ['-c:a', 'aac', '-b:a', targetBitrate, ...containerArgs];
   }
 
   // Opus in .m4b (MP4 container)
   if (opts.bitrate === 'auto' && !opts.mono && opts.allowStreamCopy) {
-    return ['-c:a', 'copy', '-movflags', '+faststart', '-f', 'mp4'];
+    return ['-c:a', 'copy', ...containerArgs];
   }
   const targetBitrate = opts.bitrate === 'auto' ? '48k' : opts.bitrate;
   const args = [
@@ -316,13 +321,13 @@ export function buildAudioCodecArgs(opts: {
     // which otherwise boosts correlated dual-mono speech by +3 dB and can clip peaks.
     args.push('-af', 'pan=mono|c0<c0+c1', '-ac', '1');
   }
-  args.push('-movflags', '+faststart', '-f', 'mp4');
+  args.push(...containerArgs);
   return args;
 }
 
 const MIN_PARALLEL_OPUS_DURATION_SEC = 600;
 const MIN_OPUS_CHUNK_DURATION_SEC = 300;
-const MAX_AUTO_OPUS_WORKERS = 8;
+const MAX_AUTO_OPUS_WORKERS = 16;
 
 export interface OpusEncodeChunk {
   index: number;
@@ -364,15 +369,49 @@ export function planOpusEncodingChunks(
   const minTotal = opts.minTotalDurationSec ?? MIN_PARALLEL_OPUS_DURATION_SEC;
   if (totalDurationSec < minTotal) return null;
 
+  const minChunk = Math.max(1, opts.minChunkDurationSec ?? MIN_OPUS_CHUNK_DURATION_SEC);
+
   if (sourceTracks.length > 1) {
-    return sourceTracks.map((t, index) => ({
-      index,
-      inputPath: t.absPath,
-      estimatedDurationSec: Math.max(1, t.durationSec || totalDurationSec / sourceTracks.length),
-    }));
+    if (sourceTracks.length >= workers) {
+      return sourceTracks.map((t, index) => ({
+        index,
+        inputPath: t.absPath,
+        estimatedDurationSec: Math.max(1, t.durationSec || totalDurationSec / sourceTracks.length),
+      }));
+    }
+
+    // Fewer tracks than workers: split long tracks into time sub-chunks so all workers stay busy
+    const targetChunkDur = Math.max(minChunk, totalDurationSec / workers);
+    const chunks: OpusEncodeChunk[] = [];
+    let nextIndex = 0;
+    for (const t of sourceTracks) {
+      const dur = t.durationSec ?? 0;
+      const subCount = dur >= minChunk * 2 ? Math.max(1, Math.round(dur / targetChunkDur)) : 1;
+      const cappedSubCount = Math.min(subCount, Math.max(1, Math.floor(dur / minChunk)));
+      if (cappedSubCount <= 1) {
+        chunks.push({
+          index: nextIndex++,
+          inputPath: t.absPath,
+          estimatedDurationSec: Math.max(1, dur || totalDurationSec / sourceTracks.length),
+        });
+      } else {
+        const subDur = dur / cappedSubCount;
+        for (let s = 0; s < cappedSubCount; s++) {
+          const startSec = s * subDur;
+          const isLast = s === cappedSubCount - 1;
+          chunks.push({
+            index: nextIndex++,
+            inputPath: t.absPath,
+            startSec,
+            durationSec: isLast ? undefined : subDur,
+            estimatedDurationSec: isLast ? Math.max(1, dur - startSec) : subDur,
+          });
+        }
+      }
+    }
+    return chunks;
   }
 
-  const minChunk = Math.max(1, opts.minChunkDurationSec ?? MIN_OPUS_CHUNK_DURATION_SEC);
   const chunkCount = Math.min(workers, Math.floor(totalDurationSec / minChunk));
   if (chunkCount <= 1) return null;
 
@@ -417,6 +456,7 @@ export async function runParallelOpusEncode(opts: {
   workDir: string;
   tempOutPath: string;
   totalDurationSec: number;
+  omitFaststart?: boolean;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
   onTelemetry?: (update: ParallelOpusProgressUpdate) => void;
@@ -505,15 +545,22 @@ export async function runParallelOpusEncode(opts: {
   };
 
   try {
-    let nextIdx = 0;
+    // Dispatch longest chunks first (LPT) to avoid tail stragglers while keeping
+    // chunkPaths / chunk-concat.txt in original playback order.
+    const dispatchOrder = chunks
+      .map((c, idx) => ({ idx, dur: c.estimatedDurationSec }))
+      .sort((a, b) => b.dur - a.dur || a.idx - b.idx)
+      .map((entry) => entry.idx);
+    let nextDispatchPos = 0;
 
     const runWorker = async (): Promise<void> => {
       while (true) {
         if (controller.signal.aborted) {
           throw createAbortError('Conversion cancelled');
         }
-        const current = nextIdx++;
-        if (current >= chunks.length) return;
+        const pos = nextDispatchPos++;
+        if (pos >= dispatchOrder.length) return;
+        const current = dispatchOrder[pos]!;
 
         const chunk = chunks[current]!;
         const outPath = chunkPaths[current]!;
@@ -618,8 +665,7 @@ export async function runParallelOpusEncode(opts: {
       '1',
       '-c:a',
       'copy',
-      '-movflags',
-      '+faststart',
+      ...(opts.omitFaststart ? [] : ['-movflags', '+faststart']),
       '-f',
       'mp4',
       tempOutPath,
@@ -1199,11 +1245,45 @@ export async function generateConvertPreview(
  * preserves/generates chapters, moves original tracks safely to the Recycle Bin,
  * and updates the database while keeping user progress and bookmarks intact.
  */
-export async function convertBookAudio(
+export interface PreparedBookConversion {
+  bookId: string;
+  book: ReturnType<typeof resolveBookContext>['book'];
+  folder: ReturnType<typeof resolveBookContext>['folder'];
+  sourceVersion: ReturnType<typeof resolveBookContext>['sourceVersion'];
+  bookTracks: ReturnType<typeof resolveBookContext>['tracks'];
+  opts: ConvertBookOptions;
+  originalHandling: ConvertOriginalHandling;
+  makePrimary: boolean;
+  originalBytes: number;
+  totalDurationSec: number;
+  isStreamCopy: boolean;
+  mergedChapters: ChapterInput[];
+  workDir: string;
+  outExt: string;
+  tempOutPath: string;
+  convertedBytes: number;
+  postEncodeTelemetryBase: Omit<BatchConvertTelemetry, 'phase'>;
+}
+
+export function cleanupPreparedBookConversion(prepared: PreparedBookConversion): void {
+  try {
+    rmSync(prepared.workDir, { recursive: true, force: true });
+  } catch {
+    // non-fatal cleanup
+  }
+}
+
+/**
+ * Phase 1 of audio conversion: encodes tracks in local `/tmp`, embeds full metadata &
+ * cover art via mutagen, and relocates the MP4 `moov` atom to the front (`faststart`).
+ * Caller must either pass the result to `copyAndFinalizeBookAudio` or call
+ * `cleanupPreparedBookConversion` on abort/error.
+ */
+export async function prepareAndEncodeBookAudio(
   db: AppDatabase,
   bookId: string,
   opts: ConvertBookOptions
-): Promise<ConvertBookResult> {
+): Promise<PreparedBookConversion> {
   const {
     book,
     folder,
@@ -1322,8 +1402,6 @@ export async function convertBookAudio(
   }
 
   const workDir = join(tmpdir(), `audiobook-convert-${generateId()}`);
-  let stagedDestAbs: string | null = null;
-  let stagedFinalized = false;
   mkdirSync(workDir, { recursive: true });
   const outExt = '.m4b';
   const tempOutPath = join(workDir, `output${outExt}`);
@@ -1345,21 +1423,20 @@ export async function convertBookAudio(
       writeFileSync(concatPath, buildConcatList(bookTracks.map((t) => t.absPath)), 'utf8');
     }
 
+    // Omit -movflags +faststart during FFmpeg so moov stays at the end; mutagen then updates
+    // moov in-place in milliseconds and performs a single streaming faststart pass.
     const codecArgs = buildAudioCodecArgs({
       format: opts.format,
       bitrate: opts.bitrate,
       mono: opts.mono,
       allowStreamCopy: allowCopy,
+      omitFaststart: true,
     });
 
-    const opusWorkers =
-      opts.format === 'opus' && !isStreamCopy
-        ? resolveOpusEncodeConcurrency(opts.opusEncodeWorkers)
-        : 1;
-    const opusChunks =
-      opts.format === 'opus' && !isStreamCopy
-        ? planOpusEncodingChunks(bookTracks, totalDurationSec, opusWorkers)
-        : null;
+    const encodeWorkers = !isStreamCopy ? resolveOpusEncodeConcurrency(opts.opusEncodeWorkers) : 1;
+    const encodeChunks = !isStreamCopy
+      ? planOpusEncodingChunks(bookTracks, totalDurationSec, encodeWorkers)
+      : null;
 
     const baseTelemetry: Omit<
       BatchConvertTelemetry,
@@ -1374,10 +1451,10 @@ export async function convertBookAudio(
       chapterCount: mergedChapters.length,
       sourceBytes: originalBytes,
       totalDurationSec,
-      ...(opusChunks
+      ...(encodeChunks
         ? {
-            parallelWorkers: Math.min(opusWorkers, opusChunks.length),
-            totalChunks: opusChunks.length,
+            parallelWorkers: Math.min(encodeWorkers, encodeChunks.length),
+            totalChunks: encodeChunks.length,
             completedChunks: 0,
             activeWorkers: 0,
           }
@@ -1397,15 +1474,16 @@ export async function convertBookAudio(
       },
     });
 
-    if (opusChunks) {
+    if (encodeChunks) {
       await runParallelOpusEncode({
-        chunks: opusChunks,
-        workers: opusWorkers,
+        chunks: encodeChunks,
+        workers: encodeWorkers,
         codecArgs,
         metaPath,
         workDir,
         tempOutPath,
         totalDurationSec,
+        omitFaststart: true,
         signal: opts.signal,
         onTelemetry: (update) => {
           opts.onProgress?.({
@@ -1481,7 +1559,8 @@ export async function convertBookAudio(
       });
     }
 
-    // Embed full database metadata & cover art into the converted M4B while still in local /tmp
+    // Embed full database metadata & cover art into the converted M4B while still in local /tmp,
+    // then relocate moov before mdat in a single streaming faststart pass.
     if (!opts.signal?.aborted) {
       try {
         const relMap = loadBookRelationsMap(db, [book.id], { includeMediaStats: false });
@@ -1508,6 +1587,7 @@ export async function convertBookAudio(
           track: null,
           isMultiTrack: false,
           coverAbsPath,
+          faststart: true,
         });
         const tagResult = await runMutagenTag(tagPayload, { signal: opts.signal });
         if (tagResult.exitCode !== 0 && !tagResult.unchanged) {
@@ -1529,6 +1609,81 @@ export async function convertBookAudio(
       throw new Error('Converted audio output is empty (0 bytes)');
     }
 
+    const postEncodeTelemetryBase: Omit<BatchConvertTelemetry, 'phase'> = {
+      ...baseTelemetry,
+      encodedDurationSec: totalDurationSec,
+      encodingSpeedX: null,
+      outputBytes: convertedBytes,
+      ...(encodeChunks
+        ? {
+            completedChunks: encodeChunks.length,
+            activeWorkers: 0,
+          }
+        : {}),
+    };
+
+    return {
+      bookId,
+      book,
+      folder,
+      sourceVersion,
+      bookTracks,
+      opts,
+      originalHandling,
+      makePrimary,
+      originalBytes,
+      totalDurationSec,
+      isStreamCopy,
+      mergedChapters,
+      workDir,
+      outExt,
+      tempOutPath,
+      convertedBytes,
+      postEncodeTelemetryBase,
+    };
+  } catch (err) {
+    try {
+      rmSync(workDir, { recursive: true, force: true });
+    } catch {
+      // non-fatal cleanup
+    }
+    throw err;
+  }
+}
+
+/**
+ * Phase 2 of audio conversion: copies the encoded file from `/tmp` to the library,
+ * probes & fingerprints in parallel, moves/recycles originals, and commits SQLite updates.
+ * Always cleans up `prepared.workDir` and any unfinalized staging file.
+ */
+export async function copyAndFinalizeBookAudio(
+  db: AppDatabase,
+  prepared: PreparedBookConversion
+): Promise<ConvertBookResult> {
+  const {
+    bookId,
+    book,
+    folder,
+    sourceVersion,
+    bookTracks,
+    opts,
+    originalHandling,
+    makePrimary,
+    originalBytes,
+    totalDurationSec,
+    isStreamCopy,
+    mergedChapters,
+    workDir,
+    outExt,
+    tempOutPath,
+    convertedBytes,
+    postEncodeTelemetryBase,
+  } = prepared;
+
+  let stagedDestAbs: string | null = null;
+  let stagedFinalized = false;
+
+  try {
     const newVersionId = generateId();
     const primaryDir = getPrimaryBookDir(folder.fullPath, book);
     const altNewDir = makePrimary
@@ -1567,19 +1722,6 @@ export async function convertBookAudio(
     // aborted/failed copies never leave partial `.m4b`/`.opus` files or SMB Hidden attributes.
     stagedDestAbs = resolve(targetDir, `${CONVERT_TMP_PREFIX}${generateId()}${outExt}`);
 
-    const postEncodeTelemetryBase: Omit<BatchConvertTelemetry, 'phase'> = {
-      ...baseTelemetry,
-      encodedDurationSec: totalDurationSec,
-      encodingSpeedX: null,
-      outputBytes: convertedBytes,
-      ...(opusChunks
-        ? {
-            completedChunks: opusChunks.length,
-            activeWorkers: 0,
-          }
-        : {}),
-    };
-
     opts.onProgress?.({
       stage: 'copying',
       fraction: 0.82,
@@ -1610,7 +1752,7 @@ export async function convertBookAudio(
           },
         });
       },
-      { flushIntervalBytes: 4 * 1024 * 1024, signal: opts.signal }
+      { flushIntervalBytes: 32 * 1024 * 1024, signal: opts.signal }
     );
 
     opts.onProgress?.({
@@ -1637,7 +1779,16 @@ export async function convertBookAudio(
       );
     }
     const localInspectPath = existsSync(tempOutPath) ? tempOutPath : stagedDestAbs;
-    const probed = await probeAudioFile(localInspectPath, opts.signal);
+    const [probed, finalFingerprint, embeddedCoverBytes] = await Promise.all([
+      probeAudioFile(localInspectPath, opts.signal),
+      computeFileFingerprint(localInspectPath, finalStat.size),
+      makePrimary
+        ? extractEmbeddedCoverBytes(localInspectPath, opts.signal).catch((err) => {
+            if (isAbortError(err) || opts.signal?.aborted) throw err;
+            return null;
+          })
+        : Promise.resolve(null),
+    ]);
     if (!probed || probed.hasAudioStream === false || probed.durationSec <= 0) {
       throw new Error(
         'Converted audio output failed verification (missing audio stream or zero duration)'
@@ -1661,32 +1812,20 @@ export async function convertBookAudio(
         ? probed.chapters.map((c) => ({ title: c.title, startSec: c.startSec, endSec: c.endSec }))
         : mergedChapters;
 
-    const finalFingerprint = await computeFileFingerprint(localInspectPath, finalStat.size);
-    const finalCodec = probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus');
-    const finalBitrate = probed?.bitrate ?? null;
-
-    let nextFileMetadataJson: string | null = null;
-    if (makePrimary) {
-      try {
-        const snapshot = await probeTrackFileMetadataSnapshot({
-          absTrackPath: localInspectPath,
-          track: {
-            id: newTrackId,
-            codec: finalCodec,
-            durationSec: finalDurationSec,
-            bitrate: finalBitrate,
-            sizeBytes: finalStat.size,
-            mtimeMs: finalMtimeMs,
-          },
-          isSingleFile: true,
-          signal: opts.signal,
-        });
-        nextFileMetadataJson = serializeCachedFileMetadataSnapshot(snapshot);
-      } catch (err) {
-        if (isAbortError(err) || opts.signal?.aborted) throw err;
-        nextFileMetadataJson = null;
-      }
-    }
+    const nextFileMetadataJson = makePrimary
+      ? serializeCachedFileMetadataSnapshot(
+          buildCachedFileMetadataSnapshotFromProbe({
+            probed,
+            embeddedCoverBytes,
+            track: {
+              id: newTrackId,
+              sizeBytes: finalStat.size,
+              mtimeMs: finalMtimeMs,
+            },
+            isSingleFile: true,
+          })
+        )
+      : null;
 
     const movedOriginals: Array<{ from: string; to: string }> = [];
     const createdDirsForRollback: string[] = [];
@@ -2130,4 +2269,18 @@ export async function convertBookAudio(
       // non-fatal cleanup
     }
   }
+}
+
+/**
+ * Merges and/or converts a book's audio tracks into a single `.m4b` (AAC or Opus) file,
+ * preserves/generates chapters, moves original tracks safely to the Recycle Bin or
+ * `.versions/`, and updates the database while keeping user progress and bookmarks intact.
+ */
+export async function convertBookAudio(
+  db: AppDatabase,
+  bookId: string,
+  opts: ConvertBookOptions
+): Promise<ConvertBookResult> {
+  const prepared = await prepareAndEncodeBookAudio(db, bookId, opts);
+  return copyAndFinalizeBookAudio(db, prepared);
 }

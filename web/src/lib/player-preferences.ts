@@ -1,3 +1,4 @@
+import type { UiLocalePreference } from '../i18n';
 import type {
   CustomSearchLink,
   HomeSectionItem,
@@ -86,4 +87,5 @@ export interface PlayerPreferencesPatch {
   searchAllLibraries?: boolean;
   narratorDiscoveryIncludeHardcover?: boolean;
   homeLayout?: HomeSectionItem[] | null;
+  uiLocale?: UiLocalePreference;
 }

@@ -1504,6 +1504,7 @@ export async function importUserData(
                 dailyGoalMinutes: nextRow.dailyGoalMinutes,
                 annualBooksGoal: nextRow.annualBooksGoal,
                 homeLayout: nextRow.homeLayout,
+                uiLocale: nextRow.uiLocale,
                 updatedAt: nextRow.updatedAt,
               })
               .where(eq(userPreferences.userId, userId))

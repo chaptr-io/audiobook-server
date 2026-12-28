@@ -372,6 +372,7 @@ describe('user-data-sync service & routes', () => {
           { id: 'hero', visible: true },
           { id: `collection:${devColId}`, visible: true },
         ]),
+        uiLocale: 'es',
         updatedAt: '2026-02-01T12:00:00.000Z',
       })
       .run();
@@ -559,6 +560,7 @@ describe('user-data-sync service & routes', () => {
     expect(prodPrefs?.theme).toBe('warm-stone');
     expect(prodPrefs?.rewindSec).toBe(20);
     expect(prodPrefs?.narratorDiscoveryIncludeHardcover).toBe(true);
+    expect(prodPrefs?.uiLocale).toBe('es');
     expect(prodPrefs?.homeLayout).toContain(`collection:${prodCol!.id}`);
     expect(JSON.parse(prodPrefs?.searchLinksLayout ?? 'null')).toEqual([
       { id: 'custom:cat', enabled: true },
@@ -578,6 +580,7 @@ describe('user-data-sync service & routes', () => {
       .where(eq(userPreferences.userId, prodUserId))
       .get();
     expect(prodPrefsAfterOverwrite?.narratorDiscoveryIncludeHardcover).toBe(true);
+    expect(prodPrefsAfterOverwrite?.uiLocale).toBe('es');
     expect(JSON.parse(prodPrefsAfterOverwrite?.searchLinksLayout ?? 'null')).toEqual([
       { id: 'custom:cat', enabled: true },
       { id: 'audible', enabled: true },

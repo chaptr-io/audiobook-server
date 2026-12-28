@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Globe,
   Headphones,
   KeyRound,
   Laptop,
@@ -17,6 +18,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ConnectedAudioSettingsSection } from '../components/admin/AudioSettingsSection';
 import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksSection';
@@ -33,6 +35,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
+import { getActiveResolvedLocale, type UiLocalePreference } from '../i18n';
 import { authApi } from '../lib/api/auth';
 import { ApiError } from '../lib/api/client';
 import { useFormAriaInvalid } from '../lib/form-validation';
@@ -95,6 +98,7 @@ function sortSessionsByLastActive(list: Session[]): Session[] {
 
 export interface SettingsPageProps {
   pageTransitionMs: number;
+  uiLocale: UiLocalePreference;
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
   appearanceSyncMode: AppearanceSyncMode;
@@ -158,6 +162,7 @@ function PasswordField({
 
 export function SettingsPage({
   pageTransitionMs,
+  uiLocale,
   theme,
   customThemes,
   appearanceSyncMode,
@@ -166,11 +171,13 @@ export function SettingsPage({
   onUpdatePreferences,
   onBatchJobStarted,
 }: SettingsPageProps) {
+  const { t } = useTranslation(['settings', 'common']);
   const { user, logout } = useAuth();
   const queryClient = useAppQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseSettingsTab(searchParams.get('tab'));
   const transitionInputId = useId();
+  const uiLocaleSelectId = useId();
   const reloadDiagnosticsInputId = useId();
   const reloadDiagnosticsEnabled = useReloadDiagnosticsEnabled();
 
@@ -331,7 +338,7 @@ export function SettingsPage({
         innerClassName="mx-auto max-w-6xl"
         left={
           <>
-            <h1 className="truncate text-lg font-bold text-stone-100">Settings</h1>
+            <h1 className="truncate text-lg font-bold text-stone-100">{t('settings:title')}</h1>
             {user && (
               <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300">
                 {user.username}
@@ -343,49 +350,49 @@ export function SettingsPage({
 
       <div className="mx-auto max-w-6xl space-y-5">
         <SegmentedTabs
-          ariaLabel="Settings sections"
+          ariaLabel={t('settings:title')}
           activeTab={activeTab}
           onChange={setActiveTab}
           listClassName="grid-cols-3 sm:grid-cols-5 xl:grid-cols-9"
           tabs={[
             {
               id: 'playback',
-              label: 'Playback',
+              label: t('settings:tabs.playback'),
               icon: <Headphones className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'audio',
-              label: 'Audio',
+              label: t('settings:tabs.audio'),
               icon: <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'sleep-timer',
-              label: 'Sleep Timer',
+              label: t('settings:tabs.sleepTimer'),
               icon: <Bell className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'display',
-              label: 'Display',
+              label: t('settings:tabs.display'),
               icon: <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'search-links',
-              label: 'Search Links',
+              label: t('settings:tabs.searchLinks'),
               icon: <Search className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'hardcover',
-              label: 'Hardcover',
+              label: t('settings:tabs.hardcover'),
               icon: <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'devices',
-              label: 'Devices',
+              label: t('settings:tabs.devices'),
               icon: <Laptop className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'password',
-              label: 'Password',
+              label: t('settings:tabs.password'),
               icon: <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
           ]}
@@ -409,7 +416,55 @@ export function SettingsPage({
         ) : activeTab === 'display' ? (
           <div className="space-y-4">
             <SettingsPanel
-              title="Page Transitions"
+              title={t('settings:display.languageTitle')}
+              summary={
+                uiLocale === 'auto'
+                  ? getActiveResolvedLocale().toUpperCase()
+                  : uiLocale === 'pseudo'
+                    ? 'PSEUDO'
+                    : uiLocale.toUpperCase()
+              }
+              bodyClassName="space-y-3 p-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-4 w-4 shrink-0 text-amber-400" />
+                    <label
+                      htmlFor={uiLocaleSelectId}
+                      className="text-sm font-medium text-stone-100"
+                    >
+                      {t('settings:display.languageLabel')}
+                    </label>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-stone-400">
+                    {t('settings:display.languageDescription')}
+                  </p>
+                </div>
+                <select
+                  id={uiLocaleSelectId}
+                  value={uiLocale}
+                  onChange={(e) =>
+                    onUpdatePreferences({ uiLocale: e.target.value as UiLocalePreference })
+                  }
+                  className="rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-100 outline-none focus:border-amber-500"
+                >
+                  <option value="auto">
+                    {t('settings:display.languageAuto', {
+                      resolved: getActiveResolvedLocale().toUpperCase(),
+                    })}
+                  </option>
+                  <option value="en">{t('settings:display.languageEnglish')}</option>
+                  <option value="es">{t('settings:display.languageSpanish')}</option>
+                  {import.meta.env.DEV && (
+                    <option value="pseudo">{t('settings:display.languagePseudo')}</option>
+                  )}
+                </select>
+              </div>
+            </SettingsPanel>
+
+            <SettingsPanel
+              title={t('settings:display.pageTransitionsTitle')}
               summary={pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
               bodyClassName="space-y-3 p-4"
             >

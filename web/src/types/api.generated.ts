@@ -5410,6 +5410,38 @@ export interface paths {
     };
   };
   "/api/books/batch/download": {
+    get: {
+      parameters: {
+        query: {
+          ticket: string;
+        };
+      };
+      responses: {
+        "200": {
+          content?: never;
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
     post: {
       responses: {
         "200": {
@@ -5431,6 +5463,42 @@ export interface paths {
           };
         };
         "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/batch/download/ticket": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": {
+            bookIds: string[];
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              expiresInSec: number;
+              ticket: string;
+            };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -9818,6 +9886,7 @@ export interface paths {
                 sleepTimerResetTonePreset?: string;
                 sleepTimerWarningTonePreset?: string;
                 theme?: string;
+                uiLocale?: string;
                 updatedAt?: string | null;
               } | null);
               progress?: {
@@ -11137,6 +11206,17 @@ export interface components {
       valid: boolean;
       writeSidecar: boolean;
     };
+    InboxConflictTarget: {
+      bookId: string | null;
+      kind: "book" | "inbox_item";
+      libraryId: string | null;
+      libraryName: string | null;
+      missing?: boolean;
+      peerItemId: string | null;
+      relation?: "same" | "ancestor" | "descendant";
+      relativePath?: string | null;
+      title: string;
+    };
     InboxCountResponse: {
       configured: boolean;
       count: number;
@@ -11290,6 +11370,7 @@ export interface components {
       audioTranscript?: string | null;
       authors: string[];
       conflictReason: string | null;
+      conflictTarget?: components['schemas']['InboxConflictTarget'] | null;
       coverUrl: string | null;
       description: string | null;
       dramatized?: boolean;
@@ -11311,6 +11392,7 @@ export interface components {
       matchedSourceUrl?: string | null;
       matchStatus: "matched" | "low_confidence" | "unmatched" | "manual";
       narrators: string[];
+      potentialConflictTargets?: components['schemas']['InboxConflictTarget'][];
       publishedDate: string | null;
       publishedYear: number | null;
       publisher: string | null;
@@ -11920,6 +12002,7 @@ export interface components {
       smartRewindMaxSec: number;
       theme: "oled-black" | "warm-stone" | "graphite" | "gunmetal" | "ash-amber" | "midnight-blue" | "deep-forest" | "nordic-frost" | "velvet-plum" | "crimson-study" | "sunset-copper" | "slate-dusk" | "warm-taupe" | "overcast" | "sandstone" | "warm-paper" | "clean-light" | "sage-mist" | "rose-quartz" | "lavender-cloud" | "coastal-breeze" | "solarized-cream" | "nordic-snow" | "dracula" | "tokyo-night" | "catppuccin-mocha" | "gruvbox-dark" | "one-dark" | "monokai-pro" | "solarized-dark" | "github-dark" | "rose-pine" | "kanagawa" | "vscode-dark" | "phosphor-terminal" | "catppuccin-latte" | "gruvbox-light" | "github-light" | "rose-pine-dawn" | "synthwave-84" | "cyberpunk" | "pipboy-amber" | "matrix" | "gameboy-dmg" | "vaporwave" | "espresso" | "kyoto-dusk" | "ocean-abyss" | "autumn-library" | "matcha" | "desert-mirage" | "nord" | "everforest-dark" | "ayu-mirage" | "catppuccin-macchiato" | "everforest-light" | "flexoki-light" | "walkman-sport" | "hifi-vinyl" | "teenage-op1" | "eink-paper" | "blueprint" | "risograph" | "chalkboard" | "manuscript" | "lcars" | "nostromo" | "arrakis" | "ghibli-meadow" | "oled-pitch" | "high-contrast-dark" | "high-contrast-light" | "cupertino-light" | "cupertino-dark" | "space-black" | "mac-aqua" | "ipod-classic" | "mac-classic" | "paperback" | "art-deco" | "bauhaus" | "braun" | "thinkpad" | "analog-synth" | "nothing-glyph" | "night-vision" | "fireside" | "aurora" | "rainy-cafe" | "win95" | "commodore" | "teletext" | "flexoki-dark" | "tokyo-night-day" | "fog" | "concrete" | "pewter" | "basalt" | "oat-milk" | "caramel-latte" | "kraft-paper" | "mocha-suede" | "sepia" | "mushroom" | "chai-cream" | "biscuit" | "adobe-clay" | "safari-khaki" | "raw-linen" | "toffee" | "almond-milk" | "starlight" | "natural-titanium" | "desert-titanium" | "space-gray" | "midnight-aluminum" | "bondi-blue" | "custom" | `custom:${string}`;
       themeStyle: components['schemas']['ThemeStyle'];
+      uiLocale: string;
       updatedAt: string | null;
       useChapterTrack: boolean;
     };
@@ -12900,6 +12983,7 @@ export interface components {
         surfaceEffect?: components['schemas']['SurfaceEffectPreset'];
         surfaceEffectStrength?: number;
       };
+      uiLocale?: string;
       useChapterTrack?: boolean;
     };
     UpdateSsoProviderRequest: {
@@ -13329,6 +13413,7 @@ export interface components {
         sleepTimerResetTonePreset?: string;
         sleepTimerWarningTonePreset?: string;
         theme?: string;
+        uiLocale?: string;
         updatedAt?: string | null;
       } | null);
       progress?: {

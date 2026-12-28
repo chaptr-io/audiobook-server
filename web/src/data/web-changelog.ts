@@ -7,6 +7,177 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.82.1',
+    date: '2026-12-28',
+    title: 'Inbox potential conflict links',
+    changes: [
+      'Add clickable links in Inbox potential conflict warnings to jump directly to the conflicting book or inbox item',
+    ],
+  },
+  {
+    version: '1.82.0',
+    date: '2026-12-28',
+    title: 'Interface Localization Foundation (English & Spanish)',
+    changes: [
+      'Added i18next localization framework with English, lazy-loaded Spanish, and a dev-only Pseudo-locale QA mode.',
+      'Added synced Interface Language preference in Settings → Display with locale-aware sorting, date formatting, and server-to-server sync.',
+    ],
+  },
+  {
+    version: '1.81.5',
+    date: '2026-12-28',
+    title: 'Always Save Sidecar metadata.json',
+    changes: [
+      'Removed the optional sidecar metadata.json checkbox from metadata edit, match, batch, and inspector modals so metadata.json is always written automatically.',
+    ],
+  },
+  {
+    version: '1.81.4',
+    date: '2026-12-28',
+    title: 'Linkable Inbox Destination Conflicts',
+    changes: [
+      'Inbox destination conflict banners now link directly to the conflicting library book (with library name) or jump to the conflicting item in the current Inbox batch.',
+    ],
+  },
+  {
+    version: '1.81.3',
+    date: '2026-12-28',
+    title: 'Inbox multi-book short stories split',
+    changes: [
+      'Auto-split folders of distinct year-prefixed audio files (such as Short Stories) into separate books on scan',
+      'Detect shorter multi-book folders with distinct embedded album tags and expose a manual Split button on multi-track Inbox folder cards',
+    ],
+  },
+  {
+    version: '1.81.2',
+    date: '2026-12-28',
+    title: 'Inbox import confirmation modal',
+    changes: [
+      'Added a confirmation modal before starting an Inbox import so you can review selected books, target libraries, and possible duplicates first.',
+    ],
+  },
+  {
+    version: '1.81.1',
+    date: '2026-12-28',
+    title: 'Inbox header delete action',
+    changes: [
+      'Moved the Inbox bulk Delete Selected button into the sticky page header so it stays accessible while scrolling whenever items are selected.',
+    ],
+  },
+  {
+    version: '1.81.0',
+    date: '2026-12-28',
+    title: 'Seek Bar Skip Pill',
+    changes: [
+      'Added a YouTube-style skip delta pill (+15, -15, +45, -5m) directly on the player seek bar thumb when rewinding or fast-forwarding, with net accumulation across rapid skips.',
+    ],
+  },
+  {
+    version: '1.80.21',
+    date: '2026-12-28',
+    title: 'Hide Tasks Popover Scrollbar',
+    changes: [
+      'Switched the Tasks popover scroll container to .no-scrollbar so it relies cleanly on the top/bottom fade gradients and bottom chevron cue.',
+    ],
+  },
+  {
+    version: '1.80.20',
+    date: '2026-12-28',
+    title: 'Scroll Hints in Tasks Popover',
+    changes: [
+      'Added the ScrollableMenuArea top/bottom fade gradient and bottom chevron cue to the Tasks popover (BatchJobToast).',
+    ],
+  },
+  {
+    version: '1.80.19',
+    date: '2026-12-28',
+    title: 'Scroll Hints for All Floating Menus',
+    changes: [
+      'Extended the top/bottom fade gradient and bottom chevron scroll cue to all remaining floating menus, pickers, and popovers (Library Switcher, External Links, Preset Swatch Picker, Player popovers, Info popovers, and row action menus).',
+    ],
+  },
+  {
+    version: '1.80.18',
+    date: '2026-12-28',
+    title: 'Fix Android batch ZIP downloads',
+    changes: [
+      'Fixed batch audiobook ZIP downloads failing on Android WebView by adding short-lived user-bound download tickets and GET streaming support for DownloadManager',
+    ],
+  },
+  {
+    version: '1.80.17',
+    date: '2026-12-28',
+    title: 'Scrollable Floating Menu Hints',
+    changes: [
+      'Added theme-aware top and bottom fade gradients with a subtle bottom chevron cue to scrollable Manage, Filter, Sort, Select, View, and Account menus so overflowing items are clearly discoverable on mobile and desktop.',
+    ],
+  },
+  {
+    version: '1.80.16',
+    date: '2026-12-28',
+    title: 'Inbox Folder Grouping',
+    changes: [
+      'Keep folder-backed books in their own folder group in Inbox Folder mode while still grouping loose audio files by parent folder.',
+    ],
+  },
+  {
+    version: '1.80.15',
+    date: '2026-12-28',
+    title: 'Drag-and-Drop Series Ordering',
+    changes: [
+      'Added drag-and-drop (pointer, touch, and keyboard) reordering for book series in the Book Details Edit Metadata modal so you can easily choose which series is primary.',
+    ],
+  },
+  {
+    version: '1.80.14',
+    date: '2026-12-28',
+    title: 'Book Detail Edit Metadata Modal',
+    changes: [
+      'Open the book detail page metadata editor in a modal dialog instead of inline on the page',
+    ],
+  },
+  {
+    version: '1.80.13',
+    date: '2026-12-28',
+    title: 'Complete Activity History Coverage',
+    changes: [
+      'Record collections, user ratings, catalog entity edits (authors, narrators, series), tracked books, missing-book monitoring, and per-book Hardcover actions in History.',
+      'Fix History misclassifications and duplicates for organize previews, book file deletes, backup create/restore, scheduled tasks, and SSO providers.',
+    ],
+  },
+  {
+    version: '1.80.12',
+    date: '2026-12-27',
+    title: 'Remove Menu Scroll-Fade Masks',
+    changes: [
+      'Removed the top and bottom scroll-fade mask from all floating menus, popovers, and selects so menu edges stay crisp when scrolling.',
+    ],
+  },
+  {
+    version: '1.80.11',
+    date: '2026-12-27',
+    title: 'Clickable File Metadata check',
+    changes: [
+      "Make the 'Not checked' File Metadata status on book detail pages clickable to inspect and update embedded audio tags on demand.",
+    ],
+  },
+  {
+    version: '1.80.10',
+    date: '2026-12-27',
+    title: 'Prioritize Existing Series in Library Auto-Selection',
+    changes: [
+      'Match existing and tracked series before custom routing rules when auto-selecting a target library in Inbox and Add New',
+    ],
+  },
+  {
+    version: '1.80.9',
+    date: '2026-12-27',
+    title: 'Hide Links label on mobile',
+    changes: [
+      'Hide the "Links" text label on the Inbox external links menu button on mobile screens while keeping the icon and dropdown chevron',
+    ],
+  },
+  {
     version: '1.80.8',
     date: '2026-12-27',
     title: 'Remove manual Sync Sidecars action',

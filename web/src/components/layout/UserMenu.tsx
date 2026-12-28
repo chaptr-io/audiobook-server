@@ -17,12 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { runSpeculativePreload } from '../../lib/chunk-recovery';
-import {
-  getFloatingViewportPadding,
-  handleMenuItemsKeyDown,
-  usePopoverScrollMask,
-} from '../../lib/floating-viewport';
+import { getFloatingViewportPadding, handleMenuItemsKeyDown } from '../../lib/floating-viewport';
 import {
   loadAdminPage,
   loadNotesPage,
@@ -30,6 +27,7 @@ import {
   loadThemesPage,
 } from '../../lib/route-preload';
 import type { User } from '../../types/api';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 
 export interface SwitchableAccount {
   id: string;
@@ -88,12 +86,11 @@ export function UserMenu({
   versionLabel,
   hasAppUpdate = false,
 }: UserMenuProps) {
+  const { t } = useTranslation('nav');
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<'main' | 'accounts'>('main');
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
-  const scrollMaskStyle = usePopoverScrollMask(open, popupEl, view);
 
   useEffect(() => {
     if (!open || hasAppUpdate) return;
@@ -206,341 +203,341 @@ export function UserMenu({
               className="z-[64]"
             >
               <Popover.Popup
-                ref={(el) => {
-                  menuRef.current = el;
-                  setPopupEl(el);
-                }}
+                ref={menuRef}
                 role="menu"
                 aria-label="Account menu"
                 initialFocus={menuRef}
-                style={scrollMaskStyle}
                 onKeyDown={(e) => handleMenuItemsKeyDown(e, menuRef.current)}
-                className="animate-popover-in flex max-h-[var(--available-height)] w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl outline-none"
+                className="animate-popover-in flex max-h-[var(--available-height)] w-60 flex-col overflow-hidden rounded-xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl outline-none"
               >
-                {view === 'main' ? (
-                  <>
-                    <div className="border-b border-stone-800/80 px-3.5 py-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-stone-100">
-                          {user.username}
-                        </span>
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                            isAdmin
-                              ? 'bg-amber-500/15 text-amber-300'
-                              : 'bg-stone-800 text-stone-400'
-                          }`}
-                        >
-                          {user.role}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-stone-400">
-                        <span
-                          aria-hidden="true"
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            liveConnected
-                              ? 'bg-emerald-400 ring-2 ring-emerald-400/35'
-                              : 'bg-stone-600'
-                          }`}
-                        />
-                        <span>
-                          {liveConnected ? 'Live sync connected' : 'Live sync reconnecting'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="py-1">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => runAction(onOpenSettings)}
-                        className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
-                          isSettingsActive
-                            ? 'bg-amber-500/12 font-semibold text-amber-200'
-                            : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
-                        }`}
-                      >
-                        {isSettingsActive && (
-                          <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
-                        )}
-                        <Settings
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            isSettingsActive ? 'text-amber-400' : 'text-stone-400'
-                          }`}
-                        />
-                        <span>Settings</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => runAction(onOpenThemes)}
-                        className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
-                          isThemesActive
-                            ? 'bg-amber-500/12 font-semibold text-amber-200'
-                            : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
-                        }`}
-                      >
-                        {isThemesActive && (
-                          <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
-                        )}
-                        <Palette
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            isThemesActive ? 'text-amber-400' : 'text-stone-400'
-                          }`}
-                        />
-                        <span>Themes</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => runAction(onOpenNotes)}
-                        className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
-                          isNotesActive
-                            ? 'bg-amber-500/12 font-semibold text-amber-200'
-                            : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
-                        }`}
-                      >
-                        {isNotesActive && (
-                          <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
-                        )}
-                        <StickyNote
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            isNotesActive ? 'text-amber-400' : 'text-stone-400'
-                          }`}
-                        />
-                        <span>Notes</span>
-                      </button>
-                      {isAdmin && (
-                        <>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => runAction(onOpenAdmin)}
-                            className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
-                              isAdminActive
-                                ? 'bg-amber-500/12 font-semibold text-amber-200'
-                                : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                <ScrollableMenuArea surface="950">
+                  {view === 'main' ? (
+                    <>
+                      <div className="border-b border-stone-800/80 px-3.5 py-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-semibold text-stone-100">
+                            {user.username}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                              isAdmin
+                                ? 'bg-amber-500/15 text-amber-300'
+                                : 'bg-stone-800 text-stone-400'
                             }`}
                           >
-                            {isAdminActive && (
-                              <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
-                            )}
-                            <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                            <span>Admin</span>
-                          </button>
-                          {onOpenScan && (
+                            {user.role}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-stone-400">
+                          <span
+                            aria-hidden="true"
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              liveConnected
+                                ? 'bg-emerald-400 ring-2 ring-emerald-400/35'
+                                : 'bg-stone-600'
+                            }`}
+                          />
+                          <span>
+                            {liveConnected
+                              ? t('status.liveSyncConnected')
+                              : t('status.liveSyncReconnecting')}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="py-1">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => runAction(onOpenSettings)}
+                          className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                            isSettingsActive
+                              ? 'bg-amber-500/12 font-semibold text-amber-200'
+                              : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                          }`}
+                        >
+                          {isSettingsActive && (
+                            <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                          )}
+                          <Settings
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isSettingsActive ? 'text-amber-400' : 'text-stone-400'
+                            }`}
+                          />
+                          <span>{t('items.settings')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => runAction(onOpenThemes)}
+                          className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                            isThemesActive
+                              ? 'bg-amber-500/12 font-semibold text-amber-200'
+                              : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                          }`}
+                        >
+                          {isThemesActive && (
+                            <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                          )}
+                          <Palette
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isThemesActive ? 'text-amber-400' : 'text-stone-400'
+                            }`}
+                          />
+                          <span>{t('items.themes')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => runAction(onOpenNotes)}
+                          className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                            isNotesActive
+                              ? 'bg-amber-500/12 font-semibold text-amber-200'
+                              : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                          }`}
+                        >
+                          {isNotesActive && (
+                            <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                          )}
+                          <StickyNote
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isNotesActive ? 'text-amber-400' : 'text-stone-400'
+                            }`}
+                          />
+                          <span>{t('items.notes')}</span>
+                        </button>
+                        {isAdmin && (
+                          <>
                             <button
                               type="button"
                               role="menuitem"
-                              onClick={() => runAction(onOpenScan)}
-                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                              onClick={() => runAction(onOpenAdmin)}
+                              className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                                isAdminActive
+                                  ? 'bg-amber-500/12 font-semibold text-amber-200'
+                                  : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                              }`}
                             >
-                              <RefreshCw
-                                className={`h-3.5 w-3.5 shrink-0 text-amber-400 ${
-                                  isScanning ? 'animate-spin' : ''
-                                }`}
-                              />
-                              <span>Scan Libraries</span>
+                              {isAdminActive && (
+                                <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                              )}
+                              <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                              <span>{t('items.admin')}</span>
                             </button>
-                          )}
-                        </>
-                      )}
-                    </div>
+                            {onOpenScan && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => runAction(onOpenScan)}
+                                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                              >
+                                <RefreshCw
+                                  className={`h-3.5 w-3.5 shrink-0 text-amber-400 ${
+                                    isScanning ? 'animate-spin' : ''
+                                  }`}
+                                />
+                                <span>{t('items.scanLibraries')}</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
 
-                    {hasAccountSwitcher && (
+                      {hasAccountSwitcher && (
+                        <div className="border-t border-stone-800/80 py-1">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => setView('accounts')}
+                            className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                          >
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                              <span className="truncate">{t('items.switchAccount')}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              {savedCount > 0 && (
+                                <span className="rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+                                  {savedCount}
+                                </span>
+                              )}
+                              <ChevronRight className="h-3.5 w-3.5 text-stone-500" />
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
                       <div className="border-t border-stone-800/80 py-1">
                         <button
                           type="button"
                           role="menuitem"
-                          onClick={() => setView('accounts')}
-                          className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                          onClick={() => runAction(onLogout)}
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-rose-500/10 hover:text-rose-300"
                         >
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                            <span className="truncate">Switch Account</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5">
-                            {savedCount > 0 && (
-                              <span className="rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
-                                {savedCount}
-                              </span>
-                            )}
-                            <ChevronRight className="h-3.5 w-3.5 text-stone-500" />
-                          </span>
+                          <LogOut className="h-3.5 w-3.5 shrink-0" />
+                          <span>{t('items.signOut')}</span>
                         </button>
                       </div>
-                    )}
 
-                    <div className="border-t border-stone-800/80 py-1">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => runAction(onLogout)}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-rose-500/10 hover:text-rose-300"
-                      >
-                        <LogOut className="h-3.5 w-3.5 shrink-0" />
-                        <span>Sign Out</span>
-                      </button>
-                    </div>
-
-                    {onOpenChangelog && (
-                      <div className="border-t border-stone-800/80">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => runAction(onOpenChangelog)}
-                          className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[11px] transition ${
-                            isChangelogActive
-                              ? 'bg-amber-500/10 text-amber-300'
-                              : 'text-stone-400 hover:bg-stone-900 hover:text-stone-200'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <History className="h-3 w-3 shrink-0" />
-                            <span>
-                              {versionLabel ? (
-                                <>
-                                  <span className="font-mono">{versionLabel}</span> · What&apos;s
-                                  new
-                                </>
-                              ) : (
-                                "What's new"
-                              )}
-                            </span>
-                          </span>
-                          {hasAppUpdate && (
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </button>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <div className="border-b border-stone-800/80 px-2 py-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setView('main')}
-                        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
-                      >
-                        <ChevronLeft className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                        <span>Switch Account</span>
-                      </button>
-                    </div>
-
-                    <div className="border-b border-stone-800/80 px-3.5 py-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold uppercase ring-1 ${
-                              isAdmin
-                                ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                                : 'bg-stone-800 text-stone-200 ring-stone-700'
+                      {onOpenChangelog && (
+                        <div className="border-t border-stone-800/80">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => runAction(onOpenChangelog)}
+                            className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[11px] transition ${
+                              isChangelogActive
+                                ? 'bg-amber-500/10 text-amber-300'
+                                : 'text-stone-400 hover:bg-stone-900 hover:text-stone-200'
                             }`}
                           >
-                            {initial || <UserRound className="h-3 w-3" />}
-                          </span>
-                          <span className="truncate text-xs font-medium text-stone-100">
-                            {user.username}
+                            <span className="flex items-center gap-2">
+                              <History className="h-3 w-3 shrink-0" />
+                              <span>
+                                {versionLabel ? (
+                                  <>
+                                    <span className="font-mono">{versionLabel}</span> ·{' '}
+                                    {t('items.whatsNew')}
+                                  </>
+                                ) : (
+                                  t('items.whatsNew')
+                                )}
+                              </span>
+                            </span>
+                            {hasAppUpdate && (
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="border-b border-stone-800/80 px-2 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setView('main')}
+                          className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                          <span>Switch Account</span>
+                        </button>
+                      </div>
+
+                      <div className="border-b border-stone-800/80 px-3.5 py-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold uppercase ring-1 ${
+                                isAdmin
+                                  ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                                  : 'bg-stone-800 text-stone-200 ring-stone-700'
+                              }`}
+                            >
+                              {initial || <UserRound className="h-3 w-3" />}
+                            </span>
+                            <span className="truncate text-xs font-medium text-stone-100">
+                              {user.username}
+                            </span>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-emerald-300">
+                            Active
                           </span>
                         </div>
-                        <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-emerald-300">
-                          Active
-                        </span>
                       </div>
-                    </div>
 
-                    {switchableAccounts && switchableAccounts.length > 0 && (
-                      <div className="border-b border-stone-800/80 py-1">
-                        {switchableAccounts.map((acc) => {
-                          const accInitial = acc.username.trim().charAt(0).toUpperCase();
-                          const accIsAdmin = acc.role === 'admin';
-                          return (
-                            <div
-                              key={acc.id}
-                              className="flex items-center justify-between gap-1 px-2 py-0.5"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() =>
-                                  onSwitchAccount && runAction(() => onSwitchAccount(acc.id))
-                                }
-                                className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-xs text-stone-200 transition hover:bg-stone-900"
+                      {switchableAccounts && switchableAccounts.length > 0 && (
+                        <div className="border-b border-stone-800/80 py-1">
+                          {switchableAccounts.map((acc) => {
+                            const accInitial = acc.username.trim().charAt(0).toUpperCase();
+                            const accIsAdmin = acc.role === 'admin';
+                            return (
+                              <div
+                                key={acc.id}
+                                className="flex items-center justify-between gap-1 px-2 py-0.5"
                               >
-                                <span
-                                  aria-hidden="true"
-                                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold uppercase ring-1 ${
-                                    accIsAdmin
-                                      ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                                      : 'bg-stone-800 text-stone-300 ring-stone-700'
-                                  }`}
-                                >
-                                  {accInitial || <UserRound className="h-3 w-3" />}
-                                </span>
-                                <span className="min-w-0 flex-1 truncate">{acc.username}</span>
-                                {acc.role && (
-                                  <span
-                                    className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
-                                      accIsAdmin
-                                        ? 'bg-amber-500/15 text-amber-300'
-                                        : 'bg-stone-800 text-stone-400'
-                                    }`}
-                                  >
-                                    {acc.role}
-                                  </span>
-                                )}
-                              </button>
-                              {onRemoveSavedAccount && (
                                 <button
                                   type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    runAction(() => onRemoveSavedAccount(acc.id));
-                                  }}
-                                  title={`Remove ${acc.username}`}
-                                  aria-label={`Remove ${acc.username} from saved accounts`}
-                                  className="rounded p-1 text-stone-500 transition hover:bg-stone-900 hover:text-rose-300"
+                                  role="menuitem"
+                                  onClick={() =>
+                                    onSwitchAccount && runAction(() => onSwitchAccount(acc.id))
+                                  }
+                                  className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-xs text-stone-200 transition hover:bg-stone-900"
                                 >
-                                  <X className="h-3 w-3" />
+                                  <span
+                                    aria-hidden="true"
+                                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold uppercase ring-1 ${
+                                      accIsAdmin
+                                        ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                                        : 'bg-stone-800 text-stone-300 ring-stone-700'
+                                    }`}
+                                  >
+                                    {accInitial || <UserRound className="h-3 w-3" />}
+                                  </span>
+                                  <span className="min-w-0 flex-1 truncate">{acc.username}</span>
+                                  {acc.role && (
+                                    <span
+                                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
+                                        accIsAdmin
+                                          ? 'bg-amber-500/15 text-amber-300'
+                                          : 'bg-stone-800 text-stone-400'
+                                      }`}
+                                    >
+                                      {acc.role}
+                                    </span>
+                                  )}
                                 </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                                {onRemoveSavedAccount && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      runAction(() => onRemoveSavedAccount(acc.id));
+                                    }}
+                                    title={`Remove ${acc.username}`}
+                                    aria-label={`Remove ${acc.username} from saved accounts`}
+                                    className="rounded p-1 text-stone-500 transition hover:bg-stone-900 hover:text-rose-300"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
 
-                    <div className="py-1">
-                      {onAddAccount && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => runAction(onAddAccount)}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
-                        >
-                          <UserPlus className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                          <span>Add Account</span>
-                        </button>
-                      )}
-                      {onChangeServer && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => runAction(onChangeServer)}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
-                        >
-                          <Server className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                          <span>Manage Servers</span>
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
+                      <div className="py-1">
+                        {onAddAccount && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => runAction(onAddAccount)}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                          >
+                            <UserPlus className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            <span>Add Account</span>
+                          </button>
+                        )}
+                        {onChangeServer && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => runAction(onChangeServer)}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                          >
+                            <Server className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                            <span>Manage Servers</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </ScrollableMenuArea>
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>

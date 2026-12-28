@@ -14,10 +14,12 @@ import {
 } from '../../lib/organizer-template';
 import { normalizeForMatch } from '../../lib/path-metadata';
 import {
+  getPathOverlapRelation,
   isEmptyDir,
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   normalizeRelPosix,
+  type PathOverlapRelation,
   pathsOverlapCaseInsensitive,
 } from '../../lib/path-safety';
 import { isStandaloneAudioRelativePath } from '../../lib/series-folder';
@@ -26,6 +28,7 @@ import { MAX_WINDOWS_PATH_WARNING, type SeriesAggregateStats } from '../organize
 import { type BookRelationsDTO, loadBookRelationsMap, splitNames } from '../relations';
 import { normalizeInboxAudioFilename } from './scan';
 import {
+  type InboxConflictTarget,
   type InboxDeps,
   type InboxDuplicateWarning,
   type InboxPreviewInput,
@@ -37,6 +40,113 @@ import { computeQuickFileFingerprint } from './upload';
 
 import { getDefaultOrganizationConfig } from '../../lib/app-settings';
 import { isDramatizedText } from '../../lib/dramatized';
+
+function describeInboxBookConflict(
+  targetRelativePath: string,
+  other: { title: string; relativePath: string; missingAt: string | null }
+): { reason: string; relation: PathOverlapRelation; relativePath: string } {
+  const otherRel = normalizeRelPosix(other.relativePath);
+  const relation = getPathOverlapRelation(targetRelativePath, otherRel);
+  const isMissing = other.missingAt !== null;
+
+  if (isMissing) {
+    if (relation === 'ancestor') {
+      return {
+        reason: `Destination is inside missing book "${other.title}"'s folder (${otherRel}) — prune missing books first`,
+        relation,
+        relativePath: otherRel,
+      };
+    }
+    if (relation === 'descendant') {
+      return {
+        reason: `Destination would contain missing book "${other.title}" (${otherRel}) — prune missing books first`,
+        relation,
+        relativePath: otherRel,
+      };
+    }
+    return {
+      reason: `Destination is reserved by missing book "${other.title}" (${otherRel}) — prune missing books first`,
+      relation,
+      relativePath: otherRel,
+    };
+  }
+
+  if (relation === 'ancestor') {
+    return {
+      reason: `Destination is inside existing book "${other.title}"'s folder (${otherRel}) — organize or move "${other.title}" into its own subfolder first, or edit this book's metadata/destination`,
+      relation,
+      relativePath: otherRel,
+    };
+  }
+  if (relation === 'descendant') {
+    return {
+      reason: `Destination would contain existing book "${other.title}" (${otherRel}) — move "${other.title}" out of this folder first, or change this book's destination`,
+      relation,
+      relativePath: otherRel,
+    };
+  }
+  return {
+    reason: `Destination matches existing book "${other.title}"'s folder (${otherRel}) — check for duplicates or edit metadata/destination to use a distinct folder`,
+    relation,
+    relativePath: otherRel,
+  };
+}
+
+function describeInboxPeerConflict(
+  targetRelativePath: string,
+  peerTitle: string,
+  peerRelativePath: string
+): { reason: string; relation: PathOverlapRelation; relativePath: string } {
+  const peerRel = normalizeRelPosix(peerRelativePath);
+  const relation = getPathOverlapRelation(targetRelativePath, peerRel);
+  if (relation === 'ancestor') {
+    return {
+      reason: `Destination is nested inside "${peerTitle}"'s destination (${peerRel}) in this batch — edit metadata/destination on one item or uncheck one`,
+      relation,
+      relativePath: peerRel,
+    };
+  }
+  if (relation === 'descendant') {
+    return {
+      reason: `Destination would contain "${peerTitle}"'s destination (${peerRel}) in this batch — edit metadata/destination on one item or uncheck one`,
+      relation,
+      relativePath: peerRel,
+    };
+  }
+  return {
+    reason: `Destination matches "${peerTitle}"'s destination (${peerRel}) in this batch — edit metadata/destination on one item or uncheck one`,
+    relation,
+    relativePath: peerRel,
+  };
+}
+
+function describePotentialInboxPeerConflict(
+  targetRelativePath: string,
+  peerTitle: string,
+  peerRelativePath: string
+): { reason: string; relation: 'same' | 'ancestor' | 'descendant'; relativePath: string } {
+  const peerRel = normalizeRelPosix(peerRelativePath);
+  const relation = getPathOverlapRelation(targetRelativePath, peerRel);
+  if (relation === 'ancestor') {
+    return {
+      reason: `Potential conflict: destination is nested inside "${peerTitle}"'s destination (${peerRel}) in this inbox — selecting both will cause a conflict`,
+      relation,
+      relativePath: peerRel,
+    };
+  }
+  if (relation === 'descendant') {
+    return {
+      reason: `Potential conflict: destination would contain "${peerTitle}"'s destination (${peerRel}) in this inbox — selecting both will cause a conflict`,
+      relation,
+      relativePath: peerRel,
+    };
+  }
+  return {
+    reason: `Potential conflict: destination matches "${peerTitle}"'s destination (${peerRel}) in this inbox — selecting both will cause a conflict`,
+    relation,
+    relativePath: peerRel,
+  };
+}
 
 export function getPrimaryNarrator(
   narrators: ReadonlyArray<string> | null | undefined,
@@ -378,6 +488,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     let targetRelativePath = schemaTargetRel;
     let effectiveFolderName = folderRender.folderName;
     let conflictReason: string | null = null;
+    let conflictTarget: InboxConflictTarget | null = null;
     const warnings = [...folderRender.warnings];
 
     if (manualRelRaw) {
@@ -464,9 +575,19 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
             isStrictlyDescendantCaseInsensitive(otherRel, targetRelativePath)
           : pathsOverlapCaseInsensitive(targetRelativePath, otherRel);
         if (overlaps) {
-          conflictReason = other.missingAt
-            ? `Destination conflicts with missing book "${other.title}"`
-            : `Destination conflicts with existing book "${other.title}"`;
+          const described = describeInboxBookConflict(targetRelativePath, other);
+          conflictReason = described.reason;
+          conflictTarget = {
+            kind: 'book',
+            bookId: other.id,
+            peerItemId: null,
+            libraryId: other.libraryId,
+            libraryName: other.libraryId ? (libById.get(other.libraryId)?.name ?? null) : null,
+            title: other.title,
+            missing: other.missingAt !== null,
+            relation: described.relation,
+            relativePath: described.relativePath,
+          };
           break;
         }
       }
@@ -474,7 +595,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       if (!conflictReason) {
         const targetAbs = resolve(targetFolder.fullPath, targetRelativePath);
         if (existsSync(targetAbs) && !isEmptyDir(targetAbs)) {
-          conflictReason = `Destination folder already exists on disk: ${targetRelativePath}`;
+          conflictReason = `Destination folder already exists on disk with untracked files (${targetRelativePath}) — scan the library if it's an existing book, remove or move the folder on disk, or choose a different destination`;
         }
       }
     }
@@ -489,6 +610,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       tracksOut,
       warnings,
       conflictReason,
+      conflictTarget,
     };
   };
 
@@ -517,6 +639,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       tracksOut,
       warnings,
       conflictReason,
+      conflictTarget,
     } = placement;
 
     // Duplicate detection against existing DB books (active and missing)
@@ -640,6 +763,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       manualTargetRelativePath: manualRelRaw,
       status: conflictReason ? 'conflict' : 'ready',
       conflictReason,
+      conflictTarget,
       warnings,
       duplicate,
       folderAnomaly: item.folderAnomaly ?? null,
@@ -825,12 +949,101 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
         if (b.status !== 'ready') continue;
         if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) {
           if (a.status === 'ready') {
+            const described = describeInboxPeerConflict(
+              a.targetRelativePath,
+              b.title,
+              b.targetRelativePath
+            );
             a.status = 'conflict';
-            a.conflictReason = `Destination conflicts with "${b.title}" in this batch`;
+            a.conflictReason = described.reason;
+            a.conflictTarget = {
+              kind: 'inbox_item',
+              bookId: null,
+              peerItemId: b.id,
+              libraryId: null,
+              libraryName: null,
+              title: b.title,
+              relation: described.relation,
+              relativePath: described.relativePath,
+            };
           }
           if (b.status === 'ready') {
+            const described = describeInboxPeerConflict(
+              b.targetRelativePath,
+              a.title,
+              a.targetRelativePath
+            );
             b.status = 'conflict';
-            b.conflictReason = `Destination conflicts with "${a.title}" in this batch`;
+            b.conflictReason = described.reason;
+            b.conflictTarget = {
+              kind: 'inbox_item',
+              bookId: null,
+              peerItemId: a.id,
+              libraryId: null,
+              libraryName: null,
+              title: a.title,
+              relation: described.relation,
+              relativePath: described.relativePath,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  // Potential intra-batch destination collision warnings when at least one overlapping peer is unselected.
+  const readyByFolderId = new Map<string, InboxStagedItem[]>();
+  for (const item of stagedItems) {
+    if (item.status !== 'ready' || !item.targetFolderId || !item.targetRelativePath) continue;
+    const list = readyByFolderId.get(item.targetFolderId) ?? [];
+    list.push(item);
+    readyByFolderId.set(item.targetFolderId, list);
+  }
+
+  for (const group of readyByFolderId.values()) {
+    for (let i = 0; i < group.length; i++) {
+      const a = group[i]!;
+      for (let j = i + 1; j < group.length; j++) {
+        const b = group[j]!;
+        if (a.selected && b.selected) continue;
+        if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) {
+          const warnA = describePotentialInboxPeerConflict(
+            a.targetRelativePath,
+            b.title,
+            b.targetRelativePath
+          );
+          if (!a.warnings.includes(warnA.reason)) a.warnings.push(warnA.reason);
+          a.potentialConflictTargets ??= [];
+          if (!a.potentialConflictTargets.some((t) => t.peerItemId === b.id)) {
+            a.potentialConflictTargets.push({
+              kind: 'inbox_item',
+              bookId: null,
+              peerItemId: b.id,
+              libraryId: null,
+              libraryName: null,
+              title: b.title,
+              relation: warnA.relation,
+              relativePath: warnA.relativePath,
+            });
+          }
+          const warnB = describePotentialInboxPeerConflict(
+            b.targetRelativePath,
+            a.title,
+            a.targetRelativePath
+          );
+          if (!b.warnings.includes(warnB.reason)) b.warnings.push(warnB.reason);
+          b.potentialConflictTargets ??= [];
+          if (!b.potentialConflictTargets.some((t) => t.peerItemId === a.id)) {
+            b.potentialConflictTargets.push({
+              kind: 'inbox_item',
+              bookId: null,
+              peerItemId: a.id,
+              libraryId: null,
+              libraryName: null,
+              title: a.title,
+              relation: warnB.relation,
+              relativePath: warnB.relativePath,
+            });
           }
         }
       }

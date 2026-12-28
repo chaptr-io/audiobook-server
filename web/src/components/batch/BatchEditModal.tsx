@@ -65,7 +65,6 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
   const [enableDramatized, setEnableDramatized] = useState(false);
   const [dramatized, setDramatized] = useState(false);
 
-  const [writeSidecar, setWriteSidecar] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,7 +139,7 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
       const res = await api.batchUpdateMetadata(
         books.map((b) => b.id),
         fields,
-        writeSidecar
+        true
       );
       onSaved(res.items, res.sidecarsWritten);
     } catch (err) {
@@ -410,19 +409,7 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-300">
-            <input
-              id="batch-edit-write-sidecar"
-              name="writeSidecar"
-              type="checkbox"
-              checked={writeSidecar}
-              onChange={(e) => setWriteSidecar(e.target.checked)}
-              className="h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
-            />
-            Write sidecar <code className="text-stone-400">metadata.json</code>
-          </label>
-
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <button
               type="button"

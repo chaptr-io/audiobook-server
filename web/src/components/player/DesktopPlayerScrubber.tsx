@@ -10,6 +10,7 @@ import {
 import { type BookTimeline, findChapterAtOverallTime } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
+import { useSkipFeedback } from './skip-feedback';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 import { usePlayerScrubber } from './usePlayerScrubber';
 
@@ -71,6 +72,7 @@ export function DesktopPlayerScrubber({
   onOpenChapters,
 }: DesktopPlayerScrubberProps) {
   const { scrubber, centerLabel } = usePlayerScrubber();
+  const { skipBadgeLabel, clearSkipFeedback } = useSkipFeedback(bookId);
   const [hoverPreview, setHoverPreview] = useState<{
     pct: number;
     displaySec: number;
@@ -178,13 +180,19 @@ export function DesktopPlayerScrubber({
               step={0.5}
               locked={scrubberLocked}
               isPlaying={isPlaying}
+              skipBadgeLabel={skipBadgeLabel}
               ariaLabel={
                 scrubber.mode === 'chapter'
                   ? 'Seek within current chapter'
                   : 'Seek within audiobook'
               }
               ariaValueText={formatClock(scrubPreviewValue ?? scrubber.value)}
-              onPreviewChange={setScrubPreviewValue}
+              onPreviewChange={(val) => {
+                if (val !== null) {
+                  clearSkipFeedback();
+                }
+                setScrubPreviewValue(val);
+              }}
               onCommit={(sliderVal) => {
                 const prevOverall = scrubber.toTargetOverallSec(scrubber.value);
                 const targetOverall = scrubber.toTargetOverallSec(sliderVal);

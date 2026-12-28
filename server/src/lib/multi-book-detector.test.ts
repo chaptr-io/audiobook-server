@@ -139,4 +139,55 @@ describe('detectMultiBookFolderAnomaly', () => {
       ])
     ).toBeNull();
   });
+
+  test('flags shorter works (e.g. short stories) in one folder when embedded album tags are distinct', () => {
+    const result = detectMultiBookFolderAnomaly([
+      {
+        filename: 'Alien Animal Encounters.mp3',
+        durationSec: 780,
+        title: 'Alien Animal Encounters',
+        album: 'Escape Pod EP 032',
+        chapters: [],
+      },
+      {
+        filename: 'Judge Sn Goes Golfing.mp3',
+        durationSec: 2_100,
+        title: 'Judge Sn Goes Golfing',
+        album: 'Judge Sn Goes Golfing',
+        chapters: [],
+      },
+      {
+        filename: 'Muse of Fire.mp3',
+        durationSec: 3_300,
+        title: 'Muse of Fire',
+        album: 'Muse of Fire',
+        chapters: [],
+      },
+    ]);
+
+    expect(result).not.toBeNull();
+    expect(result?.kind).toBe('multiple_books');
+    expect(result?.trackCount).toBe(3);
+  });
+
+  test('does NOT flag multi-disc shorter MP3 book whose album tags only differ by Disc/Part suffix', () => {
+    const result = detectMultiBookFolderAnomaly([
+      {
+        filename: 'Track A.mp3',
+        durationSec: 2_400,
+        title: 'Chapter 1',
+        album: 'The Martian - Disc 1',
+        chapters: [],
+      },
+      {
+        filename: 'Track B.mp3',
+        durationSec: 2_400,
+        title: 'Chapter 2',
+        album: 'The Martian - Disc 2',
+        chapters: [],
+      },
+    ]);
+
+    expect(result).toBeNull();
+  });
 });

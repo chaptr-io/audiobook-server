@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { normalizeUiLocalePreference, setAppUiLocale } from '../../i18n';
 import { playerApi } from '../../lib/api/player';
 import {
   DEFAULT_EQ_BANDS,
@@ -448,6 +449,9 @@ export function usePlayerPreferences({
       if (patch.homeLayout !== undefined) {
         sanitizedPatch.homeLayout = patch.homeLayout;
       }
+      if (patch.uiLocale !== undefined) {
+        sanitizedPatch.uiLocale = normalizeUiLocalePreference(patch.uiLocale);
+      }
       if (Object.keys(sanitizedPatch).length === 0) return;
 
       const next = normalizePreferences({
@@ -487,6 +491,10 @@ export function usePlayerPreferences({
     },
     [sleepWarningFiredKeyRef]
   );
+
+  useEffect(() => {
+    void setAppUiLocale(prefs.uiLocale);
+  }, [prefs.uiLocale]);
 
   const [circadianTick, setCircadianTick] = useState(0);
   const [asyncChameleonPalette, setAsyncChameleonPalette] = useState<{

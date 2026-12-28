@@ -1,0 +1,30 @@
+{
+  "controls": {
+    "play": "Play",
+    "pause": "Pause",
+    "previousChapter": "Previous chapter",
+    "nextChapter": "Next chapter",
+    "rewind": "Rewind {{seconds}} seconds",
+    "forward": "Forward {{seconds}} seconds",
+    "expandPlayer": "Expand player",
+    "collapsePlayer": "Collapse player",
+    "closePlayer": "Close player",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume",
+    "playbackSpeed": "Playback speed",
+    "chapters": "Chapters",
+    "bookmarks": "Bookmarks",
+    "sleepTimer": "Sleep timer",
+    "history": "Playback history",
+    "audioSettings": "Audio & player settings",
+    "equalizer": "Equalizer"
+  },
+  "status": {
+    "buffering": "Buffering…",
+    "playingOffline": "Playing offline",
+    "chapterProgress": "Chapter {{current}} of {{total}}",
+    "sleepTimerRemaining": "Sleep timer: {{time}}",
+    "endOfChapter": "End of chapter"
+  }
+}

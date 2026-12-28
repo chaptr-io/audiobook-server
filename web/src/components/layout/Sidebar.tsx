@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   extractLibraryIdFromPath,
@@ -542,6 +543,7 @@ export function Sidebar({
   onToggleCollapse,
   onMobilePlayerSlotChange,
 }: SidebarProps) {
+  const { t } = useTranslation('nav');
   const { pathname, search } = useLocation();
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
   const useNativeChrome = useNativeBottomChrome();
@@ -612,8 +614,23 @@ export function Sidebar({
     },
   };
 
+  const navLabels: Record<NavPageKey, string> = {
+    home: t('items.home'),
+    library: t('items.library'),
+    authors: t('items.authors'),
+    narrators: t('items.narrators'),
+    stats: t('items.stats'),
+    collections: t('items.collections'),
+    downloads: t('items.downloads'),
+    inbox: t('items.inbox'),
+    issues: t('items.issues'),
+    history: t('items.history'),
+    'recycle-bin': t('items.recycleBin'),
+  };
+
   const allNavItems: NavItemEntry[] = navPages.map((page) => ({
     ...page,
+    label: navLabels[page.key] ?? page.label,
     ...navMeta[page.key],
     countKey: NAV_COUNT_KEYS[page.key],
   }));

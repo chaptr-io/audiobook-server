@@ -846,6 +846,7 @@ export const userPreferences = sqliteTable('user_preferences', {
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(30),
   annualBooksGoal: integer('annual_books_goal').notNull().default(0),
   homeLayout: text('home_layout'),
+  uiLocale: text('ui_locale').notNull().default('auto'),
   updatedAt: text('updated_at').notNull(),
 });
 

@@ -7,6 +7,7 @@ import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import { libraries, users } from '../db/schema';
 import type { HonoEnv } from '../types';
 import {
+  type ActivityCategory,
   attachActivityEventRecorder,
   createActivityAuditMiddleware,
   queryActivityLog,
@@ -193,5 +194,193 @@ describe('activity-log enrichment across categories', () => {
     expect(res.entries).toHaveLength(1);
     expect(res.entries[0]?.details.ip).toBeUndefined();
     expect(res.entries[0]?.targetId).toBe('%E0%A4%A');
+  });
+
+  test('HTTP audit middleware classifies collections, ratings, catalog entities, Hardcover, and admin sub-routes without false positives', async () => {
+    const app = new Hono<HonoEnv>();
+    app.use('*', createActivityAuditMiddleware(conn.db));
+    app.all('*', (c) => c.json({ ok: true }));
+
+    // Should be logged with specific actions & summaries
+    const expectedLogged: Array<{
+      method: string;
+      path: string;
+      body?: Record<string, unknown>;
+      category: ActivityCategory;
+      action: string;
+      summaryPrefix: string;
+    }> = [
+      {
+        method: 'POST',
+        path: '/api/collections',
+        body: { name: 'Favorites' },
+        category: 'user',
+        action: 'collection_post',
+        summaryPrefix: 'Created collection: Favorites',
+      },
+      {
+        method: 'POST',
+        path: '/api/collections/col-1/books',
+        category: 'user',
+        action: 'collection_book_add',
+        summaryPrefix: 'Added book to collection',
+      },
+      {
+        method: 'PUT',
+        path: '/api/collections/col-1/books/reorder',
+        category: 'user',
+        action: 'collection_reorder',
+        summaryPrefix: 'Reordered collection books',
+      },
+      {
+        method: 'PUT',
+        path: '/api/books/book-1/user-rating',
+        category: 'user',
+        action: 'user_rating_update',
+        summaryPrefix: 'Rated book',
+      },
+      {
+        method: 'DELETE',
+        path: '/api/books/book-1/user-rating',
+        category: 'user',
+        action: 'user_rating_delete',
+        summaryPrefix: 'Cleared book rating',
+      },
+      {
+        method: 'DELETE',
+        path: '/api/books/book-1/files',
+        category: 'book',
+        action: 'book_file_delete',
+        summaryPrefix: 'Deleted book file',
+      },
+      {
+        method: 'POST',
+        path: '/api/organize/execute',
+        category: 'book',
+        action: 'organize_apply',
+        summaryPrefix: 'Organized library files',
+      },
+      {
+        method: 'PATCH',
+        path: '/api/authors/auth-1',
+        category: 'book',
+        action: 'author_update',
+        summaryPrefix: 'Updated author',
+      },
+      {
+        method: 'POST',
+        path: '/api/authors/normalize-roles',
+        category: 'book',
+        action: 'author_normalize_roles',
+        summaryPrefix: 'Normalized author roles',
+      },
+      {
+        method: 'PATCH',
+        path: '/api/narrators/nar-1',
+        category: 'book',
+        action: 'narrator_update',
+        summaryPrefix: 'Updated narrator',
+      },
+      {
+        method: 'PATCH',
+        path: '/api/series/ser-1',
+        category: 'book',
+        action: 'series_update',
+        summaryPrefix: 'Updated series',
+      },
+      {
+        method: 'POST',
+        path: '/api/tracked-books',
+        category: 'user',
+        action: 'tracked_book_post',
+        summaryPrefix: 'Added tracked book',
+      },
+      {
+        method: 'POST',
+        path: '/api/missing-books/unmonitored',
+        category: 'user',
+        action: 'missing_book_unmonitor',
+        summaryPrefix: 'Muted missing book',
+      },
+      {
+        method: 'PUT',
+        path: '/api/hardcover/settings',
+        category: 'sync',
+        action: 'hardcover_settings_update',
+        summaryPrefix: 'Updated Hardcover settings',
+      },
+      {
+        method: 'PUT',
+        path: '/api/hardcover/books/book-1/match',
+        category: 'sync',
+        action: 'hardcover_book_match',
+        summaryPrefix: 'Linked Hardcover book',
+      },
+      {
+        method: 'POST',
+        path: '/api/hardcover/books/book-1/sync',
+        category: 'sync',
+        action: 'hardcover_book_sync',
+        summaryPrefix: 'Synced book to Hardcover',
+      },
+      {
+        method: 'DELETE',
+        path: '/api/admin/backups/backup-1.tar.gz',
+        category: 'admin',
+        action: 'backup_delete',
+        summaryPrefix: 'Deleted backup',
+      },
+      {
+        method: 'POST',
+        path: '/api/admin/schedules',
+        category: 'admin',
+        action: 'schedule_post',
+        summaryPrefix: 'Created scheduled task',
+      },
+      {
+        method: 'POST',
+        path: '/api/admin/sso/providers',
+        category: 'admin',
+        action: 'sso_provider_post',
+        summaryPrefix: 'Created SSO provider',
+      },
+    ];
+
+    for (const item of expectedLogged) {
+      const res = await app.request(`http://localhost${item.path}`, {
+        method: item.method,
+        headers: item.body ? { 'content-type': 'application/json' } : undefined,
+        body: item.body ? JSON.stringify(item.body) : undefined,
+      });
+      expect(res.status).toBe(200);
+    }
+
+    // Should be skipped (read-only or already logged by dedicated service)
+    const expectedSkipped: Array<{ method: string; path: string }> = [
+      { method: 'POST', path: '/api/organize/preview' },
+      { method: 'POST', path: '/api/admin/backups' },
+      { method: 'POST', path: '/api/admin/backups/backup-1.tar.gz/restore' },
+      { method: 'POST', path: '/api/admin/backups/restore-upload/start' },
+      { method: 'POST', path: '/api/admin/sso/providers/sso-1/test' },
+      { method: 'POST', path: '/api/hardcover/sync-all' },
+      { method: 'POST', path: '/api/hardcover/test' },
+      { method: 'POST', path: '/api/series/track' },
+      { method: 'POST', path: '/api/authors/merge' },
+      { method: 'POST', path: '/api/narrators/merge' },
+    ];
+
+    for (const item of expectedSkipped) {
+      const res = await app.request(`http://localhost${item.path}`, { method: item.method });
+      expect(res.status).toBe(200);
+    }
+
+    const all = queryActivityLog(conn.db, { limit: 100 });
+    expect(all.entries).toHaveLength(expectedLogged.length);
+    for (const item of expectedLogged) {
+      const match = all.entries.find((e) => e.action === item.action);
+      expect(match).toBeDefined();
+      expect(match?.category).toBe(item.category);
+      expect(match?.summary.startsWith(item.summaryPrefix)).toBe(true);
+    }
   });
 });

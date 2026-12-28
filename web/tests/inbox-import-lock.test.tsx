@@ -772,4 +772,126 @@ describe('InboxPage import, delete, & scan lockdown', () => {
       registerSpy.mockRestore();
     }
   });
+
+  it('shows the bulk delete button in the page header only when items are selected', async () => {
+    const book1 = makeStagedItem('item-1', 'The Way of Kings', {
+      series: 'Stormlight Archive',
+      seriesIndex: '1',
+    });
+    const book2 = makeStagedItem('item-2', 'Words of Radiance', {
+      series: 'Stormlight Archive',
+      seriesIndex: '2',
+    });
+    const book3 = makeStagedItem('item-3', 'Warbreaker');
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      if (url.includes('/api/inbox/scan/result')) {
+        return jsonResponse({
+          scannedAt: '2026-01-01T00:00:00.000Z',
+          inboxPath: '/inbox',
+          items: [book1, book2, book3],
+        });
+      }
+      if (url.includes('/api/inbox/preview') && method === 'POST') {
+        return jsonResponse({ items: [book1, book2, book3] });
+      }
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const { findByText, getByRole, getAllByRole, queryByRole, getByLabelText, container } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[]} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await findByText('The Way of Kings');
+    await findByText('Warbreaker');
+
+    const headerControls = container.querySelector('[data-sticky-header-controls="true"]');
+    expect(headerControls).toBeTruthy();
+
+    // Initially all 3 items are selected: single Delete Selected button lives in PageHeader controls
+    const deleteButtons = getAllByRole('button', { name: /Delete Selected \(3\)/i });
+    expect(deleteButtons).toHaveLength(1);
+    expect(headerControls!.contains(deleteButtons[0]!)).toBe(true);
+
+    // Deselect all: Delete Selected button disappears from PageHeader
+    fireEvent.click(getByRole('button', { name: /Deselect All/i }));
+    expect(queryByRole('button', { name: /Delete Selected/i })).toBeNull();
+
+    // Select a single item: Delete Selected (1) appears in PageHeader controls
+    fireEvent.click(getByLabelText('Select Warbreaker'));
+    const singleDeleteBtn = getByRole('button', { name: /Delete Selected \(1\)/i });
+    expect(headerControls!.contains(singleDeleteBtn)).toBe(true);
+  });
+
+  it('opens a confirmation modal before starting inbox import', async () => {
+    const book1 = makeStagedItem('item-1', 'The Way of Kings', {
+      series: 'Stormlight Archive',
+      seriesIndex: '1',
+    });
+    const book2 = makeStagedItem('item-2', 'Warbreaker');
+
+    let importCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      if (url.includes('/api/inbox/scan/result')) {
+        return jsonResponse({
+          scannedAt: '2026-01-01T00:00:00.000Z',
+          inboxPath: '/inbox',
+          items: [book1, book2],
+        });
+      }
+      if (url.includes('/api/inbox/preview') && method === 'POST') {
+        return jsonResponse({ items: [book1, book2] });
+      }
+      if (url.includes('/api/inbox/import') && method === 'POST') {
+        importCalls += 1;
+        return jsonResponse({
+          job: makeBatchJob('import', 'import-confirmed-1', 'running'),
+        });
+      }
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const { findByText, getByRole, queryByText } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[]} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await findByText('The Way of Kings');
+
+    // Clicking Import Selected opens the confirmation modal without calling POST /api/inbox/import
+    fireEvent.click(getByRole('button', { name: /Import Selected \(2\)/i }));
+    await findByText('Import 2 Books?');
+    expect(importCalls).toBe(0);
+
+    // Cancelling closes the modal without starting import
+    fireEvent.click(getByRole('button', { name: /^Cancel$/i }));
+    expect(queryByText('Import 2 Books?')).toBeNull();
+    expect(importCalls).toBe(0);
+
+    // Re-opening and confirming triggers POST /api/inbox/import and closes the modal
+    fireEvent.click(getByRole('button', { name: /Import Selected \(2\)/i }));
+    await findByText('Import 2 Books?');
+    fireEvent.click(getByRole('button', { name: /^Import 2 Books$/i }));
+
+    await waitFor(() => {
+      expect(importCalls).toBe(1);
+    });
+    expect(queryByText('Import 2 Books?')).toBeNull();
+  });
 });

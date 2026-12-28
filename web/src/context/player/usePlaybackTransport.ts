@@ -6,6 +6,7 @@ import {
   useEffect,
   useRef,
 } from 'react';
+import { notifySkipFeedback } from '../../components/player/skip-feedback';
 import { booksApi } from '../../lib/api/books';
 import { ensureFreshSession } from '../../lib/api/client';
 import {
@@ -546,6 +547,9 @@ export function usePlaybackTransport({
 
   const skip = useCallback(
     (deltaSeconds: number) => {
+      if (bookRef.current && deltaSeconds !== 0) {
+        notifySkipFeedback(deltaSeconds);
+      }
       recordPositionHistoryRef.current('skip');
       if (isStandbyBookRef.current && bookRef.current) {
         seekOverall(Math.max(0, getCurrentOverallPos() + deltaSeconds), { skipHistory: true });

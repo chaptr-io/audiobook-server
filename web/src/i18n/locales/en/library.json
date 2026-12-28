@@ -1,0 +1,24 @@
+{
+  "home": {
+    "title": "Home",
+    "continueListening": "Continue Listening",
+    "recentlyAdded": "Recently Added",
+    "upNext": "Up Next",
+    "finishListening": "Listen Again",
+    "discover": "Discover"
+  },
+  "library": {
+    "title": "Library",
+    "allBooks": "All Books",
+    "filterPlaceholder": "Filter books…",
+    "sortBy": "Sort by",
+    "emptyTitle": "No audiobooks found",
+    "emptyDescription": "Try adjusting your filters or scanning your library."
+  },
+  "downloads": {
+    "title": "Downloads",
+    "subtitle": "Offline audiobooks stored on this device",
+    "emptyTitle": "No downloaded books",
+    "emptyDescription": "Download books from their detail page to listen offline."
+  }
+}

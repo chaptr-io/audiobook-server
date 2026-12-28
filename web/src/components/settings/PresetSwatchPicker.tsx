@@ -1,9 +1,10 @@
 import { Popover } from '@base-ui/react/popover';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
-import { getFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { VisualThemeDefinition } from '../../lib/themes';
 import { DARK_VISUAL_THEME_SECTIONS, LIGHT_VISUAL_THEME_SECTIONS } from './visual-theme-tabs';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 
 interface PresetSwatchPickerProps {
   id: string;
@@ -12,8 +13,6 @@ interface PresetSwatchPickerProps {
 
 export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerProps) {
   const [open, setOpen] = useState(false);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
-  const scrollMaskStyle = usePopoverScrollMask(open, popupEl);
 
   const handleChoose = (preset: VisualThemeDefinition) => {
     onSelectPreset(preset.id);
@@ -86,31 +85,31 @@ export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerPro
               className="z-[64]"
             >
               <Popover.Popup
-                ref={setPopupEl}
                 role="listbox"
                 aria-label="Start from preset"
-                style={scrollMaskStyle}
-                className="animate-popover-in m-0 max-h-[min(256px,var(--available-height))] min-w-[var(--anchor-width)] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-stone-700 bg-stone-900 theme-popover-shadow outline-none"
+                className="animate-popover-in m-0 flex max-h-[min(256px,var(--available-height))] min-w-[var(--anchor-width)] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-stone-700 bg-stone-900 theme-popover-shadow outline-none"
               >
-                {DARK_VISUAL_THEME_SECTIONS.map((section, idx) => (
-                  <div key={`dark-${section.id}`}>
-                    {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
-                    {renderGroup(
-                      section.id === 'developer' ? 'Dark — Terminal & IDE' : 'Dark',
-                      section.themes
-                    )}
-                  </div>
-                ))}
-                <div className="mx-2 border-t border-stone-800" />
-                {LIGHT_VISUAL_THEME_SECTIONS.map((section, idx) => (
-                  <div key={`light-${section.id}`}>
-                    {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
-                    {renderGroup(
-                      section.id === 'developer' ? 'Light — Terminal & IDE' : 'Light',
-                      section.themes
-                    )}
-                  </div>
-                ))}
+                <ScrollableMenuArea>
+                  {DARK_VISUAL_THEME_SECTIONS.map((section, idx) => (
+                    <div key={`dark-${section.id}`}>
+                      {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
+                      {renderGroup(
+                        section.id === 'developer' ? 'Dark — Terminal & IDE' : 'Dark',
+                        section.themes
+                      )}
+                    </div>
+                  ))}
+                  <div className="mx-2 border-t border-stone-800" />
+                  {LIGHT_VISUAL_THEME_SECTIONS.map((section, idx) => (
+                    <div key={`light-${section.id}`}>
+                      {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
+                      {renderGroup(
+                        section.id === 'developer' ? 'Light — Terminal & IDE' : 'Light',
+                        section.themes
+                      )}
+                    </div>
+                  ))}
+                </ScrollableMenuArea>
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>

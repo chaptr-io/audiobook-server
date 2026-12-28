@@ -175,6 +175,7 @@ export interface MutagenTagPayload {
   explicit: boolean;
   abridged: boolean;
   coverPath: string | null;
+  faststart?: boolean;
 }
 
 /**
@@ -210,8 +211,9 @@ export function buildMutagenTagPayload(params: {
   track?: Pick<Track, 'title'> | null;
   isMultiTrack: boolean;
   coverAbsPath: string | null;
+  faststart?: boolean;
 }): MutagenTagPayload {
-  const { filePath, ext, book, seriesList, track, isMultiTrack, coverAbsPath } = params;
+  const { filePath, ext, book, seriesList, track, isMultiTrack, coverAbsPath, faststart } = params;
   const trackTitle = isMultiTrack ? track?.title || book.title : book.title;
 
   return {
@@ -236,6 +238,7 @@ export function buildMutagenTagPayload(params: {
     explicit: Boolean(book.explicit),
     abridged: Boolean(book.abridged),
     coverPath: coverAbsPath,
+    ...(faststart ? { faststart: true } : {}),
   };
 }
 

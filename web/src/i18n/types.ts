@@ -1,0 +1,25 @@
+import type book from './locales/en/book.json';
+import type common from './locales/en/common.json';
+import type library from './locales/en/library.json';
+import type nav from './locales/en/nav.json';
+import type player from './locales/en/player.json';
+import type settings from './locales/en/settings.json';
+
+export const I18N_NAMESPACES = ['common', 'nav', 'player', 'library', 'book', 'settings'] as const;
+export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
+
+export interface I18nResources {
+  common: typeof common;
+  nav: typeof nav;
+  player: typeof player;
+  library: typeof library;
+  book: typeof book;
+  settings: typeof settings;
+}
+
+declare module 'i18next' {
+  interface CustomTypeOptions {
+    defaultNS: 'common';
+    resources: I18nResources;
+  }
+}

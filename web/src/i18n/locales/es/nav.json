@@ -1,0 +1,45 @@
+{
+  "brand": "Audiolibros",
+  "sections": {
+    "browse": "Explorar",
+    "library": "Biblioteca",
+    "manage": "Administrar",
+    "account": "Cuenta"
+  },
+  "items": {
+    "home": "Inicio",
+    "library": "Biblioteca",
+    "authors": "Autores",
+    "narrators": "Narradores",
+    "series": "Series",
+    "collections": "Colecciones",
+    "downloads": "Descargas",
+    "stats": "Estadísticas",
+    "notes": "Notas",
+    "history": "Historial",
+    "inbox": "Bandeja de entrada",
+    "issues": "Problemas",
+    "recycleBin": "Papelera",
+    "themes": "Temas",
+    "settings": "Ajustes",
+    "admin": "Administración",
+    "scanLibraries": "Escanear bibliotecas",
+    "switchAccount": "Cambiar cuenta",
+    "whatsNew": "Novedades",
+    "changelog": "Novedades",
+    "signOut": "Cerrar sesión"
+  },
+  "status": {
+    "liveSyncConnected": "Sincronización en vivo conectada",
+    "liveSyncReconnecting": "Reconectando sincronización en vivo"
+  },
+  "search": {
+    "placeholder": "Buscar libros, autores, series…",
+    "ariaLabel": "Buscar en la biblioteca"
+  },
+  "menu": {
+    "open": "Abrir menú de navegación",
+    "close": "Cerrar menú de navegación",
+    "more": "Más"
+  }
+}

@@ -126,6 +126,7 @@ export interface WorkspaceRoutesProps {
     | 'isPlaying'
     | 'playBook'
     | 'pageTransitionMs'
+    | 'uiLocale'
     | 'theme'
     | 'customThemes'
     | 'favoriteThemes'
@@ -810,6 +811,7 @@ export function WorkspaceRoutes({
         element={
           <SettingsPage
             pageTransitionMs={player.pageTransitionMs}
+            uiLocale={player.uiLocale}
             theme={player.theme}
             customThemes={player.customThemes}
             appearanceSyncMode={player.appearanceSyncMode}

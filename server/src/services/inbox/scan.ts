@@ -946,6 +946,7 @@ export async function scanInbox(
                 filename: file.filename,
                 durationSec: probe?.durationSec ?? 0,
                 title: probe?.title ?? null,
+                album: probe?.album ?? null,
                 chapters: probe?.chapters ?? null,
               }))
             )

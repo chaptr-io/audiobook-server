@@ -23,6 +23,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { LibraryOrganizationSchemaSection } from '../components/admin/LibraryOrganizationSchemaSection';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { PageHeader } from '../components/ui/PageHeader';
+import { ScrollableMenuArea } from '../components/ui/ScrollableMenuArea';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { ApiError, api } from '../lib/api';
 import { isLibraryIconName, LIBRARY_ICON_OPTIONS, LibraryIcon } from '../lib/library-icons';
@@ -615,36 +616,38 @@ function LibraryFormContent({
                         >
                           <Popover.Popup
                             aria-label="Select library icon"
-                            className="animate-popover-in theme-popover-shadow max-h-[var(--available-height)] w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5 outline-none"
+                            className="animate-popover-in theme-popover-shadow flex max-h-[var(--available-height)] w-64 flex-col overflow-hidden rounded-xl border border-stone-800 bg-stone-950 outline-none"
                           >
-                            <p className="mb-2 text-[11px] font-medium text-stone-400">
-                              Select Icon
-                            </p>
-                            <div className="grid grid-cols-6 gap-1">
-                              {LIBRARY_ICON_OPTIONS.map((opt) => {
-                                const active = icon === opt.name;
-                                const IconComp = opt.Icon;
-                                return (
-                                  <button
-                                    key={opt.name}
-                                    type="button"
-                                    aria-label={opt.label}
-                                    title={opt.label}
-                                    onClick={() => {
-                                      setIcon(opt.name);
-                                      setShowIconPicker(false);
-                                    }}
-                                    className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition ${
-                                      active
-                                        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
-                                        : 'text-stone-400 hover:bg-stone-800 hover:text-stone-100'
-                                    }`}
-                                  >
-                                    <IconComp className="h-4 w-4" />
-                                  </button>
-                                );
-                              })}
-                            </div>
+                            <ScrollableMenuArea surface="950" className="p-2.5">
+                              <p className="mb-2 text-[11px] font-medium text-stone-400">
+                                Select Icon
+                              </p>
+                              <div className="grid grid-cols-6 gap-1">
+                                {LIBRARY_ICON_OPTIONS.map((opt) => {
+                                  const active = icon === opt.name;
+                                  const IconComp = opt.Icon;
+                                  return (
+                                    <button
+                                      key={opt.name}
+                                      type="button"
+                                      aria-label={opt.label}
+                                      title={opt.label}
+                                      onClick={() => {
+                                        setIcon(opt.name);
+                                        setShowIconPicker(false);
+                                      }}
+                                      className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition ${
+                                        active
+                                          ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
+                                          : 'text-stone-400 hover:bg-stone-800 hover:text-stone-100'
+                                      }`}
+                                    >
+                                      <IconComp className="h-4 w-4" />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </ScrollableMenuArea>
                           </Popover.Popup>
                         </Popover.Positioner>
                       </Popover.Portal>

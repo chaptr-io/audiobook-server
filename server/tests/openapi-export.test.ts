@@ -18,6 +18,7 @@ const NON_JSON_API_OPERATIONS = new Set([
   'GET /api/books/{id}/files/download',
   'GET /api/books/{id}/history/covers/{hash}',
   'GET /api/books/{id}/metadata-sources/cover',
+  'GET /api/books/batch/download',
   'POST /api/books/batch/download',
   'GET /api/books/series-collage',
   'GET /api/events',

@@ -17,7 +17,8 @@ export function createBatchRoutes(deps: AppDependencies) {
   // - /progress: updates the caller's own listening progress
   // - /download: downloads books the caller can access
   // - /jobs and /jobs/*: enforce admin-only for global jobs and owner-only for user-scoped jobs (e.g. hardcover_sync)
-  const nonAdminBatchPathRe = /^\/api\/books\/batch\/(progress|download|jobs(?:\/.*)?)$/;
+  const nonAdminBatchPathRe =
+    /^\/api\/books\/batch\/(progress|download(?:\/ticket)?|jobs(?:\/.*)?)$/;
   router.use('*', async (c, next) => {
     if (nonAdminBatchPathRe.test(c.req.path)) {
       await next();

@@ -265,7 +265,144 @@ def tag_mp4(payload: dict) -> bool:
 
     if changed:
         audio.save()
+    if payload.get("faststart"):
+        relocated = relocate_mp4_moov_to_front(payload["filePath"])
+        changed = changed or relocated
     return changed
+
+
+MP4_CONTAINER_ATOMS = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"dinf", b"edts"}
+FASTSTART_COPY_CHUNK = 8 * 1024 * 1024
+
+
+def _patch_moov_chunk_offsets(moov_buf: bytearray, delta: int, start: int, end: int) -> bool:
+    pos = start
+    while pos + 8 <= end:
+        size, atom_type = struct.unpack_from(">I4s", moov_buf, pos)
+        header_len = 8
+        if size == 1:
+            if pos + 16 > end:
+                return False
+            size = struct.unpack_from(">Q", moov_buf, pos + 8)[0]
+            header_len = 16
+        elif size == 0:
+            size = end - pos
+        if size < header_len or pos + size > end:
+            return False
+
+        body_start = pos + header_len
+        body_end = pos + size
+
+        if atom_type in MP4_CONTAINER_ATOMS:
+            if not _patch_moov_chunk_offsets(moov_buf, delta, body_start, body_end):
+                return False
+        elif atom_type == b"stco":
+            if body_start + 8 > body_end:
+                return False
+            count = struct.unpack_from(">I", moov_buf, body_start + 4)[0]
+            if body_start + 8 + count * 4 > body_end:
+                return False
+            offset_pos = body_start + 8
+            for _ in range(count):
+                val = struct.unpack_from(">I", moov_buf, offset_pos)[0]
+                new_val = val + delta
+                if new_val > 0xFFFFFFFF:
+                    return False
+                struct.pack_into(">I", moov_buf, offset_pos, new_val)
+                offset_pos += 4
+        elif atom_type == b"co64":
+            if body_start + 8 > body_end:
+                return False
+            count = struct.unpack_from(">I", moov_buf, body_start + 4)[0]
+            if body_start + 8 + count * 8 > body_end:
+                return False
+            offset_pos = body_start + 8
+            for _ in range(count):
+                val = struct.unpack_from(">Q", moov_buf, offset_pos)[0]
+                struct.pack_into(">Q", moov_buf, offset_pos, val + delta)
+                offset_pos += 8
+
+        pos = body_end
+    return True
+
+
+def relocate_mp4_moov_to_front(file_path: str) -> bool:
+    """Move top-level `moov` atom before `mdat` in a single buffered streaming pass."""
+    file_size = os.path.getsize(file_path)
+    atoms: list[tuple[bytes, int, int]] = []
+    with open(file_path, "rb") as src:
+        pos = 0
+        while pos + 8 <= file_size:
+            src.seek(pos)
+            header = src.read(8)
+            if len(header) < 8:
+                break
+            size, atom_type = struct.unpack(">I4s", header)
+            header_len = 8
+            if size == 1:
+                ext_hdr = src.read(8)
+                if len(ext_hdr) < 8:
+                    return False
+                size = struct.unpack(">Q", ext_hdr)[0]
+                header_len = 16
+            elif size == 0:
+                size = file_size - pos
+            if size < header_len or pos + size > file_size:
+                return False
+            atoms.append((atom_type, pos, size))
+            pos += size
+
+    moov_idx = next((i for i, a in enumerate(atoms) if a[0] == b"moov"), None)
+    mdat_idx = next((i for i, a in enumerate(atoms) if a[0] == b"mdat"), None)
+    if moov_idx is None or mdat_idx is None or moov_idx < mdat_idx:
+        return False
+
+    _, moov_pos, moov_size = atoms[moov_idx]
+    with open(file_path, "rb") as src:
+        src.seek(moov_pos)
+        moov_buf = bytearray(src.read(moov_size))
+    if len(moov_buf) != moov_size:
+        return False
+
+    # Patch chunk offsets inside moov; header is 8 bytes (or 16 for largesize)
+    moov_header_len = 16 if struct.unpack_from(">I", moov_buf, 0)[0] == 1 else 8
+    if not _patch_moov_chunk_offsets(moov_buf, moov_size, moov_header_len, moov_size):
+        return False
+
+    tmp_path = f"{file_path}.faststart.tmp"
+    try:
+        with open(file_path, "rb") as src, open(tmp_path, "wb") as dst:
+            def copy_range(start_offset: int, length: int) -> None:
+                src.seek(start_offset)
+                remaining = length
+                while remaining > 0:
+                    chunk = src.read(min(FASTSTART_COPY_CHUNK, remaining))
+                    if not chunk:
+                        break
+                    dst.write(chunk)
+                    remaining -= len(chunk)
+
+            # 1. All atoms before mdat (ftyp, etc.)
+            for i in range(mdat_idx):
+                _, a_pos, a_size = atoms[i]
+                copy_range(a_pos, a_size)
+            # 2. Patched moov atom
+            dst.write(moov_buf)
+            # 3. Remaining atoms from mdat onward, skipping original moov
+            for i in range(mdat_idx, len(atoms)):
+                if i == moov_idx:
+                    continue
+                _, a_pos, a_size = atoms[i]
+                copy_range(a_pos, a_size)
+        os.replace(tmp_path, file_path)
+        return True
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def set_id3_text(tags: ID3, frame_id: str, frame_cls, values: list[str]) -> bool:

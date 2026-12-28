@@ -10,11 +10,16 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -25,6 +30,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
@@ -42,7 +50,10 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -50,6 +61,30 @@ import kotlin.math.sin
 
 object ThumbOnlyScrubberMath {
     const val UNDO_SEEK_MIN_DELTA_SEC = 15.0
+    const val SKIP_FEEDBACK_DURATION_MS = 1400L
+
+    fun accumulateSkipDelta(previousDeltaSec: Double?, nextDeltaSec: Double): Double? {
+        val validPrev = previousDeltaSec?.takeIf { it.isFinite() && it != 0.0 }
+        if (!nextDeltaSec.isFinite() || nextDeltaSec == 0.0) {
+            return validPrev
+        }
+        val sum = ((validPrev ?: 0.0) + nextDeltaSec).roundToInt()
+        return if (sum == 0) null else sum.toDouble()
+    }
+
+    fun formatSkipPillLabel(deltaSec: Double?): String? {
+        if (deltaSec == null || !deltaSec.isFinite()) return null
+        val rounded = deltaSec.roundToInt()
+        if (rounded == 0) return null
+        val sign = if (rounded > 0) "+" else "-"
+        val absSec = abs(rounded)
+        if (absSec < 60) {
+            return "$sign$absSec"
+        }
+        val mins = absSec / 60
+        val secs = absSec % 60
+        return if (secs == 0) "$sign${mins}m" else "$sign${mins}m${secs}s"
+    }
 
     fun clampValue(value: Float, max: Float, step: Float = 0.5f): Float {
         if (!max.isFinite() || max <= 0f || !value.isFinite()) return 0f
@@ -116,6 +151,8 @@ fun ThumbOnlyScrubber(
     onCommit: (Float) -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
+    skipBadgeLabel: String? = null,
+    onAccentColor: Color = Color.Unspecified,
     chapterTickFractions: List<Float> = emptyList(),
 ) {
     val safeMax = if (max.isFinite() && max > 0f) max else 1f
@@ -132,6 +169,18 @@ fun ThumbOnlyScrubber(
     var isDragging by remember { mutableStateOf(false) }
     var isCancelled by remember { mutableStateOf(false) }
     var draftValue by remember { mutableFloatStateOf(clampedLive) }
+    var pillWidthPx by remember { mutableFloatStateOf(0f) }
+    var lastSkipBadgeLabel by remember { mutableStateOf<String?>(null) }
+    if (!skipBadgeLabel.isNullOrBlank()) {
+        lastSkipBadgeLabel = skipBadgeLabel
+    }
+    val showSkipBadge = !skipBadgeLabel.isNullOrBlank() && !isDragging
+    val renderedSkipBadgeLabel = skipBadgeLabel?.takeIf { it.isNotBlank() } ?: lastSkipBadgeLabel
+    val skipBadgeProgress by animateFloatAsState(
+        targetValue = if (showSkipBadge) 1f else 0f,
+        animationSpec = tween(durationMillis = 150),
+        label = "scrubberSkipBadgeProgress",
+    )
 
     val density = LocalDensity.current
     val hitRadiusPx = with(density) { 24.dp.toPx() }
@@ -348,13 +397,56 @@ fun ThumbOnlyScrubber(
                 }
             }
 
-            // M3E Vertical-bar handle
-            drawRoundRect(
-                color = if (locked) accentColor.copy(alpha = 0.6f) else accentColor,
-                topLeft = Offset(thumbX - halfHandleW, centerY - handleHeight / 2f),
-                size = Size(handleWidth, handleHeight),
-                cornerRadius = CornerRadius(halfHandleW, halfHandleW),
-            )
+            // M3E Vertical-bar handle (fades out while YouTube-style skip pill is visible)
+            val handleAlpha = (1f - skipBadgeProgress).coerceIn(0f, 1f)
+            if (handleAlpha > 0.01f) {
+                val baseAlpha = if (locked) 0.6f else 1f
+                drawRoundRect(
+                    color = accentColor.copy(alpha = baseAlpha * handleAlpha),
+                    topLeft = Offset(thumbX - halfHandleW, centerY - handleHeight / 2f),
+                    size = Size(handleWidth, handleHeight),
+                    cornerRadius = CornerRadius(halfHandleW, halfHandleW),
+                )
+            }
+        }
+
+        // YouTube-style skip delta pill anchored to the thumb and clamped within track bounds
+        if (skipBadgeProgress > 0.01f && renderedSkipBadgeLabel != null) {
+            val pillShape = RoundedCornerShape(999.dp)
+            val resolvedOnAccent = if (onAccentColor != Color.Unspecified) onAccentColor else thumbRingColor
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .onSizeChanged { pillSize ->
+                        pillWidthPx = pillSize.width.toFloat()
+                    }
+                    .graphicsLayer {
+                        val thumbCenterX = (widthPx * fraction).coerceIn(0f, widthPx)
+                        val maxLeft = (widthPx - pillWidthPx).coerceAtLeast(0f)
+                        translationX = (thumbCenterX - pillWidthPx / 2f).coerceIn(0f, maxLeft)
+                        alpha = skipBadgeProgress
+                        val s = 0.78f + (0.22f * skipBadgeProgress)
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .shadow(elevation = 4.dp, shape = pillShape, clip = false)
+                    .clip(pillShape)
+                    .background(accentColor)
+                    .defaultMinSize(minWidth = 44.dp, minHeight = 22.dp)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = renderedSkipBadgeLabel,
+                    color = resolvedOnAccent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

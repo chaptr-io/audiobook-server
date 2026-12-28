@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { accumulateSkipDelta, formatSkipPillLabel } from '../src/components/player/skip-feedback';
 import {
   clampScrubValue,
   computeScrubValueFromClientX,
@@ -39,5 +40,29 @@ describe('ThumbOnlyScrubber helpers', () => {
     expect(shouldShowWavyTrack(true, true, 25)).toBe(false);
     expect(shouldShowWavyTrack(true, false, 0)).toBe(false);
     expect(shouldShowWavyTrack(true, false, Number.NaN)).toBe(false);
+  });
+
+  test('accumulateSkipDelta sums consecutive skips and clears when netting to zero', () => {
+    expect(accumulateSkipDelta(null, 15)).toBe(15);
+    expect(accumulateSkipDelta(15, 15)).toBe(30);
+    expect(accumulateSkipDelta(60, -15)).toBe(45);
+    expect(accumulateSkipDelta(-60, 15)).toBe(-45);
+    expect(accumulateSkipDelta(15, -15)).toBeNull();
+    expect(accumulateSkipDelta(15, -30)).toBe(-15);
+    expect(accumulateSkipDelta(null, 0)).toBeNull();
+    expect(accumulateSkipDelta(15, Number.NaN)).toBe(15);
+  });
+
+  test('formatSkipPillLabel formats seconds, exact minutes, and mixed durations', () => {
+    expect(formatSkipPillLabel(null)).toBeNull();
+    expect(formatSkipPillLabel(0)).toBeNull();
+    expect(formatSkipPillLabel(Number.NaN)).toBeNull();
+    expect(formatSkipPillLabel(10)).toBe('+10');
+    expect(formatSkipPillLabel(-15)).toBe('-15');
+    expect(formatSkipPillLabel(45)).toBe('+45');
+    expect(formatSkipPillLabel(60)).toBe('+1m');
+    expect(formatSkipPillLabel(-300)).toBe('-5m');
+    expect(formatSkipPillLabel(75)).toBe('+1m15s');
+    expect(formatSkipPillLabel(-150)).toBe('-2m30s');
   });
 });

@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.18.0',
+    date: '2026-12-28',
+    title: 'Seek Bar Skip Pill',
+    changes: [
+      'Added a YouTube-style skip delta pill (+15, -15, +45, -5m) directly on the native player seek bar thumb when rewinding or fast-forwarding, with net accumulation across rapid skips.',
+    ],
+  },
+  {
     version: '1.17.0',
     date: '2026-12-27',
     title: 'Dramatized edition autoplay support',

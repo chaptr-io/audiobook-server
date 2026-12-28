@@ -1,0 +1,24 @@
+{
+  "home": {
+    "title": "Inicio",
+    "continueListening": "Seguir escuchando",
+    "recentlyAdded": "Añadidos recientemente",
+    "upNext": "A continuación",
+    "finishListening": "Escuchar de nuevo",
+    "discover": "Descubrir"
+  },
+  "library": {
+    "title": "Biblioteca",
+    "allBooks": "Todos los libros",
+    "filterPlaceholder": "Filtrar libros…",
+    "sortBy": "Ordenar por",
+    "emptyTitle": "No se encontraron audiolibros",
+    "emptyDescription": "Prueba a ajustar los filtros o escanear tu biblioteca."
+  },
+  "downloads": {
+    "title": "Descargas",
+    "subtitle": "Audiolibros sin conexión guardados en este dispositivo",
+    "emptyTitle": "No hay libros descargados",
+    "emptyDescription": "Descarga libros desde su página de detalles para escucharlos sin conexión."
+  }
+}

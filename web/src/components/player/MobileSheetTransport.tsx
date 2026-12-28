@@ -19,8 +19,8 @@ import type { BookTimeline } from '../../lib/chapters';
 import { formatClock, formatDuration } from '../../lib/format';
 import { useLongPress } from '../../lib/useLongPress';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
+import { useSkipFeedback } from './skip-feedback';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
-import { useLongSkipFeedback } from './useLongSkipFeedback';
 import { usePlayerScrubber } from './usePlayerScrubber';
 
 const MobileChapterTicks = memo(function MobileChapterTicks({
@@ -94,7 +94,7 @@ function MobileSheetTransportLive({
 }: Omit<MobileSheetTransportProps, 'active'>) {
   const player = usePlayerState();
   const { scrubber, nextChapterTarget, centerLabel } = usePlayerScrubber();
-  const { longSkipFeedback, triggerLongSkip } = useLongSkipFeedback(player.skip);
+  const { skipBadgeLabel, clearSkipFeedback } = useSkipFeedback(player.book?.id);
   const [scrubPreviewValue, setScrubPreviewValue] = useState<number | null>(null);
   const { locked: scrubberLocked, toggleLocked: toggleScrubberLocked } = useScrubberLock();
   const {
@@ -108,14 +108,14 @@ function MobileSheetTransportLive({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => triggerLongSkip(-player.longRewindSec),
+    onLongPress: () => player.skip(-player.longRewindSec),
   });
 
   const forwardLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => triggerLongSkip(player.longForwardSec),
+    onLongPress: () => player.skip(player.longForwardSec),
   });
 
   return (
@@ -243,13 +243,19 @@ function MobileSheetTransportLive({
               step={0.5}
               locked={scrubberLocked}
               isPlaying={player.isPlaying && !player.isBuffering}
+              skipBadgeLabel={skipBadgeLabel}
               ariaLabel={
                 scrubber.mode === 'chapter'
                   ? 'Seek within current chapter'
                   : 'Seek within audiobook'
               }
               ariaValueText={formatClock(scrubPreviewValue ?? scrubber.value)}
-              onPreviewChange={setScrubPreviewValue}
+              onPreviewChange={(val) => {
+                if (val !== null) {
+                  clearSkipFeedback();
+                }
+                setScrubPreviewValue(val);
+              }}
               onCommit={(sliderVal) => {
                 const prevOverall = scrubber.toTargetOverallSec(scrubber.value);
                 const targetOverall = scrubber.toTargetOverallSec(sliderVal);
@@ -339,14 +345,6 @@ function MobileSheetTransportLive({
         </button>
 
         <div className="relative flex items-center justify-center">
-          {longSkipFeedback && (
-            <span
-              aria-live="polite"
-              className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-500/40 bg-stone-900/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300 shadow-lg"
-            >
-              {longSkipFeedback}
-            </span>
-          )}
           <button
             type="button"
             onClick={() => void player.togglePlay()}

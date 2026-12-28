@@ -7,10 +7,11 @@ import {
   useDownloadsStore,
   useIsOnline,
 } from '../../../context/DownloadsContext';
-import { getFloatingViewportPadding, usePopoverScrollMask } from '../../../lib/floating-viewport';
+import { getFloatingViewportPadding } from '../../../lib/floating-viewport';
 import { formatByteProgress, formatBytes } from '../../../lib/format';
 import { useModalBackHandler } from '../../../lib/useModalBackHandler';
 import { Modal } from '../../ui/Modal';
+import { ScrollableMenuArea } from '../../ui/ScrollableMenuArea';
 
 interface BasePlayerDownloadChipProps {
   bookId: string;
@@ -175,8 +176,6 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
   const isOnline = useIsOnline();
   const dlProgress = useDownloadProgress(bookId);
   const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
-  const scrollMaskStyle = usePopoverScrollMask(props.open, popupEl);
 
   useEffect(() => {
     setConfirmDeleteDownload(false);
@@ -276,154 +275,156 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
                 className="z-[64]"
               >
                 <Popover.Popup
-                  ref={setPopupEl}
                   aria-label="Offline download options"
-                  style={scrollMaskStyle}
-                  className="animate-popover-in m-0 max-h-[var(--available-height)] w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
+                  className="animate-popover-in m-0 flex max-h-[var(--available-height)] w-64 flex-col overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
                 >
-                  {isDownloading ? (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-amber-300">
-                          {dl.status === 'queued'
-                            ? 'Download queued'
-                            : dl.status === 'saving'
-                              ? 'Saving to device...'
-                              : 'Downloading...'}
-                        </span>
-                        <span className="font-mono text-[11px] tabular-nums text-stone-400">
-                          {dl.status === 'queued'
-                            ? 'Waiting'
-                            : dl.status === 'saving'
-                              ? 'Finishing'
-                              : (formatByteProgress(dlBytesDone, dlTotalBytes) ?? `${dlPct}%`)}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
-                        <div
-                          className={`h-full rounded-full bg-amber-500 transition-[width] duration-150 ${
-                            dl.status === 'saving' ? 'animate-pulse' : ''
-                          }`}
-                          style={{ width: `${dlPct}%` }}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void useDownloadsStore.getState().cancelDownload(bookId)}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/40 hover:text-rose-200"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Cancel download
-                      </button>
-                    </div>
-                  ) : dl?.status === 'downloaded' ? (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="theme-accent-2-text flex items-center gap-1.5 text-xs font-medium">
-                          <Download className="h-3.5 w-3.5 shrink-0" />
-                          Downloaded on this device
-                        </span>
-                        {dl.totalBytes > 0 && (
-                          <span className="font-mono text-[11px] tabular-nums text-stone-400">
-                            {formatBytes(dl.totalBytes)}
+                  <ScrollableMenuArea className="p-3">
+                    {isDownloading ? (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-amber-300">
+                            {dl.status === 'queued'
+                              ? 'Download queued'
+                              : dl.status === 'saving'
+                                ? 'Saving to device...'
+                                : 'Downloading...'}
                           </span>
-                        )}
-                      </div>
-                      {confirmDeleteDownload ? (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConfirmDeleteDownload(false);
-                              props.onClose();
-                              void useDownloadsStore.getState().deleteDownload(bookId);
-                            }}
-                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500"
-                          >
-                            Remove
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteDownload(false)}
-                            className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
-                          >
-                            Cancel
-                          </button>
+                          <span className="font-mono text-[11px] tabular-nums text-stone-400">
+                            {dl.status === 'queued'
+                              ? 'Waiting'
+                              : dl.status === 'saving'
+                                ? 'Finishing'
+                                : (formatByteProgress(dlBytesDone, dlTotalBytes) ?? `${dlPct}%`)}
+                          </span>
                         </div>
-                      ) : (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                          <div
+                            className={`h-full rounded-full bg-amber-500 transition-[width] duration-150 ${
+                              dl.status === 'saving' ? 'animate-pulse' : ''
+                            }`}
+                            style={{ width: `${dlPct}%` }}
+                          />
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteDownload(true)}
+                          onClick={() => void useDownloadsStore.getState().cancelDownload(bookId)}
                           className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/40 hover:text-rose-200"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Remove download
+                          <X className="h-3.5 w-3.5" />
+                          Cancel download
                         </button>
-                      )}
-                    </div>
-                  ) : dl?.status === 'failed' ? (
-                    <div className="space-y-2.5">
-                      <div className="space-y-0.5">
-                        <p className="flex items-center gap-1.5 text-xs font-medium text-rose-300">
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                          Download failed
-                        </p>
-                        {dl.error && <p className="text-[11px] text-rose-300/80">{dl.error}</p>}
                       </div>
-                      {canDownload ? (
-                        <div className="flex items-center gap-2">
+                    ) : dl?.status === 'downloaded' ? (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="theme-accent-2-text flex items-center gap-1.5 text-xs font-medium">
+                            <Download className="h-3.5 w-3.5 shrink-0" />
+                            Downloaded on this device
+                          </span>
+                          {dl.totalBytes > 0 && (
+                            <span className="font-mono text-[11px] tabular-nums text-stone-400">
+                              {formatBytes(dl.totalBytes)}
+                            </span>
+                          )}
+                        </div>
+                        {confirmDeleteDownload ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteDownload(false);
+                                props.onClose();
+                                void useDownloadsStore.getState().deleteDownload(bookId);
+                              }}
+                              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500"
+                            >
+                              Remove
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteDownload(false)}
+                              className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDownload(true)}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/40 hover:text-rose-200"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Remove download
+                          </button>
+                        )}
+                      </div>
+                    ) : dl?.status === 'failed' ? (
+                      <div className="space-y-2.5">
+                        <div className="space-y-0.5">
+                          <p className="flex items-center gap-1.5 text-xs font-medium text-rose-300">
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                            Download failed
+                          </p>
+                          {dl.error && <p className="text-[11px] text-rose-300/80">{dl.error}</p>}
+                        </div>
+                        {canDownload ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={!isOnline || Boolean(missingAt) || trackCount === 0}
+                              onClick={() => void useDownloadsStore.getState().downloadBook(bookId)}
+                              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Retry download
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void useDownloadsStore.getState().cancelDownload(bookId)
+                              }
+                              className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void useDownloadsStore.getState().cancelDownload(bookId)}
+                            className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
+                          >
+                            Dismiss
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs text-stone-300">
+                          <span>
+                            {canDownload
+                              ? 'Not downloaded on this device'
+                              : 'Downloads disabled for this account'}
+                          </span>
+                          {canDownload && !isOnline && (
+                            <span className="text-[11px] text-stone-500">Offline</span>
+                          )}
+                        </div>
+                        {canDownload && (
                           <button
                             type="button"
                             disabled={!isOnline || Boolean(missingAt) || trackCount === 0}
                             onClick={() => void useDownloadsStore.getState().downloadBook(bookId)}
-                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            Retry download
+                            Download for offline
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void useDownloadsStore.getState().cancelDownload(bookId)}
-                            className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
-                          >
-                            Dismiss
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void useDownloadsStore.getState().cancelDownload(bookId)}
-                          className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
-                        >
-                          Dismiss
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 text-xs text-stone-300">
-                        <span>
-                          {canDownload
-                            ? 'Not downloaded on this device'
-                            : 'Downloads disabled for this account'}
-                        </span>
-                        {canDownload && !isOnline && (
-                          <span className="text-[11px] text-stone-500">Offline</span>
                         )}
                       </div>
-                      {canDownload && (
-                        <button
-                          type="button"
-                          disabled={!isOnline || Boolean(missingAt) || trackCount === 0}
-                          onClick={() => void useDownloadsStore.getState().downloadBook(bookId)}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Download for offline
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    )}
+                  </ScrollableMenuArea>
                 </Popover.Popup>
               </Popover.Positioner>
             </Popover.Portal>

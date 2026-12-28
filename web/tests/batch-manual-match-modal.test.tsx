@@ -91,10 +91,11 @@ describe('BatchManualMatchModal', () => {
     const onSaved = mock(() => {});
     const onClose = mock(() => {});
 
-    const { getByRole, getByText } = render(
+    const { container, getByRole, getByText } = render(
       <BatchManualMatchModal books={books} onClose={onClose} onSaved={onSaved} />
     );
 
+    expect(container.querySelector('input[name="writeSidecar"]')).toBeNull();
     expect(getByRole('radio', { name: /Mark Verified/i }).getAttribute('aria-checked')).toBe(
       'true'
     );

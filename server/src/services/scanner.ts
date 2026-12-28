@@ -29,6 +29,7 @@ import { pruneMissingEntries, pruneMissingSingleBook } from './scanner/prune-mis
 import { rescanSingleBook } from './scanner/rescan-book';
 import { runScanSingleLibrary } from './scanner/scan-single-library';
 import {
+  areDistinctYearPrefixedBooks,
   areSequentialBookPartFiles,
   type BookGroup,
   groupFilesIntoBooks,
@@ -37,6 +38,7 @@ import {
 } from './scanner/walk-and-group';
 
 export {
+  areDistinctYearPrefixedBooks,
   areSequentialBookPartFiles,
   type BookGroup,
   groupFilesIntoBooks,

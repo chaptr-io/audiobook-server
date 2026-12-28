@@ -5,7 +5,9 @@ import { eq } from 'drizzle-orm';
 import { books, tracks } from '../src/db/schema';
 import { convertBookAudio } from '../src/services/audio-converter';
 import {
+  areDistinctYearPrefixedBooks,
   areSequentialBookPartFiles,
+  groupFilesIntoBooks,
   type WalkDirentLike,
   walkAudioFiles,
 } from '../src/services/scanner';
@@ -533,6 +535,70 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       areSequentialBookPartFiles(['01 - The Final Empire.m4b', '02 - The Well of Ascension.m4b'])
     ).toBe(false);
     expect(areSequentialBookPartFiles(['Dune.m4b', 'Dune Messiah.m4b'])).toBe(false);
+  });
+
+  it('splits year-prefixed multi-book .mp3 folders (e.g. Short Stories) into separate books while preserving single-book folders', () => {
+    const shortStoryFiles = [
+      '2001 - Alien Animal Encounters.mp3',
+      '2001 - Alien Animal Encounters (V) 96k 00.12.55 {8.9mb}.mp3',
+      '2008 - Utere Nihil Non Extra Quiritationem Suis (Juliani) 64k 01.44.29 {48.1mb}.mp3',
+      '2009 - Judge Sn Goes Golfing.mp3',
+      '2009 - The Tale of the Wicked.mp3',
+      '2012 - Muse of Fire.mp3',
+    ];
+    expect(areDistinctYearPrefixedBooks(shortStoryFiles)).toBe(true);
+
+    // Same year only, part labels, or non-year files should NOT match
+    expect(areDistinctYearPrefixedBooks(['2001 - Part 1.mp3', '2001 - Part 2.mp3'])).toBe(false);
+    expect(areDistinctYearPrefixedBooks(['2001 - Chapter 1.mp3', '2002 - Chapter 2.mp3'])).toBe(
+      false
+    );
+    expect(areDistinctYearPrefixedBooks(['2001 - Story A.mp3', '2001 - Story B.mp3'])).toBe(false);
+    expect(areDistinctYearPrefixedBooks(['01 - Opening.mp3', '02 - Chapter 1.mp3'])).toBe(false);
+
+    const makeDiscovered = (dirRelPath: string, filename: string) => ({
+      folderId: 'inbox',
+      folderFullPath: '/inbox',
+      absPath: `/inbox/${dirRelPath}/${filename}`,
+      relPath: `${dirRelPath}/${filename}`,
+      dirRelPath,
+      filename,
+      ext: '.mp3',
+      sizeBytes: 1024,
+      mtimeMs: 1000,
+    });
+
+    const dir = 'John Scalzi Collection/John Scalzi - Short Stories';
+    const discovered = shortStoryFiles.map((f) => makeDiscovered(dir, f));
+
+    // Without cover.jpg / metadata.json / .cue -> split into 6 standalone books
+    const splitGroups = groupFilesIntoBooks(discovered, 'inbox', '/inbox', new Map());
+    expect(splitGroups).toHaveLength(6);
+    expect(splitGroups.every((g) => g.isSingleFile && g.files.length === 1)).toBe(true);
+    expect(splitGroups.map((g) => g.bookRelPath)).toEqual(
+      shortStoryFiles.map((f) => `${dir}/${f}`)
+    );
+
+    // With folder cover.jpg -> stays grouped as 1 folder book
+    const withCoverGroups = groupFilesIntoBooks(
+      discovered,
+      'inbox',
+      '/inbox',
+      new Map([[dir, [`/inbox/${dir}/cover.jpg`]]])
+    );
+    expect(withCoverGroups).toHaveLength(1);
+    expect(withCoverGroups[0]!.files).toHaveLength(6);
+
+    // With folder metadata.json -> stays grouped as 1 folder book
+    const withMetaGroups = groupFilesIntoBooks(
+      discovered,
+      'inbox',
+      '/inbox',
+      new Map(),
+      new Set([dir])
+    );
+    expect(withMetaGroups).toHaveLength(1);
+    expect(withMetaGroups[0]!.files).toHaveLength(6);
   });
 
   it('groups multi-part .m4b folders into one book (with metadata.json or sequential names) while keeping distinct .m4b books separate', async () => {

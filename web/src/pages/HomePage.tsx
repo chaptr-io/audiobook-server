@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useNavigationType } from 'react-router-dom';
 import {
   type SelectionBatchActions,
@@ -252,6 +253,7 @@ export function HomePage({
   refreshKey: _refreshKey = 0,
   startupReady = true,
 }: HomePageProps) {
+  const { t } = useTranslation('library');
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const queryClient = useAppQueryClient();
@@ -1349,7 +1351,7 @@ export function HomePage({
       <PageHeader
         singleRow
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
-        left={<h1 className="truncate text-lg font-bold text-stone-100">Home</h1>}
+        left={<h1 className="truncate text-lg font-bold text-stone-100">{t('home.title')}</h1>}
         controls={
           <>
             <CardSizeStepper

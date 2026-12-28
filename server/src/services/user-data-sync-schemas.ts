@@ -73,6 +73,7 @@ export const PortablePreferencesSchema = UpdatePreferencesBodySchema.extend({
   sleepTimerResetTonePreset: z.string().max(64).optional(),
   sleepTimerWarningTonePreset: z.string().max(64).optional(),
   headsetRewindTonePreset: z.string().max(64).optional(),
+  uiLocale: z.string().max(32).optional(),
   updatedAt: z.string().nullable().optional(),
 });
 

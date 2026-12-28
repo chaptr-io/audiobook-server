@@ -5,9 +5,11 @@ import { recordActivity } from '../../activity-log';
 import {
   type ConvertBitratePreset,
   type ConvertBookProgress,
+  type ConvertBookResult,
   type ConvertOriginalHandling,
   type ConvertTargetFormat,
-  convertBookAudio,
+  copyAndFinalizeBookAudio,
+  prepareAndEncodeBookAudio,
 } from '../../audio-converter';
 import type { BookHistoryActor } from '../../book-history';
 import type { BatchConvertTelemetry, BatchJobState } from '../../events';
@@ -43,7 +45,8 @@ function formatConvertStageLabel(progress: ConvertBookProgress): string {
       case 'encoding':
         if (t.isStreamCopy) return 'Stream copying audio';
         if ((t.totalChunks ?? 0) > 1) {
-          return `Encoding Opus chunks (${t.completedChunks ?? 0}/${t.totalChunks})`;
+          const codecName = t.format === 'opus' ? 'Opus' : 'AAC';
+          return `Encoding ${codecName} chunks (${t.completedChunks ?? 0}/${t.totalChunks})`;
         }
         return t.format === 'opus' ? 'Encoding Opus audio' : 'Encoding AAC audio';
       case 'muxing':
@@ -158,6 +161,128 @@ export function startBatchConvertJob(
           error?: string;
         }> = [];
 
+        const recordSucceededBook = (
+          book: (typeof targetBooks)[number],
+          result: ConvertBookResult
+        ) => {
+          totalOriginalBytes += result.originalBytes;
+          totalConvertedBytes += result.convertedBytes;
+          totalSourceTracks += result.originalTrackCount;
+          totalChapters += result.chapterCount;
+          totalDurationSec += result.totalDurationSec;
+          if (!result.isStreamCopy) allStreamCopy = false;
+          job.succeededCount++;
+          job.completedBooks++;
+          const profileLabel = result.isStreamCopy
+            ? 'M4B · Stream copy'
+            : result.format === 'opus'
+              ? `M4B · Opus ${result.bitrate}${result.mono ? ' mono' : ''}`
+              : `M4B · AAC ${result.bitrate}`;
+          const sizeDelta =
+            result.originalBytes > 0
+              ? formatBatchSizeDelta(result.originalBytes, result.convertedBytes)
+              : null;
+          const convertDetails = buildItemDetails([
+            { label: 'Profile', value: profileLabel },
+            {
+              label: 'Size',
+              value:
+                result.originalBytes > 0
+                  ? `${formatBatchBytes(result.originalBytes)} → ${formatBatchBytes(result.convertedBytes)}`
+                  : formatBatchBytes(result.convertedBytes),
+              mono: true,
+            },
+            sizeDelta && {
+              label: 'Size change',
+              value: sizeDelta.deltaText,
+              mono: true,
+              tone: sizeDelta.tone,
+            },
+            result.originalTrackCount > 0 && {
+              label: 'Source',
+              value:
+                result.originalTrackCount > 1
+                  ? `${result.originalTrackCount} tracks → 1 file`
+                  : '1 track',
+            },
+            result.chapterCount > 0 && {
+              label: 'Chapters',
+              value: String(result.chapterCount),
+            },
+            result.totalDurationSec > 0 && {
+              label: 'Duration',
+              value: formatBatchDuration(result.totalDurationSec),
+            },
+            {
+              label: 'Original',
+              value: result.originalHandling === 'recycle' ? 'Moved to Recycle Bin' : 'Kept',
+            },
+            result.outputRelativePath && {
+              label: 'Output',
+              value: result.outputRelativePath,
+              mono: true,
+              fullWidth: true,
+            },
+          ]);
+          job.results.push({
+            bookId: book.id,
+            title: book.title,
+            status: 'succeeded',
+            message: formatConvertResultMessage(result),
+            ...(convertDetails ? { details: convertDetails } : {}),
+          });
+          itemSummaries.push({
+            bookId: book.id,
+            title: book.title,
+            status: 'succeeded',
+            originalBytes: result.originalBytes,
+            convertedBytes: result.convertedBytes,
+            savedBytes: result.savedBytes,
+          });
+          host.events.emitLibraryUpdated('book_updated', book.id, book.libraryId ?? undefined);
+          job.percent = Math.round((job.completedBooks / Math.max(1, job.totalBooks)) * 100);
+          host.events.emitBatchProgress(job);
+        };
+
+        const recordFailedBook = (book: (typeof targetBooks)[number], err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          job.failedCount++;
+          job.completedBooks++;
+          const bookOverride = options.perBookOptions?.[book.id];
+          const targetBitrate = bookOverride?.bitrate ?? options.bitrate;
+          const targetMono = bookOverride?.mono ?? options.mono;
+          const targetProfile =
+            options.format === 'opus'
+              ? `M4B · Opus ${targetBitrate}${targetMono ? ' mono' : ''}`
+              : `M4B · AAC ${targetBitrate}`;
+          const failDetails = buildItemDetails([
+            { label: 'Target', value: targetProfile },
+            {
+              label: 'Original',
+              value: options.originalHandling === 'recycle' ? 'Recycle original' : 'Keep original',
+            },
+          ]);
+          job.results.push({
+            bookId: book.id,
+            title: book.title,
+            status: 'failed',
+            message,
+            ...(failDetails ? { details: failDetails } : {}),
+          });
+          itemSummaries.push({
+            bookId: book.id,
+            title: book.title,
+            status: 'failed',
+            error: message,
+          });
+          job.percent = Math.round((job.completedBooks / Math.max(1, job.totalBooks)) * 100);
+          host.events.emitBatchProgress(job);
+        };
+
+        // 2-stage pipeline: overlap copying/finalizing book N (SMB I/O + SQLite) with
+        // encoding book N+1 (CPU-bound in /tmp) so CPU cores don't sit idle during copies.
+        let inFlightFinalize: Promise<void> | null = null;
+
         for (let i = 0; i < targetBooks.length; i++) {
           if (signal.aborted) break;
           const book = targetBooks[i]!;
@@ -168,9 +293,10 @@ export function startBatchConvertJob(
           job.currentFile = null;
           host.events.emitBatchProgress(job);
 
+          let prepared: Awaited<ReturnType<typeof prepareAndEncodeBookAudio>> | null = null;
           try {
             const bookOverride = options.perBookOptions?.[book.id];
-            const result = await convertBookAudio(host.db, book.id, {
+            prepared = await prepareAndEncodeBookAudio(host.db, book.id, {
               format: options.format,
               bitrate: bookOverride?.bitrate ?? options.bitrate,
               mono: bookOverride?.mono ?? options.mono,
@@ -181,6 +307,7 @@ export function startBatchConvertJob(
               actor: options.actor,
               signal,
               onProgress: (p) => {
+                if (job.currentBookId !== book.id) return;
                 const stageLabel = formatConvertStageLabel(p);
                 const isCopyStage = p.stage === 'copying';
                 host.applyBookTelemetry(job, {
@@ -194,130 +321,73 @@ export function startBatchConvertJob(
                 });
               },
             });
-
-            totalOriginalBytes += result.originalBytes;
-            totalConvertedBytes += result.convertedBytes;
-            totalSourceTracks += result.originalTrackCount;
-            totalChapters += result.chapterCount;
-            totalDurationSec += result.totalDurationSec;
-            if (!result.isStreamCopy) allStreamCopy = false;
-            job.succeededCount++;
-            job.completedBooks++;
-            const profileLabel = result.isStreamCopy
-              ? 'M4B · Stream copy'
-              : result.format === 'opus'
-                ? `M4B · Opus ${result.bitrate}${result.mono ? ' mono' : ''}`
-                : `M4B · AAC ${result.bitrate}`;
-            const sizeDelta =
-              result.originalBytes > 0
-                ? formatBatchSizeDelta(result.originalBytes, result.convertedBytes)
-                : null;
-            const convertDetails = buildItemDetails([
-              { label: 'Profile', value: profileLabel },
-              {
-                label: 'Size',
-                value:
-                  result.originalBytes > 0
-                    ? `${formatBatchBytes(result.originalBytes)} → ${formatBatchBytes(result.convertedBytes)}`
-                    : formatBatchBytes(result.convertedBytes),
-                mono: true,
-              },
-              sizeDelta && {
-                label: 'Size change',
-                value: sizeDelta.deltaText,
-                mono: true,
-                tone: sizeDelta.tone,
-              },
-              result.originalTrackCount > 0 && {
-                label: 'Source',
-                value:
-                  result.originalTrackCount > 1
-                    ? `${result.originalTrackCount} tracks → 1 file`
-                    : '1 track',
-              },
-              result.chapterCount > 0 && {
-                label: 'Chapters',
-                value: String(result.chapterCount),
-              },
-              result.totalDurationSec > 0 && {
-                label: 'Duration',
-                value: formatBatchDuration(result.totalDurationSec),
-              },
-              {
-                label: 'Original',
-                value: result.originalHandling === 'recycle' ? 'Moved to Recycle Bin' : 'Kept',
-              },
-              result.outputRelativePath && {
-                label: 'Output',
-                value: result.outputRelativePath,
-                mono: true,
-                fullWidth: true,
-              },
-            ]);
-            job.results.push({
-              bookId: book.id,
-              title: book.title,
-              status: 'succeeded',
-              message: formatConvertResultMessage(result),
-              ...(convertDetails ? { details: convertDetails } : {}),
-            });
-            itemSummaries.push({
-              bookId: book.id,
-              title: book.title,
-              status: 'succeeded',
-              originalBytes: result.originalBytes,
-              convertedBytes: result.convertedBytes,
-              savedBytes: result.savedBytes,
-            });
-            host.events.emitLibraryUpdated('book_updated', book.id, book.libraryId ?? undefined);
           } catch (err) {
             if (isAbortError(err) || signal.aborted) {
               break;
             }
-            const message = err instanceof Error ? err.message : String(err);
-            job.failedCount++;
-            job.completedBooks++;
-            const bookOverride = options.perBookOptions?.[book.id];
-            const targetBitrate = bookOverride?.bitrate ?? options.bitrate;
-            const targetMono = bookOverride?.mono ?? options.mono;
-            const targetProfile =
-              options.format === 'opus'
-                ? `M4B · Opus ${targetBitrate}${targetMono ? ' mono' : ''}`
-                : `M4B · AAC ${targetBitrate}`;
-            const failDetails = buildItemDetails([
-              { label: 'Target', value: targetProfile },
-              {
-                label: 'Original',
-                value:
-                  options.originalHandling === 'recycle' ? 'Recycle original' : 'Keep original',
-              },
-            ]);
-            job.results.push({
-              bookId: book.id,
-              title: book.title,
-              status: 'failed',
-              message,
-              ...(failDetails ? { details: failDetails } : {}),
-            });
-            itemSummaries.push({
-              bookId: book.id,
-              title: book.title,
-              status: 'failed',
-              error: message,
-            });
+            recordFailedBook(book, err);
+            host.clearJobTelemetry(job);
+            if (host.isPauseRequested(jobId) && !signal.aborted && i < targetBooks.length - 1) {
+              if (inFlightFinalize) {
+                await inFlightFinalize;
+                inFlightFinalize = null;
+              }
+              return host.pauseJobAtBoundary(jobId, {
+                kind: 'convert',
+                bookIds: targetBooks.slice(i + 1).map((b) => b.id),
+                options,
+              });
+            }
+            continue;
           }
 
-          host.clearJobTelemetry(job);
-          job.percent = Math.round((job.completedBooks / Math.max(1, job.totalBooks)) * 100);
-          host.events.emitBatchProgress(job);
-
-          if (host.isPauseRequested(jobId) && !signal.aborted && i < targetBooks.length - 1) {
-            return host.pauseJobAtBoundary(jobId, {
-              kind: 'convert',
-              bookIds: targetBooks.slice(i + 1).map((b) => b.id),
-              options,
-            });
+          // Wait for any previous book's copy/finalize to finish before starting this book's copy
+          if (inFlightFinalize) {
+            await inFlightFinalize;
+            inFlightFinalize = null;
           }
+
+          if (signal.aborted) {
+            const { cleanupPreparedBookConversion } = await import('../../audio-converter');
+            cleanupPreparedBookConversion(prepared);
+            break;
+          }
+
+          const preparedToFinalize = prepared;
+          const finalizeTask = (async () => {
+            try {
+              const result = await copyAndFinalizeBookAudio(host.db, preparedToFinalize);
+              recordSucceededBook(book, result);
+            } catch (err) {
+              if (isAbortError(err) || signal.aborted) {
+                return;
+              }
+              recordFailedBook(book, err);
+            }
+          })();
+
+          const shouldPauseAfterThisBook =
+            host.isPauseRequested(jobId) && !signal.aborted && i < targetBooks.length - 1;
+          const isLastBook = i === targetBooks.length - 1;
+
+          if (isLastBook || shouldPauseAfterThisBook) {
+            await finalizeTask;
+            host.clearJobTelemetry(job);
+            if (shouldPauseAfterThisBook) {
+              return host.pauseJobAtBoundary(jobId, {
+                kind: 'convert',
+                bookIds: targetBooks.slice(i + 1).map((b) => b.id),
+                options,
+              });
+            }
+          } else {
+            inFlightFinalize = finalizeTask;
+          }
+        }
+
+        if (inFlightFinalize) {
+          await inFlightFinalize;
+          inFlightFinalize = null;
         }
 
         const finalConvertTelemetry: BatchConvertTelemetry | null =

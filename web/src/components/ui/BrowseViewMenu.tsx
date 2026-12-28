@@ -1,8 +1,9 @@
 import { Popover } from '@base-ui/react/popover';
 import { ArrowDown, ArrowUp, Check, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
 import { useState } from 'react';
-import { getFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { SortDirection } from '../../lib/sort';
+import { ScrollableMenuArea } from './ScrollableMenuArea';
 import type { SortDropdownOption } from './SortDropdown';
 import { ToolbarDisplaySection } from './ToolbarDisplaySection';
 
@@ -65,9 +66,7 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
     setOpen(nextOpen);
     onOpenChange?.(nextOpen);
   };
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const [anchorEl, setAnchorEl] = useState<HTMLDivElement | null>(null);
-  const scrollMaskStyle = usePopoverScrollMask(open, popupEl);
 
   const activeFilterOption =
     filter && filter.value !== filter.defaultValue
@@ -157,134 +156,134 @@ export function BrowseViewMenu<TSort extends string, TFilter extends string = st
               className="z-[64]"
             >
               <Popover.Popup
-                ref={setPopupEl}
                 aria-label={menuAriaLabel ?? ariaLabel}
-                style={scrollMaskStyle}
-                className="animate-popover-in m-0 max-h-[var(--available-height)] w-64 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl outline-none"
+                className="animate-popover-in m-0 flex max-h-[var(--available-height)] w-64 max-w-[90vw] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"
               >
-                <ToolbarDisplaySection
-                  viewMode={display.viewMode}
-                  onViewModeChange={display.onViewModeChange}
-                  cardSizePx={display.cardSizePx}
-                  canShrink={display.canShrink}
-                  canGrow={display.canGrow}
-                  onShrink={display.onShrink}
-                  onGrow={display.onGrow}
-                  itemLabel={display.itemLabel}
-                />
+                <ScrollableMenuArea className="py-1.5">
+                  <ToolbarDisplaySection
+                    viewMode={display.viewMode}
+                    onViewModeChange={display.onViewModeChange}
+                    cardSizePx={display.cardSizePx}
+                    canShrink={display.canShrink}
+                    canGrow={display.canGrow}
+                    onShrink={display.onShrink}
+                    onGrow={display.onGrow}
+                    itemLabel={display.itemLabel}
+                  />
 
-                <div role="separator" className="my-1 border-t border-stone-800/90" />
-                <div className="flex items-center justify-between px-3 pb-1 pt-1">
-                  <span
-                    role="presentation"
-                    className="text-[10px] font-semibold uppercase tracking-wider text-stone-500"
-                  >
-                    Sort
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleToggleSortDirection}
-                    aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
-                    title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
-                  >
-                    {sort.direction === 'asc' ? (
-                      <>
-                        <ArrowUp className="h-3 w-3 shrink-0" />
-                        <span>Asc</span>
-                      </>
-                    ) : (
-                      <>
-                        <ArrowDown className="h-3 w-3 shrink-0" />
-                        <span>Desc</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <div role="listbox" aria-label="Sort order">
-                  {sort.options.map((opt) => {
-                    const isSelected = opt.value === sort.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => handleSortSelect(opt)}
-                        title={
-                          isSelected
-                            ? `Click again to sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`
-                            : `Sort by ${opt.label}`
-                        }
-                        className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
-                          isSelected
-                            ? 'bg-amber-500/12 font-medium text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                        }`}
-                      >
-                        <span className="truncate">{opt.label}</span>
-                        {isSelected &&
-                          (sort.direction === 'asc' ? (
-                            <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                          ) : (
-                            <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                          ))}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {filter && filter.options.length > 0 && (
-                  <>
-                    <div role="separator" className="my-1 border-t border-stone-800/90" />
-                    <div
+                  <div role="separator" className="my-1 border-t border-stone-800/90" />
+                  <div className="flex items-center justify-between px-3 pb-1 pt-1">
+                    <span
                       role="presentation"
-                      className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500"
+                      className="text-[10px] font-semibold uppercase tracking-wider text-stone-500"
                     >
-                      Filter
-                    </div>
-                    <div role="listbox" aria-label="Filter options">
-                      {filter.options.map((opt) => {
-                        const isSelected = opt.key === filter.value;
-                        return (
-                          <button
-                            key={opt.key}
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected}
-                            onClick={() => {
-                              filter.onChange(opt.key);
-                              handleOpenChange(false);
-                            }}
-                            className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
-                              isSelected
-                                ? 'bg-amber-500/12 font-medium text-amber-300'
-                                : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                            }`}
-                          >
-                            <span className="flex min-w-0 items-center gap-1.5">
-                              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                                {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                      Sort
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleToggleSortDirection}
+                      aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                      title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
+                    >
+                      {sort.direction === 'asc' ? (
+                        <>
+                          <ArrowUp className="h-3 w-3 shrink-0" />
+                          <span>Asc</span>
+                        </>
+                      ) : (
+                        <>
+                          <ArrowDown className="h-3 w-3 shrink-0" />
+                          <span>Desc</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <div role="listbox" aria-label="Sort order">
+                    {sort.options.map((opt) => {
+                      const isSelected = opt.value === sort.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => handleSortSelect(opt)}
+                          title={
+                            isSelected
+                              ? `Click again to sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`
+                              : `Sort by ${opt.label}`
+                          }
+                          className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+                            isSelected
+                              ? 'bg-amber-500/12 font-medium text-amber-300'
+                              : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                          }`}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          {isSelected &&
+                            (sort.direction === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            ))}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {filter && filter.options.length > 0 && (
+                    <>
+                      <div role="separator" className="my-1 border-t border-stone-800/90" />
+                      <div
+                        role="presentation"
+                        className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500"
+                      >
+                        Filter
+                      </div>
+                      <div role="listbox" aria-label="Filter options">
+                        {filter.options.map((opt) => {
+                          const isSelected = opt.key === filter.value;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                filter.onChange(opt.key);
+                                handleOpenChange(false);
+                              }}
+                              className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+                                isSelected
+                                  ? 'bg-amber-500/12 font-medium text-amber-300'
+                                  : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                                  {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                                </span>
+                                <span className="truncate">{opt.label}</span>
                               </span>
-                              <span className="truncate">{opt.label}</span>
-                            </span>
-                            {opt.count !== undefined && (
-                              <span
-                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
-                                  isSelected
-                                    ? 'bg-amber-500/20 text-amber-300'
-                                    : 'bg-stone-800 text-stone-400'
-                                }`}
-                              >
-                                {opt.count}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
+                              {opt.count !== undefined && (
+                                <span
+                                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                                    isSelected
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-stone-800 text-stone-400'
+                                  }`}
+                                >
+                                  {opt.count}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </ScrollableMenuArea>
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>

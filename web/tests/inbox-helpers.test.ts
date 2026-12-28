@@ -618,26 +618,48 @@ describe('inbox folder grouping helpers', () => {
     expect(getInboxParentFolder('')).toBe('');
   });
 
-  test('sortInboxStagedItems and groupInboxItems in folder mode sort by folder then path, keeping 1-book subfolders, top-level folders, and standalone root files', () => {
+  test('sortInboxStagedItems and groupInboxItems in folder mode keep individual book folders inside container directories separate while grouping nested series folders together', () => {
     const items = [
       makeStagedItem({ id: 'root-2', sourceRelativePath: 'Zebra.m4b', title: 'Zebra' }),
       makeStagedItem({
         id: 'b10',
-        sourceRelativePath: 'Sci-Fi/Expanse/10 - Book Ten',
+        sourceRelativePath: 'John Scalzi Collection/Old Mans War/10 - Book Ten',
         sourceKind: 'folder',
+        series: null,
         title: 'Unknown',
       }),
       makeStagedItem({
         id: 'b2',
-        sourceRelativePath: 'Sci-Fi/Expanse/02 - Book Two',
+        sourceRelativePath: 'John Scalzi Collection/Old Mans War/02 - Book Two',
         sourceKind: 'folder',
+        series: null,
         title: 'Unknown',
       }),
       makeStagedItem({
-        id: 'single',
-        sourceRelativePath: 'Fantasy/Solo Book.m4b',
+        id: 'solo-a',
+        sourceRelativePath: 'John Scalzi Collection/Fuzzy Nation',
+        sourceKind: 'folder',
+        series: 'John Scalzi Collection',
+        title: 'Fuzzy Nation',
+      }),
+      makeStagedItem({
+        id: 'solo-b',
+        sourceRelativePath: 'John Scalzi Collection/Redshirts',
+        sourceKind: 'folder',
+        series: 'John Scalzi Collection',
+        title: 'Redshirts',
+      }),
+      makeStagedItem({
+        id: 'single-1',
+        sourceRelativePath: 'Fantasy/01 - Solo Book.m4b',
         sourceKind: 'file',
-        title: 'Solo',
+        title: 'Solo 1',
+      }),
+      makeStagedItem({
+        id: 'single-2',
+        sourceRelativePath: 'Fantasy/02 - Solo Book.m4b',
+        sourceKind: 'file',
+        title: 'Solo 2',
       }),
       makeStagedItem({
         id: 'top-folder',
@@ -650,10 +672,13 @@ describe('inbox folder grouping helpers', () => {
 
     const sorted = sortInboxStagedItems(items, 'folder');
     expect(sorted.map((it) => it.id)).toEqual([
-      'single',
-      'top-folder',
+      'single-1',
+      'single-2',
+      'solo-a',
       'b2',
       'b10',
+      'solo-b',
+      'top-folder',
       'root-1',
       'root-2',
     ]);
@@ -664,29 +689,52 @@ describe('inbox folder grouping helpers', () => {
         kind: 'folder',
         key: 'fantasy',
         folderPath: 'Fantasy',
-        items: [sorted[0]!],
+        items: [sorted[0]!, sorted[1]!],
+      },
+      {
+        kind: 'folder',
+        key: 'john scalzi collection/fuzzy nation',
+        folderPath: 'John Scalzi Collection/Fuzzy Nation',
+        items: [sorted[2]!],
+      },
+      {
+        kind: 'folder',
+        key: 'john scalzi collection/old mans war',
+        folderPath: 'John Scalzi Collection/Old Mans War',
+        items: [sorted[3]!, sorted[4]!],
+      },
+      {
+        kind: 'folder',
+        key: 'john scalzi collection/redshirts',
+        folderPath: 'John Scalzi Collection/Redshirts',
+        items: [sorted[5]!],
       },
       {
         kind: 'folder',
         key: 'root audiobook folder',
         folderPath: 'Root Audiobook Folder',
-        items: [sorted[1]!],
-      },
-      {
-        kind: 'folder',
-        key: 'sci-fi/expanse',
-        folderPath: 'Sci-Fi/Expanse',
-        items: [sorted[2]!, sorted[3]!],
+        items: [sorted[6]!],
       },
       {
         kind: 'standalone',
         key: 'root-1',
-        item: sorted[4]!,
+        item: sorted[7]!,
       },
       {
         kind: 'standalone',
         key: 'root-2',
-        item: sorted[5]!,
+        item: sorted[8]!,
+      },
+    ]);
+
+    // Filtering down to a single standalone book still preserves container-folder separation when contextItems is passed
+    const filteredGroups = groupInboxItems([sorted[2]!], 'folder', sorted);
+    expect(filteredGroups).toEqual([
+      {
+        kind: 'folder',
+        key: 'john scalzi collection/fuzzy nation',
+        folderPath: 'John Scalzi Collection/Fuzzy Nation',
+        items: [sorted[2]!],
       },
     ]);
   });

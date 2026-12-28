@@ -1,11 +1,8 @@
 import { Menu } from '@base-ui/react/menu';
 import { ChevronDown, Loader2, Settings2 } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
-import {
-  getFloatingViewportPadding,
-  handleMenuItemsKeyDown,
-  usePopoverScrollMask,
-} from '../../lib/floating-viewport';
+import { type ReactNode, useRef } from 'react';
+import { getFloatingViewportPadding, handleMenuItemsKeyDown } from '../../lib/floating-viewport';
+import { ScrollableMenuArea } from './ScrollableMenuArea';
 
 export interface ToolbarMenuProps {
   open: boolean;
@@ -71,8 +68,6 @@ export function ToolbarMenu({
   children,
 }: ToolbarMenuProps) {
   const popupRef = useRef<HTMLDivElement | null>(null);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
-  const scrollMaskStyle = usePopoverScrollMask(open, popupEl);
 
   const isHighlighted = open || busy || active;
   const resolvedAriaLabel = ariaLabel ?? title ?? label;
@@ -123,17 +118,15 @@ export function ToolbarMenu({
               className="z-[64]"
             >
               <Menu.Popup
-                ref={(el) => {
-                  popupRef.current = el;
-                  setPopupEl(el);
-                }}
-                style={scrollMaskStyle}
+                ref={popupRef}
                 onKeyDown={(e) => handleMenuItemsKeyDown(e, popupRef.current)}
-                className={`animate-popover-in max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl outline-none ${panelClassName}`}
+                className={`animate-popover-in flex max-h-[var(--available-height)] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none ${panelClassName}`}
               >
-                <Menu.List aria-label={resolvedMenuLabel} className="outline-none">
-                  {children}
-                </Menu.List>
+                <ScrollableMenuArea className="py-1.5">
+                  <Menu.List aria-label={resolvedMenuLabel} className="outline-none">
+                    {children}
+                  </Menu.List>
+                </ScrollableMenuArea>
               </Menu.Popup>
             </Menu.Positioner>
           </Menu.Portal>

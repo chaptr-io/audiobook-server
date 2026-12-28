@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 import {
   isValidLibraryFileMetadataFilter,
   LIBRARY_FILE_METADATA_LABELS,
@@ -43,7 +44,7 @@ import {
 import { Popover } from '@base-ui/react/popover';
 import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import type { SortDirection } from '../../lib/sort';
-import { useFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
+import { useFloatingViewportPadding } from '../../lib/floating-viewport';
 import { useLockWindowScrollOnKeyboard } from '../../lib/useLockWindowScrollOnKeyboard';
 import type { BrowseDisplayConfig } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -678,13 +679,7 @@ export function LibraryFilterPopover({
   const singleActiveFilter = activeCount === 1 ? activeFilters[0]! : null;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [anchorEl, setAnchorEl] = useState<HTMLDivElement | null>(null);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const collisionPadding = useFloatingViewportPadding(open, 8);
-  const scrollMaskStyle = usePopoverScrollMask(
-    open,
-    popupEl,
-    `${activeCategory ?? 'root'}:${activeCount}:${query.length}:${filterQuery.length}`
-  );
 
   const isFilterMenuOpen =
     open &&
@@ -1213,296 +1208,297 @@ export function LibraryFilterPopover({
               className="z-[64]"
             >
               <Popover.Popup
-                ref={(el) => {
-                  panelRef.current = el;
-                  setPopupEl(el);
-                }}
+                ref={panelRef}
                 aria-label={hasViewControls ? 'View, sort, and filter library' : 'Filter library'}
-                style={scrollMaskStyle}
                 initialFocus={false}
-                className="animate-popover-in flex max-h-[max(120px,var(--available-height))] w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none sm:w-80"
+                className="animate-popover-in flex max-h-[max(120px,var(--available-height))] w-72 flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none sm:w-80"
               >
-                {activeCategory === null ? (
-                  hasViewControls ? (
-                    /* Level 1: Display, Sort & Filter Menu */
-                    <div className="py-1">
-                      {display && (
-                        <>
-                          <ToolbarDisplaySection
-                            viewMode={display.viewMode}
-                            onViewModeChange={display.onViewModeChange}
-                            cardSizePx={display.cardSizePx}
-                            canShrink={display.canShrink}
-                            canGrow={display.canGrow}
-                            onShrink={display.onShrink}
-                            onGrow={display.onGrow}
-                            itemLabel={display.itemLabel}
-                            groupSeries={display.groupSeries}
-                            showMissing={display.showMissing}
-                          />
-                          {(sort || categories.length > 0) && (
-                            <div className="my-1 border-t border-stone-800/80" />
-                          )}
-                        </>
-                      )}
+                <ScrollableMenuArea>
+                  {activeCategory === null ? (
+                    hasViewControls ? (
+                      /* Level 1: Display, Sort & Filter Menu */
+                      <div className="py-1">
+                        {display && (
+                          <>
+                            <ToolbarDisplaySection
+                              viewMode={display.viewMode}
+                              onViewModeChange={display.onViewModeChange}
+                              cardSizePx={display.cardSizePx}
+                              canShrink={display.canShrink}
+                              canGrow={display.canGrow}
+                              onShrink={display.onShrink}
+                              onGrow={display.onGrow}
+                              itemLabel={display.itemLabel}
+                              groupSeries={display.groupSeries}
+                              showMissing={display.showMissing}
+                            />
+                            {(sort || categories.length > 0) && (
+                              <div className="my-1 border-t border-stone-800/80" />
+                            )}
+                          </>
+                        )}
 
-                      {sort && (
-                        <>
+                        {sort && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveCategory('sort');
+                                setQuery('');
+                              }}
+                              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="font-medium">Sort</span>
+                                {activeSortOption && (
+                                  <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                                    {sort.direction === 'asc' ? (
+                                      <ArrowUp className="h-2.5 w-2.5 shrink-0" />
+                                    ) : (
+                                      <ArrowDown className="h-2.5 w-2.5 shrink-0" />
+                                    )}
+                                    <span className="truncate">{activeSortOption.label}</span>
+                                  </span>
+                                )}
+                              </span>
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                            </button>
+                            {categories.length > 0 && (
+                              <div className="my-1 border-t border-stone-800/80" />
+                            )}
+                          </>
+                        )}
+
+                        {categories.length > 0 && (
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveCategory('sort');
+                              setActiveCategory('filters');
                               setQuery('');
+                              setFilterQuery('');
                             }}
                             className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
                           >
                             <span className="flex min-w-0 items-center gap-2">
-                              <span className="font-medium">Sort</span>
-                              {activeSortOption && (
-                                <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                                  {sort.direction === 'asc' ? (
-                                    <ArrowUp className="h-2.5 w-2.5 shrink-0" />
-                                  ) : (
-                                    <ArrowDown className="h-2.5 w-2.5 shrink-0" />
-                                  )}
-                                  <span className="truncate">{activeSortOption.label}</span>
+                              <span className="font-medium">Filter</span>
+                              {activeCount > 0 && (
+                                <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                                  {singleActiveFilter
+                                    ? singleActiveFilter.label
+                                    : `${activeCount} active`}
                                 </span>
                               )}
                             </span>
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                            <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
+                              {activeCount === 0 && (
+                                <span className="text-[11px] text-stone-500">All Books</span>
+                              )}
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                            </span>
                           </button>
-                          {categories.length > 0 && (
-                            <div className="my-1 border-t border-stone-800/80" />
-                          )}
-                        </>
-                      )}
-
-                      {categories.length > 0 && (
+                        )}
+                      </div>
+                    ) : (
+                      categories.length > 0 && renderFilterCategoriesList()
+                    )
+                  ) : (
+                    /* Level 2 / 3: Sort, Filter categories, or Category Drill-down */
+                    <>
+                      <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-950/60 px-2 py-1.5">
                         <button
                           type="button"
                           onClick={() => {
-                            setActiveCategory('filters');
+                            if (
+                              hasViewControls &&
+                              activeCategory !== 'sort' &&
+                              activeCategory !== 'filters'
+                            ) {
+                              setActiveCategory('filters');
+                            } else {
+                              setActiveCategory(null);
+                              setFilterQuery('');
+                            }
                             setQuery('');
-                            setFilterQuery('');
                           }}
-                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+                          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
                         >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <span className="font-medium">Filter</span>
-                            {activeCount > 0 && (
-                              <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                                {singleActiveFilter
-                                  ? singleActiveFilter.label
-                                  : `${activeCount} active`}
-                              </span>
-                            )}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
-                            {activeCount === 0 && (
-                              <span className="text-[11px] text-stone-500">All Books</span>
-                            )}
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-                          </span>
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                          <span>Back</span>
                         </button>
+                        <span className="text-xs font-semibold text-stone-200">
+                          {activeCategory === 'sort'
+                            ? 'Sort'
+                            : activeCategory === 'filters'
+                              ? 'Filter'
+                              : activeDescriptor?.label}
+                        </span>
+                        <div className="min-w-[44px] text-right">
+                          {activeCategory === 'sort' && sort ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sort.onChange(
+                                  sort.value,
+                                  sort.direction === 'asc' ? 'desc' : 'asc'
+                                );
+                                setOpen(false);
+                              }}
+                              aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                              title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
+                            >
+                              {sort.direction === 'asc' ? (
+                                <>
+                                  <ArrowUp className="h-3 w-3 shrink-0" />
+                                  <span>Asc</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ArrowDown className="h-3 w-3 shrink-0" />
+                                  <span>Desc</span>
+                                </>
+                              )}
+                            </button>
+                          ) : activeCategory === 'filters' ? (
+                            activeCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClearAll();
+                                  setOpen(false);
+                                }}
+                                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                              >
+                                Clear
+                              </button>
+                            )
+                          ) : (
+                            activeDescriptor?.activeValue && (
+                              <button
+                                type="button"
+                                onClick={() => activeDescriptor.onClearCategory()}
+                                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                              >
+                                Clear
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Search input only for searchable facet categories */}
+                      {activeDescriptor?.searchableSubmenu && (
+                        <div className="shrink-0 border-b border-stone-800/80 p-2">
+                          <ClearableInput
+                            ref={searchInputRef}
+                            id="library-filter-facet-search"
+                            name="filterFacetSearch"
+                            aria-label={`Search ${activeDescriptor.pluralLabel}`}
+                            type="text"
+                            clearSize="sm"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                            onClear={() => setQuery('')}
+                            clearLabel="Clear filter search"
+                            placeholder={`Search ${activeDescriptor.pluralLabel}…`}
+                            leftAdornment={
+                              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                            }
+                            className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+                          />
+                        </div>
                       )}
-                    </div>
-                  ) : (
-                    categories.length > 0 && renderFilterCategoriesList()
-                  )
-                ) : (
-                  /* Level 2 / 3: Sort, Filter categories, or Category Drill-down */
-                  <>
-                    <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-950/60 px-2 py-1.5">
+
+                      {/* Filter categories submenu */}
+                      {activeCategory === 'filters' && renderFilterCategoriesList()}
+
+                      {/* Sort options list */}
+                      {activeCategory === 'sort' && sort && (
+                        <div role="listbox" aria-label="Sort books" className="py-1">
+                          {sort.options.map((opt) => {
+                            const isSelected = opt.value === sort.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onClick={() => {
+                                  if (isSelected) {
+                                    sort.onChange(
+                                      sort.value,
+                                      sort.direction === 'asc' ? 'desc' : 'asc'
+                                    );
+                                  } else {
+                                    sort.onChange(opt.value, opt.defaultDirection);
+                                  }
+                                  setOpen(false);
+                                }}
+                                title={
+                                  isSelected
+                                    ? `Click again to sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`
+                                    : `Sort by ${opt.label}`
+                                }
+                                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                                  isSelected
+                                    ? 'bg-amber-500/12 font-medium text-amber-300'
+                                    : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                                }`}
+                              >
+                                <span className="truncate">{opt.label}</span>
+                                {isSelected &&
+                                  (sort.direction === 'asc' ? (
+                                    <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                                  ) : (
+                                    <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                                  ))}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Active category options body */}
+                      {activeDescriptor &&
+                        (activeDescriptor.searchableSubmenu ? (
+                          renderSearchableValueList(activeDescriptor)
+                        ) : activeDescriptor.multiSelect ? (
+                          renderMultiSelectList(activeDescriptor)
+                        ) : (
+                          <div>
+                            <FilterOptionList
+                              options={activeDescriptor.options}
+                              selectedValue={activeDescriptor.selectedSingleValue}
+                              onSelect={(value, isSelected) => {
+                                activeDescriptor.onSelectSingle?.(value, isSelected);
+                                setOpen(false);
+                              }}
+                            />
+                            {activeDescriptor.renderFooter?.(() => setOpen(false))}
+                          </div>
+                        ))}
+                    </>
+                  )}
+
+                  {/* Footer */}
+                  {activeCount > 0 && (
+                    <div className="flex shrink-0 items-center justify-between border-t border-stone-800 bg-stone-950/50 px-3 py-2">
+                      <span className="text-[11px] text-stone-400">
+                        {activeCount} {activeCount === 1 ? 'filter' : 'filters'} active
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
-                          if (
-                            hasViewControls &&
-                            activeCategory !== 'sort' &&
-                            activeCategory !== 'filters'
-                          ) {
-                            setActiveCategory('filters');
-                          } else {
-                            setActiveCategory(null);
-                            setFilterQuery('');
-                          }
-                          setQuery('');
+                          onClearAll();
+                          setOpen(false);
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+                        className="text-[11px] font-medium text-amber-400 hover:text-amber-300"
                       >
-                        <ChevronLeft className="h-3.5 w-3.5" />
-                        <span>Back</span>
+                        Clear all
                       </button>
-                      <span className="text-xs font-semibold text-stone-200">
-                        {activeCategory === 'sort'
-                          ? 'Sort'
-                          : activeCategory === 'filters'
-                            ? 'Filter'
-                            : activeDescriptor?.label}
-                      </span>
-                      <div className="min-w-[44px] text-right">
-                        {activeCategory === 'sort' && sort ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              sort.onChange(sort.value, sort.direction === 'asc' ? 'desc' : 'asc');
-                              setOpen(false);
-                            }}
-                            aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
-                            title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
-                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
-                          >
-                            {sort.direction === 'asc' ? (
-                              <>
-                                <ArrowUp className="h-3 w-3 shrink-0" />
-                                <span>Asc</span>
-                              </>
-                            ) : (
-                              <>
-                                <ArrowDown className="h-3 w-3 shrink-0" />
-                                <span>Desc</span>
-                              </>
-                            )}
-                          </button>
-                        ) : activeCategory === 'filters' ? (
-                          activeCount > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onClearAll();
-                                setOpen(false);
-                              }}
-                              className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
-                            >
-                              Clear
-                            </button>
-                          )
-                        ) : (
-                          activeDescriptor?.activeValue && (
-                            <button
-                              type="button"
-                              onClick={() => activeDescriptor.onClearCategory()}
-                              className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
-                            >
-                              Clear
-                            </button>
-                          )
-                        )}
-                      </div>
                     </div>
-
-                    {/* Search input only for searchable facet categories */}
-                    {activeDescriptor?.searchableSubmenu && (
-                      <div className="shrink-0 border-b border-stone-800/80 p-2">
-                        <ClearableInput
-                          ref={searchInputRef}
-                          id="library-filter-facet-search"
-                          name="filterFacetSearch"
-                          aria-label={`Search ${activeDescriptor.pluralLabel}`}
-                          type="text"
-                          clearSize="sm"
-                          value={query}
-                          onChange={(e) => setQuery(e.target.value)}
-                          onClear={() => setQuery('')}
-                          clearLabel="Clear filter search"
-                          placeholder={`Search ${activeDescriptor.pluralLabel}…`}
-                          leftAdornment={
-                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-                          }
-                          className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
-                        />
-                      </div>
-                    )}
-
-                    {/* Filter categories submenu */}
-                    {activeCategory === 'filters' && renderFilterCategoriesList()}
-
-                    {/* Sort options list */}
-                    {activeCategory === 'sort' && sort && (
-                      <div role="listbox" aria-label="Sort books" className="py-1">
-                        {sort.options.map((opt) => {
-                          const isSelected = opt.value === sort.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              role="option"
-                              aria-selected={isSelected}
-                              onClick={() => {
-                                if (isSelected) {
-                                  sort.onChange(
-                                    sort.value,
-                                    sort.direction === 'asc' ? 'desc' : 'asc'
-                                  );
-                                } else {
-                                  sort.onChange(opt.value, opt.defaultDirection);
-                                }
-                                setOpen(false);
-                              }}
-                              title={
-                                isSelected
-                                  ? `Click again to sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`
-                                  : `Sort by ${opt.label}`
-                              }
-                              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                                isSelected
-                                  ? 'bg-amber-500/12 font-medium text-amber-300'
-                                  : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                              }`}
-                            >
-                              <span className="truncate">{opt.label}</span>
-                              {isSelected &&
-                                (sort.direction === 'asc' ? (
-                                  <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                                ) : (
-                                  <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                                ))}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Active category options body */}
-                    {activeDescriptor &&
-                      (activeDescriptor.searchableSubmenu ? (
-                        renderSearchableValueList(activeDescriptor)
-                      ) : activeDescriptor.multiSelect ? (
-                        renderMultiSelectList(activeDescriptor)
-                      ) : (
-                        <div>
-                          <FilterOptionList
-                            options={activeDescriptor.options}
-                            selectedValue={activeDescriptor.selectedSingleValue}
-                            onSelect={(value, isSelected) => {
-                              activeDescriptor.onSelectSingle?.(value, isSelected);
-                              setOpen(false);
-                            }}
-                          />
-                          {activeDescriptor.renderFooter?.(() => setOpen(false))}
-                        </div>
-                      ))}
-                  </>
-                )}
-
-                {/* Footer */}
-                {activeCount > 0 && (
-                  <div className="flex shrink-0 items-center justify-between border-t border-stone-800 bg-stone-950/50 px-3 py-2">
-                    <span className="text-[11px] text-stone-400">
-                      {activeCount} {activeCount === 1 ? 'filter' : 'filters'} active
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClearAll();
-                        setOpen(false);
-                      }}
-                      className="text-[11px] font-medium text-amber-400 hover:text-amber-300"
-                    >
-                      Clear all
-                    </button>
-                  </div>
-                )}
+                  )}
+                </ScrollableMenuArea>
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>

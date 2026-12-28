@@ -30,6 +30,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { usePlayerState, usePlayerTime } from '../../context/PlayerContext';
@@ -37,6 +38,7 @@ import { formatSkipDurationShort } from '../../context/player/preferences';
 import { isEqActive } from '../../lib/audio-eq';
 import { runSpeculativePreload } from '../../lib/chunk-recovery';
 import { formatClock } from '../../lib/format';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 import {
   consumePendingNativeExpandPlayer,
   NATIVE_EXPAND_PLAYER_EVENT,
@@ -63,7 +65,6 @@ import {
   withoutMobilePlayerExpandedState,
 } from './player-bar-utils';
 import { PLAYER_MODAL_PANEL_CLASS, type PlayerModalTab } from './PlayerModalTabs';
-import { useLongSkipFeedback } from './useLongSkipFeedback';
 import { usePlayerScrubber } from './usePlayerScrubber';
 
 const SpeedControlPanel = lazy(() =>
@@ -156,6 +157,7 @@ function ConnectedChaptersModal({
 }
 
 function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
+  const { t } = useTranslation('player');
   const { user } = useAuth();
   const canDownload = canUserDownload(user);
   const player = usePlayerState();
@@ -226,20 +228,19 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
   const book = player.book;
   const currentTrack = player.currentTrack;
-  const { longSkipFeedback, triggerLongSkip } = useLongSkipFeedback(player.skip);
 
   const rewindLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => triggerLongSkip(-player.longRewindSec),
+    onLongPress: () => player.skip(-player.longRewindSec),
   });
 
   const forwardLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => triggerLongSkip(player.longForwardSec),
+    onLongPress: () => player.skip(player.longForwardSec),
   });
 
   const { timeline } = player;
@@ -573,22 +574,24 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                           >
                             <Popover.Popup
                               aria-label="Playback speed"
-                              className="ambient-glass-popover animate-popover-in m-0 max-h-[var(--available-height)] w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
+                              className="ambient-glass-popover animate-popover-in m-0 flex max-h-[var(--available-height)] w-60 flex-col overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
                             >
-                              <Suspense
-                                fallback={
-                                  <div className="h-32 animate-pulse rounded-xl bg-stone-800/50" />
-                                }
-                              >
-                                <SpeedControlPanel
-                                  variant="desktop"
-                                  playbackRate={player.playbackRate}
-                                  defaultPlaybackRate={player.defaultPlaybackRate}
-                                  hasBookRateOverride={player.hasBookRateOverride}
-                                  onChangeRate={player.setPlaybackRate}
-                                  onResetToDefault={player.resetBookRateToDefault}
-                                />
-                              </Suspense>
+                              <ScrollableMenuArea className="p-3">
+                                <Suspense
+                                  fallback={
+                                    <div className="h-32 animate-pulse rounded-xl bg-stone-800/50" />
+                                  }
+                                >
+                                  <SpeedControlPanel
+                                    variant="desktop"
+                                    playbackRate={player.playbackRate}
+                                    defaultPlaybackRate={player.defaultPlaybackRate}
+                                    hasBookRateOverride={player.hasBookRateOverride}
+                                    onChangeRate={player.setPlaybackRate}
+                                    onResetToDefault={player.resetBookRateToDefault}
+                                  />
+                                </Suspense>
+                              </ScrollableMenuArea>
                             </Popover.Popup>
                           </Popover.Positioner>
                         </Popover.Portal>
@@ -641,40 +644,44 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                           >
                             <Popover.Popup
                               aria-label="Sound and equalizer"
-                              className="ambient-glass-popover animate-popover-in m-0 max-h-[var(--available-height)] w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
+                              className="ambient-glass-popover animate-popover-in m-0 flex max-h-[var(--available-height)] w-80 flex-col overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
                             >
-                              <Suspense
-                                fallback={
-                                  <div className="h-56 animate-pulse rounded-xl bg-stone-800/50" />
-                                }
-                              >
-                                <AudioBoostEqPanel
-                                  variant="desktop"
-                                  hasLoudnessAnalysis={Boolean(player.book?.loudness)}
-                                  autoNormalizeEnabled={player.autoNormalizeEnabled}
-                                  autoNormalizeGainDb={player.autoNormalizeGainDb}
-                                  drcEnabled={player.drcEnabled}
-                                  hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
-                                  hasBookDrcOverride={player.hasBookDrcOverride}
-                                  volumeBoostDb={player.volumeBoostDb}
-                                  defaultVolumeBoostDb={player.defaultVolumeBoostDb}
-                                  hasBookBoostOverride={player.hasBookBoostOverride}
-                                  eqPreset={player.eqPreset}
-                                  eqBands={player.eqBands}
-                                  hasBookEqOverride={player.hasBookEqOverride}
-                                  onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
-                                  onSetDrcEnabled={player.setDrcEnabled}
-                                  onResetBookAutoNormalizeToDefault={
-                                    player.resetBookAutoNormalizeToDefault
+                              <ScrollableMenuArea className="space-y-3 p-3">
+                                <Suspense
+                                  fallback={
+                                    <div className="h-56 animate-pulse rounded-xl bg-stone-800/50" />
                                   }
-                                  onResetBookDrcToDefault={player.resetBookDrcToDefault}
-                                  onSetVolumeBoostDb={player.setVolumeBoostDb}
-                                  onResetBookBoostToDefault={player.resetBookBoostToDefault}
-                                  onSelectEqPreset={player.setEqPreset}
-                                  onChangeEqBand={player.setEqBand}
-                                  onResetBookEqToDefault={player.resetBookEqToDefault}
-                                />
-                              </Suspense>
+                                >
+                                  <AudioBoostEqPanel
+                                    variant="desktop"
+                                    hasLoudnessAnalysis={Boolean(player.book?.loudness)}
+                                    autoNormalizeEnabled={player.autoNormalizeEnabled}
+                                    autoNormalizeGainDb={player.autoNormalizeGainDb}
+                                    drcEnabled={player.drcEnabled}
+                                    hasBookAutoNormalizeOverride={
+                                      player.hasBookAutoNormalizeOverride
+                                    }
+                                    hasBookDrcOverride={player.hasBookDrcOverride}
+                                    volumeBoostDb={player.volumeBoostDb}
+                                    defaultVolumeBoostDb={player.defaultVolumeBoostDb}
+                                    hasBookBoostOverride={player.hasBookBoostOverride}
+                                    eqPreset={player.eqPreset}
+                                    eqBands={player.eqBands}
+                                    hasBookEqOverride={player.hasBookEqOverride}
+                                    onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
+                                    onSetDrcEnabled={player.setDrcEnabled}
+                                    onResetBookAutoNormalizeToDefault={
+                                      player.resetBookAutoNormalizeToDefault
+                                    }
+                                    onResetBookDrcToDefault={player.resetBookDrcToDefault}
+                                    onSetVolumeBoostDb={player.setVolumeBoostDb}
+                                    onResetBookBoostToDefault={player.resetBookBoostToDefault}
+                                    onSelectEqPreset={player.setEqPreset}
+                                    onChangeEqBand={player.setEqBand}
+                                    onResetBookEqToDefault={player.resetBookEqToDefault}
+                                  />
+                                </Suspense>
+                              </ScrollableMenuArea>
                             </Popover.Popup>
                           </Popover.Positioner>
                         </Popover.Portal>
@@ -739,34 +746,36 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                           >
                             <Popover.Popup
                               aria-label="Sleep timer"
-                              className="ambient-glass-popover animate-popover-in m-0 max-h-[var(--available-height)] w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
+                              className="ambient-glass-popover animate-popover-in m-0 flex max-h-[var(--available-height)] w-56 flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 text-stone-100 theme-popover-shadow backdrop-blur-xl outline-none"
                             >
-                              <Suspense
-                                fallback={
-                                  <div className="h-44 animate-pulse rounded-xl bg-stone-800/50" />
-                                }
-                              >
-                                <SleepTimerPanel
-                                  variant="desktop"
-                                  sleepTimer={player.sleepTimer}
-                                  shakeToResetSleepTimer={player.shakeToResetSleepTimer}
-                                  shakeToResetIntensity={player.shakeToResetIntensity}
-                                  onSetSleepMinutes={player.setSleepMinutes}
-                                  onSetSleepDurationSec={player.setSleepDurationSec}
-                                  onSetSleepEndOfChapter={player.setSleepEndOfChapter}
-                                  onToggleShakeToReset={() =>
-                                    player.updatePreferences({
-                                      shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
-                                    })
+                              <ScrollableMenuArea className="p-1.5">
+                                <Suspense
+                                  fallback={
+                                    <div className="h-44 animate-pulse rounded-xl bg-stone-800/50" />
                                   }
-                                  onChangeShakeIntensity={(intensity) =>
-                                    player.updatePreferences({
-                                      shakeToResetIntensity: intensity,
-                                    })
-                                  }
-                                  onClose={() => setShowSleepMenu(false)}
-                                />
-                              </Suspense>
+                                >
+                                  <SleepTimerPanel
+                                    variant="desktop"
+                                    sleepTimer={player.sleepTimer}
+                                    shakeToResetSleepTimer={player.shakeToResetSleepTimer}
+                                    shakeToResetIntensity={player.shakeToResetIntensity}
+                                    onSetSleepMinutes={player.setSleepMinutes}
+                                    onSetSleepDurationSec={player.setSleepDurationSec}
+                                    onSetSleepEndOfChapter={player.setSleepEndOfChapter}
+                                    onToggleShakeToReset={() =>
+                                      player.updatePreferences({
+                                        shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
+                                      })
+                                    }
+                                    onChangeShakeIntensity={(intensity) =>
+                                      player.updatePreferences({
+                                        shakeToResetIntensity: intensity,
+                                      })
+                                    }
+                                    onClose={() => setShowSleepMenu(false)}
+                                  />
+                                </Suspense>
+                              </ScrollableMenuArea>
                             </Popover.Popup>
                           </Popover.Positioner>
                         </Popover.Portal>
@@ -836,8 +845,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   <button
                     type="button"
                     onClick={() => openModal('settings')}
-                    title="Player settings"
-                    aria-label="Open player settings"
+                    title={t('controls.audioSettings')}
+                    aria-label={t('controls.audioSettings')}
                     className={`m3-btn-morph flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
                       activeModal === 'settings'
                         ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
@@ -854,7 +863,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     type="button"
                     onClick={player.toggleMute}
                     className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-                    aria-label={player.muted ? 'Unmute' : 'Mute'}
+                    aria-label={player.muted ? t('controls.unmute') : t('controls.mute')}
                   >
                     {player.muted || player.volume === 0 ? (
                       <VolumeX className="h-4 w-4" />
@@ -871,7 +880,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     step={0.05}
                     value={player.muted ? 0 : player.volume}
                     onChange={(e) => player.setVolume(Number.parseFloat(e.target.value))}
-                    aria-label="Volume"
+                    aria-label={t('controls.volume')}
                     className="audio-range w-20"
                     style={{
                       background: `linear-gradient(to right, var(--color-amber-500, #f59e0b) ${(player.muted ? 0 : player.volume) * 100}%, var(--color-stone-800, #292524) ${(player.muted ? 0 : player.volume) * 100}%)`,
@@ -884,8 +893,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                 <button
                   type="button"
                   onClick={() => player.closePlayer()}
-                  title="Close player"
-                  aria-label="Close player"
+                  title={t('controls.closePlayer')}
+                  aria-label={t('controls.closePlayer')}
                   className="hidden rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-800 hover:text-stone-200 md:inline-flex"
                 >
                   <X className="h-4 w-4" />
@@ -919,14 +928,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                 </button>
 
                 <div className="relative flex items-center justify-center">
-                  {longSkipFeedback && (
-                    <span
-                      aria-live="polite"
-                      className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-500/40 bg-stone-900/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300 theme-popover-shadow"
-                    >
-                      {longSkipFeedback}
-                    </span>
-                  )}
                   <button
                     type="button"
                     onClick={() => void player.togglePlay()}

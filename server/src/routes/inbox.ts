@@ -146,6 +146,20 @@ const InboxFolderAnomalySchema = z
   })
   .openapi('InboxFolderAnomaly');
 
+const InboxConflictTargetSchema = z
+  .object({
+    kind: z.enum(['book', 'inbox_item']),
+    bookId: z.string().uuid().nullable(),
+    peerItemId: z.string().uuid().nullable(),
+    libraryId: z.string().uuid().nullable(),
+    libraryName: z.string().nullable(),
+    title: z.string(),
+    missing: z.boolean().optional(),
+    relation: z.enum(['same', 'ancestor', 'descendant']).optional(),
+    relativePath: z.string().nullable().optional(),
+  })
+  .openapi('InboxConflictTarget');
+
 const InboxDuplicateWarningSchema = z
   .object({
     bookId: z.string().uuid(),
@@ -206,6 +220,8 @@ const InboxStagedItemSchema = z
     manualTargetRelativePath: z.string().nullable(),
     status: z.enum(['ready', 'conflict']),
     conflictReason: z.string().nullable(),
+    conflictTarget: nullableRef(InboxConflictTargetSchema).optional(),
+    potentialConflictTargets: z.array(InboxConflictTargetSchema).optional(),
     warnings: z.array(z.string()),
     duplicate: nullableRef(InboxDuplicateWarningSchema),
     folderAnomaly: nullableRef(InboxFolderAnomalySchema).optional(),

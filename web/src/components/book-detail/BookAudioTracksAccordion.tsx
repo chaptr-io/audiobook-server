@@ -18,6 +18,7 @@ import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { AudioTracksTreeRow } from '../../lib/library-files-tree';
 import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail } from '../../types/api';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 
 const AUDIO_TRACK_ROW_HEIGHT = 44;
 
@@ -246,29 +247,31 @@ export function BookAudioTracksAccordion({
                                   <Menu.Popup
                                     aria-label={`Actions for ${track.filename}`}
                                     onClick={(e) => e.stopPropagation()}
-                                    className="animate-popover-in max-h-[var(--available-height)] w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left theme-popover-shadow outline-none"
+                                    className="animate-popover-in flex max-h-[var(--available-height)] w-36 flex-col overflow-hidden rounded-lg border border-stone-700 bg-stone-900 text-left theme-popover-shadow outline-none"
                                   >
-                                    <Menu.Item
-                                      onClick={() => {
-                                        onSetOpenMenuKey(null);
-                                        onPlayTrackFromStart(track.id, idx);
-                                      }}
-                                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
-                                    >
-                                      <Play className="h-3.5 w-3.5" />
-                                      Play from start
-                                    </Menu.Item>
-                                    {canDownload && (
-                                      <Menu.LinkItem
-                                        href={track.downloadUrl}
-                                        download={track.filename}
-                                        onClick={() => onSetOpenMenuKey(null)}
-                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
+                                    <ScrollableMenuArea className="py-1">
+                                      <Menu.Item
+                                        onClick={() => {
+                                          onSetOpenMenuKey(null);
+                                          onPlayTrackFromStart(track.id, idx);
+                                        }}
+                                        className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
                                       >
-                                        <Download className="h-3.5 w-3.5" />
-                                        Download
-                                      </Menu.LinkItem>
-                                    )}
+                                        <Play className="h-3.5 w-3.5" />
+                                        Play from start
+                                      </Menu.Item>
+                                      {canDownload && (
+                                        <Menu.LinkItem
+                                          href={track.downloadUrl}
+                                          download={track.filename}
+                                          onClick={() => onSetOpenMenuKey(null)}
+                                          className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
+                                        >
+                                          <Download className="h-3.5 w-3.5" />
+                                          Download
+                                        </Menu.LinkItem>
+                                      )}
+                                    </ScrollableMenuArea>
                                   </Menu.Popup>
                                 </Menu.Positioner>
                               </Menu.Portal>

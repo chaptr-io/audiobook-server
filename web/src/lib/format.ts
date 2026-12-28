@@ -1,3 +1,4 @@
+import { getActiveResolvedLocale } from '../i18n';
 import type { BookDetail, Track } from '../types/api';
 
 /**
@@ -97,7 +98,7 @@ export function formatRelativeTime(
   if (maxDays === null || diffDay < maxDays) {
     return `${diffDay}d ago`;
   }
-  return new Date(ts).toLocaleDateString();
+  return new Date(ts).toLocaleDateString(getActiveResolvedLocale());
 }
 
 /**
@@ -107,7 +108,7 @@ export function formatShortDate(iso: unknown): string {
   if (typeof iso !== 'string' || !iso) return '';
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return '';
-  return new Date(ts).toLocaleDateString(undefined, {
+  return new Date(ts).toLocaleDateString(getActiveResolvedLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -124,7 +125,7 @@ export function formatDateTime(
   if (!iso) return options?.emptyLabel ?? '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString(getActiveResolvedLocale(), {
     month: 'short',
     day: 'numeric',
     ...(options?.includeYear ? { year: 'numeric' } : {}),

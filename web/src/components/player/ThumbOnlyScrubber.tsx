@@ -45,6 +45,7 @@ export interface ThumbOnlyScrubberProps {
   step?: number;
   locked?: boolean;
   isPlaying?: boolean;
+  skipBadgeLabel?: string | null;
   ariaLabel: string;
   ariaValueText?: string;
   onCommit: (value: number) => void;
@@ -59,6 +60,7 @@ export function ThumbOnlyScrubber({
   step = 0.5,
   locked = false,
   isPlaying = false,
+  skipBadgeLabel = null,
   ariaLabel,
   ariaValueText,
   onCommit,
@@ -74,6 +76,12 @@ export function ThumbOnlyScrubber({
   const [isDragging, setIsDragging] = useState(false);
   const [isCancelled, setIsCancelled] = useState(false);
   const [draftValue, setDraftValue] = useState<number | null>(null);
+  const lastSkipBadgeLabelRef = useRef<string | null>(null);
+  if (skipBadgeLabel) {
+    lastSkipBadgeLabelRef.current = skipBadgeLabel;
+  }
+  const showSkipBadge = Boolean(skipBadgeLabel) && !isDragging;
+  const renderedSkipBadgeLabel = skipBadgeLabel ?? lastSkipBadgeLabelRef.current;
 
   const safeMax = Number.isFinite(max) && max > 0 ? max : 1;
   const clampedLiveValue = Math.max(0, Math.min(safeMax, Number.isFinite(value) ? value : 0));
@@ -270,18 +278,37 @@ export function ThumbOnlyScrubber({
         style={{ left: `${percent}%` }}
       >
         <span
-          className={`block rounded-full bg-amber-500 transition-[width,height,opacity] duration-150 ${
-            locked
-              ? 'h-3 w-[3.5px] opacity-60'
-              : isDragging && !isCancelled
-                ? 'h-[22px] w-[5px]'
-                : 'h-[18px] w-[4px] group-hover:h-[20px] group-hover:w-[4.5px]'
+          className={`block rounded-full bg-amber-500 transition-[width,height,opacity,transform] duration-150 ${
+            showSkipBadge
+              ? 'h-[18px] w-[4px] scale-75 opacity-0'
+              : locked
+                ? 'h-3 w-[3.5px] opacity-60'
+                : isDragging && !isCancelled
+                  ? 'h-[22px] w-[5px]'
+                  : 'h-[18px] w-[4px] group-hover:h-[20px] group-hover:w-[4.5px]'
           }`}
           style={{
             backgroundColor: 'var(--theme-accent, var(--color-amber-500))',
           }}
         />
       </div>
+
+      {/* YouTube-style skip delta pill anchored to the thumb and clamped within track bounds */}
+      {renderedSkipBadgeLabel && (
+        <span
+          aria-live="polite"
+          aria-hidden={!showSkipBadge || undefined}
+          data-skip-badge={showSkipBadge ? 'visible' : 'hidden'}
+          style={{
+            left: `clamp(28px, ${percent}%, calc(100% - 28px))`,
+          }}
+          className={`pointer-events-none absolute top-1/2 z-20 inline-flex h-[22px] min-w-[44px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-amber-500 px-2 font-mono text-[11px] font-bold leading-none tabular-nums text-stone-950 shadow-md shadow-amber-500/25 transition-[opacity,transform] duration-150 ${
+            showSkipBadge ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
+          }`}
+        >
+          {renderedSkipBadgeLabel}
+        </span>
+      )}
     </div>
   );
 }

@@ -176,8 +176,8 @@ export function InboxScanConfirmModal({
                 <strong className="font-medium text-stone-200">
                   Library routing &amp; checks:
                 </strong>{' '}
-                Suggests target libraries (subfolder, routing rules, series/author/genre match, or
-                default library) and checks for duplicates or destination conflicts.
+                Suggests target libraries (subfolder, existing series, routing rules, author/genre
+                match, or default library) and checks for duplicates or destination conflicts.
               </span>
             </li>
             <li className="flex items-start gap-2.5">

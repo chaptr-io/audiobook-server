@@ -276,7 +276,17 @@ const DEFAULT_PLAYER_PREFERENCES = {
   dailyGoalMinutes: 30,
   annualBooksGoal: 0,
   homeLayout: null as HomeSectionItem[] | null,
+  uiLocale: 'auto',
 };
+
+const VALID_UI_LOCALE_RE = /^(?:auto|pseudo|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$/;
+
+export function normalizeUiLocale(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_PLAYER_PREFERENCES.uiLocale;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 32) return DEFAULT_PLAYER_PREFERENCES.uiLocale;
+  return VALID_UI_LOCALE_RE.test(trimmed) ? trimmed : DEFAULT_PLAYER_PREFERENCES.uiLocale;
+}
 
 function normalizeShakeIntensity(raw: unknown): number {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
@@ -1036,6 +1046,7 @@ export function serializePreferences(row: UserPreference | undefined) {
       dailyGoalMinutes: DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
       annualBooksGoal: DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
       homeLayout: null,
+      uiLocale: DEFAULT_PLAYER_PREFERENCES.uiLocale,
       updatedAt: null,
     };
   }
@@ -1121,6 +1132,7 @@ export function serializePreferences(row: UserPreference | undefined) {
         ? Math.max(0, Math.min(500, Math.round(row.annualBooksGoal)))
         : DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
     homeLayout: normalizeHomeLayout(row.homeLayout),
+    uiLocale: normalizeUiLocale(row.uiLocale),
     updatedAt: row.updatedAt,
   };
 }
@@ -1179,6 +1191,7 @@ export const UpdatePreferencesBodySchema = z
     dailyGoalMinutes: z.number().int().min(0).max(600).optional(),
     annualBooksGoal: z.number().int().min(0).max(500).optional(),
     homeLayout: z.array(HomeSectionItemSchema).max(MAX_HOME_LAYOUT_ITEMS).nullable().optional(),
+    uiLocale: z.string().min(1).max(32).optional(),
   })
   .openapi('UpdatePlayerPreferencesRequest');
 
@@ -1537,6 +1550,12 @@ export function buildPreferencesRow(
             : null;
       return normalized ? JSON.stringify(normalized) : null;
     })(),
+    uiLocale:
+      body.uiLocale !== undefined
+        ? normalizeUiLocale(body.uiLocale)
+        : existing
+          ? normalizeUiLocale(existing.uiLocale)
+          : DEFAULT_PLAYER_PREFERENCES.uiLocale,
     updatedAt: nowIso,
   };
 }

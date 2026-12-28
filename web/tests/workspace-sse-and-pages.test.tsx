@@ -1540,8 +1540,10 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
     await findByText('Fantasy/Mistborn');
     expect(localStorage.getItem('audiobook_inbox_group_mode')).toBe('folder');
 
-    // Submit Import Selected (2)
+    // Submit Import Selected (2) via confirmation modal
     fireEvent.click(getByRole('button', { name: /Import Selected \(2\)/i }));
+    await findByText('Import 2 Books?');
+    fireEvent.click(getByRole('button', { name: /^Import 2 Books$/i }));
     await waitFor(() => {
       expect(importPayloads).toHaveLength(1);
     });

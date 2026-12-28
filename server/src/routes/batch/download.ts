@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
+import type { Context } from 'hono';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { books, bookVersions, tracks } from '../../db/schema';
@@ -42,12 +44,98 @@ const batchDownloadRoute = createRoute({
   },
 });
 
+const batchDownloadTicketRoute = createRoute({
+  method: 'post',
+  path: '/download/ticket',
+  tags: ['Batch Operations'],
+  summary: 'Create a short-lived download ticket for streaming a batch ZIP via GET',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: z.object({ bookIds: BatchBookIdsSchema }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Short-lived user-bound download ticket',
+      content: {
+        'application/json': {
+          schema: z.object({
+            ticket: z.string(),
+            expiresInSec: z.number().int().positive(),
+          }),
+        },
+      },
+    },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Download permission required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const batchDownloadGetRoute = createRoute({
+  method: 'get',
+  path: '/download',
+  tags: ['Batch Operations'],
+  summary: 'Stream a ZIP archive containing multiple audiobooks using a short-lived ticket',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      ticket: z.string().min(1).max(128),
+    }),
+  },
+  responses: {
+    200: { description: 'Streaming ZIP archive' },
+    400: {
+      description: 'Invalid or expired download ticket',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Download permission required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'No downloadable books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 const MAX_CONCURRENT_ZIP_PER_USER = 2;
 const MAX_CONCURRENT_ZIP_GLOBAL = 4;
+const DOWNLOAD_TICKET_TTL_MS = 2 * 60 * 1000;
+const MAX_DOWNLOAD_TICKETS = 256;
+
+interface BatchDownloadTicket {
+  userId: string;
+  bookIds: string[];
+  expiresAt: number;
+}
 
 export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   const activeDownloadsByUser = new Map<string, number>();
   let totalActiveDownloads = 0;
+  const downloadTickets = new Map<string, BatchDownloadTicket>();
+
+  const pruneExpiredTickets = (now: number) => {
+    for (const [key, entry] of downloadTickets) {
+      if (entry.expiresAt <= now) {
+        downloadTickets.delete(key);
+      }
+    }
+  };
 
   const acquireDownloadSlot = (userId: string): (() => void) | null => {
     const userCount = activeDownloadsByUser.get(userId) ?? 0;
@@ -70,60 +158,9 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     };
   };
 
-  // 8. Batch Download ZIP (Any authenticated user with download permission; supports JSON or native form POST)
-  router.openapi(batchDownloadRoute, async (c) => {
+  const streamBatchZipForBookIds = async (c: Context<HonoEnv>, rawBookIds: string[]) => {
     const auth = c.get('auth');
-    if (!canUserDownload(auth)) {
-      return c.json({ error: 'Download permission required' }, 403);
-    }
-    const contentType = (c.req.header('content-type') ?? '').toLowerCase();
-    let rawBookIds: unknown = null;
-
-    if (contentType.includes('application/json')) {
-      try {
-        const parsed = z
-          .object({ bookIds: z.array(z.string()).optional() })
-          .safeParse(await c.req.json());
-        if (!parsed.success) {
-          return c.json({ error: 'Invalid JSON body' }, 400);
-        }
-        rawBookIds = parsed.data.bookIds;
-      } catch {
-        return c.json({ error: 'Invalid JSON body' }, 400);
-      }
-    } else if (
-      contentType.includes('application/x-www-form-urlencoded') ||
-      contentType.includes('multipart/form-data')
-    ) {
-      const form = await c.req.parseBody();
-      const field = form['bookIds'];
-      if (typeof field === 'string') {
-        const trimmed = field.trim();
-        if (trimmed.startsWith('[')) {
-          try {
-            rawBookIds = JSON.parse(trimmed);
-          } catch {
-            return c.json({ error: 'Invalid bookIds JSON' }, 400);
-          }
-        } else {
-          rawBookIds = trimmed
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-        }
-      } else if (Array.isArray(field)) {
-        rawBookIds = field.filter((v): v is string => typeof v === 'string');
-      }
-    } else {
-      return c.json({ error: 'Unsupported Content-Type' }, 400);
-    }
-
-    const parsedIds = BatchBookIdsSchema.safeParse(rawBookIds);
-    if (!parsedIds.success) {
-      return c.json({ error: 'Provide between 1 and 5000 valid book IDs' }, 400);
-    }
-
-    const uniqueIds = Array.from(new Set(parsedIds.data));
+    const uniqueIds = Array.from(new Set(rawBookIds));
     const foundBooks = queryInChunks(uniqueIds, (chunk) =>
       deps.db
         .select()
@@ -308,5 +345,106 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         'Cache-Control': 'no-store',
       },
     });
+  };
+
+  // 8a. Create short-lived user-bound ticket for GET batch ZIP downloads (enables Android WebView DownloadManager)
+  router.openapi(batchDownloadTicketRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!canUserDownload(auth)) {
+      return c.json({ error: 'Download permission required' }, 403);
+    }
+    const { bookIds } = c.req.valid('json');
+    const uniqueIds = Array.from(new Set(bookIds));
+    const now = Date.now();
+    pruneExpiredTickets(now);
+    if (downloadTickets.size >= MAX_DOWNLOAD_TICKETS) {
+      const oldestKey = downloadTickets.keys().next().value;
+      if (oldestKey) downloadTickets.delete(oldestKey);
+    }
+    const ticket = randomBytes(24).toString('base64url');
+    downloadTickets.set(ticket, {
+      userId: auth.userId,
+      bookIds: uniqueIds,
+      expiresAt: now + DOWNLOAD_TICKET_TTL_MS,
+    });
+    return c.json(
+      {
+        ticket,
+        expiresInSec: Math.floor(DOWNLOAD_TICKET_TTL_MS / 1000),
+      },
+      200
+    );
+  });
+
+  // 8b. Stream Batch Download ZIP via GET + short-lived user-bound ticket
+  router.openapi(batchDownloadGetRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!canUserDownload(auth)) {
+      return c.json({ error: 'Download permission required' }, 403);
+    }
+    const { ticket } = c.req.valid('query');
+    const now = Date.now();
+    pruneExpiredTickets(now);
+    const entry = downloadTickets.get(ticket);
+    if (!entry || entry.expiresAt <= now || entry.userId !== auth.userId) {
+      return c.json({ error: 'Invalid or expired download ticket' }, 400);
+    }
+    return streamBatchZipForBookIds(c, entry.bookIds);
+  });
+
+  // 8c. Batch Download ZIP (Any authenticated user with download permission; supports JSON or native form POST)
+  router.openapi(batchDownloadRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!canUserDownload(auth)) {
+      return c.json({ error: 'Download permission required' }, 403);
+    }
+    const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+    let rawBookIds: unknown = null;
+
+    if (contentType.includes('application/json')) {
+      try {
+        const parsed = z
+          .object({ bookIds: z.array(z.string()).optional() })
+          .safeParse(await c.req.json());
+        if (!parsed.success) {
+          return c.json({ error: 'Invalid JSON body' }, 400);
+        }
+        rawBookIds = parsed.data.bookIds;
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400);
+      }
+    } else if (
+      contentType.includes('application/x-www-form-urlencoded') ||
+      contentType.includes('multipart/form-data')
+    ) {
+      const form = await c.req.parseBody();
+      const field = form['bookIds'];
+      if (typeof field === 'string') {
+        const trimmed = field.trim();
+        if (trimmed.startsWith('[')) {
+          try {
+            rawBookIds = JSON.parse(trimmed);
+          } catch {
+            return c.json({ error: 'Invalid bookIds JSON' }, 400);
+          }
+        } else {
+          rawBookIds = trimmed
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
+      } else if (Array.isArray(field)) {
+        rawBookIds = field.filter((v): v is string => typeof v === 'string');
+      }
+    } else {
+      return c.json({ error: 'Unsupported Content-Type' }, 400);
+    }
+
+    const parsedIds = BatchBookIdsSchema.safeParse(rawBookIds);
+    if (!parsedIds.success) {
+      return c.json({ error: 'Provide between 1 and 5000 valid book IDs' }, 400);
+    }
+
+    return streamBatchZipForBookIds(c, parsedIds.data);
   });
 }

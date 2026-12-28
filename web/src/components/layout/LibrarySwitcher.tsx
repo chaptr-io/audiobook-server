@@ -1,9 +1,10 @@
 import { Popover } from '@base-ui/react/popover';
 import { Check, ChevronDown, Loader2, Plus, Settings2 } from 'lucide-react';
 import { useState } from 'react';
-import { getFloatingViewportPadding, usePopoverScrollMask } from '../../lib/floating-viewport';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import { LibraryIcon } from '../../lib/library-icons';
 import type { LibrarySummary } from '../../types/api';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 
 interface LibrarySwitcherProps {
   libraries: LibrarySummary[];
@@ -25,8 +26,6 @@ export function LibrarySwitcher({
   onAddLibrary,
 }: LibrarySwitcherProps) {
   const [open, setOpen] = useState(false);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
-  const scrollMaskStyle = usePopoverScrollMask(open, popupEl, libraries.length);
 
   if (libraries.length === 0 && !isAdmin) {
     return null;
@@ -65,18 +64,16 @@ export function LibrarySwitcher({
               className="z-[64]"
             >
               <Popover.Popup
-                ref={setPopupEl}
                 role="listbox"
                 aria-label="Switch library"
-                style={scrollMaskStyle}
-                className="ambient-glass-popover animate-popover-in flex max-h-[var(--available-height)] w-60 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950/98 py-1 theme-popover-shadow backdrop-blur-xl outline-none"
+                className="ambient-glass-popover animate-popover-in flex max-h-[var(--available-height)] w-60 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-950/98 py-1 theme-popover-shadow backdrop-blur-xl outline-none"
               >
                 {libraries.length === 0 ? (
                   <div className="px-3 py-2 text-xs text-stone-500">
                     No libraries configured yet.
                   </div>
                 ) : (
-                  <div className="min-h-0 max-h-72 overflow-y-auto py-0.5">
+                  <ScrollableMenuArea surface="950" className="max-h-72 py-0.5">
                     {libraries.map((lib) => {
                       const isSelected = activeLibrary?.id === lib.id;
                       const isScanning = lib.isScanning || scanningLibraryIds.has(lib.id);
@@ -118,7 +115,7 @@ export function LibrarySwitcher({
                         </button>
                       );
                     })}
-                  </div>
+                  </ScrollableMenuArea>
                 )}
 
                 {isAdmin && (

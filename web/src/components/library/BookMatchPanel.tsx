@@ -231,7 +231,6 @@ export function BookMatchPanel({
     dramatized: true,
     description: true,
   }));
-  const [writeSidecar, setWriteSidecar] = useState(true);
   const [embedAudio, setEmbedAudio] = useState(false);
   const [excludeTranslators, setExcludeTranslators] = useState<boolean>(() =>
     readStoredExcludeTranslators()
@@ -410,7 +409,7 @@ export function BookMatchPanel({
     setApplyError(null);
 
     const payload: ApplyAudibleMatchInput = {
-      writeSidecar,
+      writeSidecar: true,
       embedAudio,
       excludeTranslators,
       source: selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source,
@@ -1495,17 +1494,6 @@ export function BookMatchPanel({
             {/* Save & Author Filter Options */}
             <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 sm:px-3.5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                  <input
-                    id="audible-match-write-sidecar"
-                    name="writeSidecar"
-                    type="checkbox"
-                    checked={writeSidecar}
-                    onChange={(e) => setWriteSidecar(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                  />
-                  Also save sidecar <code className="text-amber-300">metadata.json</code>
-                </label>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
                   <input
                     id="audible-match-embed-audio"

@@ -2,6 +2,7 @@ package com.audiobookserver.app.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,5 +55,31 @@ class ThumbOnlyScrubberTest {
         assertFalse(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = true, locked = true, fraction = 0.25f))
         assertFalse(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = true, locked = false, fraction = 0f))
         assertFalse(ThumbOnlyScrubberMath.shouldShowWavyTrack(isPlaying = true, locked = false, fraction = Float.NaN))
+    }
+
+    @Test
+    fun accumulateSkipDelta_sumsConsecutiveSkipsAndClearsOnZero() {
+        assertEquals(15.0, ThumbOnlyScrubberMath.accumulateSkipDelta(null, 15.0)!!, 0.001)
+        assertEquals(30.0, ThumbOnlyScrubberMath.accumulateSkipDelta(15.0, 15.0)!!, 0.001)
+        assertEquals(45.0, ThumbOnlyScrubberMath.accumulateSkipDelta(60.0, -15.0)!!, 0.001)
+        assertEquals(-45.0, ThumbOnlyScrubberMath.accumulateSkipDelta(-60.0, 15.0)!!, 0.001)
+        assertNull(ThumbOnlyScrubberMath.accumulateSkipDelta(15.0, -15.0))
+        assertEquals(-15.0, ThumbOnlyScrubberMath.accumulateSkipDelta(15.0, -30.0)!!, 0.001)
+        assertNull(ThumbOnlyScrubberMath.accumulateSkipDelta(null, 0.0))
+        assertEquals(15.0, ThumbOnlyScrubberMath.accumulateSkipDelta(15.0, Double.NaN)!!, 0.001)
+    }
+
+    @Test
+    fun formatSkipPillLabel_formatsSecondsMinutesAndMixedDurations() {
+        assertNull(ThumbOnlyScrubberMath.formatSkipPillLabel(null))
+        assertNull(ThumbOnlyScrubberMath.formatSkipPillLabel(0.0))
+        assertNull(ThumbOnlyScrubberMath.formatSkipPillLabel(Double.NaN))
+        assertEquals("+10", ThumbOnlyScrubberMath.formatSkipPillLabel(10.0))
+        assertEquals("-15", ThumbOnlyScrubberMath.formatSkipPillLabel(-15.0))
+        assertEquals("+45", ThumbOnlyScrubberMath.formatSkipPillLabel(45.0))
+        assertEquals("+1m", ThumbOnlyScrubberMath.formatSkipPillLabel(60.0))
+        assertEquals("-5m", ThumbOnlyScrubberMath.formatSkipPillLabel(-300.0))
+        assertEquals("+1m15s", ThumbOnlyScrubberMath.formatSkipPillLabel(75.0))
+        assertEquals("-2m30s", ThumbOnlyScrubberMath.formatSkipPillLabel(-150.0))
     }
 }

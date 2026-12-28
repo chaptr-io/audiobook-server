@@ -449,16 +449,16 @@ describe('InboxFolderGroup', () => {
   it('applies folder-level library changes across all pages and toggles selection via header', () => {
     const pageBook = makeItem({
       id: 'f1',
-      sourceRelativePath: 'Sci-Fi/Expanse/01 - Leviathan Wakes',
-      sourceKind: 'folder',
+      sourceRelativePath: 'Sci-Fi/Expanse/01 - Leviathan Wakes.m4b',
+      sourceKind: 'file',
       targetLibraryId: 'lib-fantasy',
       targetFolderId: 'folder-1',
       selected: true,
     });
     const otherPageBook = makeItem({
       id: 'f2',
-      sourceRelativePath: 'Sci-Fi/Expanse/02 - Caliban War',
-      sourceKind: 'folder',
+      sourceRelativePath: 'Sci-Fi/Expanse/02 - Caliban War.m4b',
+      sourceKind: 'file',
       targetLibraryId: 'lib-scifi',
       targetFolderId: 'folder-2',
       selected: true,

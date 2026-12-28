@@ -1,11 +1,8 @@
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import {
-  getFloatingViewportPadding,
-  mapHorizontalAlign,
-  usePopoverScrollMask,
-} from '../../lib/floating-viewport';
+import { getFloatingViewportPadding, mapHorizontalAlign } from '../../lib/floating-viewport';
+import { ScrollableMenuArea } from './ScrollableMenuArea';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -96,7 +93,6 @@ export function Select<T extends string = string>({
   const autoId = useId();
   const triggerId = id ?? autoId;
   const [open, setOpen] = useState(false);
-  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const pointerDownOnItemRef = useRef(false);
   const committedByClickRef = useRef(false);
@@ -125,8 +121,6 @@ export function Select<T extends string = string>({
     }
     return map;
   }, [flatOptions]);
-
-  const scrollMaskStyle = usePopoverScrollMask(open, popupEl, flatOptions.length);
 
   // Stop Escape propagation in capture phase while open so parent modals/menus stay open.
   useEffect(() => {
@@ -252,33 +246,33 @@ export function Select<T extends string = string>({
               className="z-[64]"
             >
               <BaseSelect.Popup
-                ref={setPopupEl}
                 aria-label={ariaLabel}
                 aria-labelledby={ariaLabelledBy}
-                style={scrollMaskStyle}
-                className={`animate-popover-in m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl outline-none ${panelClassName}`.trim()}
+                className={`animate-popover-in m-0 flex max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none ${panelClassName}`.trim()}
               >
-                <BaseSelect.List aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}>
-                  {options.map((item, groupOrItemIdx) => {
-                    if (isOptionGroup(item)) {
-                      if (item.options.length === 0) return null;
-                      return (
-                        <BaseSelect.Group
-                          key={`group-${item.label}`}
-                          className={
-                            groupOrItemIdx > 0 ? 'mt-1 border-t border-stone-800/90 pt-1' : ''
-                          }
-                        >
-                          <BaseSelect.GroupLabel className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                            {item.label}
-                          </BaseSelect.GroupLabel>
-                          {item.options.map((opt) => renderItem(opt))}
-                        </BaseSelect.Group>
-                      );
-                    }
-                    return renderItem(item);
-                  })}
-                </BaseSelect.List>
+                <ScrollableMenuArea className="py-1">
+                  <BaseSelect.List aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}>
+                    {options.map((item, groupOrItemIdx) => {
+                      if (isOptionGroup(item)) {
+                        if (item.options.length === 0) return null;
+                        return (
+                          <BaseSelect.Group
+                            key={`group-${item.label}`}
+                            className={
+                              groupOrItemIdx > 0 ? 'mt-1 border-t border-stone-800/90 pt-1' : ''
+                            }
+                          >
+                            <BaseSelect.GroupLabel className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                              {item.label}
+                            </BaseSelect.GroupLabel>
+                            {item.options.map((opt) => renderItem(opt))}
+                          </BaseSelect.Group>
+                        );
+                      }
+                      return renderItem(item);
+                    })}
+                  </BaseSelect.List>
+                </ScrollableMenuArea>
               </BaseSelect.Popup>
             </BaseSelect.Positioner>
           </BaseSelect.Portal>

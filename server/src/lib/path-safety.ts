@@ -176,3 +176,21 @@ export function isStrictlyDescendantCaseInsensitive(childRel: string, parentRel:
   if (!child || !parent) return false;
   return child.startsWith(`${parent}/`);
 }
+
+export type PathOverlapRelation = 'same' | 'ancestor' | 'descendant';
+
+/**
+ * Classifies how `targetRel` overlaps with `otherRel`:
+ * - `'ancestor'`: `otherRel` is an ancestor folder of `targetRel` (target is nested inside other)
+ * - `'descendant'`: `otherRel` is a descendant of `targetRel` (target would contain other)
+ * - `'same'`: both paths point to the same folder (case-insensitive)
+ */
+export function getPathOverlapRelation(targetRel: string, otherRel: string): PathOverlapRelation {
+  const target = normalizeRelPosix(targetRel).toLowerCase();
+  const other = normalizeRelPosix(otherRel).toLowerCase();
+  if (target && other === '') return 'ancestor';
+  if (other && target === '') return 'descendant';
+  if (isStrictlyDescendantCaseInsensitive(target, other)) return 'ancestor';
+  if (isStrictlyDescendantCaseInsensitive(other, target)) return 'descendant';
+  return 'same';
+}

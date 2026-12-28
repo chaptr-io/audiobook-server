@@ -598,6 +598,7 @@ export const PlayerPreferencesSchema = z
     dailyGoalMinutes: z.number().int().min(0).max(600),
     annualBooksGoal: z.number().int().min(0).max(500),
     homeLayout: z.array(HomeSectionItemSchema).max(60).nullable(),
+    uiLocale: z.string().min(1).max(32),
     updatedAt: z.string().datetime().nullable(),
   })
   .openapi('PlayerPreferences');

@@ -134,19 +134,17 @@ export const batchApi = {
     }),
   downloadBatchZip: async (bookIds: string[]): Promise<void> => {
     await ensureFreshSession();
-    const form = document.createElement('form');
-    form.method = 'POST';
-    form.action = '/api/books/batch/download';
-    form.style.display = 'none';
-    const input = document.createElement('input');
-    input.type = 'hidden';
-    input.name = 'bookIds';
-    input.value = JSON.stringify(bookIds);
-    form.appendChild(input);
-    document.body.appendChild(form);
-    form.submit();
+    const { ticket } = await typedRequest('post', '/api/books/batch/download/ticket', {
+      body: { bookIds },
+    });
+    const link = document.createElement('a');
+    link.href = `/api/books/batch/download?ticket=${encodeURIComponent(ticket)}`;
+    link.download = '';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
     window.setTimeout(() => {
-      form.remove();
+      link.remove();
     }, 1000);
   },
 };

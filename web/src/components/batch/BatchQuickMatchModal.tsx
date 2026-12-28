@@ -58,7 +58,6 @@ export function BatchQuickMatchModal({
   >(() => readStoredQuickMatchOverwriteFields());
   const [overwriteCover, setOverwriteCover] = useState(true);
   const [skipMatched, setSkipMatched] = useState(true);
-  const [writeSidecar, setWriteSidecar] = useState(true);
   const [excludeTranslators, setExcludeTranslators] = useState<boolean>(() =>
     readStoredExcludeTranslators()
   );
@@ -112,7 +111,7 @@ export function BatchQuickMatchModal({
           ...(effectiveOverwriteFields ? { overwriteFieldList: selectedOverwriteFields } : {}),
           overwriteCover,
           skipMatched,
-          writeSidecar,
+          writeSidecar: true,
           excludeTranslators,
         }
       );
@@ -355,22 +354,6 @@ export function BatchQuickMatchModal({
                     {skipMatched ? 'skipped.' : 're-matched.'}
                   </span>
                 )}
-              </span>
-            </label>
-
-            <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-              <input
-                id="batch-quick-match-write-sidecar"
-                name="writeSidecar"
-                type="checkbox"
-                checked={writeSidecar}
-                onChange={(e) => setWriteSidecar(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
-              />
-              <span>
-                <strong className="block font-medium text-stone-200">
-                  Write sidecar metadata.json &amp; cover files
-                </strong>
               </span>
             </label>
 

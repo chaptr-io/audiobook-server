@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useVariableWindowVirtualizer } from '../lib/useWindowVirtualizer';
 import { DownloadUpdateModal } from '../components/downloads/DownloadUpdateModal';
@@ -307,6 +308,7 @@ export function getDeleteDownloadModalCopy(target: PendingDownloadDeleteTarget):
 }
 
 export function DownloadsPage() {
+  const { t } = useTranslation('library');
   const {
     items,
     downloadedCount,
@@ -623,7 +625,7 @@ export function DownloadsPage() {
       <PageHeader
         singleRow
         innerClassName="mx-auto max-w-6xl"
-        left={<h1 className="truncate text-lg font-bold text-stone-100">Downloads</h1>}
+        left={<h1 className="truncate text-lg font-bold text-stone-100">{t('downloads.title')}</h1>}
         controls={
           (!isOnline || pendingSyncCount > 0) && (
             <>

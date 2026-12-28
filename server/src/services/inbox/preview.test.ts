@@ -504,6 +504,26 @@ describe('previewInboxItems duplicate detection', () => {
     expect(resB?.status).toBe('conflict');
     expect(resA?.conflictReason).toBeTruthy();
     expect(resB?.conflictReason).toBeTruthy();
+    expect(resA?.conflictTarget).toEqual({
+      kind: 'inbox_item',
+      bookId: null,
+      peerItemId: 'staged-warbreaker-b',
+      libraryId: null,
+      libraryName: null,
+      title: 'Warbreaker',
+      relation: 'same',
+      relativePath: 'Brandon Sanderson/The Cosmere/Warbreaker',
+    });
+    expect(resB?.conflictTarget).toEqual({
+      kind: 'inbox_item',
+      bookId: null,
+      peerItemId: 'staged-warbreaker-a',
+      libraryId: null,
+      libraryName: null,
+      title: 'Warbreaker',
+      relation: 'same',
+      relativePath: 'Brandon Sanderson/The Cosmere/Warbreaker',
+    });
     expect(resA?.series).toBe('The Cosmere');
     expect(resB?.series).toBe('The Cosmere');
     expect(resA?.targetRelativePath).toBe('Brandon Sanderson/The Cosmere/Warbreaker');
@@ -569,6 +589,17 @@ describe('previewInboxItems duplicate detection', () => {
 
     expect(res?.status).toBe('conflict');
     expect(res?.conflictReason).toBeTruthy();
+    expect(res?.conflictTarget).toEqual({
+      kind: 'book',
+      bookId: 'book-existing-warbreaker',
+      peerItemId: null,
+      libraryId: LIB_ID,
+      libraryName: 'litrpg',
+      title: 'Warbreaker',
+      missing: false,
+      relation: 'same',
+      relativePath: 'Brandon Sanderson/The Cosmere/Warbreaker',
+    });
     expect(res?.series).toBe('The Cosmere');
     expect(res?.targetRelativePath).toBe('Brandon Sanderson/The Cosmere/Warbreaker');
     expect(res?.duplicate).toBeNull();
@@ -640,11 +671,82 @@ describe('previewInboxItems duplicate detection', () => {
 
     expect(res?.status).toBe('conflict');
     expect(res?.conflictReason).toBeTruthy();
+    expect(res?.conflictTarget).toEqual({
+      kind: 'book',
+      bookId: 'book-existing-standalone',
+      peerItemId: null,
+      libraryId: LIB_ID,
+      libraryName: 'litrpg',
+      title: 'Warbreaker',
+      missing: false,
+      relation: 'same',
+      relativePath: 'Brandon Sanderson/Warbreaker',
+    });
     expect(res?.series).toBeNull();
     expect(res?.title).toBe('Warbreaker');
     expect(res?.targetRelativePath).toBe('Brandon Sanderson/Warbreaker');
     expect(res?.duplicate).toBeNull();
     expect(res?.warnings.some((w) => w.includes('Added narrator to title'))).toBe(false);
+  });
+
+  test('populates conflictTarget with missing=true for missing library book conflicts and null for disk-only conflicts', () => {
+    seedBook({
+      id: 'book-missing-android',
+      relativePath: "John Scalzi/The Android's Dream",
+      title: "The Android's Dream",
+      author: 'John Scalzi',
+      series: null,
+      seriesIndex: null,
+      missingAt: new Date().toISOString(),
+    });
+
+    const diskOnlyDir = join(libraryDir, 'John Scalzi', 'Old Mans War');
+    mkdirSync(diskOnlyDir, { recursive: true });
+    writeFileSync(join(diskOnlyDir, 'existing.mp3'), Buffer.from('audio'));
+
+    const [missingConflict, diskConflict] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        id: 'staged-missing-conflict',
+        sourceRelativePath: 'Judge Sn Goes Golfing.mp3',
+        sourceKind: 'file',
+        title: 'Judge Sn Goes Golfing',
+        authors: ['John Scalzi'],
+        series: "The Android's Dream",
+        seriesIndex: '1.5',
+      }),
+      makePreviewInput({
+        id: 'staged-disk-conflict',
+        sourceRelativePath: 'Old Mans War.mp3',
+        sourceKind: 'file',
+        title: 'Old Mans War',
+        authors: ['John Scalzi'],
+        series: null,
+        seriesIndex: null,
+      }),
+    ]);
+
+    expect(missingConflict?.status).toBe('conflict');
+    expect(missingConflict?.conflictReason).toContain(
+      "Destination is inside missing book \"The Android's Dream\"'s folder (John Scalzi/The Android's Dream)"
+    );
+    expect(missingConflict?.conflictReason).toContain('prune missing books first');
+    expect(missingConflict?.conflictTarget).toEqual({
+      kind: 'book',
+      bookId: 'book-missing-android',
+      peerItemId: null,
+      libraryId: LIB_ID,
+      libraryName: 'litrpg',
+      title: "The Android's Dream",
+      missing: true,
+      relation: 'ancestor',
+      relativePath: "John Scalzi/The Android's Dream",
+    });
+
+    expect(diskConflict?.status).toBe('conflict');
+    expect(diskConflict?.conflictReason).toContain(
+      'Destination folder already exists on disk with untracked files (John Scalzi/Old Mans War)'
+    );
+    expect(diskConflict?.conflictTarget).toBeNull();
   });
 
   test('detects identical audio files in the same inbox batch when track count and size match, and ignores unchecked peers', () => {
@@ -784,5 +886,140 @@ describe('previewInboxItems duplicate detection', () => {
     const [res] = previewInboxItems(makeDeps(), [input]);
 
     expect(res?.selected).toBe(false);
+  });
+
+  test('explains ancestor and descendant existing-book conflicts with relation, path, and guidance', () => {
+    seedBook({
+      id: 'book-android-dream',
+      relativePath: "John Scalzi/The Android's Dream",
+      title: "The Android's Dream",
+      author: 'John Scalzi',
+      series: null,
+      seriesIndex: null,
+    });
+    seedBook({
+      id: 'book-nested-child',
+      relativePath: 'Ryk Brown/Frontiers Saga/01 - Aurora',
+      title: 'Aurora',
+      author: 'Ryk Brown',
+      series: 'Frontiers Saga',
+      seriesIndex: '1',
+    });
+
+    const [ancestorConflict, descendantConflict] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        id: 'staged-judge-sn',
+        sourceRelativePath: 'Judge Sn Goes Golfing.mp3',
+        sourceKind: 'file',
+        title: 'Judge Sn Goes Golfing',
+        authors: ['John Scalzi'],
+        series: "The Android's Dream",
+        seriesIndex: '1.5',
+      }),
+      makePreviewInput({
+        id: 'staged-parent-folder',
+        sourceRelativePath: 'Frontiers Saga.m4b',
+        sourceKind: 'file',
+        title: 'Frontiers Saga',
+        authors: ['Ryk Brown'],
+        series: null,
+        seriesIndex: null,
+      }),
+    ]);
+
+    expect(ancestorConflict?.status).toBe('conflict');
+    expect(ancestorConflict?.conflictTarget).toMatchObject({
+      kind: 'book',
+      bookId: 'book-android-dream',
+      relation: 'ancestor',
+      relativePath: "John Scalzi/The Android's Dream",
+    });
+    expect(ancestorConflict?.conflictReason).toContain(
+      'Destination is inside existing book "The Android\'s Dream"\'s folder'
+    );
+    expect(ancestorConflict?.conflictReason).toContain('into its own subfolder first');
+
+    expect(descendantConflict?.status).toBe('conflict');
+    expect(descendantConflict?.conflictTarget).toMatchObject({
+      kind: 'book',
+      bookId: 'book-nested-child',
+      relation: 'descendant',
+      relativePath: 'Ryk Brown/Frontiers Saga/01 - Aurora',
+    });
+    expect(descendantConflict?.conflictReason).toContain(
+      'Destination would contain existing book "Aurora"'
+    );
+  });
+
+  test('warns about potential intra-batch destination conflicts when an overlapping peer is unselected', () => {
+    const selectedStandalone = makePreviewInput({
+      id: 'staged-android-standalone',
+      selected: true,
+      sourceRelativePath: "The Android's Dream.mp3",
+      sourceKind: 'file',
+      title: "The Android's Dream",
+      authors: ['John Scalzi'],
+      series: null,
+      seriesIndex: null,
+    });
+    const unselectedSeriesEntry = makePreviewInput({
+      id: 'staged-judge-sn-unselected',
+      selected: false,
+      sourceRelativePath: 'Judge Sn Goes Golfing.mp3',
+      sourceKind: 'file',
+      title: 'Judge Sn Goes Golfing',
+      authors: ['John Scalzi'],
+      series: "The Android's Dream",
+      seriesIndex: '1.5',
+    });
+
+    const [resStandalone, resSeries] = previewInboxItems(makeDeps(), [
+      selectedStandalone,
+      unselectedSeriesEntry,
+    ]);
+
+    expect(resStandalone?.status).toBe('ready');
+    expect(resSeries?.status).toBe('ready');
+    expect(
+      resStandalone?.warnings.some(
+        (w) =>
+          w.startsWith('Potential conflict:') &&
+          w.includes('would contain') &&
+          w.includes('Judge Sn Goes Golfing')
+      )
+    ).toBe(true);
+    expect(resStandalone?.potentialConflictTargets).toEqual([
+      {
+        kind: 'inbox_item',
+        bookId: null,
+        peerItemId: 'staged-judge-sn-unselected',
+        libraryId: null,
+        libraryName: null,
+        title: 'Judge Sn Goes Golfing',
+        relation: 'descendant',
+        relativePath:
+          "John Scalzi/The Android's Dream/The Android's Dream 01.5 - Judge Sn Goes Golfing",
+      },
+    ]);
+    expect(
+      resSeries?.warnings.some(
+        (w) =>
+          w.startsWith('Potential conflict:') &&
+          w.includes('is nested inside') &&
+          w.includes("The Android's Dream")
+      )
+    ).toBe(true);
+    expect(resSeries?.potentialConflictTargets).toEqual([
+      {
+        kind: 'inbox_item',
+        bookId: null,
+        peerItemId: 'staged-android-standalone',
+        libraryId: null,
+        libraryName: null,
+        title: "The Android's Dream",
+        relation: 'ancestor',
+        relativePath: "John Scalzi/The Android's Dream",
+      },
+    ]);
   });
 });

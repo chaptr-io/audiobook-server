@@ -430,24 +430,6 @@ export function BookDetailPage({
     );
   }, [isAdmin, detail, libraries]);
 
-  const adminPanelRef = useRef<HTMLElement | null>(null);
-  const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
-  const [stickyHeaderHeight, setStickyHeaderHeight] = useState(0);
-
-  useEffect(() => {
-    const el = stickyHeaderRef.current;
-    if (!el) return;
-    const updateHeight = () => {
-      const next = Math.ceil(el.getBoundingClientRect().height);
-      setStickyHeaderHeight((prev) => (prev === next ? prev : next));
-    };
-    updateHeight();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(updateHeight);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [displayBook?.id]);
-
   const [audibleRegion, setAudibleRegion] = useState<AudibleRegion>(() =>
     readStoredAudibleRegion()
   );
@@ -646,20 +628,6 @@ export function BookDetailPage({
     if (!displayBook?.libraryId) return null;
     return libraries.find((l) => l.id === displayBook.libraryId) ?? null;
   }, [displayBook?.libraryId, libraries]);
-
-  useEffect(() => {
-    if (!editing) return;
-    if (!hasFullDetail) return;
-    const raf = window.requestAnimationFrame(() => {
-      const el = adminPanelRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.top < 0 || rect.top > window.innerHeight * 0.72) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [editing, hasFullDetail]);
 
   const coverVersion = displayBook ? (coverVersions[displayBook.id] ?? 0) : 0;
 
@@ -923,7 +891,6 @@ export function BookDetailPage({
     <div className="space-y-6">
       {/* Book Detail Page Header */}
       <div
-        ref={stickyHeaderRef}
         data-ambient-chrome="true"
         data-sticky-page-header="true"
         className="sticky z-[25] -mx-4 -mt-6 bg-transparent px-4 py-2 sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8"
@@ -1170,6 +1137,16 @@ export function BookDetailPage({
               protocolHandlerEnabled={clientFolderPrefs.protocolHandlerEnabled}
               onOpenPathHistory={() => setShowPathHistoryModal(true)}
               onOpenClientFolderSetup={onOpenClientFolderSetup}
+              onCheckFileMetadata={async () => {
+                const targetId = displayBook.id;
+                await api.refreshMetadataSources(targetId);
+                const fresh = await api.getBook(targetId);
+                if (activeBookIdRef.current === targetId) {
+                  setDetail(fresh);
+                  bumpMetaInspector();
+                }
+                onBookUpdated(fresh, false);
+              }}
               onFinishedDateSaved={(progress) => {
                 const targetId = progress.bookId;
                 if (activeBookIdRef.current === targetId) {
@@ -1211,47 +1188,6 @@ export function BookDetailPage({
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-        )}
-
-        {/* Admin Inline Metadata Editor */}
-        {isAdmin && hasFullDetail && editing && (
-          <Suspense
-            fallback={
-              <div className="flex items-center gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-5 text-xs text-stone-400">
-                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-                <span>Loading metadata editor…</span>
-              </div>
-            }
-          >
-            <LazyBookMetadataEditor
-              detail={detail}
-              stickyHeaderHeight={stickyHeaderHeight}
-              formRef={(el) => {
-                adminPanelRef.current = el;
-              }}
-              onCancel={() => setEditing(false)}
-              onSaved={(savedBook, sidecarWritten) => {
-                const targetId = savedBook.id;
-                if (activeBookIdRef.current === targetId) {
-                  setDetail((prev) => (prev?.id === targetId ? { ...prev, ...savedBook } : prev));
-                }
-                onBookUpdated(savedBook, false);
-                player.updateActiveBookMetadata(savedBook, false);
-                if (activeBookIdRef.current !== targetId) return;
-                bumpMetaInspector();
-                if (sidecarWritten) {
-                  refreshOrInvalidateBookFiles(targetId);
-                }
-                setEditing(false);
-                setStatusMsg(
-                  sidecarWritten
-                    ? 'Saved metadata to database and metadata.json.'
-                    : 'Saved metadata to database.'
-                );
-              }}
-              onStatusMsg={setStatusMsg}
-            />
-          </Suspense>
         )}
 
         {/* Collapsible Accordions: Description, My Rating & Review, Spoiler-Free AI Info, Metadata (admin), Chapters, Audio Tracks, Library Files */}
@@ -1633,6 +1569,35 @@ export function BookDetailPage({
             ))}
         </section>
       </div>
+
+      {isAdmin && detail && editing && (
+        <Suspense fallback={null}>
+          <LazyBookMetadataEditor
+            detail={detail}
+            onCancel={() => setEditing(false)}
+            onSaved={(savedBook, sidecarWritten) => {
+              const targetId = savedBook.id;
+              if (activeBookIdRef.current === targetId) {
+                setDetail((prev) => (prev?.id === targetId ? { ...prev, ...savedBook } : prev));
+              }
+              onBookUpdated(savedBook, false);
+              player.updateActiveBookMetadata(savedBook, false);
+              if (activeBookIdRef.current !== targetId) return;
+              bumpMetaInspector();
+              if (sidecarWritten) {
+                refreshOrInvalidateBookFiles(targetId);
+              }
+              setEditing(false);
+              setStatusMsg(
+                sidecarWritten
+                  ? 'Saved metadata to database and metadata.json.'
+                  : 'Saved metadata to database.'
+              );
+            }}
+            onStatusMsg={setStatusMsg}
+          />
+        </Suspense>
+      )}
 
       {isAdmin && detail && matchingAudible && (
         <Suspense fallback={null}>

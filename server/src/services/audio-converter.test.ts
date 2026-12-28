@@ -201,7 +201,8 @@ describe('audio-converter helpers', () => {
     expect(resolveOpusEncodeConcurrency('', 1)).toBe(1);
     expect(resolveOpusEncodeConcurrency(undefined, 2)).toBe(2);
     expect(resolveOpusEncodeConcurrency(undefined, 4)).toBe(3);
-    expect(resolveOpusEncodeConcurrency(undefined, 16)).toBe(8);
+    expect(resolveOpusEncodeConcurrency(undefined, 16)).toBe(15);
+    expect(resolveOpusEncodeConcurrency(undefined, 32)).toBe(16);
   });
 
   test('planOpusEncodingChunks handles fallback, single-file split, and multi-file tracks', () => {
@@ -216,7 +217,7 @@ describe('audio-converter helpers', () => {
     expect(single![0]).toMatchObject({ index: 0, startSec: 0, durationSec: 300 });
     expect(single![3]).toMatchObject({ index: 3, startSec: 900, durationSec: undefined });
 
-    // Multi-file book encodes per track
+    // Multi-file book with tracks shorter than 2*minChunk encodes 1 chunk per track
     const multi = planOpusEncodingChunks(
       [
         { absPath: '/01.mp3', durationSec: 400 },
@@ -231,6 +232,89 @@ describe('audio-converter helpers', () => {
     expect(multi![0]?.startSec).toBeUndefined();
     expect(multi![0]?.durationSec).toBeUndefined();
     expect(multi![1]).toMatchObject({ index: 1, inputPath: '/02.mp3' });
+
+    // Multi-file book with fewer tracks than workers splits long tracks across workers
+    const multiLong = planOpusEncodingChunks(
+      [
+        { absPath: '/part1.mp3', durationSec: 3600 },
+        { absPath: '/part2.mp3', durationSec: 3600 },
+      ],
+      7200,
+      8
+    );
+    expect(multiLong).not.toBeNull();
+    expect(multiLong).toHaveLength(8);
+    expect(multiLong![0]).toMatchObject({ index: 0, inputPath: '/part1.mp3', startSec: 0 });
+    expect(multiLong![3]).toMatchObject({
+      index: 3,
+      inputPath: '/part1.mp3',
+      durationSec: undefined,
+    });
+    expect(multiLong![4]).toMatchObject({ index: 4, inputPath: '/part2.mp3', startSec: 0 });
+  });
+
+  test('runParallelOpusEncode supports parallel AAC (m4b) encoding with chapters', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audiobook-parallel-aac-'));
+    try {
+      const inputPath = join(dir, 'source.mp3');
+      const gen = Bun.spawnSync([
+        'ffmpeg',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=4',
+        '-ac',
+        '1',
+        '-ar',
+        '44100',
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '64k',
+        inputPath,
+      ]);
+      expect(gen.exitCode).toBe(0);
+
+      const metaPath = join(dir, 'ffmetadata.txt');
+      writeFileSync(
+        metaPath,
+        buildFfmetadata({ title: 'Parallel AAC Book', author: 'Test Author' }, [
+          { title: 'Chapter 1', startSec: 0, endSec: 2 },
+          { title: 'Chapter 2', startSec: 2, endSec: 4 },
+        ]),
+        'utf8'
+      );
+
+      const chunks = planOpusEncodingChunks([{ absPath: inputPath, durationSec: 4 }], 4, 2, {
+        minTotalDurationSec: 2,
+        minChunkDurationSec: 1,
+      });
+      expect(chunks).not.toBeNull();
+      expect(chunks).toHaveLength(2);
+
+      const tempOutPath = join(dir, 'output.m4b');
+      await runParallelOpusEncode({
+        chunks: chunks!,
+        workers: 2,
+        codecArgs: buildAudioCodecArgs({ format: 'm4b', bitrate: '64k', omitFaststart: true }),
+        metaPath,
+        workDir: dir,
+        tempOutPath,
+        totalDurationSec: 4,
+        omitFaststart: true,
+      });
+
+      const probed = await probeAudioFile(tempOutPath);
+      expect(probed.codec).toBe('aac');
+      expect(probed.durationSec).toBeGreaterThan(3.5);
+      expect(probed.durationSec).toBeLessThan(4.5);
+      expect(probed.chapters.length).toBe(2);
+      expect(probed.chapters[0]?.title).toBe('Chapter 1');
+      expect(probed.chapters[1]?.title).toBe('Chapter 2');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('runParallelOpusEncode produces valid concatenated Opus with metadata and chapters', async () => {

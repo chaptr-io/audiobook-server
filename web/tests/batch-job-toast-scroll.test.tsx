@@ -60,12 +60,16 @@ describe('BatchJobToast scroll layout', () => {
     expect(scrollClasses).toContain('min-h-0');
     expect(scrollClasses).toContain('flex-1');
     expect(scrollClasses).toContain('overflow-y-auto');
-    expect(scrollClasses).toContain('space-y-1.5');
-    expect(scrollClasses).toContain('thin-scrollbar');
-    expect(scrollClasses).toContain('scroll-fade-y');
+    expect(scrollClasses).toContain('no-scrollbar');
     expect(scrollClasses).not.toContain('flex-col');
 
-    const cards = Array.from(scrollContainer?.children ?? []);
+    expect(container.querySelector('[data-scroll-hint="top"]')).not.toBeNull();
+    expect(container.querySelector('[data-scroll-hint="bottom"]')).not.toBeNull();
+
+    const contentWrapper = scrollContainer?.firstElementChild;
+    expect(contentWrapper?.className.split(/\s+/) ?? []).toContain('space-y-1.5');
+
+    const cards = Array.from(contentWrapper?.children ?? []);
     expect(cards).toHaveLength(12);
     for (const card of cards) {
       const cardClasses = card.className.split(/\s+/);

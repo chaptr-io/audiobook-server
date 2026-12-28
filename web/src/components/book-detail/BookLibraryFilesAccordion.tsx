@@ -17,6 +17,7 @@ import { getFloatingViewportPadding } from '../../lib/floating-viewport';
 import type { LibraryFilesTreeRow } from '../../lib/library-files-tree';
 import { useWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail, LibraryFile } from '../../types/api';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 
 const LIBRARY_FILE_ROW_HEIGHT = 40;
 
@@ -365,28 +366,30 @@ export function BookLibraryFilesAccordion({
                                     <Menu.Popup
                                       aria-label={`Actions for ${file.filename}`}
                                       onClick={(e) => e.stopPropagation()}
-                                      className="animate-popover-in max-h-[var(--available-height)] w-36 overflow-y-auto rounded-lg border border-stone-700 bg-stone-900 py-1 text-left theme-popover-shadow outline-none"
+                                      className="animate-popover-in flex max-h-[var(--available-height)] w-36 flex-col overflow-hidden rounded-lg border border-stone-700 bg-stone-900 text-left theme-popover-shadow outline-none"
                                     >
-                                      {canDownload && (
-                                        <Menu.LinkItem
-                                          href={file.downloadUrl}
-                                          download={file.filename}
-                                          onClick={() => onSetOpenMenuKey(null)}
-                                          className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
-                                        >
-                                          <Download className="h-3.5 w-3.5" />
-                                          Download
-                                        </Menu.LinkItem>
-                                      )}
-                                      {isAdmin && (
-                                        <Menu.Item
-                                          onClick={() => onDeleteLibraryFile(file)}
-                                          className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/15 data-[highlighted]:bg-rose-500/15"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5" />
-                                          Delete
-                                        </Menu.Item>
-                                      )}
+                                      <ScrollableMenuArea className="py-1">
+                                        {canDownload && (
+                                          <Menu.LinkItem
+                                            href={file.downloadUrl}
+                                            download={file.filename}
+                                            onClick={() => onSetOpenMenuKey(null)}
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800 data-[highlighted]:bg-stone-800"
+                                          >
+                                            <Download className="h-3.5 w-3.5" />
+                                            Download
+                                          </Menu.LinkItem>
+                                        )}
+                                        {isAdmin && (
+                                          <Menu.Item
+                                            onClick={() => onDeleteLibraryFile(file)}
+                                            className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/15 data-[highlighted]:bg-rose-500/15"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            Delete
+                                          </Menu.Item>
+                                        )}
+                                      </ScrollableMenuArea>
                                     </Menu.Popup>
                                   </Menu.Positioner>
                                 </Menu.Portal>

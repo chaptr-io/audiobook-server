@@ -51,7 +51,6 @@ export function BatchManualMatchModal({
     counts.unmatched > 0 ? 'mark' : 'clear'
   );
   const [includeProviderMatched, setIncludeProviderMatched] = useState(false);
-  const [writeSidecar, setWriteSidecar] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,7 +80,7 @@ export function BatchManualMatchModal({
         {
           action,
           includeProviderMatched,
-          writeSidecar,
+          writeSidecar: true,
         }
       );
       onSaved({
@@ -258,26 +257,6 @@ export function BatchManualMatchModal({
                 </span>
               </label>
             )}
-
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/40 px-3.5 py-2.5 text-xs transition hover:border-stone-700">
-              <input
-                type="checkbox"
-                name="writeSidecar"
-                checked={writeSidecar}
-                disabled={submitting}
-                onChange={(e) => setWriteSidecar(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium text-stone-200">
-                  Update metadata.json sidecars
-                </span>
-                <span className="mt-0.5 block text-[11px] text-stone-400">
-                  Persists the match status alongside each book&apos;s files so it survives
-                  re-scans.
-                </span>
-              </span>
-            </label>
           </div>
 
           {/* Summary notice */}

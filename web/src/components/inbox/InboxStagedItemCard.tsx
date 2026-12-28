@@ -54,6 +54,13 @@ import { AutoExpandInput } from '../ui/AutoExpandInput';
 import { Select } from '../ui/Select';
 import { InboxAudioPreviewControls } from './InboxAudioPreviewControls';
 
+function formatConflictRelationVerb(relation?: 'same' | 'ancestor' | 'descendant'): string {
+  if (relation === 'ancestor') return 'is nested inside';
+  if (relation === 'descendant') return 'would contain';
+  if (relation === 'same') return 'matches';
+  return 'conflicts with';
+}
+
 interface InboxStagedItemCardProps {
   item: InboxStagedItem;
   allItems: InboxStagedItem[];
@@ -575,7 +582,12 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           )}
 
           {/* Action Buttons */}
-          <div ref={actionRowRef} className="flex flex-wrap items-center gap-1.5">
+          <div
+            ref={actionRowRef}
+            className={`flex flex-wrap items-center gap-1.5${
+              libraryManagedByGroup && hideSuggestionBadge ? ' lg:flex-1' : ''
+            }`}
+          >
             <InboxAudioPreviewControls
               displayTitle={displayTitle}
               hasPreviewTrack={Boolean(previewPath)}
@@ -603,7 +615,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               <span className="hidden sm:inline">Match Audible</span>
             </button>
 
-            <div ref={linksSlotRef} className="inline-flex">
+            <div ref={linksSlotRef} className="ml-auto inline-flex">
               <BookExternalLinksMenu
                 book={{
                   id: item.id,
@@ -623,6 +635,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                 align="right"
                 size="xs"
                 hideLabel={compactLinks}
+                hideLabelOnMobile
                 disabled={locked}
               />
             </div>
@@ -687,6 +700,29 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             <Folder className="h-3 w-3" />
             <span>Files &amp; paths</span>
           </button>
+
+          {onSplitItem &&
+            item.sourceKind === 'folder' &&
+            item.tracks.length >= 2 &&
+            !item.folderAnomaly && (
+              <button
+                type="button"
+                disabled={locked || isSplitting}
+                title={`Split into ${item.tracks.length} separate books`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSplitItem(item);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isSplitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Scissors className="h-3 w-3" />
+                )}
+                <span>{isSplitting ? 'Splitting…' : `Split into ${item.tracks.length} books`}</span>
+              </button>
+            )}
         </div>
 
         {/* Collapsible 1: Editable Metadata Fields */}
@@ -944,12 +980,76 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           </div>
         )}
 
-        {item.status === 'conflict' && item.conflictReason && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-            <span>{item.conflictReason}</span>
-          </div>
-        )}
+        {item.status === 'conflict' &&
+          item.conflictReason &&
+          (() => {
+            const target = item.conflictTarget;
+            const relationVerb = formatConflictRelationVerb(target?.relation);
+            const conflictPath = target?.relativePath?.trim() || null;
+            const conflictGuidance =
+              target?.kind === 'book'
+                ? target.missing
+                  ? 'Prune missing books first, or change this destination path.'
+                  : target.relation === 'ancestor'
+                    ? `Organize or move "${target.title}" into its own subfolder first, or edit this book's metadata/destination.`
+                    : target.relation === 'descendant'
+                      ? `Move "${target.title}" out of this folder first, or change this book's destination.`
+                      : target.relation === 'same'
+                        ? 'Check if this is a duplicate, or edit metadata/destination to use a distinct folder.'
+                        : null
+                : target?.kind === 'inbox_item' && target.relation
+                  ? 'Edit metadata/destination on either item or uncheck one.'
+                  : null;
+
+            return (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <div className="min-w-0 space-y-1">
+                  <div className="break-words">
+                    {target?.kind === 'book' && target.bookId ? (
+                      <>
+                        Destination {relationVerb} {target.missing ? 'missing' : 'existing'} book{' '}
+                        <Link
+                          to={`/books/${encodeURIComponent(target.bookId)}`}
+                          className="font-semibold underline decoration-rose-400/50 underline-offset-2 transition hover:text-rose-100"
+                        >
+                          {target.title}
+                        </Link>
+                        {target.libraryName ? ` in ${target.libraryName}` : ''}
+                      </>
+                    ) : target?.kind === 'inbox_item' && target.peerItemId && onJumpToItem ? (
+                      <>
+                        Destination {relationVerb}{' '}
+                        <button
+                          type="button"
+                          onClick={() => onJumpToItem(target.peerItemId!)}
+                          className="font-semibold underline decoration-rose-400/50 underline-offset-2 transition hover:text-rose-100"
+                        >
+                          {target.title}
+                        </button>{' '}
+                        in this batch
+                      </>
+                    ) : (
+                      item.conflictReason
+                    )}
+                  </div>
+                  {(conflictPath || conflictGuidance) && (
+                    <div className="space-y-0.5 text-[11px] text-rose-200/80">
+                      {conflictPath && (
+                        <div className="break-all">
+                          {target?.kind === 'inbox_item'
+                            ? 'Conflicting destination: '
+                            : 'Conflicting folder: '}
+                          <span className="font-mono text-rose-100/90">{conflictPath}</span>
+                        </div>
+                      )}
+                      {conflictGuidance && <div>{conflictGuidance}</div>}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         {item.duplicate && (
           <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
@@ -982,16 +1082,66 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           </div>
         )}
 
-        {item.warnings.length > 0 && (
+        {item.potentialConflictTargets && item.potentialConflictTargets.length > 0
+          ? item.potentialConflictTargets.map((target, idx) => {
+              const relationVerb = formatConflictRelationVerb(target.relation);
+              const relPath = target.relativePath?.trim() || null;
+              return (
+                <div
+                  key={`potential-conflict-${target.peerItemId ?? target.bookId ?? idx}`}
+                  className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span className="break-words">
+                    Potential conflict: destination {relationVerb}{' '}
+                    {target.kind === 'book' && target.bookId ? (
+                      <Link
+                        to={`/books/${encodeURIComponent(target.bookId)}`}
+                        className="font-semibold underline decoration-amber-400/50 underline-offset-2 transition hover:text-amber-100"
+                      >
+                        {target.title}
+                      </Link>
+                    ) : target.kind === 'inbox_item' && target.peerItemId && onJumpToItem ? (
+                      <button
+                        type="button"
+                        onClick={() => onJumpToItem(target.peerItemId!)}
+                        className="font-semibold underline decoration-amber-400/50 underline-offset-2 transition hover:text-amber-100"
+                      >
+                        {target.title}
+                      </button>
+                    ) : (
+                      <strong>{target.title}</strong>
+                    )}
+                    &apos;s destination{relPath ? ` (${relPath})` : ''} in this inbox — selecting
+                    both will cause a conflict
+                  </span>
+                </div>
+              );
+            })
+          : item.warnings
+              .filter((w) => w.startsWith('Potential conflict:'))
+              .map((w, idx) => (
+                <div
+                  key={`potential-conflict-${idx}`}
+                  className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span className="break-words">{w}</span>
+                </div>
+              ))}
+
+        {item.warnings.some((w) => !w.startsWith('Potential conflict:')) && (
           <div className="flex flex-wrap gap-1.5">
-            {item.warnings.map((w, idx) => (
-              <span
-                key={idx}
-                className="rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] text-stone-300"
-              >
-                {w}
-              </span>
-            ))}
+            {item.warnings
+              .filter((w) => !w.startsWith('Potential conflict:'))
+              .map((w, idx) => (
+                <span
+                  key={idx}
+                  className="rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] text-stone-300"
+                >
+                  {w}
+                </span>
+              ))}
           </div>
         )}
       </div>

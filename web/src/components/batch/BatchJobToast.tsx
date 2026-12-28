@@ -16,6 +16,7 @@ import {
 import type { InboxUploadToastSummary } from '../../lib/upload-toast';
 import type { BatchJob, EmbedJob, ScanChangedBook, ScanProgress } from '../../types/api';
 import type { ScanActionFilter } from './ScanChangedBooksList';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 import { DownloadQueueToastCard } from './toasts/DownloadQueueToastCard';
 import { EmbedToastCard } from './toasts/EmbedToastCard';
 import { ScanToastCard } from './toasts/ScanToastCard';
@@ -612,9 +613,13 @@ export function BatchJobToast({
           )}
         </div>
       </div>
-      <div className="thin-scrollbar scroll-fade-y min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-3">
+      <ScrollableMenuArea
+        surface="950"
+        className="no-scrollbar px-2 pt-2 pb-3"
+        contentClassName="space-y-1.5"
+      >
         {cards}
-      </div>
+      </ScrollableMenuArea>
     </div>
   );
 }

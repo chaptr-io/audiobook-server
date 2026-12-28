@@ -1,10 +1,4 @@
-import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useState,
-} from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from 'react';
 
 export interface ViewportPadding {
   top: number;
@@ -118,79 +112,8 @@ export function useFloatingViewportPadding(open: boolean, viewportMargin = 8): V
   return padding;
 }
 
-/**
- * Returns a subtle vertical fade mask when a scrollable popover overflows its maxHeight,
- * signaling that more items are available above and/or below.
- */
-export function computePopoverScrollMask(
-  scrollTop: number,
-  clientHeight: number,
-  scrollHeight: number
-): string | undefined {
-  if (scrollHeight <= clientHeight + 1) return undefined;
-
-  const canScrollUp = scrollTop > 1;
-  const canScrollDown = scrollTop + clientHeight < scrollHeight - 1;
-
-  if (canScrollUp && canScrollDown) {
-    return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0px, black 22px, black calc(100% - 22px), rgba(0, 0, 0, 0.25) 100%)';
-  }
-  if (canScrollDown) {
-    return 'linear-gradient(to bottom, black 0px, black calc(100% - 22px), rgba(0, 0, 0, 0.25) 100%)';
-  }
-  if (canScrollUp) {
-    return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0px, black 22px, black 100%)';
-  }
-  return undefined;
-}
-
 export function mapHorizontalAlign(align: 'left' | 'right' = 'right'): 'start' | 'end' {
   return align === 'left' ? 'start' : 'end';
-}
-
-/**
- * Tracks vertical scroll-fade `maskImage` styles for an overflowing Base UI popup element.
- */
-export function usePopoverScrollMask(
-  open: boolean,
-  element: HTMLElement | null,
-  recomputeKey?: unknown
-) {
-  const [maskImage, setMaskImage] = useState<string | undefined>(undefined);
-
-  const updateMask = useCallback((el: HTMLElement | null) => {
-    if (!el) {
-      setMaskImage(undefined);
-      return;
-    }
-    setMaskImage(computePopoverScrollMask(el.scrollTop, el.clientHeight, el.scrollHeight));
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open || !element) {
-      setMaskImage(undefined);
-      return;
-    }
-    updateMask(element);
-    const onScroll = () => updateMask(element);
-    element.addEventListener('scroll', onScroll, { passive: true });
-    let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => updateMask(element));
-      resizeObserver.observe(element);
-    }
-    return () => {
-      element.removeEventListener('scroll', onScroll);
-      resizeObserver?.disconnect();
-    };
-  }, [open, element, recomputeKey, updateMask]);
-
-  return maskImage
-    ? {
-        WebkitMaskImage: maskImage,
-        maskImage,
-      }
-    : undefined;
 }
 
 const MENU_ITEM_SELECTOR =

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { InboxStagedItemCard } from '../src/components/inbox/InboxStagedItemCard';
@@ -1176,5 +1176,393 @@ describe('InboxStagedItemCard series sync follows groupMode', () => {
 
     expect(splitCalls).toEqual([item.id]);
     expect(toggleCalls).toBe(0);
+  });
+
+  it('renders manual Split button for multi-track folder items without folderAnomaly', () => {
+    const item = makeStagedItem({
+      sourceKind: 'folder',
+      trackCount: 2,
+      folderAnomaly: null,
+      tracks: [
+        {
+          filename: 'Story 1.mp3',
+          sourceRelativePath: 'Short Stories/Story 1.mp3',
+          targetFilename: 'Story 1.mp3',
+          title: 'Story 1',
+          discNumber: null,
+          trackNumber: null,
+          durationSec: 900,
+          sizeBytes: 1000,
+        },
+        {
+          filename: 'Story 2.mp3',
+          sourceRelativePath: 'Short Stories/Story 2.mp3',
+          targetFilename: 'Story 2.mp3',
+          title: 'Story 2',
+          discNumber: null,
+          trackNumber: null,
+          durationSec: 1200,
+          sizeBytes: 1000,
+        },
+      ],
+    });
+    const splitCalls: string[] = [];
+
+    const { getByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+          onSplitItem={(it) => {
+            splitCalls.push(it.id);
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    const splitBtn = getByRole('button', { name: 'Split into 2 books' });
+    fireEvent.click(splitBtn);
+    expect(splitCalls).toEqual([item.id]);
+  });
+});
+
+describe('InboxStagedItemCard destination conflict links', () => {
+  it('renders a clickable library book link when conflictTarget is an existing or missing library book', () => {
+    const item = makeStagedItem({
+      status: 'conflict',
+      conflictReason: 'Destination conflicts with existing book "The Android\'s Dream"',
+      conflictTarget: {
+        kind: 'book',
+        bookId: 'book-android-1',
+        peerItemId: null,
+        libraryId: 'lib-1',
+        libraryName: 'Sci-Fi',
+        title: "The Android's Dream",
+        missing: false,
+      },
+    });
+
+    const { getByRole, container } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const link = getByRole('link', { name: "The Android's Dream" });
+    expect(link.getAttribute('href')).toBe('/books/book-android-1');
+    expect(container.textContent).toContain(
+      "Destination conflicts with existing book The Android's Dream in Sci-Fi"
+    );
+  });
+
+  it('renders a clickable jump button for intra-batch inbox conflicts', () => {
+    const item = makeStagedItem({
+      status: 'conflict',
+      conflictReason: 'Destination conflicts with "Other Edition" in this batch',
+      conflictTarget: {
+        kind: 'inbox_item',
+        bookId: null,
+        peerItemId: 'peer-item-2',
+        libraryId: null,
+        libraryName: null,
+        title: 'Other Edition',
+      },
+    });
+    const jumpedTo: string[] = [];
+
+    const { getByRole, container } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onJumpToItem={(id) => jumpedTo.push(id)}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const jumpBtn = getByRole('button', { name: 'Other Edition' });
+    fireEvent.click(jumpBtn);
+    expect(jumpedTo).toEqual(['peer-item-2']);
+    expect(container.textContent).toContain(
+      'Destination conflicts with Other Edition in this batch'
+    );
+  });
+
+  it('falls back to plain conflictReason when conflictTarget is null or absent', () => {
+    const item = makeStagedItem({
+      status: 'conflict',
+      conflictReason: 'Destination folder already exists on disk: John Scalzi/Old Mans War',
+      conflictTarget: null,
+    });
+
+    const { container, queryByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(container.textContent).toContain(
+      'Destination folder already exists on disk: John Scalzi/Old Mans War'
+    );
+    expect(queryByRole('link')).toBeNull();
+  });
+
+  it('renders relation, conflicting folder path, and guidance for nested existing-book conflicts', () => {
+    const item = makeStagedItem({
+      status: 'conflict',
+      conflictReason:
+        "Destination is inside existing book \"The Android's Dream\"'s folder (John Scalzi/The Android's Dream)",
+      conflictTarget: {
+        kind: 'book',
+        bookId: 'book-android-dream',
+        peerItemId: null,
+        libraryId: 'lib-scifi',
+        libraryName: 'scifi',
+        title: "The Android's Dream",
+        missing: false,
+        relation: 'ancestor',
+        relativePath: "John Scalzi/The Android's Dream",
+      },
+    });
+
+    const { container, getByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const link = getByRole('link', { name: "The Android's Dream" });
+    expect(link.getAttribute('href')).toBe('/books/book-android-dream');
+    expect(container.textContent).toContain(
+      "Destination is nested inside existing book The Android's Dream in scifi"
+    );
+    expect(container.textContent).toContain("Conflicting folder: John Scalzi/The Android's Dream");
+    expect(container.textContent).toContain(
+      'Organize or move "The Android\'s Dream" into its own subfolder first'
+    );
+  });
+
+  it('renders potential-conflict warnings in a dedicated amber banner separate from standard warning pills', () => {
+    const item = makeStagedItem({
+      status: 'ready',
+      warnings: [
+        "Potential conflict: destination is nested inside \"The Android's Dream\"'s destination (John Scalzi/The Android's Dream) in this inbox — selecting both will cause a conflict",
+        'Destination path is 270 characters',
+      ],
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(container.textContent).toContain('Potential conflict: destination is nested inside');
+    expect(container.textContent).toContain('Destination path is 270 characters');
+  });
+
+  it('links potential-conflict peer titles to jump to the conflicting inbox item', () => {
+    const onJumpToItem = mock((_itemId: string) => {});
+    const item = makeStagedItem({
+      status: 'ready',
+      potentialConflictTargets: [
+        {
+          kind: 'inbox_item',
+          bookId: null,
+          peerItemId: 'peer-alien-encounters',
+          libraryId: null,
+          libraryName: null,
+          title: 'Alien Animal Encounters',
+          relation: 'same',
+          relativePath: 'John Scalzi/John Scalzi-Short Stories/Alien Animal Encounters',
+        },
+      ],
+      warnings: [
+        'Potential conflict: destination matches "Alien Animal Encounters"\'s destination (John Scalzi/John Scalzi-Short Stories/Alien Animal Encounters) in this inbox — selecting both will cause a conflict',
+      ],
+    });
+
+    const { container, getByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onJumpToItem={onJumpToItem}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const peerButton = getByRole('button', { name: 'Alien Animal Encounters' });
+    fireEvent.click(peerButton);
+    expect(onJumpToItem).toHaveBeenCalledWith('peer-alien-encounters');
+    expect(container.textContent).toContain(
+      "Potential conflict: destination matches Alien Animal Encounters's destination (John Scalzi/John Scalzi-Short Stories/Alien Animal Encounters) in this inbox — selecting both will cause a conflict"
+    );
   });
 });

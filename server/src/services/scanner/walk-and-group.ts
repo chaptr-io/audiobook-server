@@ -97,6 +97,7 @@ const TRAILING_BRACKET_NUMBER_REGEX = /^(.+?)\s*(?:\((\d+)\)|\[(\d+)\])$/;
 const TRAILING_SPACE_NUMBER_REGEX = /^(.+?)\s+(\d+)$/;
 const TRAILING_COMPACT_NUMBER_REGEX = /^(.*[^\s\d])(\d+)$/;
 const TRAILING_BOOK_KEYWORD_REGEX = /(?:^|[\s\-–_,.:([])(?:book|bk\.?|vol\.?|volume|tome|#)\s*$/i;
+const YEAR_PREFIXED_BOOK_STEM_REGEX = /^((?:18|19|20)\d{2})\s*[-–_.:)]\s*(.+)$/;
 
 function normalizeMatchBase(value: string): string {
   return value.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -278,6 +279,29 @@ export function areSequentialBookPartFiles(filenames: string[]): boolean {
   }
 
   return false;
+}
+
+/**
+ * Detects whether multiple audio files in the same directory are distinct
+ * year-prefixed standalone works (e.g. "2001 - Story A.mp3", "2009 - Story B.mp3",
+ * "2012 - Story C.mp3") rather than tracks of a single book.
+ */
+export function areDistinctYearPrefixedBooks(filenames: string[]): boolean {
+  if (filenames.length < 2) return false;
+
+  const years = new Set<string>();
+  for (const name of filenames) {
+    const stem = basename(name, extname(name)).trim();
+    const match = stem.match(YEAR_PREFIXED_BOOK_STEM_REGEX);
+    const year = match?.[1];
+    const remainder = match?.[2]?.trim();
+    if (!year || !remainder || EXPLICIT_PART_STEM_REGEX.test(remainder)) {
+      return false;
+    }
+    years.add(year);
+  }
+
+  return years.size >= 2;
 }
 
 const SKIPPABLE_WALK_ERROR_CODES = new Set(['ENOENT', 'ENOTDIR', 'ESTALE', 'EACCES', 'EPERM']);
@@ -589,21 +613,30 @@ export function groupFilesIntoBooks(
     const isDiscSubfolder =
       DISC_FOLDER_REGEX.test(folderName) && parentDir !== '.' && parentDir !== '';
 
-    // Multiple .m4b files sharing a folder (e.g. Author/Book1.m4b, Author/Book2.m4b)
-    // with no .mp3/.m4a files -> treat each .m4b as its own standalone book,
-    // UNLESS the folder looks like a single multi-part audiobook:
+    // Multiple standalone files sharing a folder (e.g. Author/Book1.m4b, Author/Book2.m4b)
+    // or distinct year-prefixed standalone works (e.g. Short Stories/2001 - A.mp3, 2009 - B.mp3)
+    // -> treat each file as its own standalone book, UNLESS the folder looks like a single
+    // multi-part audiobook:
     //   - inside a disc/part subfolder (CD1, Disc 2, Part 1, ...)
     //   - contains a folder-level metadata.json sidecar
     //   - contains a generic folder cover (cover.jpg, folder.jpg, etc.)
+    //   - contains a .cue sheet
     //   - filenames follow a sequential part/track naming pattern
     const allStandalone = files.every((f) => STANDALONE_AUDIO_EXTENSIONS.has(f.ext));
-    const isMultiPartM4bBook =
+    const hasCueFiles = (cueFilesByDir?.get(dirRelPath)?.length ?? 0) > 0;
+    const filenames = files.map((f) => f.filename);
+    const isSingleMultiPartBook =
       isDiscSubfolder ||
       metadataDirs.has(dirRelPath) ||
       hasGenericFolderCover(imagesByDir.get(dirRelPath)) ||
-      areSequentialBookPartFiles(files.map((f) => f.filename));
+      hasCueFiles ||
+      areSequentialBookPartFiles(filenames);
 
-    if (allStandalone && files.length > 1 && !isMultiPartM4bBook) {
+    if (
+      files.length > 1 &&
+      !isSingleMultiPartBook &&
+      (allStandalone || areDistinctYearPrefixedBooks(filenames))
+    ) {
       for (const f of files) {
         standaloneGroups.push({
           folderId,

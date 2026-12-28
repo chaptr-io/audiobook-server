@@ -28,6 +28,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { type SleepTimerMode, usePlayerState, usePlayerTime } from '../../context/PlayerContext';
 import { isEqActive } from '../../lib/audio-eq';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 import {
   type CoverAmbientPalette,
   extractCoverPaletteFromUrl,
@@ -445,65 +446,67 @@ function MobileNowPlayingSheetImpl({
                           collisionPadding={getFloatingViewportPadding(8)}
                           className="z-[64]"
                         >
-                          <Menu.Popup className="animate-popover-in w-52 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-md outline-none">
-                            <Menu.List aria-label="Player menu" className="outline-none">
-                              <Menu.Item
-                                onClick={() => {
-                                  setShowHeaderMenu(false);
-                                  onOpenModal('settings');
-                                }}
-                                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
-                              >
-                                <Settings className="h-4 w-4 text-stone-400" />
-                                Player settings
-                              </Menu.Item>
-                              <Menu.Item
-                                onClick={() => {
-                                  setShowHeaderMenu(false);
-                                  onOpenModal('file-info');
-                                }}
-                                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
-                              >
-                                <Info className="h-4 w-4 text-stone-400" />
-                                File info
-                              </Menu.Item>
-                              {mobileDownload.isDownloading && (
+                          <Menu.Popup className="animate-popover-in flex max-h-[var(--available-height)] w-52 flex-col overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 theme-popover-shadow backdrop-blur-md outline-none">
+                            <ScrollableMenuArea className="py-1">
+                              <Menu.List aria-label="Player menu" className="outline-none">
                                 <Menu.Item
                                   onClick={() => {
                                     setShowHeaderMenu(false);
-                                    mobileDownload.setDownloadDialog('cancel');
+                                    onOpenModal('settings');
                                   }}
                                   className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
                                 >
-                                  <X className="h-4 w-4 text-stone-400" />
-                                  Cancel download
+                                  <Settings className="h-4 w-4 text-stone-400" />
+                                  Player settings
                                 </Menu.Item>
-                              )}
-                              {!mobileDownload.isDownloading &&
-                                mobileDownload.canRemoveDownload && (
+                                <Menu.Item
+                                  onClick={() => {
+                                    setShowHeaderMenu(false);
+                                    onOpenModal('file-info');
+                                  }}
+                                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
+                                >
+                                  <Info className="h-4 w-4 text-stone-400" />
+                                  File info
+                                </Menu.Item>
+                                {mobileDownload.isDownloading && (
                                   <Menu.Item
                                     onClick={() => {
                                       setShowHeaderMenu(false);
-                                      mobileDownload.setDownloadDialog('remove');
+                                      mobileDownload.setDownloadDialog('cancel');
                                     }}
                                     className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
                                   >
-                                    <Trash2 className="h-4 w-4 text-stone-400" />
-                                    Remove download
+                                    <X className="h-4 w-4 text-stone-400" />
+                                    Cancel download
                                   </Menu.Item>
                                 )}
-                              <Menu.Separator className="my-1 border-t border-stone-800" />
-                              <Menu.Item
-                                onClick={() => {
-                                  setShowHeaderMenu(false);
-                                  handleAnimatedClose();
-                                }}
-                                className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-rose-400 outline-none transition data-[highlighted]:bg-stone-800"
-                              >
-                                <X className="h-4 w-4" />
-                                Close player
-                              </Menu.Item>
-                            </Menu.List>
+                                {!mobileDownload.isDownloading &&
+                                  mobileDownload.canRemoveDownload && (
+                                    <Menu.Item
+                                      onClick={() => {
+                                        setShowHeaderMenu(false);
+                                        mobileDownload.setDownloadDialog('remove');
+                                      }}
+                                      className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
+                                    >
+                                      <Trash2 className="h-4 w-4 text-stone-400" />
+                                      Remove download
+                                    </Menu.Item>
+                                  )}
+                                <Menu.Separator className="my-1 border-t border-stone-800" />
+                                <Menu.Item
+                                  onClick={() => {
+                                    setShowHeaderMenu(false);
+                                    handleAnimatedClose();
+                                  }}
+                                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-rose-400 outline-none transition data-[highlighted]:bg-stone-800"
+                                >
+                                  <X className="h-4 w-4" />
+                                  Close player
+                                </Menu.Item>
+                              </Menu.List>
+                            </ScrollableMenuArea>
                           </Menu.Popup>
                         </Menu.Positioner>
                       </Menu.Portal>

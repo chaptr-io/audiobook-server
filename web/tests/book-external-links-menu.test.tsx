@@ -107,4 +107,36 @@ describe('BookExternalLinksMenu', () => {
     // Keeps both Link2 icon and ChevronDown indicator
     expect(trigger.querySelectorAll('svg').length).toBe(2);
   });
+
+  it('hides the Links text label on mobile when hideLabelOnMobile is true while keeping the chevron visible', () => {
+    const { getByRole, getByText } = render(
+      <MemoryRouter>
+        <BookExternalLinksMenu
+          book={{
+            id: 'inbox-3',
+            title: 'The Hedge Wizard 6',
+            author: 'Alex Maher',
+            authors: [{ id: 'a1', name: 'Alex Maher' }],
+            asin: null,
+          }}
+          region="us"
+          onRegionChange={() => {}}
+          align="right"
+          size="xs"
+          hideLabelOnMobile
+        />
+      </MemoryRouter>
+    );
+
+    const trigger = getByRole('button', { name: 'External links' });
+    const label = getByText('Links');
+    expect(label.className).toContain('hidden');
+    expect(label.className).toContain('sm:inline');
+    // Keeps both Link2 icon and ChevronDown indicator visible on mobile
+    const svgs = Array.from(trigger.querySelectorAll('svg'));
+    expect(svgs.length).toBe(2);
+    for (const svg of svgs) {
+      expect(svg.getAttribute('class') ?? '').not.toContain('hidden');
+    }
+  });
 });
