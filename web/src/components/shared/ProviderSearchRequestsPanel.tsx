@@ -83,11 +83,6 @@ export function ProviderSearchRequestsPanel({ requests }: ProviderSearchRequests
                     <span className="font-semibold text-stone-200">
                       {formatProviderRequestLabel(req)}
                     </span>
-                    {req.mode && (
-                      <span className="rounded bg-stone-800/90 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
-                        {req.mode}
-                      </span>
-                    )}
                   </div>
                   <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${statusClass}`}>
                     {statusLabel}

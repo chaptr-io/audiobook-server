@@ -189,11 +189,15 @@ describe('BookMatchPanel', () => {
       author: '',
       narrator: '',
       publisher: 'GraphicAudio',
+      series: '',
+      seriesIndex: '',
     });
     expect((getByLabelText('Title') as HTMLInputElement).value).toBe('');
     expect((getByLabelText('Author') as HTMLInputElement).value).toBe('');
     expect((getByLabelText('Narrator') as HTMLInputElement).value).toBe('');
     expect((getByLabelText('Publisher') as HTMLInputElement).value).toBe('GraphicAudio');
+    expect((getByLabelText('Series') as HTMLInputElement).value).toBe('');
+    expect((getByLabelText('Number') as HTMLInputElement).value).toBe('');
   });
 
   it('returns from match comparison to search results on browser/Android back instead of leaving the page', async () => {
@@ -322,7 +326,7 @@ describe('BookMatchPanel', () => {
       },
     });
 
-    const { getByRole, queryByTestId, getByTestId, getByText } = render(
+    const { getByRole, queryByTestId, getByTestId, getByText, queryByText } = render(
       <BookMatchPanel detail={BOOK_DETAIL} onClose={() => {}} onApplied={() => {}} />
     );
 
@@ -338,6 +342,7 @@ describe('BookMatchPanel', () => {
     fireEvent.click(toggleBtn);
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
     expect(getByTestId('provider-search-requests-body')).toBeTruthy();
+    expect(queryByText('title')).toBeNull();
     expect(getByText('intitle:Unique inauthor:"Sean Oswald"')).toBeTruthy();
     expect(
       getByText('https://api.audible.com/1.0/catalog/products?title=Unique&author=Sean+Oswald')

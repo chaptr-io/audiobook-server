@@ -309,4 +309,50 @@ describe('GET /api/inbox/audible-search', () => {
     expect(body.items[0]?.narrators).toEqual(['Sophie Aldred']);
     expect(requestedUrls.some((u) => u.includes('api.hardcover.app'))).toBe(false);
   });
+
+  it('allows series-only search and sends series + seriesIndex as Audible keywords', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requestedUrls.push(url);
+      if (url.includes('api.audible.com/1.0/catalog/products')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B0H1VWQG5M',
+                title: 'Unique',
+                authors: [{ name: 'Sean Oswald' }],
+                series: [{ title: 'Welcome to the Multiverse', sequence: '12' }],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+
+    const qs = new URLSearchParams({
+      series: 'Welcome to the Multiverse',
+      seriesIndex: '12',
+      region: 'us',
+      provider: 'audible',
+    });
+
+    const res = await ctx.app.request(`/api/inbox/audible-search?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: Array<{ asin: string }> };
+    expect(body.items[0]?.asin).toBe('B0H1VWQG5M');
+    const audibleUrl = new URL(
+      requestedUrls.find((u) => u.includes('api.audible.com/1.0/catalog/products'))!
+    );
+    expect(audibleUrl.searchParams.get('keywords')).toBe('Welcome to the Multiverse 12');
+  });
 });

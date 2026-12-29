@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buildCoverUrl } from '../src/lib/cover-url';
+import { buildCoverUrl, buildRemoteCoverThumbUrl } from '../src/lib/cover-url';
 
 describe('buildCoverUrl', () => {
   it('returns null when coverUrl is null', () => {
@@ -52,6 +52,36 @@ describe('buildCoverUrl', () => {
   it('leaves external image URLs without size=thumb', () => {
     expect(buildCoverUrl('https://m.media-amazon.com/images/I/cover.jpg', { size: 'thumb' })).toBe(
       'https://m.media-amazon.com/images/I/cover.jpg'
+    );
+  });
+});
+
+describe('buildRemoteCoverThumbUrl', () => {
+  it('returns null for null/undefined/empty inputs', () => {
+    expect(buildRemoteCoverThumbUrl(null)).toBeNull();
+    expect(buildRemoteCoverThumbUrl(undefined)).toBeNull();
+    expect(buildRemoteCoverThumbUrl('')).toBeNull();
+  });
+
+  it('downsizes Amazon/Audible _SL<N>_ image URLs to the requested thumbnail size', () => {
+    expect(
+      buildRemoteCoverThumbUrl('https://m.media-amazon.com/images/I/917m6FYbJkL._SL2400_.jpg')
+    ).toBe('https://m.media-amazon.com/images/I/917m6FYbJkL._SL300_.jpg');
+
+    expect(
+      buildRemoteCoverThumbUrl(
+        'https://images-na.ssl-images-amazon.com/images/I/81Eb6cTOoZL._SL1500_.png?v=1',
+        200
+      )
+    ).toBe('https://images-na.ssl-images-amazon.com/images/I/81Eb6cTOoZL._SL200_.png?v=1');
+  });
+
+  it('leaves non-Amazon or unsized URLs unchanged', () => {
+    expect(buildRemoteCoverThumbUrl('https://assets.hardcover.app/cover.jpg')).toBe(
+      'https://assets.hardcover.app/cover.jpg'
+    );
+    expect(buildRemoteCoverThumbUrl('https://m.media-amazon.com/images/I/plain.jpg')).toBe(
+      'https://m.media-amazon.com/images/I/plain.jpg'
     );
   });
 });

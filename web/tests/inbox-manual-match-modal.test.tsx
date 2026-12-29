@@ -690,6 +690,8 @@ describe('InboxManualMatchModal', () => {
       author?: string;
       narrator?: string;
       publisher?: string;
+      series?: string;
+      seriesIndex?: string;
       asin?: string;
     }> = [];
 
@@ -744,6 +746,8 @@ describe('InboxManualMatchModal', () => {
         author: '',
         narrator: '',
         publisher: 'Podium Audio',
+        series: '',
+        seriesIndex: '',
         asin: '',
       },
     ]);

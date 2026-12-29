@@ -16,7 +16,7 @@ import {
 } from '../lib/app-settings';
 import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
 import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
-import { type AudibleBookMatch } from '../lib/audible';
+import { type AudibleBookMatch, formatSeriesSearchPhrase } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
 import { searchAudibleAcrossRegions } from '../lib/auto-match';
 import {
@@ -695,6 +695,8 @@ const audibleSearchInboxRoute = createRoute({
       title: z.string().trim().optional(),
       author: z.string().trim().optional(),
       publisher: z.string().trim().optional(),
+      series: z.string().trim().optional(),
+      seriesIndex: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       isbn: z.string().trim().optional(),
       durationSec: z.coerce.number().nonnegative().optional(),
@@ -1070,6 +1072,8 @@ export function createInboxRoutes(deps: AppDependencies) {
       title,
       author,
       publisher,
+      series,
+      seriesIndex,
       asin,
       isbn,
       durationSec,
@@ -1082,6 +1086,11 @@ export function createInboxRoutes(deps: AppDependencies) {
     const cleanTitle = title?.trim() || undefined;
     const cleanAuthor = author?.trim() || undefined;
     const cleanPublisher = publisher?.trim() || undefined;
+    const cleanSeries = series?.trim() || undefined;
+    const cleanSeriesIndex = seriesIndex?.trim() || undefined;
+    const seriesSearchPhrase = formatSeriesSearchPhrase(cleanSeries, cleanSeriesIndex);
+    const externalQueryTitle =
+      [cleanTitle, seriesSearchPhrase].filter(Boolean).join(' ').trim() || undefined;
     const cleanAsin = asin?.trim() || undefined;
     const cleanIsbn = isbn?.trim() || undefined;
     const parsedNarrators = narrators
@@ -1102,8 +1111,8 @@ export function createInboxRoutes(deps: AppDependencies) {
       narrator: parsedNarrators.length > 0 ? parsedNarrators.join(', ') : null,
       narrators: parsedNarrators,
       explicitNarrator: isExplicitNarrator,
-      series: null,
-      seriesIndex: null,
+      series: cleanSeries ?? null,
+      seriesIndex: cleanSeriesIndex ?? null,
       durationSec: typeof durationSec === 'number' && durationSec > 0 ? durationSec : null,
       relativePath: relativePath?.trim() || cleanTitle || '',
       asin: cleanAsin ?? null,
@@ -1112,7 +1121,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     const autoMatchSettings = getAutoMatchSettings(deps.db);
 
     const scoreItems = (items: AudibleBookMatch[]): AudibleBookMatch[] => {
-      if (!cleanTitle && !cleanAuthor && !cleanNarrator) return items;
+      if (!cleanTitle && !cleanAuthor && !cleanNarrator && !cleanSeries) return items;
       return [...items].sort(
         (a, b) =>
           scoreAudibleCandidate(scoreBookInput, b).score -
@@ -1140,13 +1149,13 @@ export function createInboxRoutes(deps: AppDependencies) {
     };
 
     if (provider !== 'audible' && provider !== 'auto') {
-      if (!cleanTitle && !cleanAuthor && !cleanIsbn) {
-        return c.json({ error: 'Provide a title, author, or ISBN to search' }, 400);
+      if (!externalQueryTitle && !cleanAuthor && !cleanIsbn) {
+        return c.json({ error: 'Provide a title, author, series, or ISBN to search' }, 400);
       }
       const providerRequests: ProviderSearchRequestTrace[] = [];
       try {
         const rawItems = await searchExternalMetadataProvider(provider, {
-          title: cleanTitle,
+          title: externalQueryTitle,
           author: cleanAuthor,
           isbn: cleanIsbn,
           region,
@@ -1165,7 +1174,7 @@ export function createInboxRoutes(deps: AppDependencies) {
             items: formatted.items,
             confidences: formatted.confidences,
             searchInfo: {
-              appliedTitle: cleanTitle ?? '',
+              appliedTitle: externalQueryTitle ?? '',
               appliedAuthor: cleanAuthor ?? '',
               mode: 'title' as const,
               fallbackUsed: false,
@@ -1194,6 +1203,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       !cleanTitle &&
       !cleanAuthor &&
       !cleanPublisher &&
+      !cleanSeries &&
       !cleanAsin &&
       !cleanNarrator &&
       Boolean(cleanIsbn);
@@ -1201,12 +1211,15 @@ export function createInboxRoutes(deps: AppDependencies) {
       !cleanTitle &&
       !cleanAuthor &&
       !cleanPublisher &&
+      !cleanSeries &&
       !cleanAsin &&
       !cleanNarrator &&
       !hasIsbnOnlyAuto
     ) {
       return c.json(
-        { error: 'Provide a title, author, narrator, publisher, or ASIN to search Audible' },
+        {
+          error: 'Provide a title, author, narrator, publisher, series, or ASIN to search Audible',
+        },
         400
       );
     }
@@ -1229,7 +1242,7 @@ export function createInboxRoutes(deps: AppDependencies) {
         attempts += 1;
         try {
           const extItems = await searchExternalMetadataProvider(extProvider, {
-            title: cleanTitle,
+            title: externalQueryTitle,
             author: cleanAuthor,
             isbn: cleanIsbn,
             region,
@@ -1297,6 +1310,8 @@ export function createInboxRoutes(deps: AppDependencies) {
       author: cleanAuthor,
       narrator: cleanNarrator,
       publisher: cleanPublisher,
+      series: cleanSeries,
+      seriesIndex: cleanSeriesIndex,
       asin: cleanAsin,
       primaryRegion: region,
       numResults: 10,

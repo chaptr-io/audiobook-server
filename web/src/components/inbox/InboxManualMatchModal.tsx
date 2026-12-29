@@ -2,6 +2,7 @@ import { BookOpen, Check, Loader2, Maximize2, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { showFeedbackSonnerToast } from '../ui/AppToaster';
 import { api } from '../../lib/api';
+import { buildRemoteCoverThumbUrl } from '../../lib/cover-url';
 import { formatDuration } from '../../lib/format';
 import { AUDIBLE_REGION_LABELS, getInboxPreviewTrackPath } from '../../lib/inbox-helpers';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
@@ -37,6 +38,8 @@ export interface InboxManualMatchModalProps {
   matchQueryAuthor: string;
   matchQueryNarrator?: string;
   matchQueryPublisher?: string;
+  matchQuerySeries?: string;
+  matchQuerySeriesIndex?: string;
   matchQueryAsin: string;
   matchSearching: boolean;
   matchHasSearched?: boolean;
@@ -50,12 +53,16 @@ export interface InboxManualMatchModalProps {
   onAuthorChange: (val: string) => void;
   onNarratorChange?: (val: string) => void;
   onPublisherChange?: (val: string) => void;
+  onSeriesChange?: (val: string) => void;
+  onSeriesIndexChange?: (val: string) => void;
   onAsinChange: (val: string) => void;
   onSearch: (overrides?: {
     title?: string;
     author?: string;
     narrator?: string;
     publisher?: string;
+    series?: string;
+    seriesIndex?: string;
     asin?: string;
   }) => void;
   onApplyMatch: (cand: AudibleBookMatch) => void;
@@ -99,6 +106,8 @@ export function InboxManualMatchModal({
   matchQueryAuthor,
   matchQueryNarrator = '',
   matchQueryPublisher,
+  matchQuerySeries,
+  matchQuerySeriesIndex,
   matchQueryAsin,
   matchSearching,
   matchHasSearched = true,
@@ -112,6 +121,8 @@ export function InboxManualMatchModal({
   onAuthorChange,
   onNarratorChange,
   onPublisherChange,
+  onSeriesChange,
+  onSeriesIndexChange,
   onAsinChange,
   onSearch,
   onApplyMatch,
@@ -129,11 +140,30 @@ export function InboxManualMatchModal({
   onClose,
 }: InboxManualMatchModalProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const [seriesInput, setSeriesInput] = useState(matchingItem.series ?? '');
-  const [seriesIndexInput, setSeriesIndexInput] = useState(matchingItem.seriesIndex ?? '');
+  const [localSeriesInput, setLocalSeriesInput] = useState(matchingItem.series ?? '');
+  const [localSeriesIndexInput, setLocalSeriesIndexInput] = useState(
+    matchingItem.seriesIndex ?? ''
+  );
   const [localPublisherInput, setLocalPublisherInput] = useState(matchingItem.publisher ?? '');
   const [selectedMatch, setSelectedMatch] = useState<StagedInboxMatch | null>(null);
 
+  const seriesInput = matchQuerySeries !== undefined ? matchQuerySeries : localSeriesInput;
+  const setSeriesInput = (val: string) => {
+    if (onSeriesChange) {
+      onSeriesChange(val);
+    } else {
+      setLocalSeriesInput(val);
+    }
+  };
+  const seriesIndexInput =
+    matchQuerySeriesIndex !== undefined ? matchQuerySeriesIndex : localSeriesIndexInput;
+  const setSeriesIndexInput = (val: string) => {
+    if (onSeriesIndexChange) {
+      onSeriesIndexChange(val);
+    } else {
+      setLocalSeriesIndexInput(val);
+    }
+  };
   const publisherInput =
     matchQueryPublisher !== undefined ? matchQueryPublisher : localPublisherInput;
   const setPublisherValue = (val: string) => {
@@ -145,8 +175,8 @@ export function InboxManualMatchModal({
   };
 
   useEffect(() => {
-    setSeriesInput(matchingItem.series ?? '');
-    setSeriesIndexInput(matchingItem.seriesIndex ?? '');
+    setLocalSeriesInput(matchingItem.series ?? '');
+    setLocalSeriesIndexInput(matchingItem.seriesIndex ?? '');
     setLocalPublisherInput(matchingItem.publisher ?? '');
     setSelectedMatch(null);
   }, [matchingItem.id, matchingItem.series, matchingItem.seriesIndex, matchingItem.publisher]);
@@ -274,7 +304,10 @@ export function InboxManualMatchModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            onSearch();
+            onSearch({
+              series: seriesInput,
+              seriesIndex: seriesIndexInput,
+            });
           }}
           className="grid gap-2.5 border-b border-stone-800 bg-stone-950/60 p-4 sm:grid-cols-12"
         >
@@ -498,6 +531,8 @@ export function InboxManualMatchModal({
                 author: params.author,
                 narrator: params.narrator,
                 publisher: params.publisher,
+                series: params.series,
+                seriesIndex: params.seriesIndex,
                 asin: '',
               });
             }}
@@ -577,8 +612,10 @@ export function InboxManualMatchModal({
                           className="group/cover relative block h-full w-full cursor-zoom-in overflow-hidden rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
                         >
                           <img
-                            src={cand.coverUrl}
+                            src={buildRemoteCoverThumbUrl(cand.coverUrl, 300) ?? cand.coverUrl}
                             alt={cand.title}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover transition-transform duration-200 group-hover/cover:scale-[1.03]"
                           />
                           <span
@@ -590,8 +627,10 @@ export function InboxManualMatchModal({
                         </button>
                       ) : (
                         <img
-                          src={cand.coverUrl}
+                          src={buildRemoteCoverThumbUrl(cand.coverUrl, 300) ?? cand.coverUrl}
                           alt={cand.title}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       )

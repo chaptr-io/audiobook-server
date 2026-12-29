@@ -3424,6 +3424,8 @@ export interface paths {
           provider?: components['schemas']['QuickMatchProvider'];
           publisher?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
+          series?: string;
+          seriesIndex?: string;
           title?: string;
         };
       };
@@ -5174,6 +5176,8 @@ export interface paths {
           narrator?: string;
           publisher?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
+          series?: string;
+          seriesIndex?: string;
           title?: string;
         };
       };
@@ -6750,6 +6754,8 @@ export interface paths {
           publisher?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
           relativePath?: string;
+          series?: string;
+          seriesIndex?: string;
           title?: string;
         };
       };

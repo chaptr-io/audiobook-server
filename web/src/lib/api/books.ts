@@ -247,6 +247,8 @@ export const booksApi = {
     author?: string;
     narrator?: string;
     publisher?: string;
+    series?: string;
+    seriesIndex?: string;
     asin?: string;
     region?: AudibleRegion;
   }) =>
@@ -256,6 +258,8 @@ export const booksApi = {
         ...(params.author?.trim() ? { author: params.author.trim() } : {}),
         ...(params.narrator?.trim() ? { narrator: params.narrator.trim() } : {}),
         ...(params.publisher?.trim() ? { publisher: params.publisher.trim() } : {}),
+        ...(params.series?.trim() ? { series: params.series.trim() } : {}),
+        ...(params.seriesIndex?.trim() ? { seriesIndex: params.seriesIndex.trim() } : {}),
         ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
         ...(params.region ? { region: params.region } : {}),
       },
@@ -268,6 +272,8 @@ export const booksApi = {
       author?: string;
       narrator?: string;
       publisher?: string;
+      series?: string;
+      seriesIndex?: string;
       asin?: string;
       isbn?: string;
       region?: AudibleRegion;
@@ -282,6 +288,8 @@ export const booksApi = {
         ...(params.author?.trim() ? { author: params.author.trim() } : {}),
         ...(params.narrator?.trim() ? { narrator: params.narrator.trim() } : {}),
         ...(params.publisher?.trim() ? { publisher: params.publisher.trim() } : {}),
+        ...(params.series?.trim() ? { series: params.series.trim() } : {}),
+        ...(params.seriesIndex?.trim() ? { seriesIndex: params.seriesIndex.trim() } : {}),
         ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
         ...(params.isbn?.trim() ? { isbn: params.isbn.trim() } : {}),
         ...(params.region ? { region: params.region } : {}),

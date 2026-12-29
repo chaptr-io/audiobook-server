@@ -251,15 +251,13 @@ export function buildAudioSearchParams(detected: AudioIdentifyResult): AudioSear
   const series = detected.series?.trim() ?? '';
   const seriesIndex = series ? (detected.seriesIndex?.trim() ?? '') : '';
   const detectedTitle = detected.title?.trim() ?? '';
-  const seriesFallbackTitle = series ? (seriesIndex ? `${series} ${seriesIndex}` : series) : '';
-  const baseTitle = detectedTitle || seriesFallbackTitle;
   const title = detected.dramatized
-    ? baseTitle
-      ? /dramatized|graphic\s*audio/i.test(baseTitle)
-        ? baseTitle
-        : `${baseTitle} (GraphicAudio)`
+    ? detectedTitle
+      ? /dramatized|graphic\s*audio/i.test(detectedTitle)
+        ? detectedTitle
+        : `${detectedTitle} (GraphicAudio)`
       : 'GraphicAudio'
-    : baseTitle;
+    : detectedTitle;
 
   return {
     title,

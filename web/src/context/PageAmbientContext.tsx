@@ -11,9 +11,8 @@ import {
 } from 'react';
 import { type CoverAmbientPalette, primeCoverPaletteCache } from '../lib/cover-palette';
 import {
-  HEADER_SCRIM_SCROLL_RANGE_PX,
-  HEADER_SCRIM_SCROLL_START_PX,
-  STICKY_HEADER_SCROLL_FADE_PX,
+  computeHeaderScrimProgress,
+  computeStickyHeaderScrollProgress,
 } from '../lib/sticky-header-scroll';
 
 interface CoverAmbientEntry {
@@ -81,24 +80,42 @@ export function PageAmbientProvider({
     let lastProgressStr: string | null = null;
     let lastScrimProgressStr: string | null = null;
     let lastScrolled: boolean | null = null;
+    let cachedHeaderEl: HTMLElement | null = null;
+    let cachedStickyEl: HTMLElement | null = null;
+    let lastAppliedHeaderEl: HTMLElement | null = null;
+    let lastAppliedStickyEl: HTMLElement | null = null;
+
+    const resolveHeaderEl = (): HTMLElement | null => {
+      if (cachedHeaderEl?.isConnected) return cachedHeaderEl;
+      cachedHeaderEl = document.querySelector<HTMLElement>('header[data-ambient-chrome="true"]');
+      return cachedHeaderEl;
+    };
+
+    const resolveStickyEl = (): HTMLElement | null => {
+      if (cachedStickyEl?.isConnected) return cachedStickyEl;
+      cachedStickyEl = document.querySelector<HTMLElement>('[data-sticky-page-header="true"]');
+      return cachedStickyEl;
+    };
+
     const apply = () => {
       rafId = null;
       const scrollY = window.scrollY;
-      const progress = Math.max(0, Math.min(1, scrollY / STICKY_HEADER_SCROLL_FADE_PX));
-      const nextStr = progress.toFixed(3);
-      if (nextStr !== lastProgressStr) {
+      const nextStr = computeStickyHeaderScrollProgress(scrollY);
+      const stickyEl = resolveStickyEl();
+      if (stickyEl && (nextStr !== lastProgressStr || stickyEl !== lastAppliedStickyEl)) {
+        stickyEl.style.setProperty('--ambient-scroll-progress', nextStr);
         lastProgressStr = nextStr;
-        root.style.setProperty('--ambient-scroll-progress', nextStr);
+        lastAppliedStickyEl = stickyEl;
       }
-      const scrimProgress = Math.max(
-        0,
-        Math.min(1, (scrollY - HEADER_SCRIM_SCROLL_START_PX) / HEADER_SCRIM_SCROLL_RANGE_PX)
-      );
-      const nextScrimStr = scrimProgress.toFixed(3);
-      if (nextScrimStr !== lastScrimProgressStr) {
+
+      const nextScrimStr = computeHeaderScrimProgress(scrollY);
+      const headerEl = resolveHeaderEl();
+      if (headerEl && (nextScrimStr !== lastScrimProgressStr || headerEl !== lastAppliedHeaderEl)) {
+        headerEl.style.setProperty('--header-scrim-progress', nextScrimStr);
         lastScrimProgressStr = nextScrimStr;
-        root.style.setProperty('--header-scrim-progress', nextScrimStr);
+        lastAppliedHeaderEl = headerEl;
       }
+
       const isScrolled = scrollY > 0;
       if (isScrolled !== lastScrolled) {
         lastScrolled = isScrolled;
@@ -122,8 +139,12 @@ export function PageAmbientProvider({
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
       }
-      root.style.removeProperty('--ambient-scroll-progress');
-      root.style.removeProperty('--header-scrim-progress');
+      if (cachedStickyEl?.isConnected) {
+        cachedStickyEl.style.removeProperty('--ambient-scroll-progress');
+      }
+      if (cachedHeaderEl?.isConnected) {
+        cachedHeaderEl.style.removeProperty('--header-scrim-progress');
+      }
       delete root.dataset.pageScrolled;
     };
   }, []);

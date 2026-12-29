@@ -26,6 +26,7 @@ import {
   fetchAudibleCoverImage,
   type FetchLike,
   fetchRemoteImage,
+  formatSeriesSearchPhrase,
   searchAudibleBooksWithMeta,
   searchAudibleCatalog,
 } from '../lib/audible';
@@ -124,6 +125,8 @@ const audibleSearchRoute = createRoute({
       author: z.string().trim().optional(),
       narrator: z.string().trim().optional(),
       publisher: z.string().trim().optional(),
+      series: z.string().trim().optional(),
+      seriesIndex: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
     }),
@@ -171,6 +174,8 @@ const bookAudibleSearchRoute = createRoute({
       author: z.string().trim().optional(),
       narrator: z.string().trim().optional(),
       publisher: z.string().trim().optional(),
+      series: z.string().trim().optional(),
+      seriesIndex: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       isbn: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
@@ -454,10 +459,18 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
   router.openapi(audibleSearchRoute, async (c) => {
     const query = c.req.valid('query');
-    if (!query.title && !query.author && !query.narrator && !query.publisher && !query.asin) {
+    if (
+      !query.title &&
+      !query.author &&
+      !query.narrator &&
+      !query.publisher &&
+      !query.series &&
+      !query.asin
+    ) {
       return c.json(
         {
-          error: 'Provide at least a title, author, narrator, publisher, or ASIN to search Audible',
+          error:
+            'Provide at least a title, author, narrator, publisher, series, or ASIN to search Audible',
         },
         400
       );
@@ -469,6 +482,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         author: query.author,
         narrator: query.narrator,
         publisher: query.publisher,
+        series: query.series,
+        seriesIndex: query.seriesIndex,
         asin: query.asin,
         region: query.region,
       },
@@ -855,9 +870,14 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     };
 
     const requestSignal = c.req.raw.signal;
+    const seriesSearchPhrase = formatSeriesSearchPhrase(query.series, query.seriesIndex);
+    const combineTitleWithSeries = (baseTitle?: string): string | undefined => {
+      const combined = [baseTitle?.trim(), seriesSearchPhrase].filter(Boolean).join(' ').trim();
+      return combined || undefined;
+    };
     if (query.provider !== 'audible' && query.provider !== 'auto') {
       const effectiveTitle =
-        query.title ||
+        combineTitleWithSeries(query.title) ||
         (query.mode === 'auto'
           ? suggestedQueries.find((q) => q.title.trim())?.title || book.title
           : undefined);
@@ -928,6 +948,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         !query.author &&
         !query.narrator &&
         !query.publisher &&
+        !query.series &&
         !query.asin &&
         Boolean(query.isbn);
       if (
@@ -935,13 +956,14 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         !query.author &&
         !query.narrator &&
         !query.publisher &&
+        !query.series &&
         !query.asin &&
         !hasIsbnOnlyAuto
       ) {
         return c.json(
           {
             error:
-              'Provide at least a title, author, narrator, publisher, or ASIN to search Audible',
+              'Provide at least a title, author, narrator, publisher, series, or ASIN to search Audible',
           },
           400
         );
@@ -982,6 +1004,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         author: query.author,
         narrator: query.narrator,
         publisher: query.publisher,
+        series: query.series,
+        seriesIndex: query.seriesIndex,
         asin: query.asin,
         primaryRegion: query.region,
         language: book.language,
@@ -994,11 +1018,16 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       });
       const ranked = scoreAndSort(res.items);
       const manualRequests: ProviderSearchRequestTrace[] = [...(res.info.requests ?? [])];
-      if (query.provider === 'auto' && !isConfidentTopMatch(ranked)) {
+      const manualFallbackTitle = combineTitleWithSeries(query.title);
+      if (
+        query.provider === 'auto' &&
+        !isConfidentTopMatch(ranked) &&
+        (manualFallbackTitle || query.author || query.isbn)
+      ) {
         const fallbackRes = await runAutoFallbackProviders(
-          query.title,
+          manualFallbackTitle,
           query.author,
-          query.isbn || book.isbn || undefined,
+          query.isbn || undefined,
           res.info.attempts,
           res.items,
           manualRequests

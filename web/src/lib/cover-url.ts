@@ -32,6 +32,25 @@ export function buildCoverUrl(
   return query ? `${pathname}?${query}` : pathname;
 }
 
+const AMAZON_IMAGE_SIZE_TOKEN_RE =
+  /^(https:\/\/[^/]*(?:\.media-amazon\.com|ssl-images-amazon\.com)\/images\/.+?\._SL)\d+(_\.[a-z0-9]+(?:\?.*)?)$/i;
+
+/**
+ * Downsizes high-resolution Amazon/Audible cover URLs (e.g. `_SL2400_`) for small
+ * result-list thumbnails so mobile scrolling does not download and decode 23 MB
+ * uncompressed bitmaps for 64x64 preview boxes. Non-matching URLs are returned as-is.
+ */
+export function buildRemoteCoverThumbUrl(
+  coverUrl: string | null | undefined,
+  maxDimension = 300
+): string | null {
+  if (!coverUrl) return null;
+  if (!Number.isFinite(maxDimension) || maxDimension <= 0) return coverUrl;
+  const match = AMAZON_IMAGE_SIZE_TOKEN_RE.exec(coverUrl);
+  if (!match) return coverUrl;
+  return `${match[1]}${Math.round(maxDimension)}${match[2]}`;
+}
+
 const BOOK_COVER_ENDPOINT_RE = /^\/api\/books\/([^/?#]+)\/cover(?:$|[?#])/;
 
 /**

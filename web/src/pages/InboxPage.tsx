@@ -368,6 +368,8 @@ export function InboxPage({
   const [matchQueryAuthor, setMatchQueryAuthor] = useState('');
   const [matchQueryNarrator, setMatchQueryNarrator] = useState('');
   const [matchQueryPublisher, setMatchQueryPublisher] = useState('');
+  const [matchQuerySeries, setMatchQuerySeries] = useState('');
+  const [matchQuerySeriesIndex, setMatchQuerySeriesIndex] = useState('');
   const [matchQueryAsin, setMatchQueryAsin] = useState('');
   const [matchResults, setMatchResults] = useState<AudibleBookMatch[]>([]);
   const [matchConfidences, setMatchConfidences] = useState<Record<string, AudibleMatchConfidence>>(
@@ -1083,6 +1085,8 @@ export function InboxPage({
     setMatchQueryAuthor(item.authors[0] ?? '');
     setMatchQueryNarrator(initialNarrator);
     setMatchQueryPublisher(item.publisher ?? '');
+    setMatchQuerySeries(item.series ?? '');
+    setMatchQuerySeriesIndex(item.seriesIndex ?? '');
     setMatchQueryAsin(item.asin ?? '');
     setMatchResults([]);
     setMatchConfidences({});
@@ -1099,9 +1103,18 @@ export function InboxPage({
     itemContext: InboxStagedItem | null = matchingItem,
     narrator: string = matchQueryNarrator,
     region: AudibleRegion = matchRegion,
-    publisher: string = matchQueryPublisher
+    publisher: string = matchQueryPublisher,
+    series: string = matchQuerySeries,
+    seriesIndex: string = matchQuerySeriesIndex
   ) => {
-    if (!title.trim() && !author.trim() && !narrator.trim() && !publisher.trim() && !asin.trim())
+    if (
+      !title.trim() &&
+      !author.trim() &&
+      !narrator.trim() &&
+      !publisher.trim() &&
+      !series.trim() &&
+      !asin.trim()
+    )
       return;
     const seq = ++matchSearchSeqRef.current;
     matchSearchAbortRef.current?.abort();
@@ -1120,6 +1133,8 @@ export function InboxPage({
           title: title.trim() || undefined,
           author: author.trim() || undefined,
           publisher: publisher.trim() || undefined,
+          series: series.trim() || undefined,
+          seriesIndex: seriesIndex.trim() || undefined,
           asin: asin.trim() || undefined,
           durationSec: itemContext?.durationSec,
           narrators: parsedNarrators.length > 0 ? parsedNarrators : undefined,
@@ -1893,6 +1908,8 @@ export function InboxPage({
             matchQueryAuthor={matchQueryAuthor}
             matchQueryNarrator={matchQueryNarrator}
             matchQueryPublisher={matchQueryPublisher}
+            matchQuerySeries={matchQuerySeries}
+            matchQuerySeriesIndex={matchQuerySeriesIndex}
             matchQueryAsin={matchQueryAsin}
             matchSearching={matchSearching}
             matchHasSearched={matchHasSearched}
@@ -1911,7 +1928,9 @@ export function InboxPage({
                   matchingItem,
                   matchQueryNarrator,
                   matchRegion,
-                  matchQueryPublisher
+                  matchQueryPublisher,
+                  matchQuerySeries,
+                  matchQuerySeriesIndex
                 );
               }
             }}
@@ -1926,7 +1945,9 @@ export function InboxPage({
                   matchingItem,
                   matchQueryNarrator,
                   nextRegion,
-                  matchQueryPublisher
+                  matchQueryPublisher,
+                  matchQuerySeries,
+                  matchQuerySeriesIndex
                 );
               }
             }}
@@ -1934,6 +1955,8 @@ export function InboxPage({
             onAuthorChange={setMatchQueryAuthor}
             onNarratorChange={setMatchQueryNarrator}
             onPublisherChange={setMatchQueryPublisher}
+            onSeriesChange={setMatchQuerySeries}
+            onSeriesIndexChange={setMatchQuerySeriesIndex}
             onAsinChange={setMatchQueryAsin}
             onSearch={(overrides) =>
               void runAudibleSearch(
@@ -1944,7 +1967,9 @@ export function InboxPage({
                 matchingItem,
                 overrides?.narrator ?? matchQueryNarrator,
                 matchRegion,
-                overrides?.publisher ?? matchQueryPublisher
+                overrides?.publisher ?? matchQueryPublisher,
+                overrides?.series ?? matchQuerySeries,
+                overrides?.seriesIndex ?? matchQuerySeriesIndex
               )
             }
             onApplyMatch={applyAudibleMatch}

@@ -1052,6 +1052,7 @@ export interface AudibleCatalogSearchResult {
 
 interface CatalogSearchPlanStep {
   title: string;
+  series?: string;
   author: string;
   narrator?: string;
   publisher?: string;
@@ -1061,12 +1062,29 @@ interface CatalogSearchPlanStep {
 
 const MAX_CATALOG_FALLBACK_STEPS = 5;
 
+export function formatSeriesSearchPhrase(
+  series?: string | null,
+  seriesIndex?: string | null
+): string {
+  const cleanSeries = series?.trim() ?? '';
+  if (!cleanSeries) return '';
+  const cleanIndex = seriesIndex?.trim().replace(/^#/, '') ?? '';
+  if (!cleanIndex) return cleanSeries;
+  const escapedIndex = cleanIndex.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`(?:#|\\b)${escapedIndex}$`, 'i').test(cleanSeries)) {
+    return cleanSeries;
+  }
+  return `${cleanSeries} ${cleanIndex}`;
+}
+
 function buildCatalogFallbackSteps(
   rawTitle: string,
   rawAuthor: string,
   preferKeywords = false,
   rawNarrator = '',
-  rawPublisher = ''
+  rawPublisher = '',
+  rawSeries = '',
+  rawSeriesIndex = ''
 ): CatalogSearchPlanStep[] {
   const trimmedTitle = rawTitle.trim();
   const trimmedAuthor = rawAuthor.trim();
@@ -1076,6 +1094,8 @@ function buildCatalogFallbackSteps(
       .map((n) => n.trim())
       .find(Boolean) ?? '';
   const cleanedPublisher = rawPublisher.trim();
+  const cleanedSeries = rawSeries.trim();
+  const cleanedSeriesPhrase = formatSeriesSearchPhrase(cleanedSeries, rawSeriesIndex);
 
   const cleanedTitle = cleanQueryTitle(trimmedTitle) || trimmedTitle;
   const cleanedAuthor = cleanQueryAuthor(trimmedAuthor) ?? '';
@@ -1089,24 +1109,50 @@ function buildCatalogFallbackSteps(
 
   const pushStep = (step: CatalogSearchPlanStep) => {
     const t = step.title.trim();
+    const s = (step.series ?? '').trim();
     const a = step.author.trim();
     const n = (step.narrator ?? '').trim();
     const p = (step.publisher ?? '').trim();
-    if (!t && !a && !n && !p) return;
+    if (!t && !s && !a && !n && !p) return;
     const mode = step.useKeywords ? 'kw' : 'strict';
     const key = step.useKeywords
-      ? `${mode}::${[t, a, n, p].filter(Boolean).join(' ').toLowerCase()}`
+      ? `${mode}::${[t, s, a, n, p].filter(Boolean).join(' ').toLowerCase()}`
       : `${mode}::${t.toLowerCase()}::${a.toLowerCase()}::${n.toLowerCase()}::${p.toLowerCase()}`;
     if (seen.has(key)) return;
     seen.add(key);
     steps.push({
       ...step,
       title: t,
+      ...(s ? { series: s } : {}),
       author: a,
       ...(n ? { narrator: n } : {}),
       ...(p ? { publisher: p } : {}),
     });
   };
+
+  // -1. Series-scoped keywords search (Audible has no structured `series=` parameter)
+  if (cleanedSeriesPhrase) {
+    pushStep({
+      title: cleanedTitle,
+      series: cleanedSeriesPhrase,
+      author: cleanedAuthor,
+      ...(cleanedNarrator ? { narrator: cleanedNarrator } : {}),
+      ...(cleanedPublisher ? { publisher: cleanedPublisher } : {}),
+      useKeywords: true,
+      reason: titleNormalized || authorNormalized ? 'normalized' : 'direct',
+    });
+    if (cleanedSeries && cleanedSeries.toLowerCase() !== cleanedSeriesPhrase.toLowerCase()) {
+      pushStep({
+        title: cleanedTitle,
+        series: cleanedSeries,
+        author: cleanedAuthor,
+        ...(cleanedNarrator ? { narrator: cleanedNarrator } : {}),
+        ...(cleanedPublisher ? { publisher: cleanedPublisher } : {}),
+        useKeywords: true,
+        reason: 'keywords',
+      });
+    }
+  }
 
   // 0. Narrator / publisher-scoped search when caller explicitly provides them
   if (cleanedNarrator || cleanedPublisher) {
@@ -1238,7 +1284,9 @@ function formatSearchAttemptNote(
 ): string | null {
   const trimmedTitle = rawTitle.trim();
   const trimmedAuthor = rawAuthor.trim();
-  const queryLabel = [step.title, step.author].filter(Boolean).join(' · ');
+  const queryLabel = [step.title, step.series, step.author, step.narrator, step.publisher]
+    .filter(Boolean)
+    .join(' · ');
 
   switch (step.reason) {
     case 'direct':
@@ -1323,6 +1371,8 @@ export async function searchAudibleCatalog(
     author?: string;
     narrator?: string;
     publisher?: string;
+    series?: string;
+    seriesIndex?: string;
     asin?: string;
     region?: AudibleRegion;
     numResults?: number;
@@ -1344,6 +1394,8 @@ export async function searchAudibleCatalog(
   const rawAuthor = params.author?.trim() ?? '';
   const rawNarrator = params.narrator?.trim() ?? '';
   const rawPublisher = params.publisher?.trim() ?? '';
+  const rawSeries = params.series?.trim() ?? '';
+  const rawSeriesIndex = params.seriesIndex?.trim() ?? '';
   const cleanedAsin = params.asin?.trim().toUpperCase();
   const embeddedTitleAsin = !cleanedAsin ? extractEmbeddedAsin(rawTitle) : null;
   const directAsin =
@@ -1389,7 +1441,7 @@ export async function searchAudibleCatalog(
     }
   }
 
-  if (!rawTitle && !rawAuthor && !rawNarrator && !rawPublisher) {
+  if (!rawTitle && !rawAuthor && !rawNarrator && !rawPublisher && !rawSeries) {
     return {
       items: [],
       info: {
@@ -1410,7 +1462,9 @@ export async function searchAudibleCatalog(
   const buildStepParams = (step: CatalogSearchPlanStep): Record<string, string> => {
     const out: Record<string, string> = {};
     if (step.useKeywords) {
-      const kw = [step.title, step.author, step.narrator, step.publisher].filter(Boolean).join(' ');
+      const kw = [step.title, step.series, step.author, step.narrator, step.publisher]
+        .filter(Boolean)
+        .join(' ');
       if (kw) out.keywords = kw;
     } else {
       if (step.title) out.title = step.title;
@@ -1439,7 +1493,9 @@ export async function searchAudibleCatalog(
     rawAuthor,
     Boolean(params.preferKeywords),
     rawNarrator,
-    rawPublisher
+    rawPublisher,
+    rawSeries,
+    rawSeriesIndex
   );
   const maxRateLimitRetries = Math.max(0, Math.trunc(params.maxRateLimitRetries ?? 0));
   const rateLimitGate = params.rateLimitGate;
@@ -1566,7 +1622,7 @@ export async function searchAudibleCatalog(
           info: {
             originalTitle: rawTitle,
             originalAuthor: rawAuthor,
-            appliedTitle: step.title,
+            appliedTitle: step.title || step.series || '',
             appliedAuthor: step.author,
             mode: step.useKeywords ? 'keywords' : 'title',
             fallbackUsed: step.reason !== 'direct',
@@ -1585,7 +1641,7 @@ export async function searchAudibleCatalog(
     info: {
       originalTitle: rawTitle,
       originalAuthor: rawAuthor,
-      appliedTitle: lastStep?.title ?? rawTitle,
+      appliedTitle: lastStep?.title || lastStep?.series || rawTitle,
       appliedAuthor: lastStep?.author ?? rawAuthor,
       mode: lastStep?.useKeywords ? 'keywords' : 'title',
       fallbackUsed: attempts > 1 || lastStep?.reason !== 'direct',
@@ -1608,6 +1664,8 @@ export async function searchAudibleBooksWithMeta(
     author?: string;
     narrator?: string;
     publisher?: string;
+    series?: string;
+    seriesIndex?: string;
     asin?: string;
     region?: AudibleRegion;
     numResults?: number;

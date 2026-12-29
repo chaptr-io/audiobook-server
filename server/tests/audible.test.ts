@@ -1687,4 +1687,80 @@ describe('fetchAudibleBookReviews Pagination, Filtering, Sanitization & Resilien
       },
     ]);
   });
+
+  it('uses Audible keywords when series is provided and falls back cleanly without the number', async () => {
+    const requestedKeywords: string[] = [];
+    const mockFetch: FetchLike = async (input) => {
+      const parsed = new URL(typeof input === 'string' ? input : input.toString());
+      const kw = parsed.searchParams.get('keywords') ?? '';
+      requestedKeywords.push(kw);
+      if (kw === 'Unique Welcome to the Multiverse 12') {
+        return Response.json({ products: [] });
+      }
+      return Response.json({
+        products: [
+          {
+            asin: 'B0SERIES12',
+            title: 'Unique',
+            authors: [{ name: 'Sean Oswald' }],
+            series: [{ title: 'Welcome to the Multiverse', sequence: '12' }],
+          },
+        ],
+      });
+    };
+
+    const res = await searchAudibleCatalog(
+      {
+        title: 'Unique',
+        series: 'Welcome to the Multiverse',
+        seriesIndex: '12',
+        region: 'us',
+      },
+      mockFetch
+    );
+    expect(res.items).toHaveLength(1);
+    expect(requestedKeywords).toEqual([
+      'Unique Welcome to the Multiverse 12',
+      'Unique Welcome to the Multiverse',
+    ]);
+    expect(res.info.requests?.[0]).toMatchObject({
+      mode: 'keywords',
+      params: { keywords: 'Unique Welcome to the Multiverse 12' },
+      resultCount: 0,
+    });
+    expect(res.info.requests?.[1]).toMatchObject({
+      mode: 'keywords',
+      params: { keywords: 'Unique Welcome to the Multiverse' },
+      resultCount: 1,
+    });
+    expect(res.info.note).toBe(
+      'Broadened to Audible keyword search for "Unique · Welcome to the Multiverse"'
+    );
+
+    const seriesOnlyKeywords: string[] = [];
+    const seriesOnlyRes = await searchAudibleCatalog(
+      {
+        series: 'Welcome to the Multiverse',
+        seriesIndex: '12',
+        publisher: 'Podium Audio',
+        region: 'us',
+      },
+      async (input) => {
+        const parsed = new URL(typeof input === 'string' ? input : input.toString());
+        seriesOnlyKeywords.push(parsed.searchParams.get('keywords') ?? '');
+        return Response.json({
+          products: [
+            {
+              asin: 'B0SERIES12',
+              title: 'Unique',
+              authors: [{ name: 'Sean Oswald' }],
+            },
+          ],
+        });
+      }
+    );
+    expect(seriesOnlyRes.items).toHaveLength(1);
+    expect(seriesOnlyKeywords).toEqual(['Welcome to the Multiverse 12 Podium Audio']);
+    expect(seriesOnlyRes.info.note).toBeNull();
+  });
 });

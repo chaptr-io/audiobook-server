@@ -54,6 +54,7 @@ import {
   useClientFolderPreferences,
 } from '../lib/client-paths';
 import { buildCoverUrl } from '../lib/cover-url';
+import { syncStickyHeaderScrollProgress } from '../lib/sticky-header-scroll';
 import {
   clearSessionDetailCache,
   readSessionDetail,
@@ -886,6 +887,7 @@ export function BookDetailPage({
     <div className="space-y-6">
       {/* Book Detail Page Header */}
       <div
+        ref={syncStickyHeaderScrollProgress}
         data-ambient-chrome="true"
         data-sticky-page-header="true"
         className="sticky z-[25] -mx-4 -mt-6 bg-transparent px-4 py-2 sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8"

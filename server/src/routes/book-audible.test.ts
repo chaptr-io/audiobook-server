@@ -470,4 +470,49 @@ describe('book-audible routes (reviews authz & cache isolation)', () => {
       )
     ).toBe(true);
   });
+
+  it('does not fall back to saved book.isbn in manual auto search when only publisher is queried', async () => {
+    const capturedUrls: string[] = [];
+    ctx = createTestContext();
+    ctx.deps.fetchFn = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      capturedUrls.push(url);
+      if (url.includes('api.audible.')) {
+        return new Response(JSON.stringify({ products: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        title: 'Unique',
+        author: 'Sean Oswald',
+        publisher: 'Podium Audio',
+        isbn: '9781234567890',
+        relativePath: 'Sean Oswald/Unique',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const res = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=auto&mode=manual&publisher=Podium%20Audio&region=us`,
+      { headers }
+    );
+    expect(res.status).toBe(200);
+    expect(capturedUrls.some((u) => u.includes('9781234567890'))).toBe(false);
+    expect(capturedUrls.every((u) => u.includes('api.audible.'))).toBe(true);
+  });
 });

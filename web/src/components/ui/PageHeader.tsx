@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { syncStickyHeaderScrollProgress } from '../../lib/sticky-header-scroll';
 
 export interface PageHeaderProps {
   /** Whether the bar sticks below the app header (default true). */
@@ -43,6 +44,7 @@ export function PageHeader({
 
   return (
     <div
+      ref={sticky ? syncStickyHeaderScrollProgress : undefined}
       data-ambient-chrome={sticky ? 'true' : undefined}
       data-sticky-page-header={sticky ? 'true' : undefined}
       className={`${stickyClasses} ${children ? 'space-y-2.5 sm:space-y-3' : ''} ${className}`.trim()}

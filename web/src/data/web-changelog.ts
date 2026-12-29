@@ -7,6 +7,47 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.87.7',
+    date: '2026-12-29',
+    title: 'Keep manual search strictly scoped to entered fields',
+    changes: [
+      "Stop falling back to the book's saved ISBN during manual Auto metadata searches when no title, author, series, or ISBN was provided.",
+    ],
+  },
+  {
+    version: '1.87.6',
+    date: '2026-12-29',
+    title: 'Fix empty keyword search banner',
+    changes: [
+      'Avoid showing an empty \'Broadened to Audible keyword search for ""\' banner on direct series searches, and include series, narrator, and publisher in fallback search notes.',
+    ],
+  },
+  {
+    version: '1.87.5',
+    date: '2026-12-29',
+    title: 'Fix Slow Mobile Scrolling on Match Page',
+    changes: [
+      'Scoped scroll-driven header CSS variables directly to header elements instead of document.documentElement, eliminating full-document style recalculations during mobile scrolling',
+      'Downsized remote Amazon/Audible cover thumbnails in match result lists to 300px while keeping full-resolution artwork for comparison and apply',
+    ],
+  },
+  {
+    version: '1.87.4',
+    date: '2026-12-29',
+    title: 'Include Series in metadata searches',
+    changes: [
+      'Include Series and Number in manual and Search selected metadata queries via Audible keywords (with clean fallbacks) and external provider queries.',
+    ],
+  },
+  {
+    version: '1.87.3',
+    date: '2026-12-29',
+    title: 'Hide redundant query mode badge',
+    changes: [
+      'Remove the redundant query mode badge next to provider names in Provider queries sent since the exact query parameters are already displayed below.',
+    ],
+  },
+  {
     version: '1.87.2',
     date: '2026-12-29',
     title: 'Collapsible Identify from Audio Panel',

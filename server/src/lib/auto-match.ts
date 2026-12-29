@@ -128,6 +128,8 @@ export async function searchAudibleAcrossRegions(params: {
   author?: string;
   narrator?: string;
   publisher?: string;
+  series?: string;
+  seriesIndex?: string;
   asin?: string;
   primaryRegion: AudibleRegion;
   language?: string | null;
@@ -143,6 +145,8 @@ export async function searchAudibleAcrossRegions(params: {
     author,
     narrator,
     publisher,
+    series,
+    seriesIndex,
     asin,
     primaryRegion,
     language,
@@ -188,6 +192,8 @@ export async function searchAudibleAcrossRegions(params: {
         author,
         narrator,
         publisher,
+        series,
+        seriesIndex,
         asin,
         region: targetRegion,
         numResults,

@@ -14,7 +14,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
-import { buildCoverUrl } from '../../lib/cover-url';
+import { buildCoverUrl, buildRemoteCoverThumbUrl } from '../../lib/cover-url';
 import {
   buildMatchProviderLink,
   isValidAudibleRegion,
@@ -256,6 +256,8 @@ export function BookMatchPanel({
       author?: string;
       narrator?: string;
       publisher?: string;
+      series?: string;
+      seriesIndex?: string;
       asin?: string;
       isbn?: string;
       region: AudibleRegion;
@@ -268,10 +270,13 @@ export function BookMatchPanel({
         !opts.author?.trim() &&
         !opts.narrator?.trim() &&
         !opts.publisher?.trim() &&
+        !opts.series?.trim() &&
         !opts.asin?.trim() &&
         !opts.isbn?.trim()
       ) {
-        setSearchError('Enter a title, author, narrator, publisher, ASIN, or ISBN to search.');
+        setSearchError(
+          'Enter a title, author, narrator, publisher, series, ASIN, or ISBN to search.'
+        );
         return;
       }
       const seq = ++searchSeqRef.current;
@@ -287,6 +292,8 @@ export function BookMatchPanel({
           author: opts.mode === 'manual' ? opts.author : undefined,
           narrator: opts.mode === 'manual' ? opts.narrator : undefined,
           publisher: opts.mode === 'manual' ? opts.publisher : undefined,
+          series: opts.mode === 'manual' ? opts.series : undefined,
+          seriesIndex: opts.mode === 'manual' ? opts.seriesIndex : undefined,
           asin:
             opts.mode === 'manual' &&
             (effectiveProvider === 'audible' || effectiveProvider === 'auto')
@@ -320,6 +327,8 @@ export function BookMatchPanel({
     setSearchAuthor(currentDetail.author ?? '');
     setSearchNarrator(currentDetail.narrator ?? '');
     setSearchPublisher(currentDetail.publisher ?? '');
+    setSearchSeries(currentDetail.seriesList[0]?.name ?? currentDetail.series ?? '');
+    setSearchSeriesIndex(currentDetail.seriesList[0]?.sequence ?? currentDetail.seriesIndex ?? '');
     setSearchAsin(currentDetail.asin ?? '');
     setSearchIsbn(currentDetail.isbn ?? '');
     void runSearch({
@@ -339,6 +348,8 @@ export function BookMatchPanel({
       author: searchAuthor,
       narrator: searchNarrator,
       publisher: searchPublisher,
+      series: searchSeries,
+      seriesIndex: searchSeriesIndex,
       asin: searchAsin,
       isbn: searchIsbn,
       region,
@@ -1017,6 +1028,7 @@ export function BookMatchPanel({
                         searchAuthor.trim() ||
                         searchNarrator.trim() ||
                         searchPublisher.trim() ||
+                        searchSeries.trim() ||
                         nextAsin?.trim() ||
                         nextIsbn?.trim()
                       );
@@ -1026,6 +1038,8 @@ export function BookMatchPanel({
                         author: searchAuthor,
                         narrator: searchNarrator,
                         publisher: searchPublisher,
+                        series: searchSeries,
+                        seriesIndex: searchSeriesIndex,
                         asin: nextAsin,
                         isbn: nextIsbn,
                         region,
@@ -1061,6 +1075,7 @@ export function BookMatchPanel({
                         searchAuthor.trim() ||
                         searchNarrator.trim() ||
                         searchPublisher.trim() ||
+                        searchSeries.trim() ||
                         nextAsin?.trim() ||
                         nextIsbn?.trim()
                       );
@@ -1070,6 +1085,8 @@ export function BookMatchPanel({
                         author: searchAuthor,
                         narrator: searchNarrator,
                         publisher: searchPublisher,
+                        series: searchSeries,
+                        seriesIndex: searchSeriesIndex,
                         asin: nextAsin,
                         isbn: nextIsbn,
                         region: next,
@@ -1166,6 +1183,8 @@ export function BookMatchPanel({
                   author: params.author,
                   narrator: params.narrator,
                   publisher: params.publisher,
+                  series: params.series,
+                  seriesIndex: params.seriesIndex,
                   region,
                   provider,
                 });
@@ -1302,7 +1321,7 @@ export function BookMatchPanel({
                       <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
                         {match.coverUrl ? (
                           <img
-                            src={match.coverUrl}
+                            src={buildRemoteCoverThumbUrl(match.coverUrl, 300) ?? match.coverUrl}
                             alt={match.title}
                             loading="lazy"
                             decoding="async"

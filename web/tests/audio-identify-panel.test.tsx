@@ -271,7 +271,7 @@ describe('AudioIdentifyPanel', () => {
     expect(
       buildAudioSearchParams(buildSelectedAudioSearchResult(DETECTED_RESULT, new Set(['series'])))
     ).toEqual({
-      title: 'Honor Harrington 2',
+      title: '',
       author: '',
       narrator: '',
       publisher: '',
