@@ -4,7 +4,8 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
-import { books, libraries, type Track, tracks } from '../../db/schema';
+import { books, type Track, tracks } from '../../db/schema';
+import { getScanUsePathFallback } from '../../lib/app-settings';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
@@ -467,17 +468,8 @@ export async function rescanSingleBook(
       probeTrack: (absPath) => probeAudioFile(absPath, signal),
     });
 
-  // Look up library path fallback setting
-  const parentLibrary = book.libraryId
-    ? ctx.db
-        .select({
-          usePathFallback: libraries.usePathFallback,
-        })
-        .from(libraries)
-        .where(eq(libraries.id, book.libraryId))
-        .get()
-    : undefined;
-  const usePathFallback = parentLibrary?.usePathFallback ?? true;
+  // Look up global path fallback setting
+  const usePathFallback = getScanUsePathFallback(ctx.db, ctx.config);
 
   // Refresh cover art
   const embeddedCoverTrackAbsPath =

@@ -3,6 +3,7 @@ import { mkdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } fr
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { books, tracks } from '../src/db/schema';
+import { setScanUsePathFallback } from '../src/lib/app-settings';
 import { convertBookAudio } from '../src/services/audio-converter';
 import {
   areDistinctYearPrefixedBooks,
@@ -603,6 +604,7 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
 
   it('groups multi-part .m4b folders into one book (with metadata.json or sequential names) while keeping distinct .m4b books separate', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
 
@@ -756,6 +758,7 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
 
   it('cleanly merges previously split standalone .m4b books into a folder book on re-scan without losing chapters or leaving ghost missing books', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
 
@@ -1233,6 +1236,7 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
 
   it('infers rich title, author, narrator, series, year, and ASIN from filenames & folders without creating fake bucket/series authors', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
 

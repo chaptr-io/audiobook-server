@@ -832,18 +832,18 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
     const linksSlot = linksBtn.parentElement?.parentElement as HTMLElement;
     const actionRow = linksSlot.parentElement as HTMLElement;
     const children = Array.from(actionRow.children) as HTMLElement[];
-    expect(children.length).toBe(4);
+    expect(children.length).toBe(3);
 
-    const [previewGroup, matchBtn, linksChild, deleteBtn] = children;
+    const [matchBtn, linksChild, deleteBtn] = children;
     expect(linksChild).toBe(linksSlot);
-    if (!previewGroup || !matchBtn || !deleteBtn) {
-      throw new Error('Expected action row to render preview, match, links, and delete controls');
+    if (!matchBtn || !deleteBtn) {
+      throw new Error('Expected action row to render match, links, and delete controls');
     }
 
-    // Simulate mobile row width (340px)
-    Object.defineProperty(actionRow, 'clientWidth', { configurable: true, value: 340 });
+    // Simulate mobile row width (240px)
+    Object.defineProperty(actionRow, 'clientWidth', { configurable: true, value: 240 });
 
-    let previewWidth = 115;
+    let matchWidth = 90;
     const makeRect = (width: number): DOMRect =>
       ({
         width,
@@ -857,22 +857,21 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
         toJSON: () => {},
       }) as DOMRect;
 
-    previewGroup.getBoundingClientRect = () => makeRect(previewWidth);
-    matchBtn.getBoundingClientRect = () => makeRect(70);
+    matchBtn.getBoundingClientRect = () => makeRect(matchWidth);
     linksSlot.getBoundingClientRect = () => makeRect(queryByText('Links') ? 88 : 42);
     deleteBtn.getBoundingClientRect = () => makeRect(26);
 
-    // Idle state fits on one line (115 + 70 + 88 + 26 + 18 = 317 <= 340) -> keeps "Links" label
+    // Wide enough to fit on one line (90 + 88 + 26 + 12 = 216 <= 240) -> keeps "Links" label
     rerender(renderCard(null, false, 0));
     expect(queryByText('Links')).not.toBeNull();
 
-    // Active preview with timestamp widens preview pill (158 + 70 + 88 + 26 + 18 = 360 > 340) -> drops "Links" text
-    previewWidth = 158;
+    // Narrower row (or wider match button: 140 + 88 + 26 + 12 = 266 > 240) -> drops "Links" text
+    matchWidth = 140;
     rerender(renderCard(item.id, true, 15));
     expect(queryByText('Links')).toBeNull();
 
-    // Returning to idle state restores "Links" text (317 <= 338)
-    previewWidth = 115;
+    // Returning to narrower button width restores "Links" text (216 <= 238)
+    matchWidth = 90;
     rerender(renderCard(null, false, 0));
     expect(queryByText('Links')).not.toBeNull();
   });
@@ -920,12 +919,12 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
     const linksBtn = getByRole('button', { name: 'External links' });
     const linksSlot = linksBtn.parentElement?.parentElement as HTMLElement;
     const actionRow = linksSlot.parentElement as HTMLElement;
-    const controlsRow = actionRow.parentElement as HTMLElement;
+    const controlsRow = actionRow.parentElement?.parentElement as HTMLElement;
     const targetLibraryRow = controlsRow.firstElementChild as HTMLElement;
     const children = Array.from(actionRow.children) as HTMLElement[];
-    const [previewGroup, matchBtn, , deleteBtn] = children;
-    if (!previewGroup || !matchBtn || !deleteBtn) {
-      throw new Error('Expected action row to render preview, match, links, and delete controls');
+    const [matchBtn, , deleteBtn] = children;
+    if (!matchBtn || !deleteBtn) {
+      throw new Error('Expected action row to render match, links, and delete controls');
     }
 
     const makeRect = (width: number): DOMRect =>
@@ -948,19 +947,16 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
     controlsRow.getBoundingClientRect = () => makeRect(1000);
     targetLibraryRow.getBoundingClientRect = () => makeRect(260);
 
-    let previewWidth = 115.4;
     const matchWidth = 110.4;
     const deleteWidth = 72.4;
     const currentLinksWidth = () => (queryByText('Links') ? 82.4 : 40.4);
-    const shrinkWrappedRowWidth = () =>
-      previewWidth + matchWidth + currentLinksWidth() + deleteWidth + 18;
+    const shrinkWrappedRowWidth = () => matchWidth + currentLinksWidth() + deleteWidth + 12;
 
     Object.defineProperty(actionRow, 'clientWidth', {
       configurable: true,
       get: () => Math.floor(shrinkWrappedRowWidth()),
     });
     actionRow.getBoundingClientRect = () => makeRect(shrinkWrappedRowWidth());
-    previewGroup.getBoundingClientRect = () => makeRect(previewWidth);
     matchBtn.getBoundingClientRect = () => makeRect(matchWidth);
     linksSlot.getBoundingClientRect = () => makeRect(currentLinksWidth());
     deleteBtn.getBoundingClientRect = () => makeRect(deleteWidth);
@@ -969,19 +965,17 @@ describe('InboxStagedItemCard click-to-toggle selection', () => {
     rerender(renderCard(null, false, 0));
     expect(queryByText('Links')).not.toBeNull();
 
-    // Hitting Play widens the preview pill with a timestamp; "Links" text must stay visible
-    previewWidth = 162.4;
+    // Active preview state: "Links" text must stay visible
     rerender(renderCard(item.id, true, 12));
     expect(queryByText('Links')).not.toBeNull();
 
-    // If the desktop card narrows so controlsRow no longer has room (e.g. 640 - 260 - 8 = 372px),
-    // "Links" compacts, and then restores once playback stops or the card widens again.
-    controlsRow.getBoundingClientRect = () => makeRect(640);
+    // If the desktop card narrows so controlsRow no longer has room (e.g. 520 - 260 - 8 = 252px < 277.2px),
+    // "Links" compacts, and then restores once the card widens again.
+    controlsRow.getBoundingClientRect = () => makeRect(520);
     rerender(renderCard(item.id, true, 3600));
     expect(queryByText('Links')).toBeNull();
 
     controlsRow.getBoundingClientRect = () => makeRect(1000);
-    previewWidth = 115.4;
     rerender(renderCard(null, false, 0));
     expect(queryByText('Links')).not.toBeNull();
   });

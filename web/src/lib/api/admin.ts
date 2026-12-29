@@ -98,6 +98,7 @@ export const adminApi = {
     allowRegistration?: boolean;
     disableLocalLogin?: boolean;
     bookHistoryEnabled?: boolean;
+    scanUsePathFallback?: boolean;
   }) => typedRequest('patch', '/api/admin/settings', { body: data }),
   clearAllBookHistory: () => typedRequest('delete', '/api/admin/book-history'),
   getScanHistory: (params?: {

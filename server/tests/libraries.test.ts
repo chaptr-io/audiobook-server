@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { getScanUsePathFallback, setScanUsePathFallback } from '../src/lib/app-settings';
 import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -61,6 +62,7 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
 
   it('supports CRUD, reordering, per-library scanning, path isolation, streaming, sidecars, and scoped browse views', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
     const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
@@ -597,7 +599,7 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(cleared.folders.every((f) => f.clientPath === null)).toBe(true);
   });
 
-  it('respects per-library usePathFallback across scans, metadata re-scans, and single-book rescans', async () => {
+  it('respects global scanUsePathFallback across scans, metadata re-scans, and single-book rescans', async () => {
     ctx = createTestContext();
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
@@ -625,7 +627,16 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       frequency: 520,
     });
 
-    // 1. New libraries default to usePathFallback = true
+    // 1. Global scanUsePathFallback defaults to false (and is reflected on libraries)
+    const initialSettingsRes = await ctx.app.request('/api/admin/settings', {
+      headers: authHeaders,
+    });
+    expect(initialSettingsRes.status).toBe(200);
+    const initialSettings = (await initialSettingsRes.json()) as {
+      scanUsePathFallback: boolean;
+    };
+    expect(initialSettings.scanUsePathFallback).toBe(false);
+
     const createRes = await ctx.app.request('/api/libraries', {
       method: 'POST',
       headers: jsonHeaders,
@@ -637,7 +648,17 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     });
     expect(createRes.status).toBe(201);
     const lib = (await createRes.json()) as { id: string; usePathFallback: boolean };
-    expect(lib.usePathFallback).toBe(true);
+    expect(lib.usePathFallback).toBe(false);
+
+    // Enable global scanUsePathFallback and scan to verify path inference
+    const patchOnRes = await ctx.app.request('/api/admin/settings', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ scanUsePathFallback: true }),
+    });
+    expect(patchOnRes.status).toBe(200);
+    const enabledSettings = (await patchOnRes.json()) as { scanUsePathFallback: boolean };
+    expect(enabledSettings.scanUsePathFallback).toBe(true);
 
     const scan1Res = await ctx.app.request(`/api/libraries/${lib.id}/scan`, {
       method: 'POST',
@@ -678,14 +699,21 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(book2Initial.author).toBe('Another Author');
     expect(book2Initial.publishedYear).toBe(2023);
 
-    // 2. Disable usePathFallback and re-scan metadata (sidecar_first)
-    const patchOffRes = await ctx.app.request(`/api/libraries/${lib.id}`, {
+    // 2. Disable global scanUsePathFallback and re-scan metadata (sidecar_first)
+    const patchOffRes = await ctx.app.request('/api/admin/settings', {
       method: 'PATCH',
       headers: jsonHeaders,
-      body: JSON.stringify({ usePathFallback: false }),
+      body: JSON.stringify({ scanUsePathFallback: false }),
     });
     expect(patchOffRes.status).toBe(200);
-    const updatedLib = (await patchOffRes.json()) as { usePathFallback: boolean };
+    const updatedSettings = (await patchOffRes.json()) as { scanUsePathFallback: boolean };
+    expect(updatedSettings.scanUsePathFallback).toBe(false);
+
+    const fetchedLibRes = await ctx.app.request(`/api/libraries/${lib.id}`, {
+      headers: authHeaders,
+    });
+    expect(fetchedLibRes.status).toBe(200);
+    const updatedLib = (await fetchedLibRes.json()) as { usePathFallback: boolean };
     expect(updatedLib.usePathFallback).toBe(false);
 
     const rescanOffRes = await ctx.app.request('/api/books/batch/rescan', {
@@ -791,5 +819,76 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(afterSingleRescan.narrator).toBeNull();
     expect(afterSingleRescan.series).toBeNull();
     expect(afterSingleRescan.asin).toBeNull();
+  });
+
+  it('forces scanUsePathFallback to false in production even if previously saved as true', async () => {
+    ctx = createTestContext({ NODE_ENV: 'production' });
+    // Simulate a legacy/pre-existing DB row that previously had path fallback enabled
+    setScanUsePathFallback(ctx.deps.db, true);
+    expect(getScanUsePathFallback(ctx.deps.db, ctx.deps.config)).toBe(false);
+
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
+
+    const getRes = await ctx.app.request('/api/admin/settings', { headers: authHeaders });
+    expect(getRes.status).toBe(200);
+    expect(((await getRes.json()) as { scanUsePathFallback: boolean }).scanUsePathFallback).toBe(
+      false
+    );
+
+    const patchRes = await ctx.app.request('/api/admin/settings', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ scanUsePathFallback: true }),
+    });
+    expect(patchRes.status).toBe(200);
+    expect(((await patchRes.json()) as { scanUsePathFallback: boolean }).scanUsePathFallback).toBe(
+      false
+    );
+
+    // Scanning an untagged book in production must not infer metadata from folder/file paths
+    const libDir = join(ctx.rootDir, 'prod-no-fallback');
+    const folderName = '01 - Homecoming {Ray Porter} (2024) [B012345678]';
+    await createMp3Fixture(join(libDir, 'Author Name', 'Broken Universe', folderName, '01.mp3'), {
+      durationSec: 1.0,
+      frequency: 440,
+    });
+
+    const createRes = await ctx.app.request('/api/libraries', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        name: 'Prod Library',
+        icon: 'book',
+        folders: [{ fullPath: libDir }],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const lib = (await createRes.json()) as { id: string };
+
+    const scanRes = await ctx.app.request(`/api/libraries/${lib.id}/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    expect(scanRes.status).toBe(200);
+
+    const booksRes = (await (
+      await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })
+    ).json()) as {
+      items: Array<{
+        title: string;
+        author: string | null;
+        narrator: string | null;
+        series: string | null;
+        asin: string | null;
+      }>;
+    };
+    expect(booksRes.items.length).toBe(1);
+    expect(booksRes.items[0]!.title).toBe(folderName);
+    expect(booksRes.items[0]!.author).toBeNull();
+    expect(booksRes.items[0]!.narrator).toBeNull();
+    expect(booksRes.items[0]!.series).toBeNull();
+    expect(booksRes.items[0]!.asin).toBeNull();
   });
 });

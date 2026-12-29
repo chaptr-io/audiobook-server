@@ -84,6 +84,7 @@ export function renderInboxStagedItemCard(
       onToggleItemPreview={shared.onToggleItemPreview}
       onSeekItemPreview={shared.onSeekItemPreview}
       onOpenAudibleSearchModal={shared.onOpenAudibleSearchModal}
+      onOpenEmbeddedMetadataModal={shared.onOpenEmbeddedMetadataModal}
       onOpenDeleteModal={shared.onOpenDeleteModal}
       onOpenCoverLightbox={shared.onOpenCoverLightbox}
       onLinksRegionChange={shared.onLinksRegionChange}

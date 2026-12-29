@@ -121,6 +121,7 @@ export type AndroidApkInfo = components['schemas']['AndroidApkInfo'];
 export type InboxRoutingRule = components['schemas']['InboxRoutingRule'];
 export type InboxRoutingRuleField = InboxRoutingRule['field'];
 export type InboxConfigResponse = components['schemas']['InboxConfigResponse'];
+export type InboxFileMetadataResponse = components['schemas']['InboxFileMetadataResponse'];
 export type InboxStagedItem = components['schemas']['InboxStagedItem'];
 export type InboxSuggestionMatchType = InboxStagedItem['suggestionMatchType'];
 export type InboxScanResponse = components['schemas']['InboxScanResponse'];

@@ -121,6 +121,16 @@ describe('Shared Path & Filename Metadata Parser', () => {
     expect(standaloneFile.asin).toBe('B08G9PRS1K');
     expect(standaloneFile.abridged).toBe(true);
 
+    // File sizes, bitrates, and durations in {Braces} are stripped and NOT parsed as narrators
+    const curlySizeFile = resolvePathFallbackMetadata({
+      relativePath:
+        'John Scalzi Collection/John Scalzi-Short Stories/Alien Animal Encounters {8.9mb} {64kbps} {12m}.mp3',
+      trackFilenames: ['Alien Animal Encounters {8.9mb} {64kbps} {12m}.mp3'],
+      isSingleFile: true,
+    });
+    expect(curlySizeFile.title).toBe('Alien Animal Encounters');
+    expect(curlySizeFile.narrator).toBeNull();
+
     // Author - Title (Series, Book N) with initialed author
     const authorFirst = resolvePathFallbackMetadata({
       relativePath: 'D.K. Landtroop - Homecoming (Broken Universe, Book 1).m4b',

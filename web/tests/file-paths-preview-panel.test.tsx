@@ -146,6 +146,30 @@ describe('FilePathsPreviewPanel', () => {
     expect(html).toContain('text-emerald-400">+</span>');
     expect(html).toContain('Target.m4b');
   });
+
+  it('shows path contents directly without the Destination toggle when collapsiblePaths is false', () => {
+    const html = renderToStaticMarkup(
+      <FilePathsPreviewPanel
+        collapsiblePaths={false}
+        destination={{
+          rootPrefix: '/audiobooks/_litrpg/',
+          relativePath: 'Author/Book',
+          firstFilename: 'Target.m4b',
+        }}
+        source={{
+          rootPrefix: '/inbox/',
+          relativePath: 'Book',
+          firstFilename: 'Source.m4b',
+        }}
+        tracksExpanded={false}
+        onToggleTracksExpanded={() => {}}
+      />
+    );
+
+    expect(html).not.toContain('<span>Destination</span>');
+    expect(html).toContain('Source.m4b');
+    expect(html).toContain('Target.m4b');
+  });
 });
 
 describe('OrganizePlanItemRow standalone file paths', () => {

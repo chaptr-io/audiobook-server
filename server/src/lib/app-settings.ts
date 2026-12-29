@@ -18,6 +18,7 @@ const ALLOW_REGISTRATION_KEY = 'allow_registration';
 const DISABLE_LOCAL_LOGIN_KEY = 'disable_local_login';
 const INBOX_CONFIG_KEY = 'inbox_config';
 const BOOK_HISTORY_ENABLED_KEY = 'book_history_enabled';
+export const SCAN_USE_PATH_FALLBACK_KEY = 'scan_use_path_fallback';
 const GOOGLE_BOOKS_SETTINGS_KEY = 'google_books_settings';
 const GOOGLE_BOOKS_API_KEY_PURPOSE = 'google-books-api-key';
 const AUDIO_IDENTIFY_SETTINGS_KEY = 'audio_identify_settings';
@@ -302,6 +303,57 @@ export function setBookHistoryEnabled(db: AppDatabase, enabled: boolean): boolea
   db.insert(appSettings)
     .values({
       key: BOOK_HISTORY_ENABLED_KEY,
+      valueJson,
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: nowIso,
+      },
+    })
+    .run();
+
+  return enabled;
+}
+
+export function getScanUsePathFallback(
+  db: AppDatabase,
+  config?: Pick<AppConfig, 'NODE_ENV'>
+): boolean {
+  const nodeEnv = config?.NODE_ENV ?? process.env.NODE_ENV;
+  if (nodeEnv === 'production') {
+    return false;
+  }
+
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, SCAN_USE_PATH_FALLBACK_KEY))
+    .get();
+
+  if (row) {
+    try {
+      const parsed: unknown = JSON.parse(row.valueJson);
+      if (typeof parsed === 'boolean') {
+        return parsed;
+      }
+    } catch {
+      // Fall back to default false if stored JSON is invalid
+    }
+  }
+
+  return false;
+}
+
+export function setScanUsePathFallback(db: AppDatabase, enabled: boolean): boolean {
+  const nowIso = new Date().toISOString();
+  const valueJson = JSON.stringify(enabled);
+
+  db.insert(appSettings)
+    .values({
+      key: SCAN_USE_PATH_FALLBACK_KEY,
       valueJson,
       updatedAt: nowIso,
     })

@@ -13,7 +13,7 @@ import {
   libraryFolders,
   type Track,
 } from '../db/schema';
-import { getDefaultOrganizationConfig } from '../lib/app-settings';
+import { getDefaultOrganizationConfig, getScanUsePathFallback } from '../lib/app-settings';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { generateId } from '../lib/crypto';
 import {
@@ -405,12 +405,13 @@ export function listLibrariesWithStats(
   }
 
   const serverDefaultOrg = getDefaultOrganizationConfig(db);
+  const scanUsePathFallback = getScanUsePathFallback(db);
 
   return allLibs.map((lib) => ({
     id: lib.id,
     name: lib.name,
     icon: lib.icon,
-    usePathFallback: lib.usePathFallback,
+    usePathFallback: scanUsePathFallback,
     organization: parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg),
     hasCustomOrganization: Boolean(lib.organizationConfigJson),
     displayOrder: lib.displayOrder,
@@ -450,12 +451,13 @@ export function getLibraryWithStats(
     .get();
 
   const serverDefaultOrg = getDefaultOrganizationConfig(db);
+  const scanUsePathFallback = getScanUsePathFallback(db);
 
   return {
     id: lib.id,
     name: lib.name,
     icon: lib.icon,
-    usePathFallback: lib.usePathFallback,
+    usePathFallback: scanUsePathFallback,
     organization: parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg),
     hasCustomOrganization: Boolean(lib.organizationConfigJson),
     displayOrder: lib.displayOrder,

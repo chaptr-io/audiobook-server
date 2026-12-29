@@ -37,6 +37,7 @@ import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { serializeStringListJson } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import { resolveCoverPath } from '../../lib/path-safety';
+import { getScanUsePathFallback } from '../../lib/app-settings';
 import { type SerializedBookSummary, serializeBookSummary } from '../../lib/serializers';
 import {
   readSidecarMetadataAsync,
@@ -270,6 +271,7 @@ export async function runScanSingleLibrary(
 
   try {
     const bookHistoryEnabled = getBookHistoryEnabled(deps.db);
+    const usePathFallback = getScanUsePathFallback(deps.db, deps.config);
     const existingBooks = deps.db
       .select()
       .from(books)
@@ -1074,7 +1076,6 @@ export async function runScanSingleLibrary(
 
       // Stage 4 (synchronous): Metadata resolution, canonicalization, atomic SQLite TX & progress emit
       setBookStage('saving');
-      const usePathFallback = library.usePathFallback ?? true;
       const probesInOrder = trackPayloads
         .map((t) => t.prep.probe)
         .filter((p): p is ProbeResult => p !== null);

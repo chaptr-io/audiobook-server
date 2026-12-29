@@ -42,6 +42,9 @@ export interface ParsedStemTokens {
   abridged: boolean | null;
 }
 
+const TECHNICAL_CURLY_TAG_REGEX =
+  /^(?:\d+(?:\.\d+)?\s*(?:b|kb|mb|gb|tb|kib|mib|gib|kbps|kbit|kb\/s|hz|khz|h|hr|hrs|m|min|mins|s|sec|secs|ch|chs|parts?|tracks?|discs?|cds?)|\d+h\s*\d+m(?:\s*\d+s)?|stereo|mono|vbr|cbr|retail|aac|ogg|opus|wav)$/i;
+
 export function extractInlineStemTokens(rawStem: string): ParsedStemTokens {
   let working = rawStem.trim();
   if (!working) {
@@ -58,8 +61,12 @@ export function extractInlineStemTokens(rawStem: string): ParsedStemTokens {
   const narrators: string[] = [];
   working = working.replace(CURLY_NARRATOR_REGEX, (full, inner: string) => {
     const trimmed = inner.trim();
+    if (TECHNICAL_CURLY_TAG_REGEX.test(trimmed)) {
+      return ' ';
+    }
     if (
       !trimmed ||
+      !/\p{L}/u.test(trimmed) ||
       /^\d{4}$/.test(trimmed) ||
       /^(?:unabridged|abridged|audiobook|m4b|mp3|flac)$/i.test(trimmed) ||
       /^B0[A-Z0-9]{8}$/i.test(trimmed)

@@ -38,7 +38,7 @@ const CreateLibraryBodySchema = z
   .object({
     name: z.string().trim().min(1, 'Library name is required').max(120),
     icon: iconSchema.optional().default('headphones'),
-    usePathFallback: z.boolean().optional().default(true),
+    usePathFallback: z.boolean().optional().default(false),
     organization: nullableRef(LibraryOrganizationConfigPatchSchema).optional(),
     folders: z
       .array(

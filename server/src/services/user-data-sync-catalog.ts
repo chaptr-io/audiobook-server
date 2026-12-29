@@ -2302,7 +2302,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       }
     }
 
-    // Library configs (icon, usePathFallback, displayOrder, nullable organizationConfigJson)
+    // Library configs (icon, displayOrder, nullable organizationConfigJson)
+    // Note: usePathFallback is now a global app_setting ('scan_use_path_fallback').
     const srcLibConfigs: PortableLibraryConfig[] =
       snapshot.serverConfig.libraryConfigs && snapshot.serverConfig.libraryConfigs.length > 0
         ? snapshot.serverConfig.libraryConfigs
@@ -2319,10 +2320,6 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         continue;
       }
       const nextIcon = libCfg.icon ?? targetLib.icon;
-      const nextUsePathFallback =
-        libCfg.usePathFallback !== undefined
-          ? libCfg.usePathFallback
-          : Boolean(targetLib.usePathFallback);
       const nextDisplayOrder =
         libCfg.displayOrder !== undefined ? libCfg.displayOrder : targetLib.displayOrder;
       const nextOrgJson =
@@ -2332,7 +2329,6 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
 
       const differs =
         targetLib.icon !== nextIcon ||
-        Boolean(targetLib.usePathFallback) !== nextUsePathFallback ||
         targetLib.displayOrder !== nextDisplayOrder ||
         (targetLib.organizationConfigJson ?? null) !== (nextOrgJson ?? null);
       if (!differs) {
@@ -2341,7 +2337,12 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
       }
       const srcMs = parseIsoMs(libCfg.updatedAt);
       const dstMs = parseIsoMs(targetLib.updatedAt);
-      const onlyPopulatingOrg = !targetLib.organizationConfigJson && Boolean(nextOrgJson);
+      // Only bypass the timestamp guard when bootstrapping a freshly created, never-edited target
+      // library; if the target library was explicitly updated later (e.g. clearing custom
+      // organization back to server default), an older source must not re-populate it in merge mode.
+      const isUneditedTarget = targetLib.updatedAt === targetLib.createdAt;
+      const onlyPopulatingOrg =
+        isUneditedTarget && !targetLib.organizationConfigJson && Boolean(nextOrgJson);
       if (!onlyPopulatingOrg && mode === 'merge' && srcMs <= dstMs) {
         stats.serverConfig.skipped++;
         continue;
@@ -2362,7 +2363,6 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
           .update(libraries)
           .set({
             icon: nextIcon,
-            usePathFallback: nextUsePathFallback,
             displayOrder: nextDisplayOrder,
             organizationConfigJson: nextOrgJson ?? null,
             updatedAt: mode === 'merge' ? libCfg.updatedAt : nowIso,

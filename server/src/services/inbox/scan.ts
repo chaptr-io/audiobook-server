@@ -35,12 +35,7 @@ import { type MatchMethod, normalizeMatchSourceUrl } from '../../lib/match-statu
 import { detectMultiBookFolderAnomaly } from '../../lib/multi-book-detector';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
-import {
-  combineProbeAndPathMetadata,
-  isPlaceholderAuthorTag,
-  isStudioOrPublisherAuthorTag,
-  resolvePathFallbackMetadata,
-} from '../../lib/path-metadata';
+import { combineProbeAndPathMetadata } from '../../lib/path-metadata';
 import { normalizeRelPosix } from '../../lib/path-safety';
 import {
   readSidecarMetadataAsync,
@@ -293,24 +288,10 @@ export function buildInitialGroupMetadata(
   sidecar: SidecarMetadata | null
 ) {
   const firstProbe = probes[0];
-  const knownTaggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
-    (name) => !isPlaceholderAuthorTag(name) && !isStudioOrPublisherAuthorTag(name)
-  );
-  const knownTaggedNarrators = splitNames(firstProbe?.narrator).filter(
-    (name) => !isPlaceholderAuthorTag(name)
-  );
-  const pathFallback = resolvePathFallbackMetadata({
-    relativePath: group.bookRelPath,
-    trackFilenames: group.files.map((f) => f.filename),
-    isSingleFile: group.isSingleFile,
-    knownAuthors: knownTaggedAuthors,
-    knownNarrators: knownTaggedNarrators,
-  });
-
   const combined = combineProbeAndPathMetadata({
     probe: firstProbe,
     isMultiFile: group.files.length > 1,
-    pathFallback,
+    pathFallback: null,
     rawFallbackTitle: getRawFallbackTitle(group.bookRelPath),
     splitNames,
   });
@@ -910,6 +891,27 @@ export async function scanInbox(
       let explicit = localMeta.explicit;
       let abridged = localMeta.abridged;
       let dramatized = localMeta.dramatized;
+      const embeddedMetadata = {
+        title: localMeta.title,
+        subtitle: localMeta.subtitle,
+        authors: [...authors],
+        narrators: [...localMeta.narrators],
+        series: localMeta.series,
+        seriesIndex: localMeta.seriesIndex,
+        publishedYear: localMeta.publishedYear,
+        publishedDate: localMeta.publishedDate,
+        publisher: localMeta.publisher,
+        description: localMeta.description,
+        genres: [...localMeta.genres],
+        tags: [...localMeta.tags],
+        language: localMeta.language,
+        asin: localMeta.asin,
+        isbn: localMeta.isbn,
+        explicit: localMeta.explicit,
+        abridged: localMeta.abridged,
+        dramatized: localMeta.dramatized,
+        hasSidecar: Boolean(sidecar),
+      };
       const hasSidecarMatch = Boolean(
         localMeta.matchedSource || localMeta.matchedMethod || localMeta.matchedAt
       );
@@ -1013,6 +1015,7 @@ export async function scanInbox(
           targetFolderId: suggestion.folderId,
           manualTargetRelativePath: null,
           folderAnomaly,
+          embeddedMetadata,
           tracks,
         };
       };

@@ -56,7 +56,7 @@ services:
     volumes:
       # App database, covers, backups, and auto-generated secrets (keep on local disk):
       - ./data:/data
-      # Disc-backed temp staging for metadata embedding/conversions
+      # Disk-backed temp staging for metadata embedding/conversions
       - ./tmp:/tmp
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
@@ -101,7 +101,7 @@ To also start the Android build/test container:
 All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` when containers are up):
 
 ```bash
-./dev check                  # Smart diff check (versions + lint + typecheck + tests; add --build, --no-tests, or --base <ref>)
+./dev check                  # Smart diff check (versions + lint + knip + typecheck + tests; add --api|--web|--android, --build, --no-tests, or --base <ref>)
 ./dev check --all            # Run all checks across server, web, and Android
 ./dev ci                     # Pre-push local CI: check + Android release APK + prod Docker build & E2E (add --all or --no-e2e)
 ./dev lint [api|web|android|all] # Oxlint/Oxfmt & Kotlin import lint
@@ -119,7 +119,7 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev check-versions         # Verify SemVer versions match changelogs
 ./dev bump-web --patch "Title" "Change 1"
 ./dev bump-android --patch "Title" "Change 1"
-./dev audit-matches [--source inbox|library|all] [--limit 25] [--out report.json] [--diff base.json]
+./dev audit-matches [--source inbox|library|all] [--limit 25] [--book <filter>] [--provider <name>] [--out report.json] [--diff base.json]
 ./dev capture-match --title "Title" [--author "Author"] [--narrator "Narrator"] [--slug name]
 ./dev help                   # Show full ./dev CLI help
 ```
@@ -131,7 +131,7 @@ All server configuration options are documented with defaults in [`.env.example`
 - **Server & Logging:** `PORT` (`3000`), `WEB_PORT` (`5173`, dev only), `VITE_API_PROXY_TARGET` (dev Vite proxy target), `NODE_ENV` (`development`), `TZ`, `LOG_FORMAT` (`text` | `json`), `ENABLE_API_DOCS`, `ENABLE_ABS_COMPAT` (`true` — mounts an Audiobookshelf-compatible API at `/abs` for iOS/Android ABS clients like Plappa, ShelfPlayer, and Audiobookshelf)
 - **Auth & Security:** `JWT_SECRET` (auto-generated if unset), `ALLOW_REGISTRATION` (`false`), `ACCESS_TOKEN_TTL_SEC` (`900`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `REFRESH_GRACE_SEC` (`20`), `COOKIE_SECURE` (`auto` | `true` | `false`), `CORS_ORIGINS`, `TRUST_PROXY` (`false`), `PUBLIC_URL` (canonical external origin for OIDC/SSO callbacks)
 - **Paths:** `DATA_DIR` (`/data`), `DATABASE_PATH`, `AUDIOBOOKS_DIR` (`/audiobooks`), `AUDIOBOOKS_HOST_DIR`, `INBOX_DIR`, `WEB_DIST_DIR`, `ANDROID_APK_PATH`
-- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto max `8`, manual max `32`), `GOOGLE_BOOKS_API_KEY`. Optional **Audio Intro Identification** (Admin → Integrations) slices short intro/outro clips via `ffmpeg` and supports either the Gemini API, the opt-in local Whisper Docker container (`docker compose --profile whisper up -d`, or `./dev up --whisper` in dev), or any custom OpenAI-compatible `/v1/audio/transcriptions` endpoint.
+- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto max `8`, manual max `32`), `GOOGLE_BOOKS_API_KEY`. Optional **Audio Intro Identification** (Admin → Integrations) slices short intro/outro clips via `ffmpeg` and supports either the Gemini API, the opt-in local Whisper Docker container (`docker compose -f compose.release.yml --profile whisper up -d`, `docker compose -f docker-compose.prod.yml --profile whisper up -d`, or `./dev up --whisper` in dev), or any custom OpenAI-compatible `/v1/audio/transcriptions` endpoint.
 
 ## Project Layout
 

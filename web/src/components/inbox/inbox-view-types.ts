@@ -42,6 +42,7 @@ export interface InboxItemSharedProps {
   onToggleItemPreview: (item: InboxStagedItem) => void;
   onSeekItemPreview: (item: InboxStagedItem, deltaSec: number) => void;
   onOpenAudibleSearchModal: (item: InboxStagedItem) => void;
+  onOpenEmbeddedMetadataModal: (item: InboxStagedItem) => void;
   onOpenDeleteModal: (item: InboxStagedItem) => void;
   onOpenCoverLightbox: (cover: { src: string; title: string; subtitle?: string | null }) => void;
   onLinksRegionChange: (nextRegion: AudibleRegion) => void;

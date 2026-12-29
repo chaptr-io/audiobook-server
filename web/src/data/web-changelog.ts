@@ -7,6 +7,71 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.84.6',
+    date: '2026-12-28',
+    title: 'Force Path Fallback Off in Production',
+    changes: [
+      'Enforced scanUsePathFallback=false whenever NODE_ENV=production regardless of stored app_settings.',
+    ],
+  },
+  {
+    version: '1.84.5',
+    date: '2026-12-28',
+    title: 'Disable Path Fallback by Default',
+    changes: [
+      'Defaulted library scan folder/filename metadata fallback to off and restricted the Scan Metadata Options panel in Admin → Libraries to dev environments.',
+    ],
+  },
+  {
+    version: '1.84.4',
+    date: '2026-12-28',
+    title: 'Simplify Scan Metadata Options Copy',
+    changes: [
+      'Removed redundant follow-up note under the Infer missing metadata from folder & file names setting in Admin → Libraries.',
+    ],
+  },
+  {
+    version: '1.84.3',
+    date: '2026-12-28',
+    title: 'Global Scan Metadata Options',
+    changes: [
+      'Moved Scan Metadata Options (Infer missing metadata from folder & file names) from per-library settings to a global Admin → Libraries setting',
+      'Wired global scan path fallback setting into library scans, single-book rescans, and server-to-server sync',
+    ],
+  },
+  {
+    version: '1.84.2',
+    date: '2026-12-28',
+    title: 'Fix sync re-enabling custom library organization',
+    changes: [
+      'Prevent merge-mode server-to-server sync from overwriting a cleared library organization override with an older peer config',
+    ],
+  },
+  {
+    version: '1.84.1',
+    date: '2026-12-28',
+    title: 'Inbox Card Action Layout',
+    changes: [
+      'Place Inbox audio preview play controls on their own line above Match, File tags, Links, and Delete buttons',
+    ],
+  },
+  {
+    version: '1.84.0',
+    date: '2026-12-28',
+    title: 'Inbox embedded metadata viewer',
+    changes: [
+      'Added a File tags viewer modal in the Inbox showing embedded vs. staged metadata diffs, on-demand raw file tags, codec/chapter details, and one-click reset to file tags.',
+    ],
+  },
+  {
+    version: '1.83.1',
+    date: '2026-12-28',
+    title: 'Ignore technical tags in curly-brace narrator parser',
+    changes: [
+      'Avoid treating file sizes, bitrates, and durations in {braces} (e.g. {8.9mb}) as narrator names during Inbox and library path parsing.',
+    ],
+  },
+  {
     version: '1.83.0',
     date: '2026-12-28',
     title: '17-Language Localization Pack (Tiers 1–3)',

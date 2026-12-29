@@ -53,6 +53,7 @@ export const SAFE_SYNC_APP_SETTING_KEYS = [
   'recycle_bin_retention_days',
   'auto_match_settings',
   'default_organization_config',
+  'scan_use_path_fallback',
 ] as const;
 
 export const INBOX_CONFIG_KEY = 'inbox_config';

@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
-  FileSearch,
   Folder,
   FolderOpen,
   Home,
@@ -200,7 +199,6 @@ function LibraryFormContent({
   const [icon, setIcon] = useState<LibraryIconName>(
     library && isLibraryIconName(library.icon) ? library.icon : 'headphones'
   );
-  const [usePathFallback, setUsePathFallback] = useState<boolean>(library?.usePathFallback ?? true);
   const [useCustomOrganization, setUseCustomOrganization] = useState<boolean>(() =>
     Boolean(library?.hasCustomOrganization)
   );
@@ -216,7 +214,6 @@ function LibraryFormContent({
   );
   const [generalExpanded, setGeneralExpanded] = useState<boolean>(() => !initialExpandOrganization);
   const [foldersExpanded, setFoldersExpanded] = useState<boolean>(() => !initialExpandOrganization);
-  const [scanOptionsExpanded, setScanOptionsExpanded] = useState<boolean>(false);
   const [orgExpanded, setOrgExpanded] = useState<boolean>(
     () =>
       initialExpandOrganization ||
@@ -386,14 +383,12 @@ function LibraryFormContent({
         ? await api.updateLibrary(library.id, {
             name: trimmedName,
             icon,
-            usePathFallback,
             organization: orgPayload,
             folders: folderPayload,
           })
         : await api.createLibrary({
             name: trimmedName,
             icon,
-            usePathFallback,
             organization: orgPayload,
             folders: folderPayload.map(({ fullPath }) => ({ fullPath })),
           });
@@ -748,52 +743,6 @@ function LibraryFormContent({
                   <FolderOpen className="h-4 w-4 text-amber-400" />
                   Browse for Folder
                 </button>
-              </div>
-            </CollapsiblePanel>
-
-            {/* Scan Metadata Options */}
-            <CollapsiblePanel
-              icon={<FileSearch className="h-4 w-4 shrink-0 text-amber-400" />}
-              title="Scan Metadata Options"
-              badge={usePathFallback ? 'Path fallback on' : 'Tags & JSON only'}
-              subtitle={
-                usePathFallback
-                  ? 'Infers missing fields from folder and file names'
-                  : 'Uses metadata.json and embedded audio tags only'
-              }
-              expanded={scanOptionsExpanded}
-              onToggle={() => setScanOptionsExpanded((v) => !v)}
-            >
-              <div className="space-y-2">
-                <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-3">
-                  <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-                    <input
-                      id="library-form-use-path-fallback"
-                      name="usePathFallback"
-                      type="checkbox"
-                      checked={usePathFallback}
-                      onChange={(e) => setUsePathFallback(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
-                    />
-                    <span>
-                      <strong className="block text-xs font-medium text-stone-200">
-                        Infer missing metadata from folder &amp; file names
-                      </strong>
-                      <span className="text-[11px] leading-snug text-stone-400">
-                        When enabled (default), missing title, author, narrator, series, year, and
-                        ASIN fields fall back to parsing folder paths and filenames. Disable to use
-                        only <code className="text-stone-300">metadata.json</code> and embedded
-                        audio tags (raw folder/file name is still used if no title exists).
-                      </span>
-                    </span>
-                  </label>
-                </div>
-                {isEdit && usePathFallback !== library.usePathFallback && (
-                  <p className="text-[11px] text-amber-300/90">
-                    Updated scan metadata settings apply to new scans. For already-scanned books,
-                    use <strong>Import File Metadata</strong> or per-book <strong>Re-Scan</strong>.
-                  </p>
-                )}
               </div>
             </CollapsiblePanel>
 

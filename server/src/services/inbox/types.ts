@@ -101,6 +101,28 @@ export interface InboxDuplicateWarning {
   reason: string;
 }
 
+export interface InboxEmbeddedMetadataSnapshot {
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  series: string | null;
+  seriesIndex: string | null;
+  publishedYear: number | null;
+  publishedDate: string | null;
+  publisher: string | null;
+  description: string | null;
+  genres: string[];
+  tags: string[];
+  language: string | null;
+  asin: string | null;
+  isbn: string | null;
+  explicit: boolean;
+  abridged: boolean;
+  dramatized: boolean;
+  hasSidecar: boolean;
+}
+
 export interface InboxStagedItem {
   id: string;
   sourceRelativePath: string;
@@ -153,6 +175,7 @@ export interface InboxStagedItem {
   warnings: string[];
   duplicate: InboxDuplicateWarning | null;
   folderAnomaly?: InboxFolderAnomaly | null;
+  embeddedMetadata?: InboxEmbeddedMetadataSnapshot | null;
   tracks: InboxTrackInfo[];
 }
 
@@ -199,6 +222,7 @@ export interface InboxPreviewInput {
   targetFolderId?: string | null;
   manualTargetRelativePath?: string | null;
   folderAnomaly?: InboxFolderAnomaly | null;
+  embeddedMetadata?: InboxEmbeddedMetadataSnapshot | null;
   tracks: Array<{
     filename: string;
     sourceRelativePath: string;

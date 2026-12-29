@@ -31,6 +31,7 @@ export interface FilePathsPreviewPanelProps {
   tracks?: FileTrackPreviewItem[];
   tracksExpanded: boolean;
   onToggleTracksExpanded: () => void;
+  collapsiblePaths?: boolean;
 }
 
 function renderPathSegments(
@@ -78,6 +79,7 @@ export function FilePathsPreviewPanel({
   tracks = [],
   tracksExpanded,
   onToggleTracksExpanded,
+  collapsiblePaths = true,
 }: FilePathsPreviewPanelProps) {
   const [destinationExpanded, setDestinationExpanded] = useState(
     destination?.defaultExpanded ?? source.defaultExpanded ?? false
@@ -88,26 +90,29 @@ export function FilePathsPreviewPanel({
   );
   const destExtraCount = destination?.extraCount ?? 0;
   const sourceExtraCount = source.extraCount ?? 0;
+  const showPathContents = !collapsiblePaths || destinationExpanded;
 
   return (
     <div id={id} className="space-y-3 rounded-xl border border-stone-800/90 bg-stone-950/60 p-3">
       {/* Destination (Source & Destination Paths) */}
       <div className="space-y-1">
-        <button
-          type="button"
-          aria-expanded={destinationExpanded}
-          onClick={() => setDestinationExpanded((prev) => !prev)}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 transition hover:text-stone-200"
-        >
-          {destinationExpanded ? (
-            <ChevronDown className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5" />
-          )}
-          <span>Destination</span>
-        </button>
+        {collapsiblePaths && (
+          <button
+            type="button"
+            aria-expanded={destinationExpanded}
+            onClick={() => setDestinationExpanded((prev) => !prev)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 transition hover:text-stone-200"
+          >
+            {destinationExpanded ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+            <span>Destination</span>
+          </button>
+        )}
 
-        {destinationExpanded && (
+        {showPathContents && (
           <div className="space-y-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-stone-200">
             <div className="flex items-start gap-1.5">
               <span

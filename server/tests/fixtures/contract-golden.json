@@ -627,7 +627,7 @@
         "id": "00000000-0000-4000-8000-000000000004",
         "name": "Audiobooks",
         "icon": "headphones",
-        "usePathFallback": true,
+        "usePathFallback": false,
         "hasCustomOrganization": false,
         "organization": {
           "seriesFolderTemplate": "{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]",

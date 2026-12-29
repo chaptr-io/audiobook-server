@@ -6952,6 +6952,47 @@ export interface paths {
       };
     };
   };
+  "/api/inbox/file-metadata": {
+    get: {
+      parameters: {
+        query: {
+          path: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['InboxFileMetadataResponse'];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "500": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/inbox/history": {
     get: {
       parameters: {
@@ -10125,6 +10166,7 @@ export interface components {
       bookHistoryEnabled: boolean;
       bookHistoryStats: components['schemas']['BookHistoryStats'];
       disableLocalLogin: boolean;
+      scanUsePathFallback: boolean;
     };
     AdminSsoProvider: {
       allowedDomains: string[];
@@ -11249,6 +11291,70 @@ export interface components {
       reason: string;
       title: string;
     };
+    InboxEmbeddedMetadata: {
+      abridged: boolean;
+      asin: string | null;
+      authors: string[];
+      description: string | null;
+      dramatized: boolean;
+      explicit: boolean;
+      genres: string[];
+      hasSidecar: boolean;
+      isbn: string | null;
+      language: string | null;
+      narrators: string[];
+      publishedDate: string | null;
+      publishedYear: number | null;
+      publisher: string | null;
+      series: string | null;
+      seriesIndex: string | null;
+      subtitle: string | null;
+      tags: string[];
+      title: string;
+    };
+    InboxFileMetadataChapter: {
+      endSec: number;
+      index: number;
+      startSec: number;
+      title: string;
+    };
+    InboxFileMetadataResponse: {
+      bitrate: number | null;
+      channelLayout: string | null;
+      channels: number | null;
+      chapters: components['schemas']['InboxFileMetadataChapter'][];
+      codec: string | null;
+      durationSec: number;
+      filename: string;
+      hasEmbeddedCover: boolean;
+      parsed: {
+        abridged: boolean;
+        album: string | null;
+        albumArtist: string | null;
+        artist: string | null;
+        asin: string | null;
+        description: string | null;
+        discNumber: number | null;
+        explicit: boolean;
+        genres: string[];
+        isbn: string | null;
+        language: string | null;
+        narrator: string | null;
+        publishedDate: string | null;
+        publishedYear: number | null;
+        publisher: string | null;
+        series: string | null;
+        seriesIndex: string | null;
+        subtitle: string | null;
+        tags: string[];
+        title: string | null;
+        trackNumber: number | null;
+      };
+      rawTags: Record<string, string>;
+      relativePath: string;
+      sampleRate: number | null;
+      sizeBytes: number;
+    };
     InboxFolderAnomaly: {
       kind: "duplicate_encodes" | "multiple_books";
       message: string;
@@ -11289,6 +11395,7 @@ export interface components {
       description?: string | null;
       dramatized?: boolean;
       durationSec?: number;
+      embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
       explicit?: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
       genres?: string[];
@@ -11376,6 +11483,7 @@ export interface components {
       dramatized?: boolean;
       duplicate: components['schemas']['InboxDuplicateWarning'] | null;
       durationSec: number;
+      embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
       explicit: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
       genres: string[];
@@ -12661,6 +12769,7 @@ export interface components {
       allowRegistration?: boolean;
       bookHistoryEnabled?: boolean;
       disableLocalLogin?: boolean;
+      scanUsePathFallback?: boolean;
     };
     UpdateAdminUserRequest: {
       allowedLibraryIds?: string[];

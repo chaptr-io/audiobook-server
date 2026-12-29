@@ -25,6 +25,7 @@ import {
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
 import { safeClientError } from '../lib/error-response';
+import { probeAudioFileFast } from '../lib/fast-probe';
 import { combineAbortSignals } from '../lib/spawn-utils';
 import {
   extractEmbeddedCoverBytes,
@@ -172,6 +173,79 @@ const InboxDuplicateWarningSchema = z
   })
   .openapi('InboxDuplicateWarning');
 
+const InboxEmbeddedMetadataSchema = z
+  .object({
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    series: z.string().nullable(),
+    seriesIndex: z.string().nullable(),
+    publishedYear: z.number().int().nullable(),
+    publishedDate: z.string().nullable(),
+    publisher: z.string().nullable(),
+    description: z.string().nullable(),
+    genres: z.array(z.string()),
+    tags: z.array(z.string()),
+    language: z.string().nullable(),
+    asin: z.string().nullable(),
+    isbn: z.string().nullable(),
+    explicit: z.boolean(),
+    abridged: z.boolean(),
+    dramatized: z.boolean(),
+    hasSidecar: z.boolean(),
+  })
+  .openapi('InboxEmbeddedMetadata');
+
+const InboxFileMetadataChapterSchema = z
+  .object({
+    index: z.number().int().nonnegative(),
+    title: z.string(),
+    startSec: z.number().nonnegative(),
+    endSec: z.number().nonnegative(),
+  })
+  .openapi('InboxFileMetadataChapter');
+
+const InboxFileMetadataResponseSchema = z
+  .object({
+    relativePath: z.string(),
+    filename: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    durationSec: z.number().nonnegative(),
+    codec: z.string().nullable(),
+    bitrate: z.number().int().nullable(),
+    channels: z.number().int().nullable(),
+    channelLayout: z.string().nullable(),
+    sampleRate: z.number().int().nullable(),
+    hasEmbeddedCover: z.boolean(),
+    parsed: z.object({
+      title: z.string().nullable(),
+      subtitle: z.string().nullable(),
+      album: z.string().nullable(),
+      artist: z.string().nullable(),
+      albumArtist: z.string().nullable(),
+      narrator: z.string().nullable(),
+      series: z.string().nullable(),
+      seriesIndex: z.string().nullable(),
+      publisher: z.string().nullable(),
+      publishedYear: z.number().int().nullable(),
+      publishedDate: z.string().nullable(),
+      language: z.string().nullable(),
+      asin: z.string().nullable(),
+      isbn: z.string().nullable(),
+      genres: z.array(z.string()),
+      tags: z.array(z.string()),
+      description: z.string().nullable(),
+      trackNumber: z.number().int().nullable(),
+      discNumber: z.number().int().nullable(),
+      explicit: z.boolean(),
+      abridged: z.boolean(),
+    }),
+    chapters: z.array(InboxFileMetadataChapterSchema),
+    rawTags: z.record(z.string(), z.string()),
+  })
+  .openapi('InboxFileMetadataResponse');
+
 const InboxStagedItemSchema = z
   .object({
     id: z.string().uuid(),
@@ -225,6 +299,7 @@ const InboxStagedItemSchema = z
     warnings: z.array(z.string()),
     duplicate: nullableRef(InboxDuplicateWarningSchema),
     folderAnomaly: nullableRef(InboxFolderAnomalySchema).optional(),
+    embeddedMetadata: nullableRef(InboxEmbeddedMetadataSchema).optional(),
     tracks: z.array(InboxTrackInfoSchema),
   })
   .openapi('InboxStagedItem');
@@ -275,6 +350,7 @@ const InboxPreviewItemInputSchema = z
     targetFolderId: z.string().nullable().optional(),
     manualTargetRelativePath: z.string().nullable().optional(),
     folderAnomaly: nullableRef(InboxFolderAnomalySchema).optional(),
+    embeddedMetadata: nullableRef(InboxEmbeddedMetadataSchema).optional(),
     tracks: z.array(
       z.object({
         filename: z.string(),
@@ -1892,6 +1968,137 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     return c.json({ error: 'No local cover found' }, 404);
+  });
+
+  const getInboxFileMetadataRoute = createRoute({
+    method: 'get',
+    path: '/file-metadata',
+    tags: ['Inbox'],
+    summary:
+      'Inspect embedded audio metadata, raw tags, and chapters for an inbox file (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: z.object({
+        path: z.string().min(1),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'Embedded audio metadata and raw tags',
+        content: { 'application/json': { schema: InboxFileMetadataResponseSchema } },
+      },
+      400: {
+        description: 'Inbox not configured or invalid path',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Inbox file not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      500: {
+        description: 'Failed to inspect audio file metadata',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getInboxFileMetadataRoute, async (c) => {
+    const inboxConfig = getInboxConfig(deps.db, deps.config);
+    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    if (!validation.valid || !inboxConfig.inboxPath) {
+      return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
+    }
+
+    const { path: rawPath } = c.req.valid('query');
+    const relPath = rawPath.replace(/^\/+/, '');
+    if (!relPath || relPath.includes('\0')) {
+      return c.json({ error: 'Invalid file path' }, 400);
+    }
+
+    const absPath = resolvePathInsideRoot(inboxConfig.inboxPath, relPath);
+    if (!absPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], absPath)) {
+      return c.json({ error: 'Path is outside inbox' }, 400);
+    }
+
+    const ext = extname(absPath).toLowerCase();
+    if (!INBOX_AUDIO_MIME_TYPES[ext]) {
+      return c.json({ error: 'Unsupported audio file type' }, 400);
+    }
+
+    let fileStat: ReturnType<typeof statSync>;
+    try {
+      fileStat = statSync(absPath);
+      if (!fileStat.isFile()) {
+        return c.json({ error: 'Inbox file not found' }, 404);
+      }
+    } catch {
+      return c.json({ error: 'Inbox file not found' }, 404);
+    }
+
+    try {
+      const probe = await probeAudioFileFast(absPath, c.req.raw.signal);
+      const sortedRawTags: Record<string, string> = {};
+      for (const key of Object.keys(probe.rawTags).sort((a, b) => a.localeCompare(b))) {
+        const val = probe.rawTags[key];
+        if (val !== undefined) sortedRawTags[key] = val;
+      }
+
+      return c.json(
+        {
+          relativePath: relPath,
+          filename: basename(absPath),
+          sizeBytes: fileStat.size,
+          durationSec: probe.durationSec,
+          codec: probe.codec,
+          bitrate: probe.bitrate,
+          channels: probe.channels ?? null,
+          channelLayout: probe.channelLayout ?? null,
+          sampleRate: probe.sampleRate ?? null,
+          hasEmbeddedCover: probe.hasEmbeddedCover,
+          parsed: {
+            title: probe.title,
+            subtitle: probe.subtitle,
+            album: probe.album,
+            artist: probe.artist,
+            albumArtist: probe.albumArtist,
+            narrator: probe.narrator,
+            series: probe.series,
+            seriesIndex: probe.seriesIndex,
+            publisher: probe.publisher,
+            publishedYear: probe.publishedYear,
+            publishedDate: probe.publishedDate,
+            language: probe.language,
+            asin: probe.asin,
+            isbn: probe.isbn,
+            genres: probe.genres,
+            tags: probe.tags,
+            description: probe.description,
+            trackNumber: probe.trackNumber,
+            discNumber: probe.discNumber,
+            explicit: probe.explicit,
+            abridged: probe.abridged,
+          },
+          chapters: probe.chapters.map((ch) => ({
+            index: ch.index,
+            title: ch.title,
+            startSec: ch.startSec,
+            endSec: ch.endSec,
+          })),
+          rawTags: sortedRawTags,
+        },
+        200
+      );
+    } catch (err) {
+      return c.json({ error: safeClientError(err, 'Failed to read embedded metadata') }, 500);
+    }
   });
 
   return router;

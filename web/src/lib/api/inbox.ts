@@ -13,6 +13,11 @@ export const inboxApi = {
     const qs = new URLSearchParams({ path: sourceRelativePath });
     return `/api/inbox/stream?${qs.toString()}`;
   },
+  getInboxFileMetadata: (relativePath: string, options?: { signal?: AbortSignal }) =>
+    typedRequest('get', '/api/inbox/file-metadata', {
+      query: { path: relativePath },
+      ...(options?.signal ? { signal: options.signal } : {}),
+    }),
   getInboxConfig: () => typedRequest('get', '/api/inbox/config'),
   getInboxCount: (signal?: AbortSignal) =>
     typedRequest('get', '/api/inbox/count', signal ? { signal } : undefined),

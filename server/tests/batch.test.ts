@@ -3,6 +3,7 @@ import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { books } from '../src/db/schema';
+import { setScanUsePathFallback } from '../src/lib/app-settings';
 import type { BatchJobState, EmbedJobState } from '../src/services/events';
 import { createCoverImage, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -280,6 +281,7 @@ describe('Batch Operations API (Phase 1)', () => {
 
   it('batch edits metadata with add/replace/remove modes, preserves series sequences, and writes sidecars', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const { book1Dir, book2Dir } = await seedTwoBooks(ctx);
     const adminHeaders = {
@@ -1123,6 +1125,7 @@ describe('Batch Operations API (Phase 1)', () => {
 
   it('keeps series/author casing consistent across DB, sibling books, sidecars, and scans during Quick Match', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const adminHeaders = {
       Authorization: `Bearer ${admin.body.accessToken}`,
@@ -2210,6 +2213,7 @@ describe('Batch Operations API (Phase 1)', () => {
 
   it('Quick Match selective overwriteFieldList overwrites only selected fields while still filling missing fields', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     await seedTwoBooks(ctx);
     const adminHeaders = {

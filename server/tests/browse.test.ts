@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { books, bookSeries, libraries, series } from '../src/db/schema';
+import { setScanUsePathFallback } from '../src/lib/app-settings';
 import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -14,6 +15,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
 
   it('infers series from 3-level folders, supports multi-series/authors/narrators, numeric series sort, and global entity renames', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const regular = await registerUser(ctx.app, 'listener');
     const authHeaders = {
@@ -175,6 +177,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
 
   it('sorts GET /api/books by series (grouping by series and numeric sequence, standalones last) and by shortest/longest duration', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = {
       Authorization: `Bearer ${admin.body.accessToken}`,
@@ -592,6 +595,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
 
   it('returns grouped sequence-sorted series on GET /api/authors/:id, supports portrait upload/delete, and supports Audnexus author match', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const regular = await registerUser(ctx.app, 'listener');
     const adminHeaders = {
@@ -845,6 +849,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
 
   it('returns createdAt, completedCount, series-first previewBooks on GET /api/authors and supports batch author matching', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const regular = await registerUser(ctx.app, 'listener');
     const adminHeaders = {
@@ -1012,6 +1017,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
 
   it('exposes book folderId/pathKind and admin-only series commonFolder & distinctFolders', async () => {
     ctx = createTestContext();
+    setScanUsePathFallback(ctx.deps.db, true);
     const admin = await registerUser(ctx.app, 'admin');
     const regular = await registerUser(ctx.app, 'listener');
     const adminHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };

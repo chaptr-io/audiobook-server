@@ -2167,4 +2167,89 @@ describe('Audiobook Inbox Importer', () => {
     const httpPreview = (await httpPreviewRes.json()) as { items: InboxStagedItem[] };
     expect(httpPreview.items[0]!.folderAnomaly).toEqual(flagged.folderAnomaly);
   });
+
+  it('captures embeddedMetadata snapshot during scan, preserves it on preview, and serves GET /api/inbox/file-metadata', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    const bookDir = join(inboxDir, 'EmbeddedTestBook');
+    mkdirSync(bookDir, { recursive: true });
+    await createMp3Fixture(join(bookDir, 'track-01.mp3'), {
+      durationSec: 1.0,
+      frequency: 440,
+      title: 'Embedded Novel Title',
+      album: 'Embedded Novel Title',
+      artist: 'Original File Author',
+    });
+
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ inboxPath: inboxDir, autoQuickMatch: false }),
+    });
+
+    const scanned = await scanInbox(
+      { config: ctx.deps.config, db: ctx.deps.db },
+      { autoQuickMatch: false }
+    );
+    expect(scanned.items).toHaveLength(1);
+    const item = scanned.items[0]!;
+    expect(item.embeddedMetadata).not.toBeNull();
+    expect(item.embeddedMetadata?.title).toBe('Embedded Novel Title');
+    expect(item.embeddedMetadata?.authors).toEqual(['Original File Author']);
+    expect(item.embeddedMetadata?.hasSidecar).toBe(false);
+
+    // Editing staged metadata and running preview preserves the original embeddedMetadata snapshot
+    const edited: InboxStagedItem = {
+      ...item,
+      title: 'Matched Title Override',
+      authors: ['Matched Author'],
+    };
+    const httpPreviewRes = await ctx.app.request('/api/inbox/preview', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ items: [edited] }),
+    });
+    expect(httpPreviewRes.status).toBe(200);
+    const httpPreview = (await httpPreviewRes.json()) as { items: InboxStagedItem[] };
+    expect(httpPreview.items[0]!.title).toBe('Matched Title Override');
+    expect(httpPreview.items[0]!.embeddedMetadata?.title).toBe('Embedded Novel Title');
+    expect(httpPreview.items[0]!.embeddedMetadata?.authors).toEqual(['Original File Author']);
+
+    // On-demand GET /api/inbox/file-metadata returns audio info, parsed tags, and rawTags
+    const metaRes = await ctx.app.request(
+      `/api/inbox/file-metadata?path=${encodeURIComponent('EmbeddedTestBook/track-01.mp3')}`,
+      { headers }
+    );
+    expect(metaRes.status).toBe(200);
+    const metaBody = (await metaRes.json()) as {
+      relativePath: string;
+      filename: string;
+      codec: string | null;
+      parsed: { album: string | null; artist: string | null; title: string | null };
+      rawTags: Record<string, string>;
+    };
+    expect(metaBody.relativePath).toBe('EmbeddedTestBook/track-01.mp3');
+    expect(metaBody.filename).toBe('track-01.mp3');
+    expect(metaBody.parsed.album).toBe('Embedded Novel Title');
+    expect(metaBody.parsed.artist).toBe('Original File Author');
+    expect(Object.keys(metaBody.rawTags).length).toBeGreaterThan(0);
+
+    // Rejects path traversal
+    const traversalRes = await ctx.app.request(
+      `/api/inbox/file-metadata?path=${encodeURIComponent('../outside.mp3')}`,
+      { headers }
+    );
+    expect(traversalRes.status).toBe(400);
+
+    // Returns 404 for missing file inside inbox
+    const missingRes = await ctx.app.request(
+      `/api/inbox/file-metadata?path=${encodeURIComponent('EmbeddedTestBook/missing.mp3')}`,
+      { headers }
+    );
+    expect(missingRes.status).toBe(404);
+  });
 });

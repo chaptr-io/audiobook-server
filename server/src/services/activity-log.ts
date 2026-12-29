@@ -825,6 +825,7 @@ const SAFE_BODY_VALUE_KEYS = new Set([
   'positionSec',
   'icon',
   'usePathFallback',
+  'scanUsePathFallback',
 ]);
 
 function safeDecodePathParam(raw: string): string {

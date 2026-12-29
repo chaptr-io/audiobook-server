@@ -265,14 +265,6 @@ export function LibrariesPage({
                                 <span className="shrink-0 rounded-full bg-stone-900 px-2 py-0.5 text-[11px] font-medium text-stone-400 ring-1 ring-stone-800">
                                   {lib.bookCount} {lib.bookCount === 1 ? 'book' : 'books'}
                                 </span>
-                                {!lib.usePathFallback && (
-                                  <span
-                                    title="Folder path and filename metadata fallback is disabled for scans on this library"
-                                    className="shrink-0 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300 ring-1 ring-stone-700"
-                                  >
-                                    No path fallback
-                                  </span>
-                                )}
                               </div>
                               <p
                                 title={lib.folders.map((f) => f.fullPath).join(', ')}

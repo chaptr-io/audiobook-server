@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createAudibleRateLimitGate, type FetchLike } from '../../lib/audible';
 import type { QuickMatchBookInput } from '../../lib/audible-match';
-import { resolveAutoMatchCoverUrl, runAutoQuickMatchForStagedBook } from './scan';
+import {
+  buildInitialGroupMetadata,
+  resolveAutoMatchCoverUrl,
+  runAutoQuickMatchForStagedBook,
+} from './scan';
 
 function makeJsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -754,5 +758,73 @@ describe('runAutoQuickMatchForStagedBook auto provider fallback', () => {
 
     expect(fallbackStatuses.some((s) => s.startsWith('Searching Audible (UK)'))).toBe(true);
     expect(fallbackStatuses.some((s) => s.startsWith('Searching Google Books'))).toBe(true);
+  });
+});
+
+describe('buildInitialGroupMetadata', () => {
+  test('does not infer series or author from inbox folder/file paths', () => {
+    const meta = buildInitialGroupMetadata(
+      {
+        folderId: 'inbox',
+        folderFullPath: '/inbox',
+        bookRelPath: 'John Scalzi Collection/John Scalzi - The God Engines.mp3',
+        isSingleFile: true,
+        files: [
+          {
+            folderId: 'inbox',
+            folderFullPath: '/inbox',
+            absPath: '/inbox/John Scalzi Collection/John Scalzi - The God Engines.mp3',
+            relPath: 'John Scalzi Collection/John Scalzi - The God Engines.mp3',
+            dirRelPath: 'John Scalzi Collection',
+            filename: 'John Scalzi - The God Engines.mp3',
+            ext: '.mp3',
+            sizeBytes: 1024,
+            mtimeMs: 0,
+          },
+        ],
+        coverSearchDirs: [],
+        imagesByDir: new Map(),
+      },
+      [
+        {
+          title: 'The God Engines',
+          album: null,
+          artist: 'John Scalzi',
+          albumArtist: null,
+          narrator: null,
+          series: null,
+          seriesIndex: null,
+          seriesList: [],
+          subtitle: null,
+          publisher: null,
+          publishedYear: 2009,
+          publishedDate: null,
+          description: null,
+          genres: ['Audio Book'],
+          tags: [],
+          language: null,
+          asin: null,
+          isbn: null,
+          explicit: false,
+          abridged: false,
+          durationSec: 11700,
+          bitrate: 64000,
+          codec: 'mp3',
+          sampleRate: 44100,
+          channels: 2,
+          hasEmbeddedCover: false,
+          chapters: [],
+          trackNumber: null,
+          discNumber: null,
+          rawTags: {},
+        },
+      ],
+      null
+    );
+
+    expect(meta.title).toBe('The God Engines');
+    expect(meta.authors).toEqual(['John Scalzi']);
+    expect(meta.series).toBeNull();
+    expect(meta.seriesIndex).toBeNull();
   });
 });

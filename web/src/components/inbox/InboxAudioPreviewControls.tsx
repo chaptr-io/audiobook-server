@@ -27,31 +27,23 @@ export function InboxAudioPreviewControls({
   onSeek,
 }: InboxAudioPreviewControlsProps) {
   const hasThisError = Boolean(errorMessage);
-  const hoverClass = isThisPlaying
-    ? 'hover:bg-amber-500/25'
+  const buttonToneClass = isThisPlaying
+    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
     : hasThisError
-      ? 'hover:bg-rose-500/20'
-      : 'hover:bg-stone-800';
+      ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+      : 'border-stone-700 bg-stone-950 text-stone-200 hover:bg-stone-800';
 
   return (
-    <div
-      className={`inline-flex items-stretch divide-x overflow-hidden rounded-lg border transition ${
-        isThisPlaying
-          ? 'divide-amber-500/30 border-amber-500/50 bg-amber-500/15 text-amber-300'
-          : hasThisError
-            ? 'divide-rose-500/25 border-rose-500/40 bg-rose-500/10 text-rose-300'
-            : 'divide-stone-800 border-stone-700 bg-stone-950 text-stone-200'
-      }`}
-    >
+    <div className="inline-flex items-center gap-1.5">
       <button
         type="button"
         onClick={() => onSeek?.(-5)}
         disabled={!isThisPreview || !hasPreviewTrack || disabled || !onSeek}
         title="Rewind 5 seconds"
         aria-label={`Rewind preview of ${displayTitle} 5 seconds`}
-        className={`inline-flex items-center justify-center px-1.5 py-1 transition disabled:cursor-not-allowed disabled:opacity-40 ${hoverClass}`}
+        className={`inline-flex items-center justify-center rounded-lg border px-2 py-1 transition disabled:cursor-not-allowed disabled:opacity-40 sm:px-2.5 ${buttonToneClass}`}
       >
-        <Rewind className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+        <Rewind className="h-3.5 w-3.5 fill-current" />
       </button>
 
       <button
@@ -70,7 +62,7 @@ export function InboxAudioPreviewControls({
         aria-label={
           isThisPlaying ? `Pause preview of ${displayTitle}` : `Play preview of ${displayTitle}`
         }
-        className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-40 sm:gap-1.5 sm:px-2.5 sm:text-xs ${hoverClass}`}
+        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-40 sm:gap-1.5 sm:px-3 sm:text-xs ${buttonToneClass}`}
       >
         {isThisLoading ? (
           <Loader2 className="h-3 w-3 animate-spin text-amber-400 sm:h-3.5 sm:w-3.5" />
@@ -93,9 +85,9 @@ export function InboxAudioPreviewControls({
         disabled={!isThisPreview || !hasPreviewTrack || disabled || !onSeek}
         title="Fast forward 5 seconds"
         aria-label={`Fast forward preview of ${displayTitle} 5 seconds`}
-        className={`inline-flex items-center justify-center px-1.5 py-1 transition disabled:cursor-not-allowed disabled:opacity-40 ${hoverClass}`}
+        className={`inline-flex items-center justify-center rounded-lg border px-2 py-1 transition disabled:cursor-not-allowed disabled:opacity-40 sm:px-2.5 ${buttonToneClass}`}
       >
-        <FastForward className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+        <FastForward className="h-3.5 w-3.5 fill-current" />
       </button>
     </div>
   );

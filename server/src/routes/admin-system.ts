@@ -14,6 +14,7 @@ import {
   getDefaultOrganizationConfig,
   getDisableLocalLogin,
   getGoogleBooksSettingsSummary,
+  getScanUsePathFallback,
   setAllowRegistration,
   setAudioIdentifySettings,
   setAutoMatchSettings,
@@ -21,6 +22,7 @@ import {
   setDefaultOrganizationConfig,
   setDisableLocalLogin,
   setGoogleBooksApiKey,
+  setScanUsePathFallback,
 } from '../lib/app-settings';
 import {
   listGeminiModels,
@@ -369,6 +371,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         disableLocalLogin: getDisableLocalLogin(deps.db),
         bookHistoryEnabled: getBookHistoryEnabled(deps.db),
         bookHistoryStats: getBookHistoryStats(deps.db),
+        scanUsePathFallback: getScanUsePathFallback(deps.db, deps.config),
       },
       200
     );
@@ -399,12 +402,16 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     if (body.bookHistoryEnabled !== undefined) {
       setBookHistoryEnabled(deps.db, body.bookHistoryEnabled);
     }
+    if (body.scanUsePathFallback !== undefined && deps.config.NODE_ENV !== 'production') {
+      setScanUsePathFallback(deps.db, body.scanUsePathFallback);
+    }
     return c.json(
       {
         allowRegistration: getAllowRegistration(deps.db, deps.config),
         disableLocalLogin: getDisableLocalLogin(deps.db),
         bookHistoryEnabled: getBookHistoryEnabled(deps.db),
         bookHistoryStats: getBookHistoryStats(deps.db),
+        scanUsePathFallback: getScanUsePathFallback(deps.db, deps.config),
       },
       200
     );

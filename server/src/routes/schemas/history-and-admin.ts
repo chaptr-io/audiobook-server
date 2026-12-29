@@ -113,6 +113,7 @@ export const AdminSettingsSchema = z
     disableLocalLogin: z.boolean(),
     bookHistoryEnabled: z.boolean(),
     bookHistoryStats: BookHistoryStatsSchema,
+    scanUsePathFallback: z.boolean(),
   })
   .openapi('AdminSettings');
 
@@ -121,5 +122,6 @@ export const UpdateAdminSettingsSchema = z
     allowRegistration: z.boolean().optional(),
     disableLocalLogin: z.boolean().optional(),
     bookHistoryEnabled: z.boolean().optional(),
+    scanUsePathFallback: z.boolean().optional(),
   })
   .openapi('UpdateAdminSettingsRequest');

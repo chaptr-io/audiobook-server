@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, libraries, libraryFolders } from '../../db/schema';
+import { getScanUsePathFallback } from '../../lib/app-settings';
 import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
@@ -197,7 +198,7 @@ export async function indexBookFolderEntry(
   });
 
   const bookId = generateId();
-  const usePathFallback = library.usePathFallback ?? true;
+  const usePathFallback = getScanUsePathFallback(ctx.db, ctx.config);
 
   let coverPath: string | null = null;
   let coverMime: string | null = null;

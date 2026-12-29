@@ -143,6 +143,7 @@ export function AdminPage({
   const [savingRegistration, setSavingRegistration] = useState(false);
   const [savingDisableLocalLogin, setSavingDisableLocalLogin] = useState(false);
   const [savingBookHistory, setSavingBookHistory] = useState(false);
+  const [savingScanUsePathFallback, setSavingScanUsePathFallback] = useState(false);
   const [clearingBookHistory, setClearingBookHistory] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -172,6 +173,7 @@ export function AdminPage({
   const allowRegistration = adminSettingsQuery.data?.allowRegistration ?? false;
   const disableLocalLogin = adminSettingsQuery.data?.disableLocalLogin ?? false;
   const bookHistoryEnabled = adminSettingsQuery.data?.bookHistoryEnabled ?? true;
+  const scanUsePathFallback = adminSettingsQuery.data?.scanUsePathFallback ?? false;
   const bookHistoryStats = adminSettingsQuery.data?.bookHistoryStats ?? {
     totalEntries: 0,
     booksWithHistory: 0,
@@ -246,6 +248,26 @@ export function AdminPage({
       setError(err instanceof ApiError ? err.message : 'Failed to update book history setting');
     } finally {
       setSavingBookHistory(false);
+    }
+  };
+
+  const handleToggleScanUsePathFallback = async () => {
+    const nextValue = !scanUsePathFallback;
+    setSavingScanUsePathFallback(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await adminApi.updateAdminSettings({ scanUsePathFallback: nextValue });
+      queryClient.setQueryData(queryKeys.admin.settings(), updated);
+      setMessage(
+        updated.scanUsePathFallback
+          ? 'Folder & filename metadata fallback enabled for all libraries.'
+          : 'Folder & filename metadata fallback disabled (metadata.json and audio tags only).'
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update scan metadata setting');
+    } finally {
+      setSavingScanUsePathFallback(false);
     }
   };
 
@@ -369,6 +391,8 @@ export function AdminPage({
               bookHistoryStats={bookHistoryStats}
               savingBookHistory={savingBookHistory}
               clearingBookHistory={clearingBookHistory}
+              scanUsePathFallback={scanUsePathFallback}
+              savingScanUsePathFallback={savingScanUsePathFallback}
               defaultOpenHelper={defaultOpenHelper}
               onSelectLibrary={onSelectLibrary}
               onAddLibrary={onAddLibrary}
@@ -381,6 +405,7 @@ export function AdminPage({
               onLibraryDeleted={onLibraryDeleted}
               onToggleBookHistory={() => void handleToggleBookHistory()}
               onRequestClearBookHistory={() => setConfirmClearBookHistoryOpen(true)}
+              onToggleScanUsePathFallback={() => void handleToggleScanUsePathFallback()}
             />
           )}
 

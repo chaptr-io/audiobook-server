@@ -25,6 +25,7 @@ import {
   userHardcoverBooks,
   userHardcoverSettings,
 } from '../db/schema';
+import { getScanUsePathFallback, setScanUsePathFallback } from '../lib/app-settings';
 import { inspectImageBytes } from '../lib/image-info';
 import { toCoverHashToken } from '../lib/serializers';
 import { exportUserData, importUserData, USER_DATA_SYNC_CATEGORIES } from './user-data-sync';
@@ -1175,5 +1176,120 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
       .where(eq(books.id, dstBookId))
       .get();
     expect(afterTranscript?.audioTranscript).toBe('Updated spoken intro credits.');
+  });
+
+  it('merge mode does not re-enable custom library organization from an older peer after target explicitly cleared it', async () => {
+    const srcCtx = makeCtx();
+    const dstCtx = makeCtx();
+    const srcAdmin = (await registerUser(srcCtx.app, 'admin_org_src')).body;
+    const dstAdmin = (await registerUser(dstCtx.app, 'admin_org_dst')).body;
+
+    const srcLib = srcCtx.deps.db.select().from(libraries).limit(1).get()!;
+    const dstLib = dstCtx.deps.db.select().from(libraries).limit(1).get()!;
+
+    const createdIso = '2026-12-20T00:00:00.000Z';
+    const olderCustomIso = '2026-12-25T21:29:39.763Z';
+    const newerClearedIso = '2026-12-28T04:07:16.825Z';
+
+    // Source (e.g. prod) still has an older custom organization config
+    srcCtx.deps.db
+      .update(libraries)
+      .set({
+        organizationConfigJson: JSON.stringify({
+          seriesFolderTemplate: '{author}/{series}',
+          standaloneFolderTemplate: '{author}/{title}',
+          renameAudioFiles: true,
+        }),
+        createdAt: createdIso,
+        updatedAt: olderCustomIso,
+      })
+      .where(eq(libraries.id, srcLib.id))
+      .run();
+
+    // Target (e.g. dev) explicitly unchecked Custom more recently -> organizationConfigJson = null
+    dstCtx.deps.db
+      .update(libraries)
+      .set({
+        organizationConfigJson: null,
+        createdAt: createdIso,
+        updatedAt: newerClearedIso,
+      })
+      .where(eq(libraries.id, dstLib.id))
+      .run();
+
+    // 1. Pull phase (src -> dst): older custom config must NOT overwrite newer cleared null
+    const srcSnapshot = await exportUserData(srcCtx.deps, srcAdmin.user.id, {
+      categories: ['serverConfig'],
+    });
+    const pullRes = await importUserData(dstCtx.deps, dstAdmin.user.id, srcSnapshot, {
+      mode: 'merge',
+      categories: ['serverConfig'],
+    });
+    expect(pullRes.stats.serverConfig.created).toBe(0);
+    expect(pullRes.stats.serverConfig.updated).toBe(0);
+    const dstAfterPull = dstCtx.deps.db
+      .select()
+      .from(libraries)
+      .where(eq(libraries.id, dstLib.id))
+      .get()!;
+    expect(dstAfterPull.organizationConfigJson).toBeNull();
+    expect(dstAfterPull.updatedAt).toBe(newerClearedIso);
+
+    // 2. Push phase (dst -> src): newer cleared null propagates to source
+    const dstSnapshot = await exportUserData(dstCtx.deps, dstAdmin.user.id, {
+      categories: ['serverConfig'],
+    });
+    const pushRes = await importUserData(srcCtx.deps, srcAdmin.user.id, dstSnapshot, {
+      mode: 'merge',
+      categories: ['serverConfig'],
+    });
+    expect(pushRes.stats.serverConfig.updated).toBe(1);
+    const srcAfterPush = srcCtx.deps.db
+      .select()
+      .from(libraries)
+      .where(eq(libraries.id, srcLib.id))
+      .get()!;
+    expect(srcAfterPush.organizationConfigJson).toBeNull();
+    expect(srcAfterPush.updatedAt).toBe(newerClearedIso);
+  });
+
+  it('syncs global scan_use_path_fallback setting in merge and overwrite modes', async () => {
+    const srcCtx = createTestContext();
+    const dstCtx = createTestContext();
+    contexts.push(srcCtx, dstCtx);
+
+    const srcAdmin = await registerUser(srcCtx.app, 'srcadmin');
+    const dstAdmin = await registerUser(dstCtx.app, 'dstadmin');
+
+    setScanUsePathFallback(srcCtx.deps.db, true);
+    expect(getScanUsePathFallback(dstCtx.deps.db)).toBe(false);
+
+    // Merge import copies scan_use_path_fallback = true to destination
+    const snapshot = await exportUserData(srcCtx.deps, srcAdmin.body.user.id, {
+      categories: ['serverConfig'],
+    });
+    expect(snapshot.serverConfig?.appSettings.scan_use_path_fallback?.valueJson).toBe('true');
+
+    const mergeRes = await importUserData(dstCtx.deps, dstAdmin.body.user.id, snapshot, {
+      mode: 'merge',
+      categories: ['serverConfig'],
+    });
+    expect(
+      mergeRes.stats.serverConfig.created + mergeRes.stats.serverConfig.updated
+    ).toBeGreaterThan(0);
+    expect(getScanUsePathFallback(dstCtx.deps.db)).toBe(true);
+
+    // Overwrite import restores scan_use_path_fallback = false when source changes back
+    setScanUsePathFallback(srcCtx.deps.db, false);
+    const snapshotOff = await exportUserData(srcCtx.deps, srcAdmin.body.user.id, {
+      categories: ['serverConfig'],
+    });
+    expect(snapshotOff.serverConfig?.appSettings.scan_use_path_fallback?.valueJson).toBe('false');
+
+    await importUserData(dstCtx.deps, dstAdmin.body.user.id, snapshotOff, {
+      mode: 'overwrite',
+      categories: ['serverConfig'],
+    });
+    expect(getScanUsePathFallback(dstCtx.deps.db)).toBe(false);
   });
 });

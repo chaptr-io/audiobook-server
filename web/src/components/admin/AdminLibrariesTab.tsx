@@ -14,6 +14,8 @@ interface AdminLibrariesTabProps {
   bookHistoryStats: { totalEntries: number; booksWithHistory: number };
   savingBookHistory: boolean;
   clearingBookHistory: boolean;
+  scanUsePathFallback: boolean;
+  savingScanUsePathFallback: boolean;
   defaultOpenHelper?: boolean;
   onSelectLibrary: (libraryId: string) => void;
   onAddLibrary: () => void;
@@ -26,6 +28,7 @@ interface AdminLibrariesTabProps {
   onLibraryDeleted: (deletedId: string, deletedName: string) => void;
   onToggleBookHistory: () => void;
   onRequestClearBookHistory: () => void;
+  onToggleScanUsePathFallback: () => void;
 }
 
 export function AdminLibrariesTab({
@@ -37,6 +40,8 @@ export function AdminLibrariesTab({
   bookHistoryStats,
   savingBookHistory,
   clearingBookHistory,
+  scanUsePathFallback,
+  savingScanUsePathFallback,
   defaultOpenHelper = false,
   onSelectLibrary,
   onAddLibrary,
@@ -49,6 +54,7 @@ export function AdminLibrariesTab({
   onLibraryDeleted,
   onToggleBookHistory,
   onRequestClearBookHistory,
+  onToggleScanUsePathFallback,
 }: AdminLibrariesTabProps) {
   const mappedHelperCount = libraries.filter((lib) =>
     lib.folders.some((f) => Boolean(f.clientPath?.trim()))
@@ -75,6 +81,38 @@ export function AdminLibrariesTab({
       </SettingsPanel>
 
       <ServerOrganizationSettingsSection />
+
+      {import.meta.env.DEV && (
+        <SettingsPanel
+          title="Scan Metadata Options"
+          summary={scanUsePathFallback ? 'Path fallback on' : 'Tags & JSON only'}
+          bodyClassName="p-4"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-stone-100">
+                Infer missing metadata from folder &amp; file names
+              </div>
+              <p className="mt-0.5 text-xs text-stone-400">
+                Disabled by default. When enabled, missing title, author, narrator, series, year,
+                and ASIN fields fall back to parsing folder paths and filenames across all
+                libraries. Leave disabled to use only{' '}
+                <code className="text-stone-300">metadata.json</code> and embedded audio tags (raw
+                folder/file name is still used if no title exists).
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center">
+              <SettingSwitch
+                checked={scanUsePathFallback}
+                label="Infer missing metadata from folder and file names"
+                disabled={savingScanUsePathFallback}
+                onToggle={onToggleScanUsePathFallback}
+                className="mt-0"
+              />
+            </div>
+          </div>
+        </SettingsPanel>
+      )}
 
       <SettingsPanel
         title="Book Change History"

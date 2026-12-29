@@ -24,6 +24,7 @@ import {
   type InboxDeleteMode,
 } from '../components/inbox/InboxDeleteConfirmModal';
 import { InboxDirBrowserModal } from '../components/inbox/InboxDirBrowserModal';
+import { InboxEmbeddedMetadataModal } from '../components/inbox/InboxEmbeddedMetadataModal';
 import { InboxImportConfirmModal } from '../components/inbox/InboxImportConfirmModal';
 import { InboxManualMatchModal } from '../components/inbox/InboxManualMatchModal';
 import {
@@ -212,6 +213,7 @@ export function InboxPage({
 
   // Delete confirmation modal state
   const [deleteTargets, setDeleteTargets] = useState<InboxStagedItem[] | null>(null);
+  const [embeddedMetadataItem, setEmbeddedMetadataItem] = useState<InboxStagedItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -1247,6 +1249,43 @@ export function InboxPage({
     [openDeleteModal]
   );
 
+  const handleResetToEmbeddedMetadata = useCallback(
+    (target: InboxStagedItem) => {
+      const emb = target.embeddedMetadata;
+      if (!emb) return;
+      updateItemAndPreview(target.id, (cur) => ({
+        ...cur,
+        title: emb.title,
+        subtitle: emb.subtitle,
+        authors: [...emb.authors],
+        narrators: [...emb.narrators],
+        series: emb.series,
+        seriesIndex: emb.seriesIndex,
+        publishedYear: emb.publishedYear,
+        publishedDate: emb.publishedDate,
+        publisher: emb.publisher,
+        description: emb.description,
+        genres: [...emb.genres],
+        tags: [...emb.tags],
+        language: emb.language,
+        asin: emb.asin,
+        isbn: emb.isbn,
+        explicit: emb.explicit,
+        abridged: emb.abridged,
+        dramatized: emb.dramatized,
+        coverUrl: null,
+        matchStatus: 'unmatched',
+        matchConfidence: null,
+        matchBreakdown: null,
+        matchedSource: null,
+        matchedSourceUrl: null,
+        matchedMethod: null,
+        matchedAt: null,
+      }));
+    },
+    [updateItemAndPreview]
+  );
+
   const handleCustomSearchLinksChange = useCallback(
     (links: CustomSearchLink[]) => {
       updatePreferences({ customSearchLinks: links });
@@ -1694,6 +1733,7 @@ export function InboxPage({
               onToggleItemPreview: handleToggleItemPreviewStable,
               onSeekItemPreview: handleSeekItemPreviewStable,
               onOpenAudibleSearchModal: openAudibleSearchModal,
+              onOpenEmbeddedMetadataModal: setEmbeddedMetadataItem,
               onOpenDeleteModal: handleOpenDeleteSingle,
               onOpenCoverLightbox: setCoverLightbox,
               onLinksRegionChange: handleLinksRegionChange,
@@ -1930,6 +1970,15 @@ export function InboxPage({
             onTogglePreview={() => void handleToggleItemPreview(matchingItem)}
             onSeekPreview={(deltaSec) => handleSeekItemPreview(matchingItem, deltaSec)}
             onClose={closeAudibleSearchModal}
+          />
+        )}
+
+        {embeddedMetadataItem && (
+          <InboxEmbeddedMetadataModal
+            item={embeddedMetadataItem}
+            locked={isInboxLocked}
+            onResetToEmbedded={handleResetToEmbeddedMetadata}
+            onClose={() => setEmbeddedMetadataItem(null)}
           />
         )}
 

@@ -767,6 +767,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       warnings,
       duplicate,
       folderAnomaly: item.folderAnomaly ?? null,
+      embeddedMetadata: item.embeddedMetadata ?? null,
       tracks: tracksOut,
     });
   }
