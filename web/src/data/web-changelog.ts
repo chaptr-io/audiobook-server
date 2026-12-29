@@ -7,6 +7,113 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.87.2',
+    date: '2026-12-29',
+    title: 'Collapsible Identify from Audio Panel',
+    changes: [
+      'Styled Identify from Audio as a full-width collapsible card matching Provider queries sent, with chevron expand/collapse and cached results preserved across toggles.',
+    ],
+  },
+  {
+    version: '1.87.1',
+    date: '2026-12-29',
+    title: 'Audio Identify Search Selected Fix',
+    changes: [
+      'Fixed Search selected in Book Match and Inbox Match to send only the checked detected audio fields instead of falling back to existing form values',
+      'Simplified the Provider queries sent header by removing the request count badge and provider list summary to the right of the label',
+      'Fixed Book Match result cards briefly flashing misaligned in a horizontal flex row during searches when multiple results shared the same ASIN across providers/regions',
+    ],
+  },
+  {
+    version: '1.87.0',
+    date: '2026-12-29',
+    title: 'Provider Search Query Inspector',
+    changes: [
+      "Add a collapsed-by-default 'Provider queries sent' section above metadata match search results showing exact provider names, parameters, sanitized URLs, and result counts for both library books and Inbox items.",
+    ],
+  },
+  {
+    version: '1.86.4',
+    date: '2026-12-29',
+    title: 'Android pull-to-refresh on form pages',
+    changes: [
+      'Allow Android pull-to-refresh when swiping down over unfocused form inputs, textareas, and selects (such as the Match Metadata page), while still ignoring focused fields, sliders, and open popups.',
+    ],
+  },
+  {
+    version: '1.86.3',
+    date: '2026-12-29',
+    title: 'Audio Identify Apply & Search Selected Improvements',
+    changes: [
+      'Fixed unstyled toast notification when applying detected audio fields in Library Match and Inbox Manual Match modals',
+      'Close the match modal automatically after applying selected audio fields',
+      'Replaced Search with detected details with a Search selected button to search metadata providers using only the checked detected audio fields',
+      'Removed the Suggestions section from the Library Match modal',
+      'Matched bold and heading description text color in the Current column of the match comparison table to the column muted tone',
+      'Converted the single-book Match Metadata modal into its own dedicated page (/books/:id/match) with sticky PageHeader and Android/browser Back navigation from match comparison back to search results',
+    ],
+  },
+  {
+    version: '1.86.2',
+    date: '2026-12-29',
+    title: 'Audio Identify Metadata Diff Highlights',
+    changes: [
+      'Color-coded detected audio metadata rows by comparison against current metadata (green New, yellow Differs with current value preview, neutral Same)',
+    ],
+  },
+  {
+    version: '1.86.1',
+    date: '2026-12-29',
+    title: 'Whisper Narrator Truncation Fix',
+    changes: [
+      'Enable --split-on-word on whisper-vulkan so whisper.cpp no longer splits words across segment line breaks',
+      'Repair mid-word whisper.cpp line breaks in both server and web transcript parsers so already-saved transcripts detect full narrator names',
+    ],
+  },
+  {
+    version: '1.86.0',
+    date: '2026-12-29',
+    title: 'Editable Publisher Field in Metadata Match Modals',
+    changes: [
+      'Added an editable Publisher field to the Book Match and Inbox Manual Match modals, wired into Audible metadata search, Audio Identify autofill, and Inbox match save.',
+    ],
+  },
+  {
+    version: '1.85.3',
+    date: '2026-12-29',
+    title: 'Neutral Audio Identify Field Rows',
+    changes: [
+      'Removed per-field color highlights from detected audio metadata rows so all fields use a uniform neutral style',
+    ],
+  },
+  {
+    version: '1.85.2',
+    date: '2026-12-29',
+    title: 'Selectable Audio-Detected Metadata Checklist',
+    changes: [
+      "Replaced the Audio Transcript card and 'Keep detected narrator & publisher' toggle with a vertical per-field checklist inside the Detected from audio panel (Author under Title, unchecked by default) and an Apply selected button in both Library Match and Inbox Manual Match modals",
+    ],
+  },
+  {
+    version: '1.85.1',
+    date: '2026-12-29',
+    title: 'Prevent False Logouts During Outages',
+    changes: [
+      'Made inbox path validation asynchronous with bounded probe timeouts and cache-first lookups so stalled network mounts cannot freeze API requests',
+      'Raised default REFRESH_GRACE_SEC to 60s, anchored grace windows at commit time, and skipped token rotation for already-aborted refresh requests',
+      'Added cross-tab refresh deduplication via Web Locks and aligned web auth refresh timeout to 15s',
+    ],
+  },
+  {
+    version: '1.85.0',
+    date: '2026-12-29',
+    title: 'Add GPU-accelerated local Whisper profiles',
+    changes: [
+      'Added opt-in NVIDIA CUDA (whisper-nvidia) and AMD/Intel Vulkan (whisper-vulkan) Docker Compose profiles for local Audio Intro Identification',
+      'Added a Compute Device selector (CPU, NVIDIA GPU — CUDA, AMD/Intel GPU & iGPU — Vulkan) in Admin → Integrations → Audio Intro Identification so admins can switch between local Whisper backends without URL edits',
+    ],
+  },
+  {
     version: '1.84.6',
     date: '2026-12-28',
     title: 'Force Path Fallback Off in Production',

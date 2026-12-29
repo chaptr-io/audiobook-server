@@ -741,14 +741,22 @@ export function createAuthRoutes(deps: AppDependencies, sharedProtection?: Share
       return c.json({ error: 'Refresh token required' }, 401);
     }
 
+    if (c.req.raw.signal?.aborted) {
+      return new Response(null, { status: 499 }) as never;
+    }
+
     const result = await rotateRefreshTokenSession(deps, {
       audience: 'native',
       rawRefreshToken,
       accessTokenTtlSec: deps.config.ACCESS_TOKEN_TTL_SEC,
       inactiveActiveStatus: 403,
+      signal: c.req.raw.signal,
     });
 
     if (!result.ok) {
+      if (result.aborted) {
+        return new Response(null, { status: 499 }) as never;
+      }
       if (result.clearCookies) {
         if (isTargetedAccountSwitch && bodyUserId) {
           removeSavedAccountFromJar(c, deps, bodyUserId);

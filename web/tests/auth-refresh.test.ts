@@ -8,6 +8,7 @@ import {
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
 } from '../src/lib/api';
+import { SHARED_AUTH_REFRESH_KEY } from '../src/lib/api/client';
 import type { User } from '../src/types/api';
 
 describe('Token refresh resilience on network/transient errors', () => {
@@ -237,6 +238,118 @@ describe('AuthContext offline resilience helpers', () => {
       expect(capturedSignal).toBeDefined();
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('skips duplicate /api/auth/refresh when a sibling tab refreshes while waiting on the cross-tab Web Lock', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      },
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        locks: {
+          request: async <T>(_name: string, cb: () => Promise<T>): Promise<T> => {
+            // Simulate a sibling tab finishing its refresh right before releasing the lock
+            store.set(SHARED_AUTH_REFRESH_KEY, String(Date.now() + 50));
+            return await cb();
+          },
+        },
+      },
+    });
+
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ error: 'Should not be called' }), { status: 500 });
+    }) as unknown as typeof fetch;
+
+    try {
+      expect(await refreshAuthCookieDetailed()).toBe('ok');
+      expect(fetchCalls).toBe(0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalNavigator) {
+        Object.defineProperty(globalThis, 'navigator', originalNavigator);
+      } else {
+        delete (globalThis as { navigator?: unknown }).navigator;
+      }
+      if (originalLocalStorage) {
+        Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    }
+  });
+
+  it('retries a 401 API request without posting /api/auth/refresh when a sibling tab refreshed while it was in flight', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      },
+    });
+
+    const calls: string[] = [];
+    let sessionAttempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push(url);
+      if (url === '/api/auth/sessions') {
+        sessionAttempts += 1;
+        if (sessionAttempts === 1) {
+          // Sibling tab finishes refreshing while this request was in flight
+          store.set(SHARED_AUTH_REFRESH_KEY, String(Date.now() + 10));
+          return new Response(JSON.stringify({ error: 'Authentication required' }), {
+            status: 401,
+          });
+        }
+        return new Response(JSON.stringify({ sessions: [{ id: 'sess-sibling' }] }), {
+          status: 200,
+        });
+      }
+      return new Response('Unexpected', { status: 500 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const result = await api.listSessions();
+      expect(result.sessions).toHaveLength(1);
+      expect(result.sessions[0]?.id).toBe('sess-sibling');
+      expect(calls).toEqual(['/api/auth/sessions', '/api/auth/sessions']);
+
+      // Subsequent refresh calls must not stay pinned to the prior fast-path result
+      globalThis.fetch = (async () =>
+        new Response('Unauthorized', { status: 401 })) as unknown as typeof fetch;
+      expect(await refreshAuthCookieDetailed()).toBe('unauthorized');
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalLocalStorage) {
+        Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
     }
   });
 });

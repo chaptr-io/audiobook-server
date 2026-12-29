@@ -113,9 +113,6 @@ interface BookDetailPageProps {
   onEntityUpdated?: () => void;
 }
 
-const LazyBookMatchPanel = lazy(() =>
-  import('../components/library/BookMatchPanel').then((m) => ({ default: m.BookMatchPanel }))
-);
 const LazyBookMetadataEditor = lazy(() =>
   import('../components/book-detail/BookMetadataEditor').then((m) => ({
     default: m.BookMetadataEditor,
@@ -440,7 +437,6 @@ export function BookDetailPage({
 
   // Admin panel & modal state
   const [editing, setEditing] = useState(() => isAdmin && shouldOpenEditMetadata);
-  const [matchingAudible, setMatchingAudible] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [showPathHistoryModal, setShowPathHistoryModal] = useState(false);
   const [purgingBook, setPurgingBook] = useState(false);
@@ -505,7 +501,6 @@ export function BookDetailPage({
       setSelectedVersionState(null);
       setActionError(null);
       setEditing(isAdmin && shouldOpenEditMetadata);
-      setMatchingAudible(false);
       setShowEmbedModal(false);
       setShowPathHistoryModal(false);
       setConfirmPurgeOpen(false);
@@ -961,10 +956,8 @@ export function BookDetailPage({
                 onToggleEdit={() => {
                   if (!detail) return;
                   setEditing((v) => !v);
-                  setMatchingAudible(false);
                 }}
                 onDelete={onDeleteBook && detail ? () => onDeleteBook(detail) : undefined}
-                matchingAudible={matchingAudible}
                 isQuickMatching={isQuickMatching}
                 canCancelQuickMatch={canCancelQuickMatch}
                 isCancellingQuickMatch={isCancellingQuickMatch}
@@ -975,7 +968,6 @@ export function BookDetailPage({
                   onQuickMatchBook && detail
                     ? () => {
                         setEditing(false);
-                        setMatchingAudible(false);
                         onQuickMatchBook(detail);
                       }
                     : undefined
@@ -985,10 +977,10 @@ export function BookDetailPage({
                     ? () => onCancelQuickMatchBook(detail.id)
                     : undefined
                 }
-                onToggleAudibleMatch={() => {
+                onOpenMatchMetadata={() => {
                   if (!detail) return;
-                  setMatchingAudible((v) => !v);
                   setEditing(false);
+                  void navigate(`/books/${detail.id}/match`);
                 }}
                 isEmbedding={isEmbedding}
                 embedPercent={embedJob?.percent ?? 0}
@@ -1595,45 +1587,6 @@ export function BookDetailPage({
               );
             }}
             onStatusMsg={setStatusMsg}
-          />
-        </Suspense>
-      )}
-
-      {isAdmin && detail && matchingAudible && (
-        <Suspense fallback={null}>
-          <LazyBookMatchPanel
-            detail={detail}
-            coverVersion={coverVersion}
-            initialRegion={audibleRegion}
-            onRegionChange={handleAudibleRegionChange}
-            onBatchJobStarted={onBatchJobStarted}
-            onClose={() => setMatchingAudible(false)}
-            onApplied={(res) => {
-              const targetId = res.book.id;
-              if (activeBookIdRef.current === targetId) {
-                setDetail((prev) => (prev?.id === targetId ? { ...prev, ...res.book } : prev));
-              }
-              onBookUpdated(res.book, res.coverUpdated);
-              player.updateActiveBookMetadata(res.book, res.coverUpdated);
-              if (res.embedJob) {
-                onEmbedJobUpdate(res.embedJob);
-              }
-              if (activeBookIdRef.current !== targetId) return;
-              setMatchingAudible(false);
-              bumpMetaInspector();
-              void api.getBook(targetId).then((fresh) => {
-                if (activeBookIdRef.current === targetId) {
-                  setDetail(fresh);
-                }
-              });
-              refreshOrInvalidateBookFiles(targetId);
-              const parts = ['Applied Audible metadata'];
-              if (res.coverUpdated) parts.push('updated cover');
-              if (res.sidecarWritten) parts.push('wrote metadata.json');
-              if (res.embedJob) parts.push('started metadata embed');
-              if (res.coverError) parts.push(`cover warning: ${res.coverError}`);
-              setStatusMsg(`${parts.join(' • ')}.`);
-            }}
           />
         </Suspense>
       )}

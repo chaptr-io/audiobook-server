@@ -32,14 +32,13 @@ export interface BookManageMenuProps {
   editing: boolean;
   onToggleEdit: () => void;
   onDelete?: () => void;
-  matchingAudible: boolean;
   isQuickMatching: boolean;
   canCancelQuickMatch: boolean;
   isCancellingQuickMatch: boolean;
   align?: 'left' | 'right';
   onQuickMatch?: () => void;
   onCancelQuickMatch?: () => void;
-  onToggleAudibleMatch: () => void;
+  onOpenMatchMetadata: () => void;
   isEmbedding?: boolean;
   embedPercent?: number;
   trackCount?: number;
@@ -67,14 +66,13 @@ export function BookManageMenu({
   editing,
   onToggleEdit,
   onDelete,
-  matchingAudible,
   isQuickMatching,
   canCancelQuickMatch,
   isCancellingQuickMatch,
   align = 'left',
   onQuickMatch,
   onCancelQuickMatch,
-  onToggleAudibleMatch,
+  onOpenMatchMetadata,
   isEmbedding = false,
   embedPercent = 0,
   trackCount,
@@ -106,8 +104,7 @@ export function BookManageMenu({
     setOpen(false);
   }, [book.id]);
 
-  const isHighlighted =
-    open || editing || matchingAudible || isQuickMatching || isEmbedding || isAnalyzingLoudness;
+  const isHighlighted = open || editing || isQuickMatching || isEmbedding || isAnalyzingLoudness;
   const quickMatchDisabled = isQuickMatching || Boolean(book.missingAt);
   const embedDisabled = isEmbedding || Boolean(book.missingAt) || trackCount === 0;
   const analyzeLoudnessDisabled =
@@ -303,13 +300,9 @@ export function BookManageMenu({
                         role="menuitem"
                         onClick={() => {
                           setOpen(false);
-                          onToggleAudibleMatch();
+                          onOpenMatchMetadata();
                         }}
-                        className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
-                          matchingAudible
-                            ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
-                            : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
-                        }`}
+                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
                       >
                         <span
                           aria-hidden="true"
@@ -318,26 +311,13 @@ export function BookManageMenu({
                           <Sparkles className="h-3.5 w-3.5" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span
-                            className={`block truncate text-xs font-medium transition ${
-                              matchingAudible
-                                ? 'text-amber-200'
-                                : 'text-stone-100 group-hover:text-amber-200'
-                            }`}
-                          >
-                            {matchingAudible ? 'Close Match' : 'Match Metadata'}
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                            Match Metadata
                           </span>
                           <span className="block truncate text-[11px] text-stone-400">
-                            {matchingAudible
-                              ? 'Close the manual match panel'
-                              : 'Search & pick metadata manually'}
+                            Search &amp; pick metadata manually
                           </span>
                         </span>
-                        {matchingAudible && (
-                          <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                            Open
-                          </span>
-                        )}
                       </button>
 
                       {hasFileSection && <ToolbarMenuSection label="Files & Audio" />}

@@ -112,7 +112,7 @@ const envSchema = z.object({
   ),
   REFRESH_GRACE_SEC: z.preprocess(
     emptyToUndefined,
-    z.coerce.number().int().min(0).max(300).default(20)
+    z.coerce.number().int().min(0).max(600).default(60)
   ),
   COOKIE_SECURE: cookieSecureSchema.optional(),
   ENABLE_API_DOCS: optionalStrictBoolEnv('ENABLE_API_DOCS'),
@@ -128,7 +128,12 @@ const envSchema = z.object({
   TRUST_PROXY: z
     .union([z.boolean(), z.string()])
     .optional()
-    .transform((val): TrustProxyPolicy => parseTrustProxyEnv(val)),
+    .transform((val): TrustProxyPolicy => {
+      if (val === undefined || (typeof val === 'string' && val.trim() === '')) {
+        return parseTrustProxyEnv('private');
+      }
+      return parseTrustProxyEnv(val);
+    }),
   PUBLIC_URL: z
     .string()
     .optional()

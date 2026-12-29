@@ -248,6 +248,25 @@ describe('Select', () => {
     }
   });
 
+  it('wraps long option labels in the open dropdown instead of truncating them', () => {
+    const longLabel = 'whisper-large-v3-turbo (Best accuracy + speed on GPU, ~1.6 GB)';
+    const { getByRole } = render(
+      <Select
+        ariaLabel="Local Whisper Model"
+        value="whisper-large-v3-turbo"
+        onChange={() => {}}
+        options={[{ value: 'whisper-large-v3-turbo', label: longLabel }]}
+      />
+    );
+
+    fireEvent.click(getByRole('combobox', { name: `Local Whisper Model: ${longLabel}` }));
+    const option = getByRole('option', { name: longLabel });
+    const labelEl = option.firstElementChild;
+    expect(labelEl?.className).toContain('whitespace-normal');
+    expect(labelEl?.className).toContain('break-words');
+    expect(labelEl?.className).not.toContain('truncate');
+  });
+
   it('enforces that no raw native <select> tags remain in web/src', () => {
     const files = collectTsxFiles(WEB_SRC_DIR);
     const matches: string[] = [];

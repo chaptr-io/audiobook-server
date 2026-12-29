@@ -15,12 +15,14 @@ import {
   setInboxConfig,
 } from '../lib/app-settings';
 import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
+import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
 import { type AudibleBookMatch } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
 import { searchAudibleAcrossRegions } from '../lib/auto-match';
 import {
   type ExternalMetadataProvider,
   getMatchKey,
+  type ProviderSearchRequestTrace,
   resolveAutoMatchProviders,
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
@@ -47,7 +49,7 @@ import {
   saveInboxUploadStream,
   scanInbox,
   splitInboxFolderItem,
-  validateInboxPath,
+  validateInboxPathAsync,
 } from '../services/inbox';
 import {
   clearInboxHistory,
@@ -692,6 +694,7 @@ const audibleSearchInboxRoute = createRoute({
     query: z.object({
       title: z.string().trim().optional(),
       author: z.string().trim().optional(),
+      publisher: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       isbn: z.string().trim().optional(),
       durationSec: z.coerce.number().nonnegative().optional(),
@@ -830,9 +833,11 @@ export function createInboxRoutes(deps: AppDependencies) {
 
   const protectedInboxDirs = [deps.config.DATA_DIR, deps.config.coversDir, deps.config.backupsDir];
 
-  router.openapi(getInboxConfigRoute, (c) => {
+  router.openapi(getInboxConfigRoute, async (c) => {
     const cfg = getInboxConfig(deps.db, deps.config);
-    const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
+    const val = await validateInboxPathAsync(deps.db, cfg.inboxPath, protectedInboxDirs, {
+      signal: c.req.raw.signal,
+    });
     return c.json(
       {
         ...cfg,
@@ -850,11 +855,13 @@ export function createInboxRoutes(deps: AppDependencies) {
     return c.json(result, 200);
   });
 
-  router.openapi(updateInboxConfigRoute, (c) => {
+  router.openapi(updateInboxConfigRoute, async (c) => {
     const body = c.req.valid('json');
     let nextInboxPath = body.inboxPath;
     if (body.inboxPath !== undefined && body.inboxPath !== null && body.inboxPath.trim() !== '') {
-      const val = validateInboxPath(deps.db, body.inboxPath, protectedInboxDirs);
+      const val = await validateInboxPathAsync(deps.db, body.inboxPath, protectedInboxDirs, {
+        signal: c.req.raw.signal,
+      });
       if (!val.valid) {
         return c.json({ error: val.error ?? 'Invalid inbox path' }, 400);
       }
@@ -891,7 +898,9 @@ export function createInboxRoutes(deps: AppDependencies) {
       ...(nextInboxPath !== undefined ? { inboxPath: nextInboxPath } : {}),
     });
     invalidateInboxListingCache();
-    const val = validateInboxPath(deps.db, updated.inboxPath, protectedInboxDirs);
+    const val = await validateInboxPathAsync(deps.db, updated.inboxPath, protectedInboxDirs, {
+      signal: c.req.raw.signal,
+    });
     return c.json(
       {
         ...updated,
@@ -1060,6 +1069,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     const {
       title,
       author,
+      publisher,
       asin,
       isbn,
       durationSec,
@@ -1071,6 +1081,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     } = c.req.valid('query');
     const cleanTitle = title?.trim() || undefined;
     const cleanAuthor = author?.trim() || undefined;
+    const cleanPublisher = publisher?.trim() || undefined;
     const cleanAsin = asin?.trim() || undefined;
     const cleanIsbn = isbn?.trim() || undefined;
     const parsedNarrators = narrators
@@ -1132,6 +1143,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       if (!cleanTitle && !cleanAuthor && !cleanIsbn) {
         return c.json({ error: 'Provide a title, author, or ISBN to search' }, 400);
       }
+      const providerRequests: ProviderSearchRequestTrace[] = [];
       try {
         const rawItems = await searchExternalMetadataProvider(provider, {
           title: cleanTitle,
@@ -1144,6 +1156,7 @@ export function createInboxRoutes(deps: AppDependencies) {
           googleBooksApiKey: getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined,
           hardcoverToken:
             getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
+          onRequest: (trace) => providerRequests.push(trace),
         });
         const rankedItems = scoreItems(rawItems);
         const formatted = formatSearchPayload(rankedItems);
@@ -1157,7 +1170,8 @@ export function createInboxRoutes(deps: AppDependencies) {
               mode: 'title' as const,
               fallbackUsed: false,
               note: null,
-              attempts: 1,
+              attempts: Math.max(1, providerRequests.length),
+              requests: providerRequests,
             },
           },
           200
@@ -1179,14 +1193,29 @@ export function createInboxRoutes(deps: AppDependencies) {
       provider === 'auto' &&
       !cleanTitle &&
       !cleanAuthor &&
+      !cleanPublisher &&
       !cleanAsin &&
       !cleanNarrator &&
       Boolean(cleanIsbn);
-    if (!cleanTitle && !cleanAuthor && !cleanAsin && !cleanNarrator && !hasIsbnOnlyAuto) {
-      return c.json({ error: 'Provide a title, author, narrator, or ASIN to search Audible' }, 400);
+    if (
+      !cleanTitle &&
+      !cleanAuthor &&
+      !cleanPublisher &&
+      !cleanAsin &&
+      !cleanNarrator &&
+      !hasIsbnOnlyAuto
+    ) {
+      return c.json(
+        { error: 'Provide a title, author, narrator, publisher, or ASIN to search Audible' },
+        400
+      );
     }
 
-    const runAutoFallbacks = async (baseAttempts: number, initialItems: AudibleBookMatch[]) => {
+    const runAutoFallbacks = async (
+      baseAttempts: number,
+      initialItems: AudibleBookMatch[],
+      initialRequests: ProviderSearchRequestTrace[]
+    ) => {
       const hardcoverToken =
         getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
       const googleBooksApiKey = getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined;
@@ -1209,6 +1238,7 @@ export function createInboxRoutes(deps: AppDependencies) {
             signal: requestSignal,
             googleBooksApiKey,
             hardcoverToken,
+            onRequest: (trace) => initialRequests.push(trace),
           });
           if (extItems.length > 0) {
             pooled.push(...extItems);
@@ -1233,12 +1263,14 @@ export function createInboxRoutes(deps: AppDependencies) {
           fallbackUsed: true,
           note: 'Searched fallback providers',
           attempts,
+          requests: initialRequests,
         },
       };
     };
 
     if (hasIsbnOnlyAuto) {
-      const fallbackRes = await runAutoFallbacks(0, []);
+      const isbnRequests: ProviderSearchRequestTrace[] = [];
+      const fallbackRes = await runAutoFallbacks(0, [], isbnRequests);
       if (fallbackRes) {
         return c.json(fallbackRes, 200);
       }
@@ -1252,7 +1284,8 @@ export function createInboxRoutes(deps: AppDependencies) {
             mode: 'title' as const,
             fallbackUsed: true,
             note: 'No ISBN matches found across fallback providers',
-            attempts: 1,
+            attempts: Math.max(1, isbnRequests.length),
+            requests: isbnRequests,
           },
         },
         200
@@ -1263,6 +1296,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       title: cleanTitle,
       author: cleanAuthor,
       narrator: cleanNarrator,
+      publisher: cleanPublisher,
       asin: cleanAsin,
       primaryRegion: region,
       numResults: 10,
@@ -1273,9 +1307,10 @@ export function createInboxRoutes(deps: AppDependencies) {
       signal: requestSignal,
     });
     const rankedAudible = scoreItems(res.items);
+    const allRequests: ProviderSearchRequestTrace[] = [...(res.info.requests ?? [])];
     if (provider === 'auto') {
       if (!isConfidentMatch(rankedAudible, autoMatchSettings.confidentMatchThreshold)) {
-        const fallbackRes = await runAutoFallbacks(res.info.attempts, res.items);
+        const fallbackRes = await runAutoFallbacks(res.info.attempts, res.items, allRequests);
         if (fallbackRes) {
           return c.json(fallbackRes, 200);
         }
@@ -1286,16 +1321,21 @@ export function createInboxRoutes(deps: AppDependencies) {
       {
         items: formatted.items,
         confidences: formatted.confidences,
-        searchInfo: res.info,
+        searchInfo: {
+          ...res.info,
+          requests: allRequests,
+        },
       },
       200
     );
   });
 
-  router.openapi(executeInboxImportRoute, (c) => {
+  router.openapi(executeInboxImportRoute, async (c) => {
     const body = c.req.valid('json');
     const cfg = getInboxConfig(deps.db, deps.config);
-    const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
+    const val = await validateInboxPathAsync(deps.db, cfg.inboxPath, protectedInboxDirs, {
+      signal: c.req.raw.signal,
+    });
     if (!val.valid || !val.normalizedPath) {
       return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
     }
@@ -1343,7 +1383,9 @@ export function createInboxRoutes(deps: AppDependencies) {
     try {
       const { relativePath } = c.req.valid('query');
       const cfg = getInboxConfig(deps.db, deps.config);
-      const val = validateInboxPath(deps.db, cfg.inboxPath, protectedInboxDirs);
+      const val = await validateInboxPathAsync(deps.db, cfg.inboxPath, protectedInboxDirs, {
+        signal: c.req.raw.signal,
+      });
       if (!val.valid || !val.normalizedPath) {
         return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
       }
@@ -1585,7 +1627,12 @@ export function createInboxRoutes(deps: AppDependencies) {
 
   async function handleInboxStream(c: Context<HonoEnv>, relativePath: string) {
     const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    const validation = await validateInboxPathAsync(
+      deps.db,
+      inboxConfig.inboxPath,
+      protectedInboxDirs,
+      { signal: c.req.raw.signal }
+    );
     if (!validation.valid || !inboxConfig.inboxPath) {
       return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
     }
@@ -1709,7 +1756,12 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    const validation = await validateInboxPathAsync(
+      deps.db,
+      inboxConfig.inboxPath,
+      protectedInboxDirs,
+      { signal: c.req.raw.signal }
+    );
     if (!validation.valid || !inboxConfig.inboxPath) {
       return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
     }
@@ -1738,10 +1790,12 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     const identifyAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
     try {
+      const hints = loadAudioIdentifyLibraryHints(deps.db);
       const result = await identifyAudiobookFromAudio({
         trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
         totalDurationSec: durationSec ?? null,
         settings: audioSettings,
+        hints,
         fetchFn: deps.fetchFn,
         signal: identifyAbort.signal,
       });
@@ -1805,7 +1859,12 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    const validation = await validateInboxPathAsync(
+      deps.db,
+      inboxConfig.inboxPath,
+      protectedInboxDirs,
+      { signal: c.req.raw.signal }
+    );
     if (!validation.valid || !inboxConfig.inboxPath) {
       return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
     }
@@ -1880,7 +1939,12 @@ export function createInboxRoutes(deps: AppDependencies) {
 
   router.openapi(getInboxCoverRoute, async (c) => {
     const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    const validation = await validateInboxPathAsync(
+      deps.db,
+      inboxConfig.inboxPath,
+      protectedInboxDirs,
+      { signal: c.req.raw.signal }
+    );
     if (!validation.valid || !inboxConfig.inboxPath) {
       return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
     }
@@ -2012,7 +2076,12 @@ export function createInboxRoutes(deps: AppDependencies) {
 
   router.openapi(getInboxFileMetadataRoute, async (c) => {
     const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, protectedInboxDirs);
+    const validation = await validateInboxPathAsync(
+      deps.db,
+      inboxConfig.inboxPath,
+      protectedInboxDirs,
+      { signal: c.req.raw.signal }
+    );
     if (!validation.valid || !inboxConfig.inboxPath) {
       return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
     }

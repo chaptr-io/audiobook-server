@@ -155,4 +155,22 @@ describe('createConfig JWT_SECRET handling', () => {
       createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir, COOKIE_SECURE: 'maybe' })
     ).toThrow('Invalid COOKIE_SECURE value');
   });
+
+  it('defaults TRUST_PROXY to private and still allows explicit false', () => {
+    const dataDir = makeTempDataDir();
+
+    const defaultCfg = createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir });
+    expect(defaultCfg.TRUST_PROXY).toBe(true);
+    expect(defaultCfg.trustProxyPolicy.enabled).toBe(true);
+    expect(defaultCfg.trustProxyPolicy.trustCfHeader).toBe(false);
+    expect(defaultCfg.trustProxyPolicy.cidrs.length).toBeGreaterThan(0);
+
+    const disabledCfg = createConfig({
+      NODE_ENV: 'production',
+      DATA_DIR: dataDir,
+      TRUST_PROXY: 'false',
+    });
+    expect(disabledCfg.TRUST_PROXY).toBe(false);
+    expect(disabledCfg.trustProxyPolicy.enabled).toBe(false);
+  });
 });

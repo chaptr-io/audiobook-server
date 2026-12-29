@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { hasDetectedAudioDetails } from '../src/components/shared/AudioTranscriptMatchCard';
-import { parseSavedAudioTranscript } from '../src/lib/audio-transcript-parser';
+import {
+  hasDetectedAudioDetails,
+  parseSavedAudioTranscript,
+  repairWhisperMidWordBreaks,
+} from '../src/lib/audio-transcript-parser';
 
 describe('parseSavedAudioTranscript', () => {
   it('extracts title, author, narrator, publisher, and unabridged from saved Audible intro', () => {
@@ -55,6 +58,35 @@ describe('parseSavedAudioTranscript', () => {
     expect(thankYouOutro.authors).toEqual(['Brandon Sanderson']);
     expect(thankYouOutro.publisher).toBe('Recorded Books');
     expect(thankYouOutro.abridged).toBe(false);
+  });
+
+  it('rejoins whisper.cpp mid-word line breaks in saved transcripts without merging ordinary line breaks', () => {
+    const savedWhisperTranscript =
+      'Podium Audio presents Unique, Book 12 of Welcome to the\n' +
+      ' Multiverse, written by Sean Oswald, performed by Travis B\n' +
+      'ouldry.\n' +
+      ' The story so far.';
+    const parsed = parseSavedAudioTranscript(savedWhisperTranscript);
+    expect(parsed.title).toBe('Unique');
+    expect(parsed.authors).toEqual(['Sean Oswald']);
+    expect(parsed.narrators).toEqual(['Travis Bouldry']);
+    expect(parsed.series).toBe('Welcome to the Multiverse');
+    expect(parsed.seriesIndex).toBe('12');
+    expect(parsed.publisher).toBe('Podium Audio');
+
+    const plainLines =
+      'Podium Audio presents Unique\nwritten by Sean Oswald\nnarrated by Travis Baldree.';
+    expect(repairWhisperMidWordBreaks(plainLines)).toBe(plainLines);
+    const parsedPlain = parseSavedAudioTranscript(plainLines);
+    expect(parsedPlain.authors).toEqual(['Sean Oswald']);
+    expect(parsedPlain.narrators).toEqual(['Travis Baldree']);
+
+    const canonicalized = parseSavedAudioTranscript(savedWhisperTranscript, {
+      knownNarrators: ['Travis Baldree', 'Jeff Hays', 'Andrea Parsneau'],
+      knownAuthors: ['Sean Oswald'],
+    });
+    expect(canonicalized.narrators).toEqual(['Travis Baldree']);
+    expect(canonicalized.authors).toEqual(['Sean Oswald']);
   });
 
   it('returns false from hasDetectedAudioDetails when no credits were detected', () => {

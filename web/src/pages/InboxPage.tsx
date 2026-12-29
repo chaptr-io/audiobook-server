@@ -67,6 +67,7 @@ import type {
   AudibleBookMatch,
   AudibleMatchConfidence,
   AudibleRegion,
+  AudibleSearchInfo,
   BatchJob,
   CustomSearchLink,
   FilesystemBrowseResponse,
@@ -366,11 +367,13 @@ export function InboxPage({
   const [matchQueryTitle, setMatchQueryTitle] = useState('');
   const [matchQueryAuthor, setMatchQueryAuthor] = useState('');
   const [matchQueryNarrator, setMatchQueryNarrator] = useState('');
+  const [matchQueryPublisher, setMatchQueryPublisher] = useState('');
   const [matchQueryAsin, setMatchQueryAsin] = useState('');
   const [matchResults, setMatchResults] = useState<AudibleBookMatch[]>([]);
   const [matchConfidences, setMatchConfidences] = useState<Record<string, AudibleMatchConfidence>>(
     {}
   );
+  const [matchSearchInfo, setMatchSearchInfo] = useState<AudibleSearchInfo | null>(null);
   const [matchSearching, setMatchSearching] = useState(false);
   const [matchHasSearched, setMatchHasSearched] = useState(false);
   const [matchSearchError, setMatchSearchError] = useState<string | null>(null);
@@ -1079,9 +1082,11 @@ export function InboxPage({
     setMatchQueryTitle(item.title);
     setMatchQueryAuthor(item.authors[0] ?? '');
     setMatchQueryNarrator(initialNarrator);
+    setMatchQueryPublisher(item.publisher ?? '');
     setMatchQueryAsin(item.asin ?? '');
     setMatchResults([]);
     setMatchConfidences({});
+    setMatchSearchInfo(null);
     setMatchHasSearched(false);
     setMatchSearchError(null);
   };
@@ -1093,9 +1098,11 @@ export function InboxPage({
     provider: QuickMatchProvider = matchProvider,
     itemContext: InboxStagedItem | null = matchingItem,
     narrator: string = matchQueryNarrator,
-    region: AudibleRegion = matchRegion
+    region: AudibleRegion = matchRegion,
+    publisher: string = matchQueryPublisher
   ) => {
-    if (!title.trim() && !author.trim() && !narrator.trim() && !asin.trim()) return;
+    if (!title.trim() && !author.trim() && !narrator.trim() && !publisher.trim() && !asin.trim())
+      return;
     const seq = ++matchSearchSeqRef.current;
     matchSearchAbortRef.current?.abort();
     const controller = new AbortController();
@@ -1112,6 +1119,7 @@ export function InboxPage({
         {
           title: title.trim() || undefined,
           author: author.trim() || undefined,
+          publisher: publisher.trim() || undefined,
           asin: asin.trim() || undefined,
           durationSec: itemContext?.durationSec,
           narrators: parsedNarrators.length > 0 ? parsedNarrators : undefined,
@@ -1125,6 +1133,7 @@ export function InboxPage({
       if (seq !== matchSearchSeqRef.current || controller.signal.aborted) return;
       setMatchResults(res.items);
       setMatchConfidences(res.confidences ?? {});
+      setMatchSearchInfo(res.searchInfo ?? null);
     } catch (err) {
       if (seq !== matchSearchSeqRef.current || controller.signal.aborted) return;
       setMatchSearchError(err instanceof ApiError ? err.message : 'Metadata search failed');
@@ -1883,12 +1892,14 @@ export function InboxPage({
             matchQueryTitle={matchQueryTitle}
             matchQueryAuthor={matchQueryAuthor}
             matchQueryNarrator={matchQueryNarrator}
+            matchQueryPublisher={matchQueryPublisher}
             matchQueryAsin={matchQueryAsin}
             matchSearching={matchSearching}
             matchHasSearched={matchHasSearched}
             matchSearchError={matchSearchError}
             matchResults={matchResults}
             matchConfidences={matchConfidences}
+            matchSearchInfo={matchSearchInfo}
             onProviderChange={(nextProvider) => {
               setMatchProvider(nextProvider);
               if (matchHasSearched) {
@@ -1899,7 +1910,8 @@ export function InboxPage({
                   nextProvider,
                   matchingItem,
                   matchQueryNarrator,
-                  matchRegion
+                  matchRegion,
+                  matchQueryPublisher
                 );
               }
             }}
@@ -1913,13 +1925,15 @@ export function InboxPage({
                   matchProvider,
                   matchingItem,
                   matchQueryNarrator,
-                  nextRegion
+                  nextRegion,
+                  matchQueryPublisher
                 );
               }
             }}
             onTitleChange={setMatchQueryTitle}
             onAuthorChange={setMatchQueryAuthor}
             onNarratorChange={setMatchQueryNarrator}
+            onPublisherChange={setMatchQueryPublisher}
             onAsinChange={setMatchQueryAsin}
             onSearch={(overrides) =>
               void runAudibleSearch(
@@ -1929,30 +1943,32 @@ export function InboxPage({
                 matchProvider,
                 matchingItem,
                 overrides?.narrator ?? matchQueryNarrator,
-                matchRegion
+                matchRegion,
+                overrides?.publisher ?? matchQueryPublisher
               )
             }
             onApplyMatch={applyAudibleMatch}
-            onApplyAudioCredits={(detected) => {
-              if (!matchingItem) return;
+            onApplyAudioCredits={(selection) => {
+              if (!matchingItem || selection.fields.length === 0) return;
               updateItemAndPreview(matchingItem.id, (prev) => ({
                 ...prev,
-                title: detected.title || prev.title,
-                subtitle: detected.subtitle ?? prev.subtitle,
-                authors: detected.authors.length > 0 ? detected.authors : prev.authors,
-                narrators: detected.narrators.length > 0 ? detected.narrators : prev.narrators,
-                series: detected.series ?? prev.series,
-                seriesIndex: detected.seriesIndex ?? prev.seriesIndex,
-                publisher: detected.publisher ?? prev.publisher,
-                publishedYear: detected.publishedYear ?? prev.publishedYear,
-                abridged: detected.abridged ?? prev.abridged,
-                dramatized: detected.dramatized ?? prev.dramatized,
-                audioTranscript: detected.transcript?.trim() || prev.audioTranscript || null,
-                matchStatus: 'manual',
-                matchedMethod: 'manual',
-                matchedAt: new Date().toISOString(),
+                ...(selection.title !== undefined ? { title: selection.title } : {}),
+                ...(selection.authors !== undefined ? { authors: selection.authors } : {}),
+                ...(selection.narrators !== undefined ? { narrators: selection.narrators } : {}),
+                ...(selection.series !== undefined
+                  ? {
+                      series: selection.series.name,
+                      seriesIndex: selection.series.sequence,
+                    }
+                  : {}),
+                ...(selection.publisher !== undefined ? { publisher: selection.publisher } : {}),
+                ...(selection.publishedYear !== undefined
+                  ? { publishedYear: selection.publishedYear }
+                  : {}),
+                ...(selection.abridged !== undefined ? { abridged: selection.abridged } : {}),
+                ...(selection.dramatized !== undefined ? { dramatized: selection.dramatized } : {}),
+                audioTranscript: selection.transcript?.trim() || prev.audioTranscript || null,
               }));
-              closeAudibleSearchModal();
             }}
             onAudioTranscriptDetected={(transcript) => {
               if (!matchingItem) return;

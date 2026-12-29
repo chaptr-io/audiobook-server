@@ -13,6 +13,7 @@ import {
 import { canAccessLibrary, getAccessScopeEtagKey } from '../lib/permissions';
 import { getDefaultOrganizationConfig } from '../lib/app-settings';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { invalidateInboxListingCache } from '../services/inbox';
 import {
   deleteLibraryFolderWithCleanup,
   deleteLibraryWithCleanup,
@@ -513,6 +514,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
     });
     tx();
 
+    invalidateInboxListingCache();
     deps.events.emitLibraryUpdated('libraries_changed', undefined, libId);
     const created = getLibraryWithStats(deps.db, libId, deps.scanner.getRunningLibraryIds(), {
       includeClientPaths: true,
@@ -698,6 +700,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
           .run();
       });
       tx();
+      invalidateInboxListingCache();
     } else {
       deps.db
         .update(libraries)
@@ -737,6 +740,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
     }
 
     deleteLibraryWithCleanup(deps.db, deps.sqlite, deps.config.coversDir, id);
+    invalidateInboxListingCache();
     deps.events.emitLibraryUpdated('libraries_changed', undefined, id);
     return c.json({ deleted: true, id }, 200);
   });

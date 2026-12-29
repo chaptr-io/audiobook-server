@@ -49,6 +49,7 @@ services:
       - ${AUDIOBOOKS_HOST_DIR:-./audiobooks}:/audiobooks
       - ./web/dist:/app/web/dist:ro
       - ./android/app:/android-app:ro
+      - whisper_vulkan_models:/whisper-models
     healthcheck:
       test:
         [
@@ -105,7 +106,7 @@ services:
 
   whisper:
     profiles: ["whisper"]
-    image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
     restart: unless-stopped
     init: true
     logging: *default-logging
@@ -121,6 +122,62 @@ services:
     volumes:
       - whisper_cache:/home/ubuntu/.cache/huggingface
 
+  # NVIDIA GPU-accelerated Whisper (CUDA via NVIDIA Container Toolkit)
+  whisper-nvidia:
+    profiles: ["whisper-nvidia"]
+    image: ghcr.io/speaches-ai/speaches:latest-cuda
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    mem_limit: 8g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      WHISPER__INFERENCE_DEVICE: cuda
+      WHISPER__COMPUTE_TYPE: default
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+  # AMD & Intel integrated/discrete GPU-accelerated Whisper (Vulkan via /dev/dri)
+  whisper-vulkan:
+    profiles: ["whisper-vulkan"]
+    image: ghcr.io/ggml-org/whisper.cpp:main-vulkan
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    mem_limit: 6g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      WHISPER_VULKAN_MODEL: ${WHISPER_VULKAN_MODEL:-small}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        chmod 0777 /models || true
+        MODEL="$${WHISPER_VULKAN_MODEL:-small}"
+        MODEL_FILE="/models/ggml-$${MODEL}.bin"
+        if [ ! -f "$$MODEL_FILE" ]; then
+          /usr/local/bin/download-ggml-model.sh "$$MODEL" /models
+        fi
+        exec whisper-server -m "$$MODEL_FILE" --host 0.0.0.0 --port 8000 --convert --split-on-word --inference-path /v1/audio/transcriptions
+    volumes:
+      - whisper_vulkan_models:/models
+
 volumes:
   server_node_modules:
   web_node_modules:
@@ -128,3 +185,4 @@ volumes:
   android_gradle_cache:
   android_user_home:
   whisper_cache:
+  whisper_vulkan_models:

@@ -15,6 +15,7 @@ import {
   loadPersistedInboxScanCache,
   scanInbox,
   updatePersistedInboxScanItems,
+  validateInboxPathAsync,
 } from './scan';
 
 describe('Inbox scan cache & incremental scanning', () => {
@@ -104,6 +105,38 @@ describe('Inbox scan cache & incremental scanning', () => {
     invalidateInboxListingCache();
     const refreshed = await listInboxBookRelativePaths({ config, db });
     expect(refreshed.bookPaths.sort()).toEqual(['Author A/Book 1', 'Author B/Book 2']);
+  });
+
+  test('listInboxBookRelativePaths serves cache without touching the filesystem and validateInboxPathAsync times out on hung mounts', async () => {
+    const book1Dir = join(inboxDir, 'Author A', 'Book 1');
+    mkdirSync(book1Dir, { recursive: true });
+    writeFileSync(join(book1Dir, '01.mp3'), Buffer.from('fake-mp3-1'));
+
+    const initial = await listInboxBookRelativePaths({ config, db });
+    expect(initial.valid).toBe(true);
+    expect(initial.bookPaths).toEqual(['Author A/Book 1']);
+
+    // Remove the inbox directory on disk; within cache TTL, cached listing is returned
+    // immediately without running filesystem validation.
+    rmSync(inboxDir, { recursive: true, force: true });
+    const cachedHit = await listInboxBookRelativePaths({ config, db });
+    expect(cachedHit.valid).toBe(true);
+    expect(cachedHit.bookPaths).toEqual(['Author A/Book 1']);
+
+    // Hung filesystem probe resolves cleanly with a timeout error instead of stalling indefinitely
+    const startedAt = Date.now();
+    const timedOut = await validateInboxPathAsync(db, inboxDir, undefined, {
+      timeoutMs: 40,
+      fsOps: {
+        stat: () => new Promise(() => {}),
+        realpath: () => new Promise(() => {}),
+      },
+    });
+    const elapsedMs = Date.now() - startedAt;
+    expect(timedOut.valid).toBe(false);
+    expect(timedOut.exists).toBe(false);
+    expect(timedOut.error).toContain('timed out');
+    expect(elapsedMs).toBeLessThan(500);
   });
 
   test('scanInbox persists cache to SQLite and reuses unchanged books incrementally', async () => {

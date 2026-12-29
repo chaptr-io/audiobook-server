@@ -81,7 +81,8 @@ Match Testing & Audits:
                                  Capture sanitized live provider responses into golden corpus
 
 Containers & Setup:
-  up [--android] [--whisper]     Start dev containers in background (optional android/whisper)
+  up [--android] [--whisper|--whisper-nvidia|--whisper-vulkan]
+                                 Start dev containers in background (optional android/whisper)
   restart [api|web|all]          Restart running service(s) (default: api)
   logs [api|web]                 Tail container logs (default: api)
   install-hooks                  Configure git to use tracked .githooks/
@@ -922,8 +923,10 @@ cmd_up() {
     case "$arg" in
       --android) profiles+=(--profile android) ;;
       --whisper) profiles+=(--profile whisper) ;;
+      --whisper-nvidia) profiles+=(--profile whisper-nvidia) ;;
+      --whisper-vulkan) profiles+=(--profile whisper-vulkan) ;;
       *)
-        log_err "Unknown option for up: $arg (expected: --android, --whisper)"
+        log_err "Unknown option for up: $arg (expected: --android, --whisper, --whisper-nvidia, --whisper-vulkan)"
         exit 1
         ;;
     esac

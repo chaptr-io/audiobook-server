@@ -122,13 +122,15 @@ export function showFeedbackSonnerToast(options: {
   id?: string;
   title: string;
   description?: string;
-  tone?: 'info' | 'error';
+  tone?: 'info' | 'success' | 'error';
 }): void {
   const tone = options.tone ?? 'info';
   const borderClass =
     tone === 'error'
       ? 'border-rose-500/40 hover:border-rose-400/60'
-      : 'border-stone-800/90 hover:border-stone-700';
+      : tone === 'success'
+        ? 'border-emerald-500/40 hover:border-emerald-400/60'
+        : 'border-stone-800/90 hover:border-stone-700';
 
   toast.custom(
     (toastId) => (
@@ -139,6 +141,8 @@ export function showFeedbackSonnerToast(options: {
         <span className="mt-0.5 shrink-0" aria-hidden="true">
           {tone === 'error' ? (
             <AlertCircle className="h-4 w-4 text-rose-400" />
+          ) : tone === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 theme-accent-2-text" />
           ) : (
             <Info className="h-4 w-4 text-stone-400" />
           )}

@@ -172,6 +172,35 @@ describe('Multi-device Auth & Sessions', () => {
     expect(meAfterReuse.status).toBe(401);
   });
 
+  it('does not rotate or invalidate refresh token when the client request is already aborted', async () => {
+    ctx = createTestContext({ REFRESH_GRACE_SEC: '60' });
+
+    const reg = await registerUser(ctx.app, 'aborteduser', 'password1234', 'Browser');
+    const tokenA = reg.body.refreshToken;
+
+    const controller = new AbortController();
+    controller.abort();
+
+    const abortedReq = new Request('http://localhost/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: tokenA, setCookies: false }),
+      signal: controller.signal,
+    });
+    const abortedRes = await ctx.app.fetch(abortedReq);
+    expect(abortedRes.status).toBe(499);
+
+    // Token A must still be active and untouched (not rotated into prevRefreshTokenHash)
+    const retryRes = await ctx.app.request('/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: tokenA, setCookies: false }),
+    });
+    expect(retryRes.status).toBe(200);
+    const retryBody = (await retryRes.json()) as { accessToken: string; refreshToken: string };
+    expect(retryBody.refreshToken).not.toBe(tokenA);
+  });
+
   it('refreshes via HttpOnly cookie for web clients and allows revoking another device session', async () => {
     ctx = createTestContext();
 

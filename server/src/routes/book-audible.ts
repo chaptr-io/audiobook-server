@@ -15,6 +15,7 @@ import {
   identifyAudiobookFromAudio,
   MAX_AUDIO_TRANSCRIPT_CHARS,
 } from '../lib/audio-identify';
+import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
 import { combineAbortSignals } from '../lib/spawn-utils';
 import {
   type AudibleBookMatch,
@@ -48,6 +49,7 @@ import { normalizeMatchSourceUrl } from '../lib/match-status';
 import {
   type ExternalMetadataProvider,
   getMatchKey,
+  type ProviderSearchRequestTrace,
   resolveAutoMatchProviders,
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
@@ -121,6 +123,7 @@ const audibleSearchRoute = createRoute({
       title: z.string().trim().optional(),
       author: z.string().trim().optional(),
       narrator: z.string().trim().optional(),
+      publisher: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
     }),
@@ -167,6 +170,7 @@ const bookAudibleSearchRoute = createRoute({
       title: z.string().trim().optional(),
       author: z.string().trim().optional(),
       narrator: z.string().trim().optional(),
+      publisher: z.string().trim().optional(),
       asin: z.string().trim().optional(),
       isbn: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
@@ -450,9 +454,11 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
   router.openapi(audibleSearchRoute, async (c) => {
     const query = c.req.valid('query');
-    if (!query.title && !query.author && !query.narrator && !query.asin) {
+    if (!query.title && !query.author && !query.narrator && !query.publisher && !query.asin) {
       return c.json(
-        { error: 'Provide at least a title, author, narrator, or ASIN to search Audible' },
+        {
+          error: 'Provide at least a title, author, narrator, publisher, or ASIN to search Audible',
+        },
         400
       );
     }
@@ -462,6 +468,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         title: query.title,
         author: query.author,
         narrator: query.narrator,
+        publisher: query.publisher,
         asin: query.asin,
         region: query.region,
       },
@@ -481,6 +488,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           fallbackUsed: res.info.fallbackUsed,
           note: res.info.note,
           attempts: res.info.attempts,
+          requests: res.info.requests ?? [],
         },
       },
       200
@@ -755,7 +763,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       fallbackAuthor: string | undefined,
       fallbackIsbn: string | undefined,
       baseAttempts: number,
-      initialItems: AudibleBookMatch[] = []
+      initialItems: AudibleBookMatch[] = [],
+      initialRequests: ProviderSearchRequestTrace[] = []
     ) => {
       const hardcoverToken =
         getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
@@ -800,6 +809,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             signal: c.req.raw.signal,
             googleBooksApiKey,
             hardcoverToken,
+            onRequest: (trace) => initialRequests.push(trace),
           });
           if (extItems.length > 0) {
             pooled.push(...extItems);
@@ -839,6 +849,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             ? `No confident Audible match; showing best matches including ${topSourceLabel}`
             : 'Searched fallback providers',
           attempts,
+          requests: initialRequests,
         },
       };
     };
@@ -863,6 +874,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       }
 
       let rawItems: AudibleBookMatch[];
+      const providerRequests: ProviderSearchRequestTrace[] = [];
       try {
         rawItems = await searchExternalMetadataProvider(query.provider, {
           title: effectiveTitle,
@@ -875,6 +887,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           googleBooksApiKey: getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined,
           hardcoverToken:
             getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
+          onRequest: (trace) => providerRequests.push(trace),
         });
       } catch (err) {
         return c.json(
@@ -899,7 +912,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             mode: 'title' as const,
             fallbackUsed: false,
             note: null,
-            attempts: 1,
+            attempts: Math.max(1, providerRequests.length),
+            requests: providerRequests,
           },
         },
         200
@@ -913,16 +927,35 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         !query.title &&
         !query.author &&
         !query.narrator &&
+        !query.publisher &&
         !query.asin &&
         Boolean(query.isbn);
-      if (!query.title && !query.author && !query.narrator && !query.asin && !hasIsbnOnlyAuto) {
+      if (
+        !query.title &&
+        !query.author &&
+        !query.narrator &&
+        !query.publisher &&
+        !query.asin &&
+        !hasIsbnOnlyAuto
+      ) {
         return c.json(
-          { error: 'Provide at least a title, author, narrator, or ASIN to search Audible' },
+          {
+            error:
+              'Provide at least a title, author, narrator, publisher, or ASIN to search Audible',
+          },
           400
         );
       }
       if (hasIsbnOnlyAuto) {
-        const fallbackRes = await runAutoFallbackProviders(undefined, undefined, query.isbn, 0, []);
+        const isbnRequests: ProviderSearchRequestTrace[] = [];
+        const fallbackRes = await runAutoFallbackProviders(
+          undefined,
+          undefined,
+          query.isbn,
+          0,
+          [],
+          isbnRequests
+        );
         if (fallbackRes) {
           return c.json(fallbackRes, 200);
         }
@@ -937,7 +970,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
               mode: 'title' as const,
               fallbackUsed: true,
               note: 'No ISBN matches found across fallback providers',
-              attempts: 1,
+              attempts: Math.max(1, isbnRequests.length),
+              requests: isbnRequests,
             },
           },
           200
@@ -947,6 +981,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         title: query.title,
         author: query.author,
         narrator: query.narrator,
+        publisher: query.publisher,
         asin: query.asin,
         primaryRegion: query.region,
         language: book.language,
@@ -958,13 +993,15 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         signal: requestSignal,
       });
       const ranked = scoreAndSort(res.items);
+      const manualRequests: ProviderSearchRequestTrace[] = [...(res.info.requests ?? [])];
       if (query.provider === 'auto' && !isConfidentTopMatch(ranked)) {
         const fallbackRes = await runAutoFallbackProviders(
           query.title,
           query.author,
           query.isbn || book.isbn || undefined,
           res.info.attempts,
-          res.items
+          res.items,
+          manualRequests
         );
         if (fallbackRes) {
           return c.json(fallbackRes, 200);
@@ -982,6 +1019,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             fallbackUsed: res.info.fallbackUsed,
             note: res.info.note,
             attempts: res.info.attempts,
+            requests: manualRequests,
           },
         },
         200
@@ -998,6 +1036,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         .find(Boolean);
 
     const directAsin = (query.asin?.trim() || book.asin?.trim() || '').toUpperCase();
+    const autoRequests: ProviderSearchRequestTrace[] = [];
     if (directAsin && /^[A-Z0-9]{10}$/.test(directAsin)) {
       let asinAttempts = 0;
       for (const targetRegion of audibleRegions) {
@@ -1007,6 +1046,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           requestSignal
         );
         asinAttempts += asinRes.info.attempts;
+        if (asinRes.info.requests?.length) {
+          autoRequests.push(...asinRes.info.requests);
+        }
         if (asinRes.items.length > 0) {
           const ranked = scoreAndSort(asinRes.items);
           return c.json(
@@ -1024,6 +1066,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
                     ? `Matched ASIN ${directAsin} on Audible (${targetRegion.toUpperCase()})`
                     : null,
                 attempts: asinAttempts,
+                requests: autoRequests,
               },
             },
             200
@@ -1086,6 +1129,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         );
         totalAttempts += batchRes.info.attempts;
         lastInfo = batchRes.info;
+        if (batchRes.info.requests?.length) {
+          autoRequests.push(...batchRes.info.requests);
+        }
         if (batchRes.info.rateLimited) {
           rateLimited = true;
           break;
@@ -1135,7 +1181,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           fallbackTitle,
           fallbackAuthor,
           fallbackIsbn,
-          totalAttempts
+          totalAttempts,
+          [],
+          autoRequests
         );
         if (fallbackRes) {
           return c.json(fallbackRes, 200);
@@ -1153,6 +1201,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             fallbackUsed: totalAttempts > 1 || Boolean(lastInfo?.fallbackUsed),
             note: null,
             attempts: totalAttempts,
+            requests: autoRequests,
           },
         },
         200
@@ -1185,7 +1234,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         fallbackAuthor,
         fallbackIsbn,
         totalAttempts,
-        enriched
+        enriched,
+        autoRequests
       );
       if (fallbackRes) {
         return c.json(fallbackRes, 200);
@@ -1250,6 +1300,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             Boolean(note) || totalAttempts > 1 || Boolean(winningPass?.info.fallbackUsed),
           note,
           attempts: totalAttempts,
+          requests: autoRequests,
         },
       },
       200
@@ -1835,10 +1886,12 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     const identifyAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
     try {
+      const hints = loadAudioIdentifyLibraryHints(deps.db, { title: book.title });
       const result = await identifyAudiobookFromAudio({
         trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
         totalDurationSec: book.durationSec > 0 ? book.durationSec : null,
         settings: audioSettings,
+        hints,
         fetchFn: deps.fetchFn,
         signal: identifyAbort.signal,
       });

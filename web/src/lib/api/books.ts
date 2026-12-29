@@ -245,6 +245,8 @@ export const booksApi = {
   searchAudible: (params: {
     title?: string;
     author?: string;
+    narrator?: string;
+    publisher?: string;
     asin?: string;
     region?: AudibleRegion;
   }) =>
@@ -252,6 +254,8 @@ export const booksApi = {
       query: {
         ...(params.title?.trim() ? { title: params.title.trim() } : {}),
         ...(params.author?.trim() ? { author: params.author.trim() } : {}),
+        ...(params.narrator?.trim() ? { narrator: params.narrator.trim() } : {}),
+        ...(params.publisher?.trim() ? { publisher: params.publisher.trim() } : {}),
         ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
         ...(params.region ? { region: params.region } : {}),
       },
@@ -263,6 +267,7 @@ export const booksApi = {
       title?: string;
       author?: string;
       narrator?: string;
+      publisher?: string;
       asin?: string;
       isbn?: string;
       region?: AudibleRegion;
@@ -276,6 +281,7 @@ export const booksApi = {
         ...(params.title?.trim() ? { title: params.title.trim() } : {}),
         ...(params.author?.trim() ? { author: params.author.trim() } : {}),
         ...(params.narrator?.trim() ? { narrator: params.narrator.trim() } : {}),
+        ...(params.publisher?.trim() ? { publisher: params.publisher.trim() } : {}),
         ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
         ...(params.isbn?.trim() ? { isbn: params.isbn.trim() } : {}),
         ...(params.region ? { region: params.region } : {}),

@@ -8,7 +8,9 @@
 #        mkdir -p data audiobooks tmp
 #   3. Run:
 #        docker compose -f compose.release.yml up -d
-#      (Add `--profile whisper` to also enable local Whisper Audio Intro Identification.)
+#      (Local CPU Whisper starts automatically. For GPU acceleration, add
+#       `--profile whisper-nvidia` for NVIDIA CUDA or `--profile whisper-vulkan`
+#       for AMD/Intel GPUs & iGPUs.)
 #   4. Open: http://localhost:3000
 
 x-logging: &default-logging
@@ -51,12 +53,6 @@ services:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      DATA_DIR: /data
-      AUDIOBOOKS_DIR: /audiobooks
-      # Set to "true", a hop count ("1"), or trusted CIDR/preset ("loopback", "private",
-      # "cloudflare") ONLY when behind a trusted reverse proxy (Caddy, Nginx, Traefik,
-      # Cloudflare Tunnel) so X-Forwarded-* headers are honored safely.
-      TRUST_PROXY: "false"
       # Optional: canonical external HTTPS origin for OIDC/SSO callbacks & proxy safety:
       # PUBLIC_URL: "https://books.example.com"
     volumes:
@@ -67,13 +63,16 @@ services:
       - ./tmp:/tmp
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
+      - whisper_vulkan_models:/whisper-models
 
-  # Optional local Whisper transcription container for Audio Intro Identification.
-  # Enable with: docker compose -f compose.release.yml --profile whisper up -d
-  # Then select Provider = Local Whisper (Built-in Docker) in Admin -> Integrations.
+  # Built-in local Whisper transcription (CPU) for Audio Intro Identification.
+  # Starts automatically with `docker compose up -d`.
+  # For GPU acceleration, also start one of the GPU profiles below and select it
+  # under Admin -> Integrations -> Audio Intro Identification -> Compute Device:
+  #   NVIDIA GPU:       docker compose -f compose.release.yml --profile whisper-nvidia up -d
+  #   AMD / Intel GPU:  docker compose -f compose.release.yml --profile whisper-vulkan up -d
   whisper:
-    profiles: ["whisper"]
-    image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
     restart: unless-stopped
     init: true
     logging: *default-logging
@@ -89,5 +88,60 @@ services:
     volumes:
       - whisper_cache:/home/ubuntu/.cache/huggingface
 
+  whisper-nvidia:
+    profiles: ["whisper-nvidia"]
+    image: ghcr.io/speaches-ai/speaches:latest-cuda
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    mem_limit: 8g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      WHISPER__INFERENCE_DEVICE: cuda
+      WHISPER__COMPUTE_TYPE: default
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+  whisper-vulkan:
+    profiles: ["whisper-vulkan"]
+    image: ghcr.io/ggml-org/whisper.cpp:main-vulkan
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    mem_limit: 6g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      WHISPER_VULKAN_MODEL: ${WHISPER_VULKAN_MODEL:-small}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        chmod 0777 /models || true
+        MODEL="$${WHISPER_VULKAN_MODEL:-small}"
+        MODEL_FILE="/models/ggml-$${MODEL}.bin"
+        if [ ! -f "$$MODEL_FILE" ]; then
+          /usr/local/bin/download-ggml-model.sh "$$MODEL" /models
+        fi
+        exec whisper-server -m "$$MODEL_FILE" --host 0.0.0.0 --port 8000 --convert --split-on-word --inference-path /v1/audio/transcriptions
+    volumes:
+      - whisper_vulkan_models:/models
+
 volumes:
   whisper_cache:
+  whisper_vulkan_models:

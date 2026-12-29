@@ -38,7 +38,7 @@ describe('prod config hardening, proxy trust policy, and account lockout', () =>
     });
     expect(prod.CORS_ORIGINS).toEqual([]);
     expect(prod.databasePath).toBe(`${dataDir}/audiobooks.sqlite`);
-    expect(prod.REFRESH_GRACE_SEC).toBe(20);
+    expect(prod.REFRESH_GRACE_SEC).toBe(60);
     expect(prod.ENABLE_ABS_COMPAT).toBe(true);
 
     // Trailing slash on CORS_ORIGINS is normalized to canonical origin

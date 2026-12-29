@@ -257,12 +257,213 @@ function splitPersonNames(raw: string | null | undefined): string[] {
 }
 
 /**
+ * Rejoins mid-word `\n` splits emitted by whisper.cpp when `--split-on-word` is
+ * disabled (word-boundary breaks use `\n `; mid-word continuations have no
+ * leading space, e.g. `Travis B\nouldry.`).
+ */
+export function repairWhisperMidWordBreaks(transcript: string): string {
+  if (!transcript || !/\r?\n \S/.test(transcript)) {
+    return transcript;
+  }
+  return transcript.replace(/([A-Za-zÀ-ÖØ-öø-ÿ])\r?\n(?=[a-zà-öø-ÿ])/g, '$1');
+}
+
+const GENERIC_PERSON_NAMES = new Set([
+  'full cast',
+  'a full cast',
+  'various',
+  'unknown',
+  'narrator',
+  'author',
+]);
+
+function stripDiacritics(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function normalizePersonNameForExactMatch(value: string): string {
+  return stripDiacritics(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function tokenizePersonName(value: string): string[] {
+  return normalizePersonNameForExactMatch(value)
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+}
+
+function phoneticKey(word: string): string {
+  let s = stripDiacritics(word)
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+  if (!s) return '';
+
+  s = s
+    .replace(/^kn/, 'n')
+    .replace(/^wr/, 'r')
+    .replace(/^gn/, 'n')
+    .replace(/^ps/, 's')
+    .replace(/eau/g, 'o')
+    .replace(/ough/g, 'o')
+    .replace(/ph/g, 'f')
+    .replace(/ck/g, 'k')
+    .replace(/c(?=[eiy])/g, 's')
+    .replace(/c/g, 'k')
+    .replace(/q/g, 'k')
+    .replace(/x/g, 'ks')
+    .replace(/dg(?=[eiy])/g, 'j')
+    .replace(/g(?=[eiy])/g, 'j')
+    .replace(/(?:sh|ch|ti(?=[aeiou])|ci(?=[aeiou]))/g, 'x')
+    .replace(/th/g, '0')
+    .replace(/wh/g, 'w')
+    .replace(/z/g, 's')
+    .replace(/([a-z0])\1+/g, '$1');
+
+  const first = s[0]!;
+  const rest = s.slice(1).replace(/[aeiouyhw]/g, '');
+  return (first + rest).replace(/([a-z0])\1+/g, '$1');
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+
+  let prev = new Array<number>(b.length + 1);
+  let curr = new Array<number>(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    const ai = a.charCodeAt(i - 1);
+    for (let j = 1; j <= b.length; j++) {
+      const cost = ai === b.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(prev[j]! + 1, curr[j - 1]! + 1, prev[j - 1]! + cost);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[b.length]!;
+}
+
+function isAllowedSurnameDistance(
+  phoneticLen: number,
+  editDist: number,
+  maxTokenLen: number
+): boolean {
+  if (phoneticLen <= 2) {
+    return editDist <= (maxTokenLen <= 4 ? 1 : 2);
+  }
+  if (phoneticLen === 3) {
+    return editDist / maxTokenLen <= 0.55;
+  }
+  return editDist / maxTokenLen <= 0.6;
+}
+
+export function canonicalizePersonName(raw: string, knownNames: readonly string[]): string {
+  const trimmed = raw.trim();
+  if (!trimmed || knownNames.length === 0) return trimmed;
+
+  const normalizedRaw = normalizePersonNameForExactMatch(trimmed);
+  if (!normalizedRaw || GENERIC_PERSON_NAMES.has(normalizedRaw)) {
+    return trimmed;
+  }
+
+  for (const candidate of knownNames) {
+    if (normalizePersonNameForExactMatch(candidate) === normalizedRaw) {
+      return candidate;
+    }
+  }
+
+  const rawTokens = tokenizePersonName(trimmed);
+  if (rawTokens.length < 2) return trimmed;
+
+  const rawFirst = rawTokens[0]!;
+  const rawLast = rawTokens[rawTokens.length - 1]!;
+  const rawLastPhonetic = phoneticKey(rawLast);
+  if (rawLastPhonetic.length < 2) return trimmed;
+
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestMatches: string[] = [];
+
+  for (const candidate of knownNames) {
+    const candTokens = tokenizePersonName(candidate);
+    if (candTokens.length < 2) continue;
+
+    const candFirst = candTokens[0]!;
+    const candLast = candTokens[candTokens.length - 1]!;
+
+    const firstDist = rawFirst === candFirst ? 0 : levenshtein(rawFirst, candFirst);
+    const firstMatches =
+      firstDist === 0 ||
+      (firstDist === 1 &&
+        rawFirst.length >= 4 &&
+        candFirst.length >= 4 &&
+        rawFirst[0] === candFirst[0]);
+    if (!firstMatches) continue;
+
+    if (rawTokens.length >= 3 && candTokens.length >= 3) {
+      const rawMid = rawTokens[1]!;
+      const candMid = candTokens[1]!;
+      if (rawMid[0] !== candMid[0]) continue;
+    }
+
+    if (phoneticKey(candLast) !== rawLastPhonetic) continue;
+
+    const lastDist = levenshtein(rawLast, candLast);
+    const maxLen = Math.max(rawLast.length, candLast.length);
+    if (!isAllowedSurnameDistance(rawLastPhonetic.length, lastDist, maxLen)) {
+      continue;
+    }
+
+    const score = firstDist * 2 + lastDist;
+    if (score < bestScore) {
+      bestScore = score;
+      bestMatches = [candidate];
+    } else if (score === bestScore && !bestMatches.includes(candidate)) {
+      bestMatches.push(candidate);
+    }
+  }
+
+  return bestMatches.length === 1 ? bestMatches[0]! : trimmed;
+}
+
+export function canonicalizePersonNames(
+  names: readonly string[],
+  knownNames: readonly string[]
+): string[] {
+  if (names.length === 0 || knownNames.length === 0) return [...names];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const name of names) {
+    const resolved = canonicalizePersonName(name, knownNames);
+    const key = resolved.toLowerCase();
+    if (resolved && !seen.has(key)) {
+      seen.add(key);
+      out.push(resolved);
+    }
+  }
+  return out;
+}
+
+export interface ParseSavedAudioTranscriptOptions {
+  knownNarrators?: readonly string[];
+  knownAuthors?: readonly string[];
+}
+
+/**
  * Parses a saved audiobook intro/outro transcript into an `AudioIdentifyResult`
  * so the UI can display all standard detected chips, search, apply, and preserve
  * controls without re-querying Gemini or Whisper.
  */
-export function parseSavedAudioTranscript(transcript: string): AudioIdentifyResult {
-  const normalized = transcript.replace(/\s+/g, ' ').trim();
+export function parseSavedAudioTranscript(
+  transcript: string,
+  options?: ParseSavedAudioTranscriptOptions
+): AudioIdentifyResult {
+  const normalized = repairWhisperMidWordBreaks(transcript).replace(/\s+/g, ' ').trim();
 
   let title: string | null = null;
   let subtitle: string | null = null;
@@ -454,13 +655,20 @@ export function parseSavedAudioTranscript(transcript: string): AudioIdentifyResu
     }
   }
 
+  const canonicalAuthors = options?.knownAuthors?.length
+    ? canonicalizePersonNames(authors, options.knownAuthors)
+    : authors;
+  const canonicalNarrators = options?.knownNarrators?.length
+    ? canonicalizePersonNames(narrators, options.knownNarrators)
+    : narrators;
+
   return {
     provider: 'openai_compatible',
     model: 'saved-transcript',
     title: normalizeParsedTitleCase(title),
     subtitle: normalizeParsedTitleCase(subtitle),
-    authors,
-    narrators,
+    authors: canonicalAuthors,
+    narrators: canonicalNarrators,
     series: normalizeParsedTitleCase(series),
     seriesIndex,
     publisher: normalizeParsedTitleCase(publisher),
@@ -470,4 +678,18 @@ export function parseSavedAudioTranscript(transcript: string): AudioIdentifyResu
     transcript: normalized,
     elapsedMs: 0,
   };
+}
+
+export function hasDetectedAudioDetails(result: AudioIdentifyResult | null): boolean {
+  return Boolean(
+    result &&
+    (result.title ||
+      result.authors.length > 0 ||
+      result.narrators.length > 0 ||
+      result.series ||
+      result.publisher ||
+      result.publishedYear ||
+      result.dramatized === true ||
+      result.abridged === true)
+  );
 }

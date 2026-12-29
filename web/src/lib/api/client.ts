@@ -29,7 +29,11 @@ export function setAuthExpiredHandler(cb: (() => void) | null): void {
 }
 
 export function markSessionFresh(): void {
-  lastAuthRefreshAt = Date.now();
+  const now = Date.now();
+  lastAuthRefreshAt = now;
+  if (!isNativeAndroid()) {
+    writeSharedAuthRefreshAt(now);
+  }
 }
 
 export async function waitForInFlightAuthRefresh(): Promise<void> {
@@ -39,7 +43,50 @@ export async function waitForInFlightAuthRefresh(): Promise<void> {
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
-const AUTH_REFRESH_TIMEOUT_MS = 10_000;
+const AUTH_REFRESH_TIMEOUT_MS = 15_000;
+export const SHARED_AUTH_REFRESH_KEY = 'audiobook_last_auth_refresh_at_v1';
+const WEB_AUTH_REFRESH_LOCK_NAME = 'audiobook_auth_refresh';
+
+function readSharedAuthRefreshAt(): number {
+  try {
+    if (typeof localStorage === 'undefined') return 0;
+    const raw = localStorage.getItem(SHARED_AUTH_REFRESH_KEY);
+    if (!raw) return 0;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSharedAuthRefreshAt(timestampMs: number): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(SHARED_AUTH_REFRESH_KEY, String(timestampMs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function runWithCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.locks &&
+    typeof navigator.locks.request === 'function'
+  ) {
+    let entered = false;
+    try {
+      return await navigator.locks.request(WEB_AUTH_REFRESH_LOCK_NAME, async () => {
+        entered = true;
+        return await fn();
+      });
+    } catch (err) {
+      if (entered) throw err;
+      // Fall back without cross-tab lock in restricted/opaque origins
+    }
+  }
+  return await fn();
+}
 
 export async function fetchWithTimeout(
   input: RequestInfo | URL,
@@ -67,10 +114,21 @@ export async function fetchWithTimeout(
   }
 }
 
-export async function refreshAuthCookieDetailed(): Promise<AuthRefreshResult> {
+export async function refreshAuthCookieDetailed(options?: {
+  failedRequestStartedAt?: number;
+}): Promise<AuthRefreshResult> {
   if (refreshInFlight) return refreshInFlight;
 
-  refreshInFlight = (async (): Promise<AuthRefreshResult> => {
+  const failedRequestStartedAt = options?.failedRequestStartedAt;
+  if (!isNativeAndroid() && failedRequestStartedAt !== undefined) {
+    const sharedBeforeLock = readSharedAuthRefreshAt();
+    if (sharedBeforeLock > failedRequestStartedAt) {
+      lastAuthRefreshAt = Math.max(lastAuthRefreshAt, sharedBeforeLock);
+      return 'ok';
+    }
+  }
+
+  const promise = (async (): Promise<AuthRefreshResult> => {
     try {
       if (isNativeAndroid()) {
         const result = await nativeRefreshAuthDetailed();
@@ -79,54 +137,74 @@ export async function refreshAuthCookieDetailed(): Promise<AuthRefreshResult> {
         }
         return result;
       }
-      const res = await fetchWithTimeout(
-        '/api/auth/refresh',
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ setCookies: true }),
-        },
-        AUTH_REFRESH_TIMEOUT_MS
-      );
-      if (res.ok) {
-        lastAuthRefreshAt = Date.now();
-        const data = (await res.json().catch(() => null)) as AuthResponse | null;
-        if (data?.user?.id && data?.sessionId) {
-          updateSavedWebAccountTokens({
-            user: data.user,
-            sessionId: data.sessionId,
-          });
+
+      const sharedBeforeLock = readSharedAuthRefreshAt();
+      return await runWithCrossTabRefreshLock(async (): Promise<AuthRefreshResult> => {
+        const sharedAfterLock = readSharedAuthRefreshAt();
+        if (
+          sharedAfterLock > sharedBeforeLock ||
+          (failedRequestStartedAt !== undefined && sharedAfterLock > failedRequestStartedAt)
+        ) {
+          lastAuthRefreshAt = Math.max(lastAuthRefreshAt, sharedAfterLock);
+          return 'ok';
         }
-        return 'ok';
-      }
-      if (res.status === 401) {
-        return 'unauthorized';
-      }
-      if (res.status === 403) {
-        // Only treat 403 as permanent auth expiry when our API explicitly reports a disabled account;
-        // HTML WAF/proxy/CSRF 403s must stay transient so offline tokens & downloads are never wiped.
-        const ct = (res.headers.get('content-type') ?? '').toLowerCase();
-        if (ct.includes('application/json')) {
-          const errData = (await res.json().catch(() => null)) as {
-            code?: unknown;
-            error?: unknown;
-          } | null;
-          if (errData?.code === 'account_disabled') {
-            return 'unauthorized';
+
+        const res = await fetchWithTimeout(
+          '/api/auth/refresh',
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ setCookies: true }),
+          },
+          AUTH_REFRESH_TIMEOUT_MS
+        );
+        if (res.ok) {
+          const refreshedAt = Date.now();
+          lastAuthRefreshAt = refreshedAt;
+          writeSharedAuthRefreshAt(refreshedAt);
+          const data = (await res.json().catch(() => null)) as AuthResponse | null;
+          if (data?.user?.id && data?.sessionId) {
+            updateSavedWebAccountTokens({
+              user: data.user,
+              sessionId: data.sessionId,
+            });
           }
+          return 'ok';
+        }
+        if (res.status === 401) {
+          return 'unauthorized';
+        }
+        if (res.status === 403) {
+          // Only treat 403 as permanent auth expiry when our API explicitly reports a disabled account;
+          // HTML WAF/proxy/CSRF 403s must stay transient so offline tokens & downloads are never wiped.
+          const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+          if (ct.includes('application/json')) {
+            const errData = (await res.json().catch(() => null)) as {
+              code?: unknown;
+              error?: unknown;
+            } | null;
+            if (errData?.code === 'account_disabled') {
+              return 'unauthorized';
+            }
+          }
+          return 'transient_error';
         }
         return 'transient_error';
-      }
-      return 'transient_error';
+      });
     } catch {
       return 'transient_error';
-    } finally {
-      refreshInFlight = null;
     }
   })();
 
-  return refreshInFlight;
+  refreshInFlight = promise;
+  void promise.finally(() => {
+    if (refreshInFlight === promise) {
+      refreshInFlight = null;
+    }
+  });
+
+  return promise;
 }
 
 export async function refreshAuthCookie(): Promise<boolean> {
@@ -136,7 +214,10 @@ export async function refreshAuthCookie(): Promise<boolean> {
 export async function ensureFreshSessionDetailed(
   maxAgeMs = 8 * 60 * 1000
 ): Promise<AuthRefreshResult> {
-  if (Date.now() - lastAuthRefreshAt < maxAgeMs) {
+  const effectiveLastRefreshAt = isNativeAndroid()
+    ? lastAuthRefreshAt
+    : Math.max(lastAuthRefreshAt, readSharedAuthRefreshAt());
+  if (Date.now() - effectiveLastRefreshAt < maxAgeMs) {
     return 'ok';
   }
   const result = await refreshAuthCookieDetailed();
@@ -263,10 +344,13 @@ async function executeApiRequest<T>(
 ): Promise<T> {
   const retryAuth = options.retryAuth ?? true;
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const requestStartedAt = Date.now();
   const res = await fetchWithRetry(path, init, timeoutMs);
 
   if (res.status === 401 && retryAuth && !isNonRetryableAuthPath(path)) {
-    const refreshResult = await refreshAuthCookieDetailed();
+    const refreshResult = await refreshAuthCookieDetailed({
+      failedRequestStartedAt: requestStartedAt,
+    });
     if (refreshResult === 'ok') {
       const retryRes = await fetchWithTimeout(
         path,

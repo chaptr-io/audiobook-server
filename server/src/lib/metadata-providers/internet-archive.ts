@@ -136,8 +136,9 @@ export async function searchInternetArchiveMetadata(
 
   if (queryParts.length <= 1) return [];
 
+  const q = queryParts.join(' AND ');
   const params = new URLSearchParams({
-    q: queryParts.join(' AND '),
+    q,
     rows: String(limit),
     page: '1',
     output: 'json',
@@ -157,13 +158,26 @@ export async function searchInternetArchiveMetadata(
   }
 
   const url = `https://archive.org/advancedsearch.php?${params.toString()}`;
-  const data = await fetchJsonWithTimeout<InternetArchiveResponse>(
-    url,
-    12_000,
-    fetchFn,
-    opts.signal,
-    { throwOnError: true }
-  );
+  const traceParams: Record<string, string> = { q, rows: String(limit) };
+  const traceMode = isbn ? 'isbn' : 'title';
+
+  let data: InternetArchiveResponse | null;
+  try {
+    data = await fetchJsonWithTimeout<InternetArchiveResponse>(url, 12_000, fetchFn, opts.signal, {
+      throwOnError: true,
+    });
+  } catch (err) {
+    opts.onRequest?.({
+      provider: 'internet_archive',
+      mode: traceMode,
+      params: traceParams,
+      url,
+      resultCount: 0,
+      status: 'error',
+      error: err instanceof Error ? err.message : 'Request failed',
+    });
+    throw err;
+  }
   const docs = data?.response?.docs ?? [];
   const matches: AudibleBookMatch[] = [];
   for (const doc of docs) {
@@ -172,5 +186,13 @@ export async function searchInternetArchiveMetadata(
     if (matches.length >= limit) break;
   }
 
+  opts.onRequest?.({
+    provider: 'internet_archive',
+    mode: traceMode,
+    params: traceParams,
+    url,
+    resultCount: matches.length,
+    status: 'ok',
+  });
   return matches;
 }

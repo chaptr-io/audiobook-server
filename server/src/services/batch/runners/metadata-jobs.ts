@@ -8,6 +8,7 @@ import {
   identifyAudiobookFromAudio,
   MAX_AUDIO_TRANSCRIPT_CHARS,
 } from '../../../lib/audio-identify';
+import { loadAudioIdentifyLibraryHints } from '../../../lib/audio-identify-hints';
 import { detectSilenceChapters, type SilenceDetectOptions } from '../../../lib/chapters';
 import { createConcurrencyLimiter } from '../../../lib/concurrency';
 import { createAbortError, isAbortError } from '../../../lib/ffprobe';
@@ -1239,10 +1240,12 @@ export function startIdentifyAudioJob(
     const startedMs = Date.now();
 
     try {
+      const hints = loadAudioIdentifyLibraryHints(host.db, { title: input.title });
       const result = await identifyAudiobookFromAudio({
         trackPaths: input.trackPaths,
         totalDurationSec: input.totalDurationSec ?? null,
         settings: input.settings,
+        hints,
         fetchFn: host.getFetchFn(),
         signal,
         onStats: (stats) => {

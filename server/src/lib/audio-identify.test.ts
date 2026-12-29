@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createConfig } from '../config';
 import { createDatabase, runMigrations } from '../db';
 import {
@@ -12,6 +15,8 @@ import {
   identifyWithGemini,
   identifyWithOpenAICompatible,
   parseAudiobookCreditsTranscript,
+  repairWhisperMidWordBreaks,
+  resetVulkanWhisperCacheForTests,
   testAudioIdentifyConnection,
 } from './audio-identify';
 
@@ -138,6 +143,34 @@ describe('parseAudiobookCreditsTranscript', () => {
     expect(audibleSignoff.narrators).toEqual([]);
     expect(audibleSignoff.publisher).toBe('Audible');
   });
+
+  it('rejoins whisper.cpp mid-word line breaks without corrupting ordinary newline-separated transcripts', () => {
+    const whisperCppTranscript =
+      'Podium Audio presents Unique, Book 12 of Welcome to the\n' +
+      ' Multiverse, written by Sean Oswald, performed by Travis B\n' +
+      'ouldry.\n' +
+      ' The story so far. A man-sized squirrel attacked and Silas prev\n' +
+      'ailed.';
+    const parsed = parseAudiobookCreditsTranscript(whisperCppTranscript);
+    expect(parsed.publisher).toBe('Podium Audio');
+    expect(parsed.title).toBe('Unique');
+    expect(parsed.series).toBe('Welcome to the Multiverse');
+    expect(parsed.seriesIndex).toBe('12');
+    expect(parsed.authors).toEqual(['Sean Oswald']);
+    expect(parsed.narrators).toEqual(['Travis Bouldry']);
+
+    expect(repairWhisperMidWordBreaks('With Anjali Kunapan\neni,\n Yinka Ladende.')).toBe(
+      'With Anjali Kunapaneni,\n Yinka Ladende.'
+    );
+
+    // Ordinary newline-separated transcript without whisper.cpp leading-space breaks must NOT concatenate words
+    const plainLines =
+      'Podium Audio presents Unique\nwritten by Sean Oswald\nnarrated by Travis Baldree.';
+    expect(repairWhisperMidWordBreaks(plainLines)).toBe(plainLines);
+    const parsedPlain = parseAudiobookCreditsTranscript(plainLines);
+    expect(parsedPlain.authors).toEqual(['Sean Oswald']);
+    expect(parsedPlain.narrators).toEqual(['Travis Baldree']);
+  });
 });
 
 describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
@@ -222,6 +255,37 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
     expect(result.authors).toEqual(['Brandon Sanderson']);
     expect(result.narrators).toEqual(['James Yaegashi']);
     expect(result.abridged).toBe(false);
+  });
+
+  it('forwards Whisper prompt hints and canonicalizes phonetic narrator/author spellings', async () => {
+    let seenPrompt = '';
+    const fetchFn: FetchLike = async (_url, init) => {
+      if (init?.body instanceof FormData) {
+        const value = init.body.get('prompt');
+        if (typeof value === 'string') {
+          seenPrompt = value;
+        }
+      }
+      return jsonResponse({
+        text: 'Podium Audio presents Unique, written by Sean Oswold, performed by Travis B\nouldry.\n The story so far.',
+      });
+    };
+
+    const result = await identifyWithOpenAICompatible({
+      samples: [SAMPLE_CLIP],
+      baseUrl: 'http://whisper:8000/v1',
+      apiKey: null,
+      model: 'small',
+      prompt: 'Audiobook credits. Narrators: Travis Baldree.',
+      knownNarrators: ['Travis Baldree', 'Jeff Hays'],
+      knownAuthors: ['Sean Oswald'],
+      fetchFn,
+    });
+
+    expect(seenPrompt).toBe('Audiobook credits. Narrators: Travis Baldree.');
+    expect(result.authors).toEqual(['Sean Oswald']);
+    expect(result.narrators).toEqual(['Travis Baldree']);
+    expect(result.transcript).toContain('Travis Bouldry.');
   });
 
   it('tests Gemini and OpenAI-compatible connections cleanly', async () => {
@@ -376,6 +440,85 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
       expect(downloadAttempts).toBe(1);
     } finally {
       process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('auto-downloads missing Vulkan GGML model, hot-swaps via POST /load, caches loaded model, and rejects invalid model names', async () => {
+    resetVulkanWhisperCacheForTests();
+    const modelsDir = mkdtempSync(join(tmpdir(), 'whisper-vulkan-models-test-'));
+    try {
+      let hfDownloads = 0;
+      let loadCalls = 0;
+      let onDownloadedCalls = 0;
+      const vulkanFetch = async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (
+          method === 'GET' &&
+          url.includes('huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin')
+        ) {
+          hfDownloads += 1;
+          return new Response(new Uint8Array([0x67, 0x67, 0x6d, 0x6c]), {
+            status: 200,
+            headers: { 'content-length': '4' },
+          });
+        }
+        if (method === 'POST' && url === 'http://whisper-vulkan:8000/load') {
+          loadCalls += 1;
+          return new Response('Load was successful!', { status: 200 });
+        }
+        if (method === 'POST' && url === 'http://whisper-vulkan:8000/v1/audio/transcriptions') {
+          return jsonResponse({
+            text: 'Audible Studios presents Project Hail Mary, written by Andy Weir, narrated by Ray Porter.',
+          });
+        }
+        return jsonResponse({}, 404);
+      };
+
+      const first = await identifyWithOpenAICompatible({
+        samples: [{ role: 'intro', mimeType: 'audio/mpeg', bytes: new Uint8Array([1, 2, 3]) }],
+        baseUrl: 'http://whisper-vulkan:8000/v1',
+        model: 'medium',
+        fetchFn: vulkanFetch,
+        vulkanModelsDir: modelsDir,
+        onModelDownloaded: () => {
+          onDownloadedCalls += 1;
+        },
+      });
+
+      expect(first.title).toBe('Project Hail Mary');
+      expect(hfDownloads).toBe(1);
+      expect(loadCalls).toBe(1);
+      expect(onDownloadedCalls).toBe(1);
+      expect(existsSync(join(modelsDir, 'ggml-medium.bin'))).toBe(true);
+      expect(readFileSync(join(modelsDir, 'ggml-medium.bin'))).toEqual(
+        Buffer.from([0x67, 0x67, 0x6d, 0x6c])
+      );
+
+      // Second request for same model skips both download and /load
+      await identifyWithOpenAICompatible({
+        samples: [{ role: 'intro', mimeType: 'audio/mpeg', bytes: new Uint8Array([1, 2, 3]) }],
+        baseUrl: 'http://whisper-vulkan:8000/v1',
+        model: 'medium',
+        fetchFn: vulkanFetch,
+        vulkanModelsDir: modelsDir,
+      });
+      expect(hfDownloads).toBe(1);
+      expect(loadCalls).toBe(1);
+
+      // Invalid / path-traversal model name is rejected before any fetch
+      await expect(
+        identifyWithOpenAICompatible({
+          samples: [{ role: 'intro', mimeType: 'audio/mpeg', bytes: new Uint8Array([1, 2, 3]) }],
+          baseUrl: 'http://whisper-vulkan:8000/v1',
+          model: '../etc/passwd',
+          fetchFn: vulkanFetch,
+          vulkanModelsDir: modelsDir,
+        })
+      ).rejects.toThrow(/Unsupported Vulkan Whisper model/);
+    } finally {
+      resetVulkanWhisperCacheForTests();
+      rmSync(modelsDir, { recursive: true, force: true });
     }
   });
 

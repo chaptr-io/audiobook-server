@@ -66,11 +66,10 @@ describe('Manage button mobile icon-only collapse', () => {
         book={{ id: 'book-1', title: 'Short', missingAt: null }}
         editing={false}
         onToggleEdit={() => {}}
-        matchingAudible={false}
         isQuickMatching={false}
         canCancelQuickMatch={false}
         isCancellingQuickMatch={false}
-        onToggleAudibleMatch={() => {}}
+        onOpenMatchMetadata={() => {}}
         size="sm"
       />
     );
@@ -204,12 +203,11 @@ describe('Manage menu item labels', () => {
         editing={false}
         onToggleEdit={() => {}}
         onDelete={() => {}}
-        matchingAudible={false}
         isQuickMatching={false}
         canCancelQuickMatch={false}
         isCancellingQuickMatch={false}
         onQuickMatch={() => {}}
-        onToggleAudibleMatch={() => {}}
+        onOpenMatchMetadata={() => {}}
         onEmbedMetadata={() => {}}
         onAnalyzeLoudness={() => {}}
         onRefreshRating={() => {}}

@@ -72,6 +72,9 @@ const AuthorsPage = lazy(() => loadAuthorsPage().then((m) => ({ default: m.Autho
 const BookDetailPage = lazy(() =>
   loadBookDetailPage().then((m) => ({ default: m.BookDetailPage }))
 );
+const BookMatchPage = lazy(() =>
+  import('../../pages/BookMatchPage').then((m) => ({ default: m.BookMatchPage }))
+);
 const ChangelogPage = lazy(() => loadChangelogPage().then((m) => ({ default: m.ChangelogPage })));
 const NotesPage = lazy(() => loadNotesPage().then((m) => ({ default: m.NotesPage })));
 const DownloadsPage = lazy(() => loadDownloadsPage().then((m) => ({ default: m.DownloadsPage })));
@@ -364,6 +367,20 @@ export function WorkspaceRoutes({
             trackedBooks={trackedBooks}
             onRemoveTrackedBook={onRemoveTrackedBook}
             coverVersions={coverVersions}
+          />
+        }
+      />
+
+      {/* Full-Page Book Match */}
+      <Route
+        path="/books/:id/match"
+        element={
+          <BookMatchPage
+            isAdmin={isAdmin}
+            coverVersions={coverVersions}
+            onBookUpdated={onBookUpdated}
+            onEmbedJobUpdate={onEmbedJobUpdate}
+            onBatchJobStarted={onBatchJobStarted}
           />
         }
       />

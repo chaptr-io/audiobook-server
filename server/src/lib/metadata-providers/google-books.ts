@@ -162,11 +162,21 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
   }
   if (queryParts.length === 0) return [];
 
-  const params = new URLSearchParams({
-    q: queryParts.join(' '),
+  const q = queryParts.join(' ');
+  const publicParams = new URLSearchParams({
+    q,
     maxResults: String(limit),
     printType: 'books',
   });
+  const sanitizedUrl = `https://www.googleapis.com/books/v1/volumes?${publicParams.toString()}`;
+  const traceParams: Record<string, string> = {
+    q,
+    maxResults: String(limit),
+    printType: 'books',
+  };
+  const traceMode = isbn ? 'isbn' : 'title';
+
+  const params = new URLSearchParams(publicParams);
   const apiKey = cleanString(opts.googleBooksApiKey ?? process.env.GOOGLE_BOOKS_API_KEY);
   if (apiKey) {
     params.set('key', apiKey);
@@ -191,8 +201,31 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
       seen.add(key);
       items.push(parsed);
     }
+    opts.onRequest?.({
+      provider: 'google_books',
+      mode: traceMode,
+      params: traceParams,
+      url: sanitizedUrl,
+      resultCount: items.length,
+      status: 'ok',
+    });
     return items;
   } catch (err) {
+    const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+    opts.onRequest?.({
+      provider: 'google_books',
+      mode: traceMode,
+      params: traceParams,
+      url: sanitizedUrl,
+      resultCount: 0,
+      status: isRateLimited ? 'rate_limited' : 'error',
+      error:
+        err instanceof AudibleUpstreamError && err.status
+          ? `HTTP ${err.status}`
+          : err instanceof Error
+            ? err.message
+            : 'Request failed',
+    });
     if (err instanceof AudibleUpstreamError) {
       if (err.status === 429) {
         throw new Error(

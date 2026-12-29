@@ -122,18 +122,29 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
   const title = cleanString(opts.title);
   const author = cleanString(opts.author);
 
+  const traceParams: Record<string, string> = {};
   if (isbn) {
     params.set('isbn', isbn);
+    traceParams.isbn = isbn;
   } else {
-    if (title) params.set('title', title);
-    if (author) params.set('author', author);
+    if (title) {
+      params.set('title', title);
+      traceParams.title = title;
+    }
+    if (author) {
+      params.set('author', author);
+      traceParams.author = author;
+    }
   }
 
   if (!isbn && !title && !author) return [];
 
+  const url = `https://openlibrary.org/search.json?${params.toString()}`;
+  const traceMode = isbn ? 'isbn' : 'title';
+
   try {
     const data = await fetchJsonWithTimeout<OpenLibrarySearchResponse>(
-      `https://openlibrary.org/search.json?${params.toString()}`,
+      url,
       12000,
       fetchFn,
       opts.signal,
@@ -150,8 +161,31 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
       seen.add(key);
       items.push(parsed);
     }
+    opts.onRequest?.({
+      provider: 'open_library',
+      mode: traceMode,
+      params: traceParams,
+      url,
+      resultCount: items.length,
+      status: 'ok',
+    });
     return items;
   } catch (err) {
+    const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+    opts.onRequest?.({
+      provider: 'open_library',
+      mode: traceMode,
+      params: traceParams,
+      url,
+      resultCount: 0,
+      status: isRateLimited ? 'rate_limited' : 'error',
+      error:
+        err instanceof AudibleUpstreamError && err.status
+          ? `HTTP ${err.status}`
+          : err instanceof Error
+            ? err.message
+            : 'Request failed',
+    });
     if (err instanceof AudibleUpstreamError) {
       throw new Error(
         err.status

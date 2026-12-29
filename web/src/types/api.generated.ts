@@ -3422,6 +3422,7 @@ export interface paths {
           mode?: "auto" | "manual";
           narrator?: string;
           provider?: components['schemas']['QuickMatchProvider'];
+          publisher?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
           title?: string;
         };
@@ -5171,6 +5172,7 @@ export interface paths {
           asin?: string;
           author?: string;
           narrator?: string;
+          publisher?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
           title?: string;
         };
@@ -6745,6 +6747,7 @@ export interface paths {
           isbn?: string;
           narrators?: string;
           provider?: components['schemas']['QuickMatchProvider'];
+          publisher?: string;
           region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
           relativePath?: string;
           title?: string;
@@ -10251,6 +10254,7 @@ export interface components {
       fallbackUsed: boolean;
       mode: "asin" | "title" | "keywords";
       note: string | null;
+      requests?: components['schemas']['ProviderSearchRequest'][];
     };
     AudibleSeriesMissingBook: {
       asin: string;
@@ -10274,6 +10278,7 @@ export interface components {
       enabled: boolean;
       geminiModel: string;
       hasApiKey: boolean;
+      hostGpu?: components['schemas']['HostGpuMemory'];
       introSeconds: number;
       openaiBaseUrl: string;
       openaiModel: string;
@@ -11208,6 +11213,14 @@ export interface components {
       id: string;
       visible: boolean;
     };
+    HostGpuMemory: {
+      gttFreeBytes: number | null;
+      gttTotalBytes: number | null;
+      name: string;
+      vramFreeBytes: number;
+      vramTotalBytes: number;
+      vramUsedBytes: number;
+    } | null;
     ImportMetadataSourceRequest: {
       importCover?: boolean;
       source: "sidecar" | "file";
@@ -12137,6 +12150,16 @@ export interface components {
       serverUpdatedAt: string;
       trackId: string | null;
       volumeBoostDb?: number | null;
+    };
+    ProviderSearchRequest: {
+      error?: string;
+      mode?: "asin" | "title" | "keywords" | "isbn" | "graphql";
+      params: Record<string, string>;
+      provider: components['schemas']['MetadataProvider'];
+      region?: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
+      resultCount: number;
+      status: "ok" | "rate_limited" | "error";
+      url?: string;
     };
     QuickMatchProvider: "auto" | "audible" | "itunes" | "google_books" | "open_library" | "hardcover" | "librivox" | "internet_archive";
     RadiusStylePreset: "sharp" | "default" | "rounded";

@@ -193,10 +193,17 @@ export function createPullToRefreshController(): PullToRefreshController {
 
 /**
  * Returns true when a touch target or UI overlay should not trigger page pull-to-refresh
- * (open Now Playing sheet, open modals, body scroll lock, inputs/sliders, or scrolled ancestors).
+ * (open Now Playing sheet, open modals, body scroll lock, sliders/explicit opt-outs,
+ * focused editable controls, floating popups, or scrolled ancestors).
  */
 export function shouldIgnorePullToRefreshTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) {
+  const targetElement =
+    target instanceof Element
+      ? target
+      : typeof Node !== 'undefined' && target instanceof Node
+        ? target.parentElement
+        : null;
+  if (!targetElement) {
     return true;
   }
 
@@ -213,18 +220,29 @@ export function shouldIgnorePullToRefreshTarget(target: EventTarget | null): boo
   }
 
   if (
-    target.closest(
-      'input, textarea, select, [contenteditable="true"], [role="slider"], [data-ptr-ignore]'
+    targetElement.closest(
+      'input[type="range"], input[type="color"], [role="slider"], [data-ptr-ignore]'
     )
   ) {
     return true;
   }
 
-  if (findFloatingPopupSurface(target) !== null) {
+  const editable = targetElement.closest(
+    'input, textarea, [contenteditable="true"], [contenteditable=""]'
+  );
+  if (editable && typeof document !== 'undefined') {
+    const active = document.activeElement;
+    if (active && (active === editable || editable.contains(active))) {
+      return true;
+    }
+  }
+
+  if (findFloatingPopupSurface(targetElement) !== null) {
     return true;
   }
 
-  let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+  let el: HTMLElement | null =
+    targetElement instanceof HTMLElement ? targetElement : targetElement.parentElement;
   while (el && el !== document.documentElement && el !== document.body) {
     if (el.scrollTop > 0) {
       const overflowY = window.getComputedStyle(el).overflowY;

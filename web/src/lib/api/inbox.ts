@@ -67,6 +67,7 @@ export const inboxApi = {
     params: {
       title?: string;
       author?: string;
+      publisher?: string;
       asin?: string;
       isbn?: string;
       durationSec?: number;
@@ -82,6 +83,7 @@ export const inboxApi = {
       query: {
         ...(params.title?.trim() ? { title: params.title.trim() } : {}),
         ...(params.author?.trim() ? { author: params.author.trim() } : {}),
+        ...(params.publisher?.trim() ? { publisher: params.publisher.trim() } : {}),
         ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
         ...(params.isbn?.trim() ? { isbn: params.isbn.trim() } : {}),
         ...(typeof params.durationSec === 'number' && params.durationSec > 0

@@ -29,6 +29,7 @@ import {
   testAudioIdentifyConnection,
   validateAudioIdentifyBaseUrlSyntax,
 } from '../lib/audio-identify';
+import { detectHostGpuMemory } from '../lib/host-gpu';
 import { METADATA_PROVIDERS } from '../lib/metadata-providers';
 import { naturalCompare } from '../lib/natural-sort';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
@@ -713,6 +714,17 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
   const AudioIdentifyProviderSchema = z.enum(['gemini', 'openai_compatible']);
 
+  const HostGpuMemorySchema = z
+    .object({
+      name: z.string(),
+      vramTotalBytes: z.number(),
+      vramUsedBytes: z.number(),
+      vramFreeBytes: z.number(),
+      gttTotalBytes: z.number().nullable(),
+      gttFreeBytes: z.number().nullable(),
+    })
+    .openapi('HostGpuMemory');
+
   const AudioIdentifySettingsSchema = z
     .object({
       enabled: z.boolean(),
@@ -725,6 +737,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       autoFallbackInInbox: z.boolean(),
       hasApiKey: z.boolean(),
       configured: z.boolean(),
+      hostGpu: HostGpuMemorySchema.nullable().optional(),
     })
     .openapi('AudioIdentifySettings');
 
@@ -843,7 +856,13 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   });
 
   router.openapi(getAudioIdentifySettingsRoute, (c) => {
-    return c.json(getAudioIdentifySettings(deps.db, deps.config), 200);
+    return c.json(
+      {
+        ...getAudioIdentifySettings(deps.db, deps.config),
+        hostGpu: detectHostGpuMemory(),
+      },
+      200
+    );
   });
 
   router.openapi(updateAudioIdentifySettingsRoute, (c) => {
@@ -859,7 +878,13 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       }
     }
     const updated = setAudioIdentifySettings(deps.db, deps.config, body);
-    return c.json(updated, 200);
+    return c.json(
+      {
+        ...updated,
+        hostGpu: detectHostGpuMemory(),
+      },
+      200
+    );
   });
 
   router.openapi(testAudioIdentifySettingsRoute, async (c) => {

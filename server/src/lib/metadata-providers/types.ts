@@ -12,6 +12,19 @@ export const METADATA_PROVIDERS = [
 
 export type MetadataProvider = (typeof METADATA_PROVIDERS)[number];
 
+export type ProviderSearchRequestMode = 'asin' | 'title' | 'keywords' | 'isbn' | 'graphql';
+
+export interface ProviderSearchRequestTrace {
+  provider: MetadataProvider;
+  region?: AudibleRegion;
+  mode?: ProviderSearchRequestMode;
+  params: Record<string, string>;
+  url?: string;
+  resultCount: number;
+  status: 'ok' | 'rate_limited' | 'error';
+  error?: string;
+}
+
 export interface ProviderSearchOptions {
   title?: string;
   author?: string;
@@ -25,6 +38,8 @@ export interface ProviderSearchOptions {
   hardcoverToken?: string;
   /** When true, Hardcover searches only return books that have at least one audiobook edition. */
   hardcoverAudioOnly?: boolean;
+  /** Optional callback invoked after each upstream provider request with exact sanitized request details. */
+  onRequest?: (trace: ProviderSearchRequestTrace) => void;
 }
 
 export function getMatchKey(match: Pick<AudibleBookMatch, 'asin' | 'externalId'>): string {

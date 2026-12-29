@@ -240,6 +240,8 @@ describe('shouldIgnorePullToRefreshTarget', () => {
 
   test('allows regular page content and pointer-events-none tooltips', () => {
     const pageContent = document.createElement('div');
+    const textNode = document.createTextNode('Match with Auto');
+    pageContent.appendChild(textNode);
     document.body.appendChild(pageContent);
 
     const tooltip = document.createElement('div');
@@ -247,6 +249,55 @@ describe('shouldIgnorePullToRefreshTarget', () => {
     document.body.appendChild(tooltip);
 
     expect(shouldIgnorePullToRefreshTarget(pageContent)).toBe(false);
+    expect(shouldIgnorePullToRefreshTarget(textNode)).toBe(false);
     expect(shouldIgnorePullToRefreshTarget(tooltip)).toBe(false);
+  });
+
+  test('allows unfocused inputs, textareas, and selects so form-heavy pages can pull to refresh', () => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    const textarea = document.createElement('textarea');
+    const select = document.createElement('select');
+    document.body.append(input, textarea, select);
+
+    expect(shouldIgnorePullToRefreshTarget(input)).toBe(false);
+    expect(shouldIgnorePullToRefreshTarget(textarea)).toBe(false);
+    expect(shouldIgnorePullToRefreshTarget(select)).toBe(false);
+  });
+
+  test('ignores focused editable controls, sliders, color inputs, and data-ptr-ignore', () => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    const textarea = document.createElement('textarea');
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    const editableChild = document.createElement('span');
+    editable.appendChild(editableChild);
+    const range = document.createElement('input');
+    range.type = 'range';
+    const color = document.createElement('input');
+    color.type = 'color';
+    const slider = document.createElement('div');
+    slider.setAttribute('role', 'slider');
+    const optOut = document.createElement('div');
+    optOut.setAttribute('data-ptr-ignore', '');
+    document.body.append(input, textarea, editable, range, color, slider, optOut);
+
+    input.focus();
+    expect(shouldIgnorePullToRefreshTarget(input)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(textarea)).toBe(false);
+
+    textarea.focus();
+    expect(shouldIgnorePullToRefreshTarget(textarea)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(input)).toBe(false);
+
+    editable.focus();
+    expect(shouldIgnorePullToRefreshTarget(editable)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(editableChild)).toBe(true);
+
+    expect(shouldIgnorePullToRefreshTarget(range)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(color)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(slider)).toBe(true);
+    expect(shouldIgnorePullToRefreshTarget(optOut)).toBe(true);
   });
 });

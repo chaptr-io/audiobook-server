@@ -1613,4 +1613,78 @@ describe('fetchAudibleBookReviews Pagination, Filtering, Sanitization & Resilien
       expect(res.reviews).toEqual([]);
     }
   });
+
+  it('records exact provider requests in searchAudibleCatalog info.requests for catalog and ASIN lookups', async () => {
+    const seenUrls: string[] = [];
+    const mockFetch: FetchLike = async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      const parsed = new URL(url);
+      if (parsed.pathname.includes('/catalog/products/B0DIRECT01')) {
+        return Response.json({
+          product: {
+            asin: 'B0DIRECT01',
+            title: 'Unique',
+            authors: [{ name: 'Sean Oswald' }],
+          },
+        });
+      }
+      if (parsed.hostname === 'api.audnex.us') {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (parsed.searchParams.get('title') === 'Unique' && parsed.searchParams.get('author')) {
+        return Response.json({ products: [] });
+      }
+      return Response.json({
+        products: [
+          {
+            asin: 'B0UNIQUE01',
+            title: 'Unique',
+            authors: [{ name: 'Sean Oswald' }],
+          },
+        ],
+      });
+    };
+
+    const catalogRes = await searchAudibleCatalog(
+      {
+        title: 'Unique',
+        author: 'Sean Oswald',
+        region: 'us',
+      },
+      mockFetch
+    );
+    expect(catalogRes.items).toHaveLength(1);
+    expect(catalogRes.info.requests).toBeDefined();
+    expect(catalogRes.info.requests!.length).toBeGreaterThanOrEqual(2);
+    expect(catalogRes.info.requests![0]).toMatchObject({
+      provider: 'audible',
+      region: 'us',
+      mode: 'title',
+      params: { title: 'Unique', author: 'Sean Oswald' },
+      resultCount: 0,
+      status: 'ok',
+    });
+    expect(catalogRes.info.requests![0]?.url).toContain('api.audible.com/1.0/catalog/products');
+    expect(catalogRes.info.requests!.at(-1)).toMatchObject({
+      provider: 'audible',
+      region: 'us',
+      resultCount: 1,
+      status: 'ok',
+    });
+
+    const asinRes = await searchAudibleCatalog({ asin: 'B0DIRECT01', region: 'uk' }, mockFetch);
+    expect(asinRes.items).toHaveLength(1);
+    expect(asinRes.info.requests).toEqual([
+      {
+        provider: 'audible',
+        region: 'uk',
+        mode: 'asin',
+        params: { asin: 'B0DIRECT01' },
+        url: 'https://api.audible.co.uk/1.0/catalog/products/B0DIRECT01',
+        resultCount: 1,
+        status: 'ok',
+      },
+    ]);
+  });
 });

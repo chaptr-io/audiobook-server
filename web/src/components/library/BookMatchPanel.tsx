@@ -9,12 +9,11 @@ import {
   Loader2,
   Search,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
-import { parseSavedAudioTranscript } from '../../lib/audio-transcript-parser';
 import { buildCoverUrl } from '../../lib/cover-url';
 import {
   buildMatchProviderLink,
@@ -26,6 +25,7 @@ import { formatDurationLong, formatPublishedDate } from '../../lib/format';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import { useQuickMatchProviderOptions } from '../../hooks/useQuickMatchProviderOptions';
 import { DEFAULT_MATCH_PROVIDER, providerSupportsRegion } from '../../lib/metadata-providers';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import {
   filterTranslatorAuthors,
   normalizeAuthorNames,
@@ -38,23 +38,23 @@ import type {
   AudibleMatchConfidence,
   AudibleRegion,
   AudibleSearchInfo,
-  AudioIdentifyResult,
   BatchJob,
   BookDetail,
   BookSummary,
   EmbedJob,
   QuickMatchProvider,
-  SuggestedAudibleQuery,
 } from '../../types/api';
-import { AudioIdentifyPanel } from '../shared/AudioIdentifyPanel';
 import {
-  AudioTranscriptMatchCard,
-  hasDetectedAudioDetails,
-} from '../shared/AudioTranscriptMatchCard';
+  AudioIdentifyPanel,
+  buildAudioSearchParams,
+  type SelectedAudioMetadata,
+} from '../shared/AudioIdentifyPanel';
 import { MatchSourceBadge } from '../shared/MatchSourceBadge';
+import { ProviderSearchRequestsPanel } from '../shared/ProviderSearchRequestsPanel';
 import { RatingBadge } from '../shared/RatingBadge';
+import { showFeedbackSonnerToast } from '../ui/AppToaster';
 import { ClearableInput } from '../ui/ClearableInput';
-import { Modal } from '../ui/Modal';
+import { PageHeader } from '../ui/PageHeader';
 import { RichText } from '../ui/RichText';
 import { Select } from '../ui/Select';
 
@@ -103,6 +103,8 @@ interface BookMatchPanelProps {
     coverUpdated: boolean;
     coverError: string | null;
     embedJob: EmbedJob | null;
+    keepOpen?: boolean;
+    statusLabel?: string;
   }) => void;
 }
 
@@ -160,6 +162,7 @@ export function BookMatchPanel({
   const [searchTitle, setSearchTitle] = useState(detail.title);
   const [searchAuthor, setSearchAuthor] = useState(detail.author ?? '');
   const [searchNarrator, setSearchNarrator] = useState(detail.narrator ?? '');
+  const [searchPublisher, setSearchPublisher] = useState(detail.publisher ?? '');
   const [searchAsin, setSearchAsin] = useState(detail.asin ?? '');
   const [searchIsbn, setSearchIsbn] = useState(detail.isbn ?? '');
   const [region, setRegion] = useState<AudibleRegion>(
@@ -174,11 +177,6 @@ export function BookMatchPanel({
 
   const [searching, setSearching] = useState(false);
   const [applyingAudioCredits, setApplyingAudioCredits] = useState(false);
-  const savedAudioResult = detail.audioTranscript?.trim()
-    ? parseSavedAudioTranscript(detail.audioTranscript.trim())
-    : null;
-  const [detectedAudio, setDetectedAudio] = useState<AudioIdentifyResult | null>(savedAudioResult);
-  const [preserveAudioCredits, setPreserveAudioCredits] = useState(true);
   const [searchSeries, setSearchSeries] = useState(
     detail.seriesList[0]?.name ?? detail.series ?? ''
   );
@@ -187,23 +185,18 @@ export function BookMatchPanel({
   );
 
   useEffect(() => {
-    setDetectedAudio(
-      detail.audioTranscript?.trim()
-        ? parseSavedAudioTranscript(detail.audioTranscript.trim())
-        : null
-    );
     setSearchSeries(detail.seriesList[0]?.name ?? detail.series ?? '');
     setSearchSeriesIndex(detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? '');
-  }, [detail.id, detail.audioTranscript, detail.seriesList, detail.series, detail.seriesIndex]);
+    setSearchPublisher(detail.publisher ?? '');
+  }, [detail.id, detail.seriesList, detail.series, detail.seriesIndex, detail.publisher]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [results, setResults] = useState<AudibleBookMatch[]>([]);
   const [confidences, setConfidences] = useState<Record<string, AudibleMatchConfidence>>({});
-  const [suggestedQueries, setSuggestedQueries] = useState<SuggestedAudibleQuery[]>([]);
   const [searchInfo, setSearchInfo] = useState<AudibleSearchInfo | null>(null);
   const [lastSearchMode, setLastSearchMode] = useState<'auto' | 'manual'>('auto');
   const searchSeqRef = useRef(0);
-  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const resultsScrollYRef = useRef<number | null>(null);
 
   const providerOptions = useQuickMatchProviderOptions();
   const [selectedMatch, setSelectedMatch] = useState<AudibleBookMatch | null>(null);
@@ -262,6 +255,7 @@ export function BookMatchPanel({
       title?: string;
       author?: string;
       narrator?: string;
+      publisher?: string;
       asin?: string;
       isbn?: string;
       region: AudibleRegion;
@@ -273,10 +267,11 @@ export function BookMatchPanel({
         !opts.title?.trim() &&
         !opts.author?.trim() &&
         !opts.narrator?.trim() &&
+        !opts.publisher?.trim() &&
         !opts.asin?.trim() &&
         !opts.isbn?.trim()
       ) {
-        setSearchError('Enter a title, author, narrator, ASIN, or ISBN to search.');
+        setSearchError('Enter a title, author, narrator, publisher, ASIN, or ISBN to search.');
         return;
       }
       const seq = ++searchSeqRef.current;
@@ -291,6 +286,7 @@ export function BookMatchPanel({
           title: opts.mode === 'manual' ? opts.title : undefined,
           author: opts.mode === 'manual' ? opts.author : undefined,
           narrator: opts.mode === 'manual' ? opts.narrator : undefined,
+          publisher: opts.mode === 'manual' ? opts.publisher : undefined,
           asin:
             opts.mode === 'manual' &&
             (effectiveProvider === 'audible' || effectiveProvider === 'auto')
@@ -303,7 +299,6 @@ export function BookMatchPanel({
         if (seq !== searchSeqRef.current) return;
         setResults(res.items);
         setConfidences(res.confidences);
-        setSuggestedQueries(res.suggestedQueries);
         setSearchInfo(res.searchInfo);
         setHasSearched(true);
       } catch (err) {
@@ -324,6 +319,7 @@ export function BookMatchPanel({
     setSearchTitle(currentDetail.title);
     setSearchAuthor(currentDetail.author ?? '');
     setSearchNarrator(currentDetail.narrator ?? '');
+    setSearchPublisher(currentDetail.publisher ?? '');
     setSearchAsin(currentDetail.asin ?? '');
     setSearchIsbn(currentDetail.isbn ?? '');
     void runSearch({
@@ -342,6 +338,7 @@ export function BookMatchPanel({
       title: searchTitle,
       author: searchAuthor,
       narrator: searchNarrator,
+      publisher: searchPublisher,
       asin: searchAsin,
       isbn: searchIsbn,
       region,
@@ -349,44 +346,89 @@ export function BookMatchPanel({
     });
   };
 
-  const handleRunSuggestion = (suggestion: SuggestedAudibleQuery) => {
-    const useAsinOnly = Boolean(suggestion.asin && (provider === 'audible' || provider === 'auto'));
-    const nextTitle = useAsinOnly ? '' : suggestion.title;
-    const nextAuthor = useAsinOnly ? '' : (suggestion.author ?? '');
-    const nextAsin = suggestion.asin ?? '';
-    setSearchTitle(nextTitle);
-    setSearchAuthor(nextAuthor);
-    setSearchAsin(nextAsin);
-    void runSearch({
-      mode: 'manual',
-      title: nextTitle,
-      author: nextAuthor,
-      narrator: useAsinOnly ? '' : searchNarrator,
-      asin: nextAsin,
-      isbn: searchIsbn,
-      region,
-      provider,
-    });
-  };
-
   const handleSelectCandidate = (match: AudibleBookMatch) => {
-    const mergedMatch =
-      detectedAudio && preserveAudioCredits
-        ? {
-            ...match,
-            narrators:
-              detectedAudio.narrators.length > 0 ? detectedAudio.narrators : match.narrators,
-            publisher: detectedAudio.publisher ?? match.publisher,
-          }
-        : match;
-    setSelectedMatch(mergedMatch);
-    setSelectedFields(defaultSelectionForMatch(mergedMatch));
+    if (typeof window !== 'undefined') {
+      resultsScrollYRef.current = window.scrollY;
+    }
+    setSelectedMatch(match);
+    setSelectedFields(defaultSelectionForMatch(match));
     setAudibleCoverDims(null);
     setApplyError(null);
   };
 
+  const handleApplySelectedAudio = async (selection: SelectedAudioMetadata) => {
+    if (selection.fields.length === 0) return;
+    setApplyingAudioCredits(true);
+    setSearchError(null);
+    try {
+      const updated = await api.updateBook(detail.id, {
+        ...(selection.title !== undefined ? { title: selection.title } : {}),
+        ...(selection.authors !== undefined ? { authors: selection.authors } : {}),
+        ...(selection.narrators !== undefined ? { narrators: selection.narrators } : {}),
+        ...(selection.series !== undefined
+          ? {
+              seriesList: [
+                {
+                  name: selection.series.name,
+                  sequence: selection.series.sequence,
+                },
+              ],
+            }
+          : {}),
+        ...(selection.publisher !== undefined ? { publisher: selection.publisher } : {}),
+        ...(selection.publishedYear !== undefined
+          ? { publishedYear: selection.publishedYear }
+          : {}),
+        ...(selection.dramatized !== undefined ? { dramatized: selection.dramatized } : {}),
+        ...(selection.abridged !== undefined ? { abridged: selection.abridged } : {}),
+        writeSidecar: true,
+      });
+
+      if (selection.title !== undefined) setSearchTitle(selection.title);
+      if (selection.authors !== undefined) setSearchAuthor(selection.authors[0] ?? '');
+      if (selection.narrators !== undefined) setSearchNarrator(selection.narrators[0] ?? '');
+      if (selection.series !== undefined) {
+        setSearchSeries(selection.series.name);
+        setSearchSeriesIndex(selection.series.sequence ?? '');
+      }
+      if (selection.publisher !== undefined) {
+        setSearchPublisher(selection.publisher);
+      }
+
+      const count = selection.fields.length;
+      const appliedMessage = `Applied ${count} detected ${count === 1 ? 'field' : 'fields'} to book metadata`;
+
+      onApplied({
+        book: updated.book,
+        sidecarWritten: updated.sidecarWritten,
+        coverUpdated: false,
+        coverError: null,
+        embedJob: null,
+        statusLabel: appliedMessage,
+      });
+
+      showFeedbackSonnerToast({
+        title: appliedMessage,
+        tone: 'success',
+      });
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to apply detected metadata');
+    } finally {
+      setApplyingAudioCredits(false);
+    }
+  };
+
   useEffect(() => {
-    bodyScrollRef.current?.scrollTo?.({ top: 0 });
+    if (typeof window === 'undefined' || typeof window.scrollTo !== 'function') return;
+    if (selectedMatch) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    const savedY = resultsScrollYRef.current;
+    if (savedY !== null) {
+      resultsScrollYRef.current = null;
+      window.scrollTo({ top: savedY, behavior: 'instant' });
+    }
   }, [selectedMatch]);
 
   const toggleField = (key: SelectableFieldKey) => {
@@ -661,70 +703,73 @@ export function BookMatchPanel({
 
   const isBusy = applying || applyingAudioCredits;
 
-  return (
-    <Modal
-      onClose={onClose}
-      disableClose={isBusy}
-      ariaLabelledBy="book-match-modal-title"
-      panelClassName="theme-modal-shadow max-w-4xl rounded-2xl border border-stone-800 bg-stone-900 text-stone-100"
-    >
-      {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <h2
-              id="book-match-modal-title"
-              className="truncate text-sm font-semibold text-stone-100 sm:text-base"
-            >
-              Match with {providerLabel}
-            </h2>
-            <p className="truncate text-xs text-stone-400">{detail.title}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
-          aria-label="Close metadata matcher"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+  useModalBackHandler(() => setSelectedMatch(null), {
+    enabled: Boolean(selectedMatch),
+    canClose: () => !applying,
+  });
 
-      {/* Selected Match Action Bar */}
-      {selectedMatch && (
-        <div className="shrink-0 border-b border-stone-800 bg-stone-950/80 px-4 py-2.5 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+  useHeaderBackAction(
+    selectedMatch
+      ? {
+          label: 'Back to results',
+          onClick: () => setSelectedMatch(null),
+          disabled: applying,
+        }
+      : {
+          label: `Back to ${detail.title}`,
+          onClick: onClose,
+          disabled: isBusy,
+        }
+  );
+
+  const selectedMatchLink = selectedMatch ? buildMatchProviderLink(selectedMatch) : null;
+
+  return (
+    <div className="space-y-5 pb-6">
+      <PageHeader
+        singleRow={!selectedMatch}
+        innerClassName="mx-auto max-w-6xl"
+        left={
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              disabled={applying}
-              onClick={() => setSelectedMatch(null)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-stone-400 transition hover:text-amber-300 disabled:opacity-50"
+              disabled={selectedMatch ? applying : isBusy}
+              onClick={selectedMatch ? () => setSelectedMatch(null) : onClose}
+              aria-label={selectedMatch ? 'Back to results' : `Back to ${detail.title}`}
+              title={selectedMatch ? 'Back to results' : `Back to ${detail.title}`}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300 disabled:opacity-40"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to results
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-
-            <div className="flex items-center gap-2">
-              {(() => {
-                const selectedLink = buildMatchProviderLink(selectedMatch);
-                return selectedLink ? (
-                  <a
-                    href={selectedLink.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={selectedLink.title}
-                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    {selectedLink.label}
-                  </a>
-                ) : null;
-              })()}
+            <div className="flex min-w-0 items-center gap-2">
+              <Sparkles
+                className="hidden h-4 w-4 shrink-0 text-amber-400 sm:block"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <h1 className="truncate text-lg font-bold text-stone-100">
+                  Match with {providerLabel}
+                </h1>
+                <p className="truncate text-xs text-stone-400">{detail.title}</p>
+              </div>
+            </div>
+          </div>
+        }
+        controls={
+          selectedMatch ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedMatchLink && (
+                <a
+                  href={selectedMatchLink.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={selectedMatchLink.title}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {selectedMatchLink.label}
+                </a>
+              )}
               <button
                 type="button"
                 disabled={applying}
@@ -740,16 +785,19 @@ export function BookMatchPanel({
                 {selectedCount > 0 ? ` (${selectedCount})` : ''}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+      />
 
-      {/* Scrollable Modal Body */}
-      <div ref={bodyScrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+      {/* Page Body */}
+      <div className="mx-auto max-w-6xl space-y-4">
         {/* Search Form */}
         {!selectedMatch && (
           <>
-            <form onSubmit={handleSubmitSearch} className="space-y-3">
+            <form
+              onSubmit={handleSubmitSearch}
+              className="space-y-3 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5"
+            >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                 <div className="sm:col-span-5">
                   <label
@@ -811,7 +859,7 @@ export function BookMatchPanel({
                     className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                   />
                 </div>
-                <div className="sm:col-span-6">
+                <div className="sm:col-span-4">
                   <label
                     htmlFor="audible-match-series"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -851,8 +899,28 @@ export function BookMatchPanel({
                     className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                   />
                 </div>
+                <div className="sm:col-span-3">
+                  <label
+                    htmlFor="audible-match-publisher"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
+                    Publisher
+                  </label>
+                  <ClearableInput
+                    id="audible-match-publisher"
+                    name="publisher"
+                    type="text"
+                    clearSize="sm"
+                    value={searchPublisher}
+                    onChange={(e) => setSearchPublisher(e.target.value)}
+                    onClear={() => setSearchPublisher('')}
+                    clearLabel="Clear publisher"
+                    placeholder="Optional publisher"
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                  />
+                </div>
                 {provider === 'audible' ? (
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <label
                       htmlFor="audible-match-asin"
                       className="mb-1 block text-[11px] text-stone-400"
@@ -873,7 +941,7 @@ export function BookMatchPanel({
                     />
                   </div>
                 ) : provider === 'auto' ? (
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <label
                       htmlFor="audible-match-auto-id"
                       className="mb-1 block text-[11px] text-stone-400"
@@ -910,7 +978,7 @@ export function BookMatchPanel({
                     />
                   </div>
                 ) : (
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <label
                       htmlFor="audible-match-isbn"
                       className="mb-1 block text-[11px] text-stone-400"
@@ -948,6 +1016,7 @@ export function BookMatchPanel({
                         searchTitle.trim() ||
                         searchAuthor.trim() ||
                         searchNarrator.trim() ||
+                        searchPublisher.trim() ||
                         nextAsin?.trim() ||
                         nextIsbn?.trim()
                       );
@@ -956,6 +1025,7 @@ export function BookMatchPanel({
                         title: searchTitle,
                         author: searchAuthor,
                         narrator: searchNarrator,
+                        publisher: searchPublisher,
                         asin: nextAsin,
                         isbn: nextIsbn,
                         region,
@@ -990,6 +1060,7 @@ export function BookMatchPanel({
                         searchTitle.trim() ||
                         searchAuthor.trim() ||
                         searchNarrator.trim() ||
+                        searchPublisher.trim() ||
                         nextAsin?.trim() ||
                         nextIsbn?.trim()
                       );
@@ -998,6 +1069,7 @@ export function BookMatchPanel({
                         title: searchTitle,
                         author: searchAuthor,
                         narrator: searchNarrator,
+                        publisher: searchPublisher,
                         asin: nextAsin,
                         isbn: nextIsbn,
                         region: next,
@@ -1032,96 +1104,6 @@ export function BookMatchPanel({
               </p>
             </form>
 
-            {suggestedQueries.length > 0 && (
-              <div className="overflow-hidden rounded-lg border border-stone-800/90 bg-stone-950/70">
-                <div className="flex items-center justify-between border-b border-stone-800/70 px-3 py-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-400">
-                    <Sparkles className="h-3 w-3 shrink-0 text-amber-400/80" aria-hidden="true" />
-                    Suggestions
-                  </span>
-                  <span className="text-[10px] text-stone-500">Tap to search</span>
-                </div>
-                <div className="divide-y divide-stone-800/60">
-                  {suggestedQueries.map((suggestion) => {
-                    const isActive =
-                      Boolean(searchInfo) &&
-                      (suggestion.asin
-                        ? searchInfo?.mode === 'asin' &&
-                          searchInfo.appliedTitle.toUpperCase() === suggestion.asin.toUpperCase()
-                        : searchInfo?.appliedTitle.trim().toLowerCase() ===
-                            suggestion.title.trim().toLowerCase() &&
-                          searchInfo.appliedAuthor.trim().toLowerCase() ===
-                            (suggestion.author ?? '').trim().toLowerCase());
-                    return (
-                      <button
-                        key={`${suggestion.source}:${suggestion.asin ?? `${suggestion.title}::${suggestion.author ?? ''}`}`}
-                        type="button"
-                        disabled={searching}
-                        onClick={() => handleRunSuggestion(suggestion)}
-                        className={`group flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] transition disabled:opacity-50 ${
-                          isActive
-                            ? 'bg-amber-500/15 text-amber-200'
-                            : 'text-stone-200 hover:bg-stone-900/80 hover:text-stone-100'
-                        }`}
-                        title={`Search ${providerLabel} with ${suggestion.sourceLabel.toLowerCase()}: ${suggestion.label}`}
-                      >
-                        <span
-                          className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium leading-none ${
-                            isActive
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-stone-800/90 text-stone-400'
-                          }`}
-                        >
-                          {suggestion.sourceLabel}
-                        </span>
-                        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                          {suggestion.asin ? (
-                            <span className="truncate font-mono">{suggestion.label}</span>
-                          ) : (
-                            <>
-                              <span className="min-w-0 truncate">{suggestion.title}</span>
-                              {suggestion.author && (
-                                <>
-                                  <span
-                                    className={
-                                      isActive
-                                        ? 'shrink-0 text-amber-400/50'
-                                        : 'shrink-0 text-stone-600'
-                                    }
-                                    aria-hidden="true"
-                                  >
-                                    ·
-                                  </span>
-                                  <span
-                                    className={`max-w-[40%] shrink-0 truncate ${
-                                      isActive ? 'text-amber-300/80' : 'text-stone-400'
-                                    }`}
-                                  >
-                                    {suggestion.author}
-                                  </span>
-                                </>
-                              )}
-                            </>
-                          )}
-                        </span>
-                        {isActive ? (
-                          <Check
-                            className="h-3.5 w-3.5 shrink-0 text-amber-400"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Search
-                            className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-amber-400"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {splitFilePath && (
               <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-3 py-2">
                 <FolderOpen
@@ -1142,34 +1124,48 @@ export function BookMatchPanel({
 
             <AudioIdentifyPanel
               initialTranscript={detail.audioTranscript}
+              currentMetadata={{
+                title: detail.title,
+                authors:
+                  detail.authors.length > 0
+                    ? detail.authors.map((a) => a.name)
+                    : detail.author
+                      ? [detail.author]
+                      : [],
+                narrators:
+                  detail.narrators.length > 0
+                    ? detail.narrators.map((n) => n.name)
+                    : detail.narrator
+                      ? [detail.narrator]
+                      : [],
+                series: detail.seriesList[0]?.name ?? detail.series ?? null,
+                seriesIndex: detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? null,
+                publisher: detail.publisher ?? null,
+                publishedYear: detail.publishedYear ?? null,
+                dramatized: detail.dramatized ?? false,
+                abridged: detail.abridged ?? false,
+              }}
               disabled={searching}
-              onResultChange={(res) => setDetectedAudio(res ?? savedAudioResult)}
-              preserveEditionCredits={preserveAudioCredits}
-              onPreserveEditionCreditsChange={setPreserveAudioCredits}
+              applyingSelected={applyingAudioCredits}
+              onApplySelected={handleApplySelectedAudio}
               onStartIdentifyJob={() => api.startIdentifyBookAudio(detail.id)}
               onBatchJobStarted={onBatchJobStarted}
               onUseForSearch={(detected) => {
-                const nextTitle = detected.title
-                  ? detected.dramatized && !/dramatized|graphic\s*audio/i.test(detected.title)
-                    ? `${detected.title} (GraphicAudio)`
-                    : detected.title
-                  : searchTitle;
-                const nextAuthor = detected.authors[0] ?? searchAuthor;
-                const nextNarrator = detected.narrators[0] ?? searchNarrator;
-                setSearchTitle(nextTitle);
-                setSearchAuthor(nextAuthor);
-                setSearchNarrator(nextNarrator);
-                if (detected.series) {
-                  setSearchSeries(detected.series);
-                  setSearchSeriesIndex(detected.seriesIndex ?? '');
-                }
+                const params = buildAudioSearchParams(detected);
+                setSearchTitle(params.title);
+                setSearchAuthor(params.author);
+                setSearchNarrator(params.narrator);
+                setSearchPublisher(params.publisher);
+                setSearchSeries(params.series);
+                setSearchSeriesIndex(params.seriesIndex);
                 setSearchAsin('');
                 setSearchIsbn('');
                 void runSearch({
                   mode: 'manual',
-                  title: nextTitle,
-                  author: nextAuthor,
-                  narrator: nextNarrator,
+                  title: params.title,
+                  author: params.author,
+                  narrator: params.narrator,
+                  publisher: params.publisher,
                   region,
                   provider,
                 });
@@ -1190,94 +1186,23 @@ export function BookMatchPanel({
               </div>
             )}
 
-            {detectedAudio && hasDetectedAudioDetails(detectedAudio) && (
-              <AudioTranscriptMatchCard
-                detected={detectedAudio}
-                fallbackTitle={detail.title}
-                fallbackAuthors={detail.authors.map((a) => a.name)}
-                fallbackSeriesList={
-                  searchSeries.trim()
-                    ? [{ name: searchSeries.trim(), sequence: searchSeriesIndex.trim() || null }]
-                    : detail.seriesList.length > 0
-                      ? detail.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-                      : detail.series
-                        ? [{ name: detail.series, sequence: detail.seriesIndex }]
-                        : []
-                }
-                coverUrl={buildCoverUrl(detail.coverUrl, {
-                  version: coverVersion,
-                  size: 'full',
-                })}
-                durationSec={detail.durationSec}
-                language={detail.language}
-                genres={detail.genres}
-                tags={detail.tags}
-                description={detail.description}
-                applying={applyingAudioCredits}
-                onApply={async () => {
-                  setApplyingAudioCredits(true);
-                  setSearchError(null);
-                  try {
-                    const updated = await api.updateBook(detail.id, {
-                      ...(detectedAudio.title ? { title: detectedAudio.title } : {}),
-                      ...(detectedAudio.subtitle !== null
-                        ? { subtitle: detectedAudio.subtitle }
-                        : {}),
-                      ...(detectedAudio.authors.length > 0
-                        ? { authors: detectedAudio.authors }
-                        : {}),
-                      ...(detectedAudio.narrators.length > 0
-                        ? { narrators: detectedAudio.narrators }
-                        : {}),
-                      ...(detectedAudio.series || searchSeries.trim()
-                        ? {
-                            seriesList: [
-                              {
-                                name: detectedAudio.series ?? searchSeries.trim(),
-                                sequence:
-                                  detectedAudio.seriesIndex ?? (searchSeriesIndex.trim() || null),
-                              },
-                            ],
-                          }
-                        : {}),
-                      ...(detectedAudio.publisher ? { publisher: detectedAudio.publisher } : {}),
-                      ...(detectedAudio.publishedYear
-                        ? { publishedYear: detectedAudio.publishedYear }
-                        : {}),
-                      ...(detectedAudio.abridged !== null
-                        ? { abridged: detectedAudio.abridged }
-                        : {}),
-                      ...(detectedAudio.dramatized !== null
-                        ? { dramatized: detectedAudio.dramatized }
-                        : {}),
-                      writeSidecar: true,
-                    });
-                    const marked = await api.markBookManualMatch(detail.id, true);
-                    onApplied({
-                      book: marked.book ?? updated.book,
-                      sidecarWritten: marked.sidecarWritten,
-                      coverUpdated: false,
-                      coverError: null,
-                      embedJob: null,
-                    });
-                  } catch (err) {
-                    setSearchError(
-                      err instanceof Error ? err.message : 'Failed to apply detected credits'
-                    );
-                  } finally {
-                    setApplyingAudioCredits(false);
-                  }
-                }}
-              />
+            {!searching && hasSearched && (
+              <ProviderSearchRequestsPanel key={detail.id} requests={searchInfo?.requests} />
             )}
 
             {searching ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-xs text-stone-400">
+              <div
+                key="searching"
+                className="flex items-center justify-center gap-2 py-8 text-xs text-stone-400"
+              >
                 <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
                 Searching {providerLabel}...
               </div>
             ) : hasSearched && results.length === 0 ? (
-              <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-6 text-center text-xs text-stone-400">
+              <div
+                key="empty"
+                className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-6 text-center text-xs text-stone-400"
+              >
                 <p>
                   No matches found on {providerLabel}
                   {provider === 'audible' || provider === 'itunes'
@@ -1299,6 +1224,7 @@ export function BookMatchPanel({
                           title: nextTitle,
                           author: searchAuthor,
                           narrator: searchNarrator,
+                          publisher: searchPublisher,
                           asin: '',
                           isbn: searchIsbn,
                           region,
@@ -1319,6 +1245,7 @@ export function BookMatchPanel({
                           title: searchTitle,
                           author: '',
                           narrator: searchNarrator,
+                          publisher: searchPublisher,
                           asin: '',
                           isbn: searchIsbn,
                           region,
@@ -1338,21 +1265,11 @@ export function BookMatchPanel({
                       Run Smart Match
                     </button>
                   )}
-                  {suggestedQueries.slice(0, 2).map((sq) => (
-                    <button
-                      key={`empty:${sq.source}:${sq.asin ?? `${sq.title}::${sq.author ?? ''}`}`}
-                      type="button"
-                      onClick={() => handleRunSuggestion(sq)}
-                      className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200"
-                    >
-                      Try &ldquo;{sq.label}&rdquo;
-                    </button>
-                  ))}
                 </div>
               </div>
             ) : (
-              <div className="space-y-2">
-                {scoredResults.map(({ match, confidence }) => {
+              <div key="results" className="space-y-2">
+                {scoredResults.map(({ match, confidence }, idx) => {
                   const seriesText = formatSeriesList(match.seriesList);
                   const pubYearText = match.publishedYear
                     ? String(match.publishedYear)
@@ -1370,7 +1287,7 @@ export function BookMatchPanel({
 
                   return (
                     <div
-                      key={getMatchKey(match)}
+                      key={`${match.source ?? 'audible'}:${match.region ?? ''}:${getMatchKey(match)}:${idx}`}
                       role="button"
                       tabIndex={0}
                       onClick={() => handleSelectCandidate(match)}
@@ -1762,7 +1679,7 @@ export function BookMatchPanel({
                             <RichText
                               content={row.current}
                               allowLinks={false}
-                              className="[&_strong]:text-stone-200"
+                              className="[&_p]:text-inherit [&_strong]:text-inherit"
                             />
                           ) : (
                             row.current
@@ -1807,6 +1724,6 @@ export function BookMatchPanel({
           </div>
         )}
       </div>
-    </Modal>
+    </div>
   );
 }

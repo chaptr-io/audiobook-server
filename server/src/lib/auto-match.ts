@@ -127,6 +127,7 @@ export async function searchAudibleAcrossRegions(params: {
   title?: string;
   author?: string;
   narrator?: string;
+  publisher?: string;
   asin?: string;
   primaryRegion: AudibleRegion;
   language?: string | null;
@@ -141,6 +142,7 @@ export async function searchAudibleAcrossRegions(params: {
     title,
     author,
     narrator,
+    publisher,
     asin,
     primaryRegion,
     language,
@@ -160,6 +162,7 @@ export async function searchAudibleAcrossRegions(params: {
   const seenKeys = new Set<string>();
   let totalAttempts = 0;
   let lastInfo: AudibleCatalogSearchResult['info'] | null = null;
+  const allRequests: NonNullable<AudibleCatalogSearchResult['info']['requests']> = [];
 
   const hasCleanConfidentMatch = (items: AudibleBookMatch[]): boolean => {
     for (const cand of items) {
@@ -184,6 +187,7 @@ export async function searchAudibleAcrossRegions(params: {
         title,
         author,
         narrator,
+        publisher,
         asin,
         region: targetRegion,
         numResults,
@@ -193,6 +197,9 @@ export async function searchAudibleAcrossRegions(params: {
     );
     totalAttempts += res.info.attempts;
     lastInfo = res.info;
+    if (res.info.requests?.length) {
+      allRequests.push(...res.info.requests);
+    }
 
     for (const item of res.items) {
       const key = `${item.region}:${item.asin.toUpperCase()}`;
@@ -223,6 +230,7 @@ export async function searchAudibleAcrossRegions(params: {
       }),
       attempts: totalAttempts,
       fallbackUsed: Boolean(lastInfo?.fallbackUsed) || (regions.length > 1 && totalAttempts > 1),
+      requests: allRequests,
     },
   };
 }

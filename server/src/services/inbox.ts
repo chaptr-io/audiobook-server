@@ -11,6 +11,7 @@ export {
   scanInbox,
   updatePersistedInboxScanItems,
   validateInboxPath,
+  validateInboxPathAsync,
 } from './inbox/scan';
 export {
   type InboxDeleteItemInput,

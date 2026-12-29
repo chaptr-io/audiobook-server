@@ -22,16 +22,110 @@ import { ClearableInput } from '../ui/ClearableInput';
 import { Select } from '../ui/Select';
 
 const CUSTOM_GEMINI_MODEL_VALUE = '__custom__';
-const LOCAL_WHISPER_BASE_URL = 'http://whisper:8000/v1';
 const DEFAULT_LOCAL_WHISPER_MODEL = 'Systran/faster-whisper-small';
+const DEFAULT_VULKAN_WHISPER_MODEL = 'small';
 
 type UiProviderChoice = 'gemini' | 'local_whisper' | 'openai_compatible';
+type LocalWhisperCompute = 'cpu' | 'nvidia' | 'vulkan';
+
+interface LocalWhisperBackend {
+  id: LocalWhisperCompute;
+  baseUrl: string;
+  label: string;
+  shortLabel: string;
+  profile: string;
+  devFlag: string;
+  isSpeaches: boolean;
+}
+
+const LOCAL_WHISPER_BACKENDS: readonly LocalWhisperBackend[] = [
+  {
+    id: 'cpu',
+    baseUrl: 'http://whisper:8000/v1',
+    label: 'CPU (Built-in Speaches)',
+    shortLabel: 'CPU',
+    profile: 'whisper',
+    devFlag: '--whisper',
+    isSpeaches: true,
+  },
+  {
+    id: 'nvidia',
+    baseUrl: 'http://whisper-nvidia:8000/v1',
+    label: 'NVIDIA GPU — CUDA (Speaches)',
+    shortLabel: 'NVIDIA GPU',
+    profile: 'whisper-nvidia',
+    devFlag: '--whisper-nvidia',
+    isSpeaches: true,
+  },
+  {
+    id: 'vulkan',
+    baseUrl: 'http://whisper-vulkan:8000/v1',
+    label: 'AMD / Intel GPU & iGPU — Vulkan (whisper.cpp)',
+    shortLabel: 'AMD/Intel GPU',
+    profile: 'whisper-vulkan',
+    devFlag: '--whisper-vulkan',
+    isSpeaches: false,
+  },
+];
+
+const DEFAULT_LOCAL_WHISPER_BACKEND = LOCAL_WHISPER_BACKENDS[0]!;
+
+function findLocalWhisperBackend(baseUrl: string): LocalWhisperBackend | undefined {
+  const normalized = baseUrl.trim().replace(/\/+$/, '');
+  return LOCAL_WHISPER_BACKENDS.find((b) => b.baseUrl === normalized);
+}
 
 const LOCAL_WHISPER_MODELS: Array<{ value: string; label: string }> = [
   { value: 'Systran/faster-whisper-base', label: 'faster-whisper-base (Fastest on CPU)' },
   { value: 'Systran/faster-whisper-small', label: 'faster-whisper-small (Recommended)' },
-  { value: 'Systran/faster-whisper-medium', label: 'faster-whisper-medium (Highest accuracy)' },
+  { value: 'Systran/faster-whisper-medium', label: 'faster-whisper-medium (Higher accuracy)' },
+  {
+    value: 'Systran/faster-whisper-large-v3',
+    label: 'faster-whisper-large-v3 (Highest accuracy, GPU recommended)',
+  },
 ];
+
+const VULKAN_WHISPER_MODELS: Array<{ value: string; label: string }> = [
+  { value: 'base', label: 'whisper-base (Fastest, ~148 MB)' },
+  { value: 'small', label: 'whisper-small (Recommended, ~488 MB)' },
+  { value: 'medium', label: 'whisper-medium (Higher accuracy, ~1.5 GB)' },
+  {
+    value: 'large-v3-turbo',
+    label: 'whisper-large-v3-turbo (Best accuracy — faster than medium, ~1.6 GB VRAM)',
+  },
+];
+
+function getModelsForLocalBackend(backend: LocalWhisperBackend) {
+  return backend.isSpeaches ? LOCAL_WHISPER_MODELS : VULKAN_WHISPER_MODELS;
+}
+
+function getDefaultModelForLocalBackend(backend: LocalWhisperBackend): string {
+  return backend.isSpeaches ? DEFAULT_LOCAL_WHISPER_MODEL : DEFAULT_VULKAN_WHISPER_MODEL;
+}
+
+function resolveLocalWhisperModel(backend: LocalWhisperBackend, currentModel: string): string {
+  const models = getModelsForLocalBackend(backend);
+  if (models.some((m) => m.value === currentModel)) {
+    return currentModel;
+  }
+  return getDefaultModelForLocalBackend(backend);
+}
+
+const GIB = 1024 ** 3;
+
+function formatGiB(bytes: number): string {
+  const gib = bytes / GIB;
+  return gib >= 10 ? `${gib.toFixed(1)} GiB` : `${gib.toFixed(2)} GiB`;
+}
+
+function estimateLocalWhisperVramBytes(model: string): number {
+  const lower = model.toLowerCase();
+  if (lower.includes('large-v3-turbo')) return Math.round(1.6 * GIB);
+  if (lower.includes('large')) return Math.round(3.1 * GIB);
+  if (lower.includes('medium')) return Math.round(1.5 * GIB);
+  if (lower.includes('small')) return Math.round(0.5 * GIB);
+  return Math.round(0.2 * GIB);
+}
 
 const FALLBACK_GEMINI_MODELS: Array<{ id: string; displayName: string }> = [
   { id: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite (Recommended)' },
@@ -156,13 +250,13 @@ export function AudioIdentifySettingsSection() {
   const handleTest = async () => {
     setTesting(true);
     try {
-      const effectiveOpenaiModel =
-        state.provider === 'openai_compatible' &&
-        state.openaiBaseUrl.trim().replace(/\/+$/, '') === LOCAL_WHISPER_BASE_URL
-          ? LOCAL_WHISPER_MODELS.some((m) => m.value === state.openaiModel)
-            ? state.openaiModel
-            : DEFAULT_LOCAL_WHISPER_MODEL
-          : state.openaiModel;
+      const matchedLocalBackend =
+        state.provider === 'openai_compatible'
+          ? findLocalWhisperBackend(state.openaiBaseUrl)
+          : undefined;
+      const effectiveOpenaiModel = matchedLocalBackend
+        ? resolveLocalWhisperModel(matchedLocalBackend, state.openaiModel)
+        : state.openaiModel;
       const res = await api.testAudioIdentifySettings({
         provider: state.provider,
         geminiModel: state.geminiModel,
@@ -184,23 +278,27 @@ export function AudioIdentifySettingsSection() {
     }
   };
 
+  const localWhisperBackend =
+    state.provider === 'openai_compatible'
+      ? findLocalWhisperBackend(state.openaiBaseUrl)
+      : undefined;
+  const activeLocalBackend = localWhisperBackend ?? DEFAULT_LOCAL_WHISPER_BACKEND;
   const uiProviderChoice: UiProviderChoice =
     state.provider === 'gemini'
       ? 'gemini'
-      : state.openaiBaseUrl.trim().replace(/\/+$/, '') === LOCAL_WHISPER_BASE_URL
+      : localWhisperBackend
         ? 'local_whisper'
         : 'openai_compatible';
   const effectiveDisplayModel =
-    uiProviderChoice === 'local_whisper' &&
-    !LOCAL_WHISPER_MODELS.some((m) => m.value === state.openaiModel)
-      ? DEFAULT_LOCAL_WHISPER_MODEL
+    uiProviderChoice === 'local_whisper'
+      ? resolveLocalWhisperModel(activeLocalBackend, state.openaiModel)
       : state.openaiModel;
 
   const summary = state.enabled
     ? uiProviderChoice === 'gemini'
       ? `Enabled · Gemini (${state.geminiModel})`
       : uiProviderChoice === 'local_whisper'
-        ? `Enabled · Local Whisper (${effectiveDisplayModel})`
+        ? `Enabled · Local Whisper · ${activeLocalBackend.shortLabel} (${effectiveDisplayModel})`
         : `Enabled · OpenAI-compatible (${state.openaiModel})`
     : 'Disabled (listen to intro/outro credits on demand)';
 
@@ -248,20 +346,18 @@ export function AudioIdentifySettingsSection() {
                 onChange={(val) => {
                   const choice = val as UiProviderChoice;
                   if (choice === 'local_whisper') {
-                    const nextModel = LOCAL_WHISPER_MODELS.some(
-                      (m) => m.value === state.openaiModel
-                    )
-                      ? state.openaiModel
-                      : DEFAULT_LOCAL_WHISPER_MODEL;
+                    const targetBackend =
+                      findLocalWhisperBackend(state.openaiBaseUrl) ?? DEFAULT_LOCAL_WHISPER_BACKEND;
+                    const nextModel = resolveLocalWhisperModel(targetBackend, state.openaiModel);
                     setState((prev) => ({
                       ...prev,
                       provider: 'openai_compatible',
-                      openaiBaseUrl: LOCAL_WHISPER_BASE_URL,
+                      openaiBaseUrl: targetBackend.baseUrl,
                       openaiModel: nextModel,
                     }));
                     void persist({
                       provider: 'openai_compatible',
-                      openaiBaseUrl: LOCAL_WHISPER_BASE_URL,
+                      openaiBaseUrl: targetBackend.baseUrl,
                       openaiModel: nextModel,
                     });
                     return;
@@ -271,10 +367,9 @@ export function AudioIdentifySettingsSection() {
                     void persist({ provider: 'gemini' });
                     return;
                   }
-                  const nextUrl =
-                    state.openaiBaseUrl.trim().replace(/\/+$/, '') === LOCAL_WHISPER_BASE_URL
-                      ? 'https://api.openai.com/v1'
-                      : state.openaiBaseUrl;
+                  const nextUrl = findLocalWhisperBackend(state.openaiBaseUrl)
+                    ? 'https://api.openai.com/v1'
+                    : state.openaiBaseUrl;
                   setState((prev) => ({
                     ...prev,
                     provider: 'openai_compatible',
@@ -350,24 +445,36 @@ export function AudioIdentifySettingsSection() {
             ) : uiProviderChoice === 'local_whisper' ? (
               <div>
                 <label
-                  htmlFor="audio-identify-local-whisper-model"
+                  htmlFor="audio-identify-local-whisper-compute"
                   className="mb-1 block text-xs font-medium text-stone-300"
                 >
-                  Local Whisper Model
+                  Compute Device
                 </label>
                 <Select
-                  id="audio-identify-local-whisper-model"
-                  value={
-                    LOCAL_WHISPER_MODELS.some((m) => m.value === state.openaiModel)
-                      ? state.openaiModel
-                      : DEFAULT_LOCAL_WHISPER_MODEL
-                  }
+                  id="audio-identify-local-whisper-compute"
+                  value={activeLocalBackend.id}
                   disabled={loading}
                   onChange={(val) => {
-                    setState((prev) => ({ ...prev, openaiModel: val }));
-                    void persist({ openaiModel: val });
+                    const nextBackend =
+                      LOCAL_WHISPER_BACKENDS.find((b) => b.id === val) ??
+                      DEFAULT_LOCAL_WHISPER_BACKEND;
+                    const nextModel = resolveLocalWhisperModel(nextBackend, state.openaiModel);
+                    setState((prev) => ({
+                      ...prev,
+                      provider: 'openai_compatible',
+                      openaiBaseUrl: nextBackend.baseUrl,
+                      openaiModel: nextModel,
+                    }));
+                    void persist({
+                      provider: 'openai_compatible',
+                      openaiBaseUrl: nextBackend.baseUrl,
+                      openaiModel: nextModel,
+                    });
                   }}
-                  options={LOCAL_WHISPER_MODELS}
+                  options={LOCAL_WHISPER_BACKENDS.map((b) => ({
+                    value: b.id,
+                    label: b.label,
+                  }))}
                 />
               </div>
             ) : (
@@ -391,13 +498,107 @@ export function AudioIdentifySettingsSection() {
           </div>
 
           {uiProviderChoice === 'local_whisper' && (
-            <p className="rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2 text-[11px] text-stone-400">
-              Preconfigured for the optional Docker Whisper service at{' '}
-              <code className="text-amber-300">{LOCAL_WHISPER_BASE_URL}</code> (no API key needed).
-              Start it with{' '}
-              <code className="text-stone-200">docker compose --profile whisper up -d</code> (or{' '}
-              <code className="text-stone-200">./dev up --whisper</code> in dev).
-            </p>
+            <div>
+              <label
+                htmlFor="audio-identify-local-whisper-model"
+                className="mb-1 block text-xs font-medium text-stone-300"
+              >
+                Local Whisper Model
+              </label>
+              <Select
+                id="audio-identify-local-whisper-model"
+                value={resolveLocalWhisperModel(activeLocalBackend, state.openaiModel)}
+                disabled={loading}
+                onChange={(val) => {
+                  setState((prev) => ({ ...prev, openaiModel: val }));
+                  void persist({ openaiModel: val });
+                }}
+                options={getModelsForLocalBackend(activeLocalBackend)}
+              />
+              {activeLocalBackend.id === 'vulkan' && (
+                <p className="mt-1 text-[11px] text-stone-500">
+                  All models run on your GPU via Vulkan.{' '}
+                  <span className="text-stone-400">large-v3-turbo</span> uses a pruned 4-layer
+                  decoder (vs. 32 in large-v3), giving much better accuracy than{' '}
+                  <span className="text-stone-400">small</span> while running faster than{' '}
+                  <span className="text-stone-400">medium</span> (~1.6 GB VRAM).
+                </p>
+              )}
+              {activeLocalBackend.id === 'nvidia' && (
+                <p className="mt-1 text-[11px] text-stone-500">
+                  All models run on your NVIDIA GPU via CUDA.
+                </p>
+              )}
+              {activeLocalBackend.id !== 'cpu' &&
+                state.hostGpu &&
+                (() => {
+                  const gpu = state.hostGpu;
+                  const selectedModel = resolveLocalWhisperModel(
+                    activeLocalBackend,
+                    state.openaiModel
+                  );
+                  const neededBytes = estimateLocalWhisperVramBytes(selectedModel);
+                  const fitsDedicated = gpu.vramFreeBytes >= neededBytes;
+                  const fitsWithGtt =
+                    !fitsDedicated &&
+                    gpu.gttFreeBytes !== null &&
+                    gpu.vramFreeBytes + gpu.gttFreeBytes >= neededBytes;
+                  return (
+                    <p className="mt-1.5 text-[11px] text-stone-400">
+                      <span className="font-medium text-stone-300">Host {gpu.name}:</span>{' '}
+                      <span
+                        className={
+                          fitsDedicated
+                            ? 'font-medium text-emerald-400'
+                            : 'font-medium text-amber-300'
+                        }
+                      >
+                        {formatGiB(gpu.vramFreeBytes)} free
+                      </span>{' '}
+                      / {formatGiB(gpu.vramTotalBytes)} VRAM
+                      {gpu.gttFreeBytes !== null && (
+                        <> · {formatGiB(gpu.gttFreeBytes)} shared GTT free</>
+                      )}
+                      {' · '}
+                      {fitsDedicated ? (
+                        <span className="text-emerald-400">Fits selected model</span>
+                      ) : fitsWithGtt ? (
+                        <span className="text-amber-300">
+                          Exceeds dedicated VRAM (uses shared GTT)
+                        </span>
+                      ) : (
+                        <span className="text-amber-300">Tight for selected model</span>
+                      )}
+                    </p>
+                  );
+                })()}
+            </div>
+          )}
+
+          {uiProviderChoice === 'local_whisper' && (
+            <div className="space-y-1 rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2 text-[11px] text-stone-400">
+              <p>
+                Targets the Docker Whisper service at{' '}
+                <code className="text-amber-300">{activeLocalBackend.baseUrl}</code> (no API key
+                needed).{' '}
+                {activeLocalBackend.id === 'cpu' ? (
+                  <>
+                    Included by default in <code className="text-stone-200">compose.yml</code> (dev:{' '}
+                    <code className="text-stone-200">./dev up {activeLocalBackend.devFlag}</code>).
+                  </>
+                ) : (
+                  <>
+                    Start it with{' '}
+                    <code className="text-stone-200">
+                      docker compose --profile {activeLocalBackend.profile} up -d
+                    </code>{' '}
+                    (dev:{' '}
+                    <code className="text-stone-200">./dev up {activeLocalBackend.devFlag}</code>).
+                  </>
+                )}{' '}
+                Selected model downloads automatically on first use.
+              </p>
+            </div>
           )}
 
           {uiProviderChoice === 'openai_compatible' && (
@@ -415,12 +616,12 @@ export function AudioIdentifySettingsSection() {
                 disabled={loading}
                 onChange={(e) => {
                   const nextUrl = e.target.value;
+                  const matchedBackend = findLocalWhisperBackend(nextUrl);
                   setState((prev) => ({
                     ...prev,
                     openaiBaseUrl: nextUrl,
                     openaiModel:
-                      nextUrl.trim().replace(/\/+$/, '') === LOCAL_WHISPER_BASE_URL &&
-                      prev.openaiModel === 'whisper-1'
+                      matchedBackend?.isSpeaches && prev.openaiModel === 'whisper-1'
                         ? DEFAULT_LOCAL_WHISPER_MODEL
                         : prev.openaiModel,
                   }));

@@ -49,10 +49,6 @@ services:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      DATA_DIR: /data
-      AUDIOBOOKS_DIR: /audiobooks
-      # Set to "true" (or "loopback"/"private"/"cloudflare") only behind a trusted reverse proxy.
-      TRUST_PROXY: "false"
     volumes:
       # App database, covers, backups, and auto-generated secrets (keep on local disk):
       - ./data:/data
@@ -60,6 +56,82 @@ services:
       - ./tmp:/tmp
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
+      - whisper_vulkan_models:/whisper-models
+
+  # Local Whisper (CPU) for Audio Intro Identification — starts automatically.
+  whisper:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    init: true
+    mem_limit: 4g
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+  # Optional NVIDIA GPU Whisper (CUDA): `docker compose --profile whisper-nvidia up -d`
+  whisper-nvidia:
+    profiles: ["whisper-nvidia"]
+    image: ghcr.io/speaches-ai/speaches:latest-cuda
+    restart: unless-stopped
+    init: true
+    mem_limit: 8g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      WHISPER__INFERENCE_DEVICE: cuda
+      WHISPER__COMPUTE_TYPE: default
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+  # Optional AMD / Intel GPU & iGPU Whisper (Vulkan): `docker compose --profile whisper-vulkan up -d`
+  whisper-vulkan:
+    profiles: ["whisper-vulkan"]
+    image: ghcr.io/ggml-org/whisper.cpp:main-vulkan
+    restart: unless-stopped
+    init: true
+    mem_limit: 6g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      WHISPER_VULKAN_MODEL: ${WHISPER_VULKAN_MODEL:-small}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        chmod 0777 /models || true
+        MODEL="$${WHISPER_VULKAN_MODEL:-small}"
+        MODEL_FILE="/models/ggml-$${MODEL}.bin"
+        if [ ! -f "$$MODEL_FILE" ]; then
+          /usr/local/bin/download-ggml-model.sh "$$MODEL" /models
+        fi
+        exec whisper-server -m "$$MODEL_FILE" --host 0.0.0.0 --port 8000 --convert --split-on-word --inference-path /v1/audio/transcriptions
+    volumes:
+      - whisper_vulkan_models:/models
+
+volumes:
+  whisper_cache:
+  whisper_vulkan_models:
 ```
 
 2. Create the folders (so Linux sets your user ownership) and start the server:
@@ -67,11 +139,14 @@ services:
 ```bash
 mkdir -p data audiobooks tmp
 docker compose up -d
+# Optional GPU Whisper acceleration (then pick Compute Device in Admin -> Integrations):
+# NVIDIA GPU (CUDA):       docker compose --profile whisper-nvidia up -d
+# AMD / Intel GPU (Vulkan): docker compose --profile whisper-vulkan up -d
 ```
 
 3. Open **http://localhost:3000** — the first user to register automatically becomes an **Admin**.
 
-See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for updating, backups, and reverse-proxy HTTPS setup, or build directly from this repository:
+Or build directly from this repository:
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
@@ -129,9 +204,9 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 All server configuration options are documented with defaults in [`.env.example`](.env.example):
 
 - **Server & Logging:** `PORT` (`3000`), `WEB_PORT` (`5173`, dev only), `VITE_API_PROXY_TARGET` (dev Vite proxy target), `NODE_ENV` (`development`), `TZ`, `LOG_FORMAT` (`text` | `json`), `ENABLE_API_DOCS`, `ENABLE_ABS_COMPAT` (`true` — mounts an Audiobookshelf-compatible API at `/abs` for iOS/Android ABS clients like Plappa, ShelfPlayer, and Audiobookshelf)
-- **Auth & Security:** `JWT_SECRET` (auto-generated if unset), `ALLOW_REGISTRATION` (`false`), `ACCESS_TOKEN_TTL_SEC` (`900`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `REFRESH_GRACE_SEC` (`20`), `COOKIE_SECURE` (`auto` | `true` | `false`), `CORS_ORIGINS`, `TRUST_PROXY` (`false`), `PUBLIC_URL` (canonical external origin for OIDC/SSO callbacks)
+- **Auth & Security:** `JWT_SECRET` (auto-generated if unset), `ALLOW_REGISTRATION` (`false`), `ACCESS_TOKEN_TTL_SEC` (`900`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `REFRESH_GRACE_SEC` (`60`), `COOKIE_SECURE` (`auto` | `true` | `false`), `CORS_ORIGINS`, `TRUST_PROXY` (`private`), `PUBLIC_URL` (canonical external origin for OIDC/SSO callbacks)
 - **Paths:** `DATA_DIR` (`/data`), `DATABASE_PATH`, `AUDIOBOOKS_DIR` (`/audiobooks`), `AUDIOBOOKS_HOST_DIR`, `INBOX_DIR`, `WEB_DIST_DIR`, `ANDROID_APK_PATH`
-- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto max `8`, manual max `32`), `GOOGLE_BOOKS_API_KEY`. Optional **Audio Intro Identification** (Admin → Integrations) slices short intro/outro clips via `ffmpeg` and supports either the Gemini API, the opt-in local Whisper Docker container (`docker compose -f compose.release.yml --profile whisper up -d`, `docker compose -f docker-compose.prod.yml --profile whisper up -d`, or `./dev up --whisper` in dev), or any custom OpenAI-compatible `/v1/audio/transcriptions` endpoint.
+- **Scanner, Audio & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `OPUS_ENCODE_WORKERS` (auto max `8`, manual max `32`), `GOOGLE_BOOKS_API_KEY`, `WHISPER_VULKAN_MODEL` (`small`). Optional **Audio Intro Identification** (Admin → Integrations) slices short intro/outro clips via `ffmpeg` and supports either the Gemini API, the opt-in local Whisper Docker containers (`--profile whisper` for CPU, `--profile whisper-nvidia` for NVIDIA CUDA, or `--profile whisper-vulkan` for AMD/Intel GPUs & iGPUs — or `./dev up --whisper|--whisper-nvidia|--whisper-vulkan` in dev), or any custom OpenAI-compatible `/v1/audio/transcriptions` endpoint.
 
 ## Project Layout
 

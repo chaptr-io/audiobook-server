@@ -947,6 +947,19 @@ export const SuggestedAudibleQuerySchema = z
   })
   .openapi('SuggestedAudibleQuery');
 
+export const ProviderSearchRequestSchema = z
+  .object({
+    provider: MetadataProviderSchema,
+    region: AudibleRegionSchema.optional(),
+    mode: z.enum(['asin', 'title', 'keywords', 'isbn', 'graphql']).optional(),
+    params: z.record(z.string(), z.string()),
+    url: z.string().optional(),
+    resultCount: z.number().int().nonnegative(),
+    status: z.enum(['ok', 'rate_limited', 'error']),
+    error: z.string().optional(),
+  })
+  .openapi('ProviderSearchRequest');
+
 export const AudibleSearchInfoSchema = z
   .object({
     appliedTitle: z.string(),
@@ -955,6 +968,7 @@ export const AudibleSearchInfoSchema = z
     fallbackUsed: z.boolean(),
     note: z.string().nullable(),
     attempts: z.number().int().nonnegative(),
+    requests: z.array(ProviderSearchRequestSchema).optional(),
   })
   .openapi('AudibleSearchInfo');
 

@@ -1,7 +1,7 @@
 import { BookOpen, Check, Loader2, Maximize2, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { showFeedbackSonnerToast } from '../ui/AppToaster';
 import { api } from '../../lib/api';
-import { parseSavedAudioTranscript } from '../../lib/audio-transcript-parser';
 import { formatDuration } from '../../lib/format';
 import { AUDIBLE_REGION_LABELS, getInboxPreviewTrackPath } from '../../lib/inbox-helpers';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
@@ -10,17 +10,18 @@ import type {
   AudibleBookMatch,
   AudibleMatchConfidence,
   AudibleRegion,
-  AudioIdentifyResult,
+  AudibleSearchInfo,
   BatchJob,
   InboxStagedItem,
   QuickMatchProvider,
 } from '../../types/api';
-import { AudioIdentifyPanel } from '../shared/AudioIdentifyPanel';
 import {
-  AudioTranscriptMatchCard,
-  hasDetectedAudioDetails,
-} from '../shared/AudioTranscriptMatchCard';
+  AudioIdentifyPanel,
+  buildAudioSearchParams,
+  type SelectedAudioMetadata,
+} from '../shared/AudioIdentifyPanel';
 import { MatchSourceBadge } from '../shared/MatchSourceBadge';
+import { ProviderSearchRequestsPanel } from '../shared/ProviderSearchRequestsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 import { ExpandableRichText } from '../ui/RichText';
@@ -35,26 +36,30 @@ export interface InboxManualMatchModalProps {
   matchQueryTitle: string;
   matchQueryAuthor: string;
   matchQueryNarrator?: string;
+  matchQueryPublisher?: string;
   matchQueryAsin: string;
   matchSearching: boolean;
   matchHasSearched?: boolean;
   matchSearchError: string | null;
   matchResults: AudibleBookMatch[];
   matchConfidences?: Record<string, AudibleMatchConfidence>;
+  matchSearchInfo?: AudibleSearchInfo | null;
   onProviderChange: (val: QuickMatchProvider) => void;
   onRegionChange?: (val: AudibleRegion) => void;
   onTitleChange: (val: string) => void;
   onAuthorChange: (val: string) => void;
   onNarratorChange?: (val: string) => void;
+  onPublisherChange?: (val: string) => void;
   onAsinChange: (val: string) => void;
   onSearch: (overrides?: {
     title?: string;
     author?: string;
     narrator?: string;
+    publisher?: string;
     asin?: string;
   }) => void;
   onApplyMatch: (cand: AudibleBookMatch) => void;
-  onApplyAudioCredits?: (detected: AudioIdentifyResult) => void;
+  onApplyAudioCredits?: (selection: SelectedAudioMetadata) => void;
   onAudioTranscriptDetected?: (transcript: string) => void;
   onBatchJobStarted?: (job: BatchJob) => void;
   onPreviewCover?: (cover: { src: string; title: string; subtitle?: string | null }) => void;
@@ -68,9 +73,11 @@ export interface InboxManualMatchModalProps {
   onClose: () => void;
 }
 
-type StagedInboxMatch =
-  | { kind: 'candidate'; key: string; match: AudibleBookMatch; sourceLabel: string }
-  | { kind: 'audio'; detected: AudioIdentifyResult };
+interface StagedInboxMatch {
+  key: string;
+  match: AudibleBookMatch;
+  sourceLabel: string;
+}
 
 function splitPeopleList(value: string): string[] {
   return value
@@ -91,17 +98,20 @@ export function InboxManualMatchModal({
   matchQueryTitle,
   matchQueryAuthor,
   matchQueryNarrator = '',
+  matchQueryPublisher,
   matchQueryAsin,
   matchSearching,
   matchHasSearched = true,
   matchSearchError,
   matchResults,
   matchConfidences = {},
+  matchSearchInfo = null,
   onProviderChange,
   onRegionChange,
   onTitleChange,
   onAuthorChange,
   onNarratorChange,
+  onPublisherChange,
   onAsinChange,
   onSearch,
   onApplyMatch,
@@ -118,31 +128,28 @@ export function InboxManualMatchModal({
   onSeekPreview,
   onClose,
 }: InboxManualMatchModalProps) {
-  const savedAudioResult = matchingItem.audioTranscript?.trim()
-    ? parseSavedAudioTranscript(matchingItem.audioTranscript.trim())
-    : null;
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const [detectedAudio, setDetectedAudio] = useState<AudioIdentifyResult | null>(savedAudioResult);
-  const [preserveAudioCredits, setPreserveAudioCredits] = useState(true);
   const [seriesInput, setSeriesInput] = useState(matchingItem.series ?? '');
   const [seriesIndexInput, setSeriesIndexInput] = useState(matchingItem.seriesIndex ?? '');
+  const [localPublisherInput, setLocalPublisherInput] = useState(matchingItem.publisher ?? '');
   const [selectedMatch, setSelectedMatch] = useState<StagedInboxMatch | null>(null);
 
+  const publisherInput =
+    matchQueryPublisher !== undefined ? matchQueryPublisher : localPublisherInput;
+  const setPublisherValue = (val: string) => {
+    if (onPublisherChange) {
+      onPublisherChange(val);
+    } else {
+      setLocalPublisherInput(val);
+    }
+  };
+
   useEffect(() => {
-    setDetectedAudio(
-      matchingItem.audioTranscript?.trim()
-        ? parseSavedAudioTranscript(matchingItem.audioTranscript.trim())
-        : null
-    );
     setSeriesInput(matchingItem.series ?? '');
     setSeriesIndexInput(matchingItem.seriesIndex ?? '');
+    setLocalPublisherInput(matchingItem.publisher ?? '');
     setSelectedMatch(null);
-  }, [
-    matchingItem.id,
-    matchingItem.audioTranscript,
-    matchingItem.series,
-    matchingItem.seriesIndex,
-  ]);
+  }, [matchingItem.id, matchingItem.series, matchingItem.seriesIndex, matchingItem.publisher]);
 
   const scrollToTop = () => {
     const el = scrollContainerRef.current;
@@ -155,48 +162,42 @@ export function InboxManualMatchModal({
   };
 
   const handleSelectCandidate = (cand: AudibleBookMatch, key: string, sourceLabel: string) => {
-    const effectiveCand: AudibleBookMatch =
-      detectedAudio && preserveAudioCredits
-        ? {
-            ...cand,
-            narrators:
-              detectedAudio.narrators.length > 0 ? detectedAudio.narrators : cand.narrators,
-            publisher: detectedAudio.publisher ?? cand.publisher,
-          }
-        : cand;
-
-    setSelectedMatch({ kind: 'candidate', key, match: effectiveCand, sourceLabel });
-    onTitleChange(effectiveCand.title);
-    onAuthorChange(effectiveCand.authors.join(', '));
-    onNarratorChange?.(effectiveCand.narrators.join(', '));
-    setSeriesInput(effectiveCand.seriesList[0]?.name ?? '');
-    setSeriesIndexInput(effectiveCand.seriesList[0]?.sequence ?? '');
-    onAsinChange(effectiveCand.asin ?? '');
+    setSelectedMatch({ key, match: cand, sourceLabel });
+    onTitleChange(cand.title);
+    onAuthorChange(cand.authors.join(', '));
+    onNarratorChange?.(cand.narrators.join(', '));
+    setSeriesInput(cand.seriesList[0]?.name ?? '');
+    setSeriesIndexInput(cand.seriesList[0]?.sequence ?? '');
+    setPublisherValue(cand.publisher ?? '');
+    onAsinChange(cand.asin ?? '');
     scrollToTop();
   };
 
-  const handleSelectAudioCredits = (detected: AudioIdentifyResult) => {
-    const nextSeries = detected.series ?? (seriesInput.trim() || null);
-    const nextSeriesIndex = detected.seriesIndex ?? (seriesIndexInput.trim() || null);
-    const staged: AudioIdentifyResult = {
-      ...detected,
-      series: nextSeries,
-      seriesIndex: nextSeriesIndex,
-    };
-
-    setSelectedMatch({ kind: 'audio', detected: staged });
-    if (staged.title) {
-      onTitleChange(staged.title);
+  const handleApplySelectedAudio = (selection: SelectedAudioMetadata) => {
+    if (!onApplyAudioCredits || selection.fields.length === 0) return;
+    if (selection.title !== undefined) {
+      onTitleChange(selection.title);
     }
-    if (staged.authors.length > 0) {
-      onAuthorChange(staged.authors.join(', '));
+    if (selection.authors !== undefined) {
+      onAuthorChange(selection.authors.join(', '));
     }
-    if (staged.narrators.length > 0) {
-      onNarratorChange?.(staged.narrators.join(', '));
+    if (selection.narrators !== undefined) {
+      onNarratorChange?.(selection.narrators.join(', '));
     }
-    setSeriesInput(nextSeries ?? '');
-    setSeriesIndexInput(nextSeriesIndex ?? '');
-    scrollToTop();
+    if (selection.series !== undefined) {
+      setSeriesInput(selection.series.name);
+      setSeriesIndexInput(selection.series.sequence ?? '');
+    }
+    if (selection.publisher !== undefined) {
+      setPublisherValue(selection.publisher);
+    }
+    onApplyAudioCredits(selection);
+    const count = selection.fields.length;
+    showFeedbackSonnerToast({
+      title: `Applied ${count} detected ${count === 1 ? 'field' : 'fields'} to item metadata`,
+      tone: 'success',
+    });
+    onClose();
   };
 
   const handleSaveSelectedMatch = () => {
@@ -206,54 +207,26 @@ export function InboxManualMatchModal({
     const parsedNarrators = splitPeopleList(matchQueryNarrator);
     const trimmedSeries = seriesInput.trim();
     const trimmedSeriesIndex = seriesIndexInput.trim();
+    const trimmedPublisher = publisherInput.trim();
     const trimmedAsin = matchQueryAsin.trim();
 
-    if (selectedMatch.kind === 'candidate') {
-      const base = selectedMatch.match;
-      const nextSeriesList = trimmedSeries
-        ? [
-            { name: trimmedSeries, sequence: trimmedSeriesIndex || null },
-            ...base.seriesList.slice(1),
-          ]
-        : [];
-      onApplyMatch({
-        ...base,
-        title: trimmedTitle || base.title,
-        authors: parsedAuthors.length > 0 ? parsedAuthors : base.authors,
-        narrators: parsedNarrators.length > 0 ? parsedNarrators : base.narrators,
-        seriesList: nextSeriesList,
-        asin: trimmedAsin,
-      });
-      return;
-    }
-
-    onApplyAudioCredits?.({
-      ...selectedMatch.detected,
-      title: trimmedTitle || selectedMatch.detected.title,
-      authors: parsedAuthors.length > 0 ? parsedAuthors : selectedMatch.detected.authors,
-      narrators: parsedNarrators.length > 0 ? parsedNarrators : selectedMatch.detected.narrators,
-      series: trimmedSeries || null,
-      seriesIndex: trimmedSeries ? trimmedSeriesIndex || null : null,
+    const base = selectedMatch.match;
+    const nextSeriesList = trimmedSeries
+      ? [{ name: trimmedSeries, sequence: trimmedSeriesIndex || null }, ...base.seriesList.slice(1)]
+      : [];
+    onApplyMatch({
+      ...base,
+      title: trimmedTitle || base.title,
+      authors: parsedAuthors.length > 0 ? parsedAuthors : base.authors,
+      narrators: parsedNarrators.length > 0 ? parsedNarrators : base.narrators,
+      seriesList: nextSeriesList,
+      publisher: trimmedPublisher || null,
+      asin: trimmedAsin,
     });
   };
 
   const activeProviderLabel =
     providerOptions.find((opt) => opt.value === matchProvider)?.label ?? 'Auto';
-
-  const showAudioTranscriptCard = Boolean(
-    detectedAudio && hasDetectedAudioDetails(detectedAudio) && onApplyAudioCredits
-  );
-
-  const inboxLocalCoverUrl =
-    matchingItem.coverUrl ??
-    (matchingItem.hasLocalCover
-      ? `/api/inbox/cover?${new URLSearchParams({
-          sourceRelativePath: matchingItem.sourceRelativePath,
-          ...(matchingItem.tracks[0]?.sourceRelativePath
-            ? { trackRelativePath: matchingItem.tracks[0].sourceRelativePath }
-            : {}),
-        }).toString()}`
-      : null);
 
   const hasPreviewTrack = Boolean(getInboxPreviewTrackPath(matchingItem));
   const previewDisplayTitle = matchingItem.title.trim() || matchingItem.sourceRelativePath;
@@ -347,7 +320,7 @@ export function InboxManualMatchModal({
               className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
             />
           </div>
-          <div className="min-w-0 sm:col-span-3">
+          <div className="min-w-0 sm:col-span-4">
             <ClearableInput
               id="inbox-audible-search-author"
               name="searchAuthor"
@@ -362,7 +335,7 @@ export function InboxManualMatchModal({
               className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
             />
           </div>
-          <div className="min-w-0 sm:col-span-3">
+          <div className="min-w-0 sm:col-span-4">
             <ClearableInput
               id="inbox-audible-search-narrator"
               name="searchNarrator"
@@ -377,7 +350,7 @@ export function InboxManualMatchModal({
               className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
             />
           </div>
-          <div className="min-w-0 sm:col-span-4">
+          <div className="min-w-0 sm:col-span-3">
             <ClearableInput
               id="inbox-audible-search-series"
               name="searchSeries"
@@ -407,7 +380,22 @@ export function InboxManualMatchModal({
               className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
             />
           </div>
-          <div className="min-w-0 sm:col-span-6 flex gap-2">
+          <div className="min-w-0 sm:col-span-3">
+            <ClearableInput
+              id="inbox-audible-search-publisher"
+              name="searchPublisher"
+              aria-label="Search publisher"
+              type="text"
+              clearSize="sm"
+              value={publisherInput}
+              onChange={(e) => setPublisherValue(e.target.value)}
+              onClear={() => setPublisherValue('')}
+              clearLabel="Clear publisher"
+              placeholder="Publisher"
+              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+            />
+          </div>
+          <div className="min-w-0 sm:col-span-4 flex gap-2">
             <ClearableInput
               id="inbox-audible-search-asin"
               name="searchAsin"
@@ -438,7 +426,7 @@ export function InboxManualMatchModal({
           {selectedMatch && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 sm:col-span-12">
               <div className="flex min-w-0 items-center gap-2.5">
-                {selectedMatch.kind === 'candidate' && selectedMatch.match.coverUrl && (
+                {selectedMatch.match.coverUrl && (
                   <img
                     src={selectedMatch.match.coverUrl}
                     alt=""
@@ -447,10 +435,7 @@ export function InboxManualMatchModal({
                 )}
                 <div className="min-w-0">
                   <p className="truncate text-xs font-medium text-amber-200">
-                    Selected from{' '}
-                    {selectedMatch.kind === 'candidate'
-                      ? selectedMatch.sourceLabel
-                      : 'Audio Transcript'}
+                    Selected from {selectedMatch.sourceLabel}
                   </p>
                   <p className="truncate text-[11px] text-stone-400">
                     Review or edit the fields above, then save to commit.
@@ -472,15 +457,24 @@ export function InboxManualMatchModal({
         <div className="border-b border-stone-800 bg-stone-950/40 px-4 py-2.5">
           <AudioIdentifyPanel
             initialTranscript={matchingItem.audioTranscript}
+            currentMetadata={{
+              title: matchingItem.title,
+              authors: matchingItem.authors,
+              narrators: matchingItem.narrators,
+              series: matchingItem.series ?? null,
+              seriesIndex: matchingItem.seriesIndex ?? null,
+              publisher: matchingItem.publisher ?? null,
+              publishedYear: matchingItem.publishedYear ?? null,
+              dramatized: matchingItem.dramatized ?? false,
+              abridged: matchingItem.abridged ?? false,
+            }}
             disabled={matchSearching}
+            onApplySelected={onApplyAudioCredits ? handleApplySelectedAudio : undefined}
             onResultChange={(res) => {
-              setDetectedAudio(res ?? savedAudioResult);
               if (res?.transcript?.trim()) {
                 onAudioTranscriptDetected?.(res.transcript.trim());
               }
             }}
-            preserveEditionCredits={preserveAudioCredits}
-            onPreserveEditionCreditsChange={setPreserveAudioCredits}
             onStartIdentifyJob={() =>
               api.startIdentifyInboxAudio({
                 trackRelativePaths: matchingItem.tracks.map((t) => t.sourceRelativePath),
@@ -491,33 +485,19 @@ export function InboxManualMatchModal({
             }
             onBatchJobStarted={onBatchJobStarted}
             onUseForSearch={(detected) => {
-              const nextTitle = detected.title
-                ? detected.dramatized && !/dramatized|graphic\s*audio/i.test(detected.title)
-                  ? `${detected.title} (GraphicAudio)`
-                  : detected.title
-                : matchQueryTitle;
-              const nextAuthor =
-                detected.authors.length > 0 ? detected.authors[0]! : matchQueryAuthor;
-              const nextNarrator =
-                detected.narrators.length > 0 ? detected.narrators[0]! : matchQueryNarrator;
-              if (detected.title) {
-                onTitleChange(nextTitle);
-              }
-              if (detected.authors.length > 0) {
-                onAuthorChange(nextAuthor);
-              }
-              if (detected.narrators.length > 0) {
-                onNarratorChange?.(nextNarrator);
-              }
-              if (detected.series) {
-                setSeriesInput(detected.series);
-                setSeriesIndexInput(detected.seriesIndex ?? '');
-              }
+              const params = buildAudioSearchParams(detected);
+              onTitleChange(params.title);
+              onAuthorChange(params.author);
+              onNarratorChange?.(params.narrator);
+              setSeriesInput(params.series);
+              setSeriesIndexInput(params.seriesIndex);
+              setPublisherValue(params.publisher);
               onAsinChange('');
               onSearch({
-                title: nextTitle,
-                author: nextAuthor,
-                narrator: nextNarrator,
+                title: params.title,
+                author: params.author,
+                narrator: params.narrator,
+                publisher: params.publisher,
                 asin: '',
               });
             }}
@@ -531,26 +511,10 @@ export function InboxManualMatchModal({
             </div>
           )}
 
-          {showAudioTranscriptCard && detectedAudio && onApplyAudioCredits && (
-            <AudioTranscriptMatchCard
-              detected={detectedAudio}
-              fallbackTitle={matchingItem.title}
-              fallbackAuthors={matchingItem.authors}
-              fallbackSeriesList={
-                seriesInput.trim()
-                  ? [{ name: seriesInput.trim(), sequence: seriesIndexInput.trim() || null }]
-                  : []
-              }
-              coverUrl={inboxLocalCoverUrl}
-              durationSec={matchingItem.durationSec}
-              language={matchingItem.language}
-              genres={matchingItem.genres}
-              tags={matchingItem.tags}
-              description={matchingItem.description}
-              selected={selectedMatch?.kind === 'audio'}
-              actionLabel={selectedMatch?.kind === 'audio' ? 'Selected' : 'Select'}
-              onApply={() => handleSelectAudioCredits(detectedAudio)}
-              onPreviewCover={onPreviewCover}
+          {!matchSearching && matchHasSearched && (
+            <ProviderSearchRequestsPanel
+              key={matchingItem.id}
+              requests={matchSearchInfo?.requests}
             />
           )}
 
@@ -559,13 +523,11 @@ export function InboxManualMatchModal({
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
           ) : matchResults.length === 0 ? (
-            !showAudioTranscriptCard && (
-              <p className="py-10 text-center text-sm text-stone-500">
-                {matchHasSearched
-                  ? `No ${activeProviderLabel} matches found. Try adjusting the title, author, narrator, region, or switching providers.`
-                  : 'Adjust the search fields above and click the search button to find matches.'}
-              </p>
-            )
+            <p className="py-10 text-center text-sm text-stone-500">
+              {matchHasSearched
+                ? `No ${activeProviderLabel} matches found. Try adjusting the title, author, narrator, region, or switching providers.`
+                : 'Adjust the search fields above and click the search button to find matches.'}
+            </p>
           ) : (
             matchResults.map((cand, idx) => {
               const genreSet = new Set(cand.genres.map((g) => g.trim().toLowerCase()));
@@ -587,8 +549,7 @@ export function InboxManualMatchModal({
                 : '';
 
               const candidateKey = getCandidateKey(cand, idx);
-              const isSelected =
-                selectedMatch?.kind === 'candidate' && selectedMatch.key === candidateKey;
+              const isSelected = selectedMatch?.key === candidateKey;
 
               return (
                 <div

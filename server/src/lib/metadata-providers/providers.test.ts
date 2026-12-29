@@ -966,4 +966,84 @@ describe('metadata-providers error & boundary handling', () => {
       expect(results[0]?.description).toBe('Desert planet Arrakis.');
     });
   });
+
+  describe('provider request tracing (onRequest)', () => {
+    it('emits sanitized request traces and never leaks Google Books API keys', async () => {
+      const traces: Array<{
+        provider: string;
+        params: Record<string, string>;
+        url?: string;
+        resultCount: number;
+        status: string;
+      }> = [];
+
+      await searchGoogleBooks({
+        title: 'Unique',
+        author: 'Sean Oswald',
+        googleBooksApiKey: 'super-secret-gb-key',
+        onRequest: (trace) => traces.push(trace),
+        fetchFn: async () => Response.json({ totalItems: 0, items: [] }),
+      });
+
+      expect(traces).toHaveLength(1);
+      expect(traces[0]).toMatchObject({
+        provider: 'google_books',
+        params: {
+          q: 'intitle:Unique inauthor:"Sean Oswald"',
+          maxResults: '12',
+          printType: 'books',
+        },
+        resultCount: 0,
+        status: 'ok',
+      });
+      expect(traces[0]?.url).toContain('googleapis.com/books/v1/volumes?');
+      expect(traces[0]?.url).not.toContain('super-secret-gb-key');
+      expect(traces[0]?.url).not.toContain('key=');
+    });
+
+    it('emits request traces for iTunes, Open Library, LibriVox, and Internet Archive', async () => {
+      const traces: Array<{
+        provider: string;
+        params: Record<string, string>;
+        url?: string;
+        resultCount: number;
+        status: string;
+      }> = [];
+
+      await searchItunesAudiobooks({
+        title: 'Dune',
+        author: 'Frank Herbert',
+        region: 'uk',
+        onRequest: (trace) => traces.push(trace),
+        fetchFn: async () => Response.json({ resultCount: 0, results: [] }),
+      });
+      await searchOpenLibrary({
+        title: 'Dune',
+        author: 'Frank Herbert',
+        onRequest: (trace) => traces.push(trace),
+        fetchFn: async () => Response.json({ docs: [] }),
+      });
+      await searchLibriVoxMetadata({
+        title: 'Dune',
+        onRequest: (trace) => traces.push(trace),
+        fetchFn: async () => new Response('Not Found', { status: 404 }),
+      });
+      await searchInternetArchiveMetadata({
+        title: 'Dune',
+        onRequest: (trace) => traces.push(trace),
+        fetchFn: async () => Response.json({ response: { docs: [] } }),
+      });
+
+      expect(traces.map((t) => t.provider)).toEqual([
+        'itunes',
+        'open_library',
+        'librivox',
+        'internet_archive',
+      ]);
+      expect(traces[0]?.params).toMatchObject({ term: 'Dune Frank Herbert', country: 'GB' });
+      expect(traces[1]?.params).toEqual({ title: 'Dune', author: 'Frank Herbert' });
+      expect(traces[2]?.params).toMatchObject({ title: '^Dune' });
+      expect(traces[3]?.params.q).toContain('title:("Dune")');
+    });
+  });
 });

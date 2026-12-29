@@ -130,18 +130,45 @@ export async function searchLibriVoxMetadata(
     limit: String(limit),
   });
 
+  const traceParams: Record<string, string> = { limit: String(limit) };
   if (title) {
     params.set('title', `^${title}`);
+    traceParams.title = `^${title}`;
   } else if (author) {
     params.set('author', author);
+    traceParams.author = author;
   }
 
   const url = `https://librivox.org/api/feed/audiobooks/?${params.toString()}`;
-  const data = await fetchJsonWithTimeout<LibriVoxResponse>(url, 12_000, fetchFn, opts.signal, {
-    throwOnError: true,
-  });
+  let data: LibriVoxResponse | null;
+  try {
+    data = await fetchJsonWithTimeout<LibriVoxResponse>(url, 12_000, fetchFn, opts.signal, {
+      throwOnError: true,
+    });
+  } catch (err) {
+    opts.onRequest?.({
+      provider: 'librivox',
+      mode: 'title',
+      params: traceParams,
+      url,
+      resultCount: 0,
+      status: 'error',
+      error: err instanceof Error ? err.message : 'Request failed',
+    });
+    throw err;
+  }
   // LibriVox returns 404 when no matches exist (fetchJsonWithTimeout returns null on 404)
-  if (!data?.books) return [];
+  if (!data?.books) {
+    opts.onRequest?.({
+      provider: 'librivox',
+      mode: 'title',
+      params: traceParams,
+      url,
+      resultCount: 0,
+      status: 'ok',
+    });
+    return [];
+  }
 
   const rawBooks = Array.isArray(data.books) ? data.books : Object.values(data.books);
   const matches: AudibleBookMatch[] = [];
@@ -151,5 +178,13 @@ export async function searchLibriVoxMetadata(
     if (matches.length >= limit) break;
   }
 
+  opts.onRequest?.({
+    provider: 'librivox',
+    mode: 'title',
+    params: traceParams,
+    url,
+    resultCount: matches.length,
+    status: 'ok',
+  });
   return matches;
 }

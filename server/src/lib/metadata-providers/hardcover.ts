@@ -154,8 +154,24 @@ export async function searchHardcoverMetadata(
     isbn,
   };
 
+  const hardcoverEndpoint = 'https://api.hardcover.app/v1/graphql';
+
   if (isbn) {
-    const byId = await client.findEditionsByIdentifiers({ isbn }, opts.signal);
+    let byId: Awaited<ReturnType<typeof client.findEditionsByIdentifiers>>;
+    try {
+      byId = await client.findEditionsByIdentifiers({ isbn }, opts.signal);
+    } catch (err) {
+      opts.onRequest?.({
+        provider: 'hardcover',
+        mode: 'isbn',
+        params: { operation: 'editions_by_isbn', isbn },
+        url: hardcoverEndpoint,
+        resultCount: 0,
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Request failed',
+      });
+      throw err;
+    }
     if (byId.length > 0) {
       const uniqueIds = Array.from(new Set(byId.map((h) => h.id))).slice(0, limit);
       const enriched = await client.getBooksWithEditions(uniqueIds, opts.signal);
@@ -170,7 +186,24 @@ export async function searchHardcoverMetadata(
         if (mapped) matches.push(mapped);
         if (matches.length >= limit) break;
       }
+      opts.onRequest?.({
+        provider: 'hardcover',
+        mode: 'isbn',
+        params: { operation: 'editions_by_isbn', isbn },
+        url: hardcoverEndpoint,
+        resultCount: matches.length,
+        status: 'ok',
+      });
       if (matches.length > 0) return matches;
+    } else {
+      opts.onRequest?.({
+        provider: 'hardcover',
+        mode: 'isbn',
+        params: { operation: 'editions_by_isbn', isbn },
+        url: hardcoverEndpoint,
+        resultCount: 0,
+        status: 'ok',
+      });
     }
   }
 
@@ -178,7 +211,21 @@ export async function searchHardcoverMetadata(
   const query = queryParts.join(' ').trim();
   if (!query) return [];
 
-  const books = await client.searchBooks(query, limit, opts.signal);
+  let books: Awaited<ReturnType<typeof client.searchBooks>>;
+  try {
+    books = await client.searchBooks(query, limit, opts.signal);
+  } catch (err) {
+    opts.onRequest?.({
+      provider: 'hardcover',
+      mode: 'graphql',
+      params: { operation: 'search_books', query, perPage: String(limit) },
+      url: hardcoverEndpoint,
+      resultCount: 0,
+      status: 'error',
+      error: err instanceof Error ? err.message : 'Request failed',
+    });
+    throw err;
+  }
 
   const matches: AudibleBookMatch[] = [];
   for (const book of books) {
@@ -187,5 +234,13 @@ export async function searchHardcoverMetadata(
     if (mapped) matches.push(mapped);
     if (matches.length >= limit) break;
   }
+  opts.onRequest?.({
+    provider: 'hardcover',
+    mode: 'graphql',
+    params: { operation: 'search_books', query, perPage: String(limit) },
+    url: hardcoverEndpoint,
+    resultCount: matches.length,
+    status: 'ok',
+  });
   return matches;
 }

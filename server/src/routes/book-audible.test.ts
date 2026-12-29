@@ -403,4 +403,71 @@ describe('book-audible routes (reviews authz & cache isolation)', () => {
       true
     );
   });
+
+  it('forwards manual publisher filter to Audible catalog search and supports publisher-only queries', async () => {
+    const capturedUrls: string[] = [];
+    ctx = createTestContext();
+    ctx.deps.fetchFn = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      capturedUrls.push(url);
+      if (url.includes('api.audible.com/1.0/catalog/products')) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              {
+                asin: 'B09PUBTEST',
+                title: 'Magical Girl Crystal Genocide',
+                authors: [{ name: 'Raven Stagger' }],
+                narrators: [{ name: 'Dori Sachs' }],
+                publisher_name: 'Soundbooth Theater',
+                runtime_length_min: 600,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        title: 'Magical Girl Crystal Genocide',
+        author: 'Raven Stagger',
+        narrator: 'Dori Sachs',
+        publisher: 'Soundbooth Theater',
+        durationSec: 600 * 60,
+        relativePath: 'Raven Stagger/Magical Girl Crystal Genocide',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const res = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=audible&mode=manual&publisher=Soundbooth%20Theater&region=us`,
+      { headers }
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      items: Array<{ asin: string; publisher: string | null }>;
+    };
+    expect(body.items[0]?.asin).toBe('B09PUBTEST');
+    expect(body.items[0]?.publisher).toBe('Soundbooth Theater');
+    expect(
+      capturedUrls.some(
+        (u) =>
+          u.includes('api.audible.com/1.0/catalog/products') &&
+          u.includes('publisher=Soundbooth+Theater')
+      )
+    ).toBe(true);
+  });
 });

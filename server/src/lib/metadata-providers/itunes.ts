@@ -127,17 +127,21 @@ export async function searchItunesAudiobooks(
   );
   if (parts.length === 0) return [];
 
+  const term = parts.join(' ');
+  const country = ITUNES_COUNTRY_MAP[region] ?? 'US';
   const params = new URLSearchParams({
     media: 'audiobook',
     entity: 'audiobook',
-    term: parts.join(' '),
-    country: ITUNES_COUNTRY_MAP[region] ?? 'US',
+    term,
+    country,
     limit: String(limit),
   });
+  const url = `https://itunes.apple.com/search?${params.toString()}`;
+  const traceParams: Record<string, string> = { term, country, limit: String(limit) };
 
   try {
     const data = await fetchJsonWithTimeout<ItunesSearchResponse>(
-      `https://itunes.apple.com/search?${params.toString()}`,
+      url,
       12000,
       fetchFn,
       opts.signal,
@@ -154,8 +158,33 @@ export async function searchItunesAudiobooks(
       seen.add(key);
       items.push(parsed);
     }
+    opts.onRequest?.({
+      provider: 'itunes',
+      region,
+      mode: 'keywords',
+      params: traceParams,
+      url,
+      resultCount: items.length,
+      status: 'ok',
+    });
     return items;
   } catch (err) {
+    const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+    opts.onRequest?.({
+      provider: 'itunes',
+      region,
+      mode: 'keywords',
+      params: traceParams,
+      url,
+      resultCount: 0,
+      status: isRateLimited ? 'rate_limited' : 'error',
+      error:
+        err instanceof AudibleUpstreamError && err.status
+          ? `HTTP ${err.status}`
+          : err instanceof Error
+            ? err.message
+            : 'Request failed',
+    });
     if (err instanceof AudibleUpstreamError) {
       throw new Error(
         err.status

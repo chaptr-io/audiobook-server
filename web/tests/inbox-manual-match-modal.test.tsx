@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { InboxManualMatchModal } from '../src/components/inbox/InboxManualMatchModal';
-import type { AudibleBookMatch, AudioIdentifyResult, InboxStagedItem } from '../src/types/api';
+import type { SelectedAudioMetadata } from '../src/components/shared/AudioIdentifyPanel';
+import type { AudibleBookMatch, InboxStagedItem } from '../src/types/api';
 import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 const STAGED_ITEM = {
@@ -259,8 +261,11 @@ describe('InboxManualMatchModal', () => {
     expect(applied!.genres).toEqual(['Fantasy']);
   });
 
-  it('stages Audio Transcript selection into the top fields and commits on Save', () => {
-    let appliedAudio: AudioIdentifyResult | null = null;
+  it('applies only checked detected audio fields, shows a styled toast, and closes the modal', async () => {
+    const appliedSelections: SelectedAudioMetadata[] = [];
+    let closed = false;
+    const customToastSpy = spyOn(toast, 'custom').mockImplementation(() => 'toast-1');
+    const rawSuccessSpy = spyOn(toast, 'success').mockImplementation(() => 'toast-raw');
     const itemWithTranscript = {
       ...STAGED_ITEM,
       audioTranscript:
@@ -291,26 +296,60 @@ describe('InboxManualMatchModal', () => {
           onAsinChange={setAsin}
           onSearch={() => {}}
           onApplyMatch={() => {}}
-          onApplyAudioCredits={(detected) => {
-            appliedAudio = detected;
+          onApplyAudioCredits={(selection) => {
+            appliedSelections.push(selection);
           }}
-          onClose={() => {}}
+          onClose={() => {
+            closed = true;
+          }}
         />
       );
     }
 
-    const { getByLabelText, getByRole } = render(<Harness />);
+    try {
+      const { getByRole, queryByTestId, queryByText } = render(<Harness />);
 
-    fireEvent.click(getByRole('button', { name: 'Select' }));
-    expect(appliedAudio).toBeNull();
+      expect(queryByTestId('audio-transcript-match-card')).toBeNull();
+      expect(queryByText(/Keep detected/i)).toBeNull();
 
-    fireEvent.change(getByLabelText('Search title'), {
-      target: { value: 'The Hero of Ages (GraphicAudio)' },
-    });
-    fireEvent.click(getByRole('button', { name: 'Save' }));
+      fireEvent.click(getByRole('button', { name: 'Identify from Audio (Saved)' }));
 
-    expect(appliedAudio).not.toBeNull();
-    expect(appliedAudio!.title).toBe('The Hero of Ages (GraphicAudio)');
+      expect(queryByText(/Keep detected/i)).toBeNull();
+
+      const applyButton = getByRole('button', { name: 'Apply selected' }) as HTMLButtonElement;
+      expect(applyButton.disabled).toBe(true);
+
+      const narratorCheckbox = getByRole('checkbox', { name: /Narrator:/i }) as HTMLInputElement;
+      const publisherCheckbox = getByRole('checkbox', { name: /Publisher:/i }) as HTMLInputElement;
+      expect(narratorCheckbox.checked).toBe(false);
+      expect(publisherCheckbox.checked).toBe(false);
+
+      fireEvent.click(narratorCheckbox);
+      fireEvent.click(publisherCheckbox);
+
+      const enabledApplyButton = getByRole('button', {
+        name: 'Apply selected (2)',
+      }) as HTMLButtonElement;
+      expect(enabledApplyButton.disabled).toBe(false);
+
+      fireEvent.click(enabledApplyButton);
+
+      await waitFor(() => {
+        expect(closed).toBe(true);
+      });
+
+      expect(rawSuccessSpy).not.toHaveBeenCalled();
+      expect(customToastSpy).toHaveBeenCalledTimes(1);
+      expect(appliedSelections).toHaveLength(1);
+      expect(appliedSelections[0]!.fields).toEqual(['narrators', 'publisher']);
+      expect(appliedSelections[0]!.narrators).toEqual(['Terence Aselford']);
+      expect(appliedSelections[0]!.publisher).toBe('GraphicAudio');
+      expect(appliedSelections[0]!.title).toBeUndefined();
+      expect(appliedSelections[0]!.authors).toBeUndefined();
+    } finally {
+      customToastSpy.mockRestore();
+      rawSuccessSpy.mockRestore();
+    }
   });
 
   it('renders external provider links inside the source badge without duplicating provider names', () => {
@@ -528,5 +567,190 @@ describe('InboxManualMatchModal', () => {
 
     expect(seekDeltas).toEqual([-5, 5]);
     expect(toggleCount).toBe(2);
+  });
+
+  it('renders editable publisher field, autofills from selected candidate, and saves edited publisher', () => {
+    const captured: { applied: AudibleBookMatch | null } = { applied: null };
+    const searched: Array<{ publisher?: string }> = [];
+
+    function ControlledWrapper() {
+      const [title, setTitle] = useState('The Final Empire');
+      const [author, setAuthor] = useState('Brandon Sanderson');
+      const [narrator, setNarrator] = useState('Michael Kramer');
+      const [publisher, setPublisher] = useState('Tor Audio');
+      const [asin, setAsin] = useState('');
+
+      return (
+        <InboxManualMatchModal
+          matchingItem={{ ...STAGED_ITEM, publisher: 'Tor Audio' }}
+          matchProvider="auto"
+          matchQueryTitle={title}
+          matchQueryAuthor={author}
+          matchQueryNarrator={narrator}
+          matchQueryPublisher={publisher}
+          matchQueryAsin={asin}
+          matchSearching={false}
+          matchSearchError={null}
+          matchResults={[CANDIDATE]}
+          onProviderChange={() => {}}
+          onTitleChange={setTitle}
+          onAuthorChange={setAuthor}
+          onNarratorChange={setNarrator}
+          onPublisherChange={setPublisher}
+          onAsinChange={setAsin}
+          onSearch={(overrides) => {
+            searched.push({ publisher: overrides?.publisher ?? publisher });
+          }}
+          onApplyMatch={(match) => {
+            captured.applied = match;
+          }}
+          onClose={() => {}}
+        />
+      );
+    }
+
+    const { getByLabelText, getByRole } = render(<ControlledWrapper />);
+
+    const publisherInput = getByLabelText('Search publisher') as HTMLInputElement;
+    expect(publisherInput.value).toBe('Tor Audio');
+
+    fireEvent.change(publisherInput, { target: { value: 'GraphicAudio' } });
+    fireEvent.click(getByRole('button', { name: 'Search metadata' }));
+    expect(searched).toEqual([{ publisher: 'GraphicAudio' }]);
+
+    // Selecting candidate populates publisher from candidate metadata
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    expect((getByLabelText('Search publisher') as HTMLInputElement).value).toBe('Macmillan Audio');
+
+    // Editing publisher before Save persists the edited value
+    fireEvent.change(getByLabelText('Search publisher'), {
+      target: { value: 'Dragonsteel Audio' },
+    });
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+    expect(captured.applied?.publisher).toBe('Dragonsteel Audio');
+  });
+
+  it('renders provider queries sent above results collapsed by default and expands on click', () => {
+    const { getByRole, queryByTestId, getByTestId, getByText } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchRegion="us"
+        matchQueryTitle="The Final Empire"
+        matchQueryAuthor="Brandon Sanderson"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchHasSearched={true}
+        matchSearchError={null}
+        matchResults={[CANDIDATE]}
+        matchSearchInfo={{
+          appliedTitle: 'The Final Empire',
+          appliedAuthor: 'Brandon Sanderson',
+          mode: 'title',
+          fallbackUsed: false,
+          note: null,
+          attempts: 1,
+          requests: [
+            {
+              provider: 'audible',
+              region: 'us',
+              mode: 'title',
+              params: { title: 'The Final Empire', author: 'Brandon Sanderson' },
+              url: 'https://api.audible.com/1.0/catalog/products?title=The+Final+Empire',
+              resultCount: 1,
+              status: 'ok',
+            },
+          ],
+        }}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    const toggleBtn = getByRole('button', { name: /Provider queries sent/i });
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(queryByTestId('provider-search-requests-body')).toBeNull();
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(getByTestId('provider-search-requests-body')).toBeTruthy();
+    expect(
+      getByText('https://api.audible.com/1.0/catalog/products?title=The+Final+Empire')
+    ).toBeTruthy();
+  });
+
+  it('searches with only the checked detected audio fields when clicking Search selected', () => {
+    const searchCalls: Array<{
+      title?: string;
+      author?: string;
+      narrator?: string;
+      publisher?: string;
+      asin?: string;
+    }> = [];
+
+    function ControlledWrapper() {
+      const [title, setTitle] = useState('The Final Empire');
+      const [author, setAuthor] = useState('Brandon Sanderson');
+      const [narrator, setNarrator] = useState('Michael Kramer');
+      const [publisher, setPublisher] = useState('Tor Audio');
+      const [asin, setAsin] = useState('B002V0QCYU');
+
+      return (
+        <InboxManualMatchModal
+          matchingItem={{
+            ...STAGED_ITEM,
+            publisher: 'Tor Audio',
+            audioTranscript:
+              'Podium Audio presents Unique by Sean Oswald, narrated by Travis Baldree.',
+          }}
+          matchProvider="auto"
+          matchQueryTitle={title}
+          matchQueryAuthor={author}
+          matchQueryNarrator={narrator}
+          matchQueryPublisher={publisher}
+          matchQueryAsin={asin}
+          matchSearching={false}
+          matchSearchError={null}
+          matchResults={[]}
+          onProviderChange={() => {}}
+          onTitleChange={setTitle}
+          onAuthorChange={setAuthor}
+          onNarratorChange={setNarrator}
+          onPublisherChange={setPublisher}
+          onAsinChange={setAsin}
+          onSearch={(overrides) => {
+            searchCalls.push(overrides ?? {});
+          }}
+          onApplyMatch={() => {}}
+          onClose={() => {}}
+        />
+      );
+    }
+
+    const { getByLabelText, getByRole } = render(<ControlledWrapper />);
+
+    fireEvent.click(getByRole('button', { name: 'Identify from Audio (Saved)' }));
+    fireEvent.click(getByRole('checkbox', { name: /Publisher:/i }));
+    fireEvent.click(getByRole('button', { name: 'Search selected' }));
+
+    expect(searchCalls).toEqual([
+      {
+        title: '',
+        author: '',
+        narrator: '',
+        publisher: 'Podium Audio',
+        asin: '',
+      },
+    ]);
+    expect((getByLabelText('Search title') as HTMLInputElement).value).toBe('');
+    expect((getByLabelText('Search author') as HTMLInputElement).value).toBe('');
+    expect((getByLabelText('Search narrator') as HTMLInputElement).value).toBe('');
+    expect((getByLabelText('Search publisher') as HTMLInputElement).value).toBe('Podium Audio');
+    expect((getByLabelText('Search ASIN') as HTMLInputElement).value).toBe('');
   });
 });

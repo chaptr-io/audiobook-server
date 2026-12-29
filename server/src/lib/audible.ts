@@ -1042,6 +1042,7 @@ export interface AudibleSearchAttemptInfo {
   note: string | null;
   attempts: number;
   rateLimited?: boolean;
+  requests?: import('./metadata-providers/types').ProviderSearchRequestTrace[];
 }
 
 export interface AudibleCatalogSearchResult {
@@ -1053,6 +1054,7 @@ interface CatalogSearchPlanStep {
   title: string;
   author: string;
   narrator?: string;
+  publisher?: string;
   useKeywords: boolean;
   reason: Exclude<AudibleSearchReason, 'asin'>;
 }
@@ -1063,7 +1065,8 @@ function buildCatalogFallbackSteps(
   rawTitle: string,
   rawAuthor: string,
   preferKeywords = false,
-  rawNarrator = ''
+  rawNarrator = '',
+  rawPublisher = ''
 ): CatalogSearchPlanStep[] {
   const trimmedTitle = rawTitle.trim();
   const trimmedAuthor = rawAuthor.trim();
@@ -1072,6 +1075,7 @@ function buildCatalogFallbackSteps(
       .split(/[,;]+/)
       .map((n) => n.trim())
       .find(Boolean) ?? '';
+  const cleanedPublisher = rawPublisher.trim();
 
   const cleanedTitle = cleanQueryTitle(trimmedTitle) || trimmedTitle;
   const cleanedAuthor = cleanQueryAuthor(trimmedAuthor) ?? '';
@@ -1087,23 +1091,31 @@ function buildCatalogFallbackSteps(
     const t = step.title.trim();
     const a = step.author.trim();
     const n = (step.narrator ?? '').trim();
-    if (!t && !a && !n) return;
+    const p = (step.publisher ?? '').trim();
+    if (!t && !a && !n && !p) return;
     const mode = step.useKeywords ? 'kw' : 'strict';
     const key = step.useKeywords
-      ? `${mode}::${[t, a, n].filter(Boolean).join(' ').toLowerCase()}`
-      : `${mode}::${t.toLowerCase()}::${a.toLowerCase()}::${n.toLowerCase()}`;
+      ? `${mode}::${[t, a, n, p].filter(Boolean).join(' ').toLowerCase()}`
+      : `${mode}::${t.toLowerCase()}::${a.toLowerCase()}::${n.toLowerCase()}::${p.toLowerCase()}`;
     if (seen.has(key)) return;
     seen.add(key);
-    steps.push({ ...step, title: t, author: a, ...(n ? { narrator: n } : {}) });
+    steps.push({
+      ...step,
+      title: t,
+      author: a,
+      ...(n ? { narrator: n } : {}),
+      ...(p ? { publisher: p } : {}),
+    });
   };
 
-  // 0. Narrator-scoped search when caller explicitly provides a narrator
-  if (cleanedNarrator) {
+  // 0. Narrator / publisher-scoped search when caller explicitly provides them
+  if (cleanedNarrator || cleanedPublisher) {
     if (!preferKeywords) {
       pushStep({
         title: cleanedTitle,
         author: cleanedAuthor,
-        narrator: cleanedNarrator,
+        ...(cleanedNarrator ? { narrator: cleanedNarrator } : {}),
+        ...(cleanedPublisher ? { publisher: cleanedPublisher } : {}),
         useKeywords: false,
         reason: titleNormalized || authorNormalized ? 'normalized' : 'direct',
       });
@@ -1111,7 +1123,8 @@ function buildCatalogFallbackSteps(
     pushStep({
       title: cleanedTitle,
       author: cleanedAuthor,
-      narrator: cleanedNarrator,
+      ...(cleanedNarrator ? { narrator: cleanedNarrator } : {}),
+      ...(cleanedPublisher ? { publisher: cleanedPublisher } : {}),
       useKeywords: true,
       reason: 'keywords',
     });
@@ -1309,6 +1322,7 @@ export async function searchAudibleCatalog(
     title?: string;
     author?: string;
     narrator?: string;
+    publisher?: string;
     asin?: string;
     region?: AudibleRegion;
     numResults?: number;
@@ -1329,6 +1343,7 @@ export async function searchAudibleCatalog(
   const rawTitle = params.title?.trim() ?? '';
   const rawAuthor = params.author?.trim() ?? '';
   const rawNarrator = params.narrator?.trim() ?? '';
+  const rawPublisher = params.publisher?.trim() ?? '';
   const cleanedAsin = params.asin?.trim().toUpperCase();
   const embeddedTitleAsin = !cleanedAsin ? extractEmbeddedAsin(rawTitle) : null;
   const directAsin =
@@ -1336,6 +1351,7 @@ export async function searchAudibleCatalog(
 
   // Direct ASIN lookup (explicit ASIN input or embedded "[B0XXXXXXXX]" in title)
   if (directAsin) {
+    const tld = REGION_TLD[region];
     const [fromAudnexus, fromAudible] = await Promise.all([
       fetchAudnexusByAsin(directAsin, region, fetchFn, signal),
       fetchAudibleProductByAsin(directAsin, region, fetchFn, signal),
@@ -1357,12 +1373,23 @@ export async function searchAudibleCatalog(
           reason: 'asin',
           note: embeddedTitleAsin ? `Detected embedded ASIN ${directAsin}` : null,
           attempts: 1,
+          requests: [
+            {
+              provider: 'audible',
+              region,
+              mode: 'asin',
+              params: { asin: directAsin },
+              url: `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(directAsin)}`,
+              resultCount: merged ? 1 : 0,
+              status: 'ok',
+            },
+          ],
         },
       };
     }
   }
 
-  if (!rawTitle && !rawAuthor && !rawNarrator) {
+  if (!rawTitle && !rawAuthor && !rawNarrator && !rawPublisher) {
     return {
       items: [],
       info: {
@@ -1380,6 +1407,19 @@ export async function searchAudibleCatalog(
   }
 
   const tld = REGION_TLD[region];
+  const buildStepParams = (step: CatalogSearchPlanStep): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (step.useKeywords) {
+      const kw = [step.title, step.author, step.narrator, step.publisher].filter(Boolean).join(' ');
+      if (kw) out.keywords = kw;
+    } else {
+      if (step.title) out.title = step.title;
+      if (step.author) out.author = step.author;
+      if (step.narrator) out.narrator = step.narrator;
+      if (step.publisher) out.publisher = step.publisher;
+    }
+    return out;
+  };
   const buildSearchUrl = (step: CatalogSearchPlanStep) => {
     const qs = new URLSearchParams({
       num_results: String(limit),
@@ -1387,12 +1427,9 @@ export async function searchAudibleCatalog(
       response_groups: AUDIBLE_RESPONSE_GROUPS,
       image_sizes: '500,1024,2400',
     });
-    if (step.useKeywords) {
-      qs.set('keywords', [step.title, step.author, step.narrator].filter(Boolean).join(' '));
-    } else {
-      if (step.title) qs.set('title', step.title);
-      if (step.author) qs.set('author', step.author);
-      if (step.narrator) qs.set('narrator', step.narrator);
+    const stepParams = buildStepParams(step);
+    for (const [k, v] of Object.entries(stepParams)) {
+      qs.set(k, v);
     }
     return `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
   };
@@ -1401,7 +1438,8 @@ export async function searchAudibleCatalog(
     rawTitle,
     rawAuthor,
     Boolean(params.preferKeywords),
-    rawNarrator
+    rawNarrator,
+    rawPublisher
   );
   const maxRateLimitRetries = Math.max(0, Math.trunc(params.maxRateLimitRetries ?? 0));
   const rateLimitGate = params.rateLimitGate;
@@ -1410,6 +1448,7 @@ export async function searchAudibleCatalog(
   let rateLimitExhausted = false;
   let attempts = 0;
   let lastStep = steps[0]!;
+  const requestTraces: import('./metadata-providers/types').ProviderSearchRequestTrace[] = [];
 
   for (const step of steps) {
     if (signal?.aborted) {
@@ -1418,6 +1457,8 @@ export async function searchAudibleCatalog(
 
     let catalogRes: { products?: RawAudibleProduct[] } | null = null;
     let abortedStepLoop = false;
+    const stepUrl = buildSearchUrl(step);
+    const stepParams = buildStepParams(step);
 
     while (true) {
       if (signal?.aborted) {
@@ -1438,7 +1479,7 @@ export async function searchAudibleCatalog(
 
       try {
         catalogRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
-          buildSearchUrl(step),
+          stepUrl,
           8000,
           fetchFn,
           signal,
@@ -1467,11 +1508,31 @@ export async function searchAudibleCatalog(
             }
             continue;
           }
+          requestTraces.push({
+            provider: 'audible',
+            region,
+            mode: step.useKeywords ? 'keywords' : 'title',
+            params: stepParams,
+            url: stepUrl,
+            resultCount: 0,
+            status: 'rate_limited',
+            error: err.status ? `HTTP ${err.status}` : err.message,
+          });
           rateLimitExhausted = true;
           abortedStepLoop = true;
           break;
         }
         if (err instanceof AudibleUpstreamError && err.isTransient) {
+          requestTraces.push({
+            provider: 'audible',
+            region,
+            mode: step.useKeywords ? 'keywords' : 'title',
+            params: stepParams,
+            url: stepUrl,
+            resultCount: 0,
+            status: 'error',
+            error: err.status ? `HTTP ${err.status}` : err.message,
+          });
           // Stop fallback cascade immediately on 5xx/timeout to avoid amplifying upstream errors
           abortedStepLoop = true;
           break;
@@ -1485,6 +1546,15 @@ export async function searchAudibleCatalog(
     }
 
     const rawProducts = catalogRes?.products ?? [];
+    requestTraces.push({
+      provider: 'audible',
+      region,
+      mode: step.useKeywords ? 'keywords' : 'title',
+      params: stepParams,
+      url: stepUrl,
+      resultCount: rawProducts.length,
+      status: 'ok',
+    });
     if (rawProducts.length > 0) {
       const parsed = rawProducts
         .slice(0, limit)
@@ -1503,6 +1573,7 @@ export async function searchAudibleCatalog(
             reason: step.reason,
             note: formatSearchAttemptNote(step, rawTitle, rawAuthor),
             attempts,
+            requests: requestTraces,
           },
         };
       }
@@ -1522,6 +1593,7 @@ export async function searchAudibleCatalog(
       note: null,
       attempts,
       ...(rateLimitExhausted ? { rateLimited: true } : {}),
+      requests: requestTraces,
     },
   };
 }
@@ -1535,6 +1607,7 @@ export async function searchAudibleBooksWithMeta(
     title?: string;
     author?: string;
     narrator?: string;
+    publisher?: string;
     asin?: string;
     region?: AudibleRegion;
     numResults?: number;

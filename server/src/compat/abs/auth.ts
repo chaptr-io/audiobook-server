@@ -372,6 +372,10 @@ export function registerAbsAuthRoutes(
       return c.json({ error: 'Refresh token required' }, 401);
     }
 
+    if (c.req.raw.signal?.aborted) {
+      return new Response(null, { status: 499 });
+    }
+
     const ttlDays = Math.max(1, deps.config.REFRESH_TOKEN_TTL_DAYS);
     const ttlSec = ttlDays * 86_400;
     const result = await rotateRefreshTokenSession(deps, {
@@ -379,9 +383,13 @@ export function registerAbsAuthRoutes(
       rawRefreshToken: rawRefresh,
       accessTokenTtlSec: ttlSec,
       inactiveActiveStatus: 401,
+      signal: c.req.raw.signal,
     });
 
     if (!result.ok) {
+      if (result.aborted) {
+        return new Response(null, { status: 499 });
+      }
       return c.json({ error: result.error }, result.status);
     }
 

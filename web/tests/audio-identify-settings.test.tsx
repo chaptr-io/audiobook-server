@@ -109,4 +109,108 @@ describe('AudioIdentifySettingsSection', () => {
       api.updateAudioIdentifySettings = origUpdate;
     }
   });
+
+  it('switches Local Whisper compute device between CPU, Vulkan GPU, and NVIDIA CUDA', async () => {
+    const getSpy = mock(async () => ({
+      enabled: true,
+      provider: 'openai_compatible' as const,
+      geminiModel: 'gemini-3.5-flash-lite',
+      openaiBaseUrl: 'http://whisper:8000/v1',
+      openaiModel: 'Systran/faster-whisper-small',
+      introSeconds: 60,
+      outroSeconds: 45,
+      autoFallbackInInbox: false,
+      hasApiKey: false,
+      configured: true,
+    }));
+    const updateSpy = mock(async (patch: Record<string, unknown>) => ({
+      enabled: true,
+      provider: 'openai_compatible' as const,
+      geminiModel: 'gemini-3.5-flash-lite',
+      openaiBaseUrl: (patch.openaiBaseUrl as string) ?? 'http://whisper:8000/v1',
+      openaiModel: (patch.openaiModel as string) ?? 'Systran/faster-whisper-small',
+      introSeconds: 60,
+      outroSeconds: 45,
+      autoFallbackInInbox: false,
+      hasApiKey: false,
+      configured: true,
+    }));
+
+    const origGet = api.getAudioIdentifySettings;
+    const origUpdate = api.updateAudioIdentifySettings;
+    api.getAudioIdentifySettings = getSpy;
+    api.updateAudioIdentifySettings = updateSpy as typeof api.updateAudioIdentifySettings;
+
+    try {
+      const { getByLabelText, getByRole, getByText, queryByLabelText } = render(
+        <AudioIdentifySettingsSection />
+      );
+
+      await waitFor(() => {
+        expect(getSpy).toHaveBeenCalledTimes(1);
+      });
+
+      fireEvent.click(getByText('Audio Intro Identification'));
+
+      const computeTrigger = await waitFor(() => {
+        const el = getByLabelText('Compute Device');
+        expect(el.hasAttribute('disabled')).toBe(false);
+        return el;
+      });
+      expect(queryByLabelText('Local Whisper Model')).toBeTruthy();
+      expect(getByText('http://whisper:8000/v1')).toBeTruthy();
+
+      // Switch to AMD / Intel GPU (Vulkan)
+      fireEvent.click(computeTrigger);
+      fireEvent.click(
+        await waitFor(() =>
+          getByRole('option', { name: 'AMD / Intel GPU & iGPU — Vulkan (whisper.cpp)' })
+        )
+      );
+
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenCalledWith({
+          provider: 'openai_compatible',
+          openaiBaseUrl: 'http://whisper-vulkan:8000/v1',
+          openaiModel: 'small',
+        });
+      });
+      expect(queryByLabelText('Local Whisper Model')).toBeTruthy();
+      expect(getByText('http://whisper-vulkan:8000/v1')).toBeTruthy();
+
+      // Pick a Vulkan GGML model from the dropdown
+      fireEvent.click(getByLabelText('Local Whisper Model'));
+      fireEvent.click(
+        await waitFor(() =>
+          getByRole('option', {
+            name: 'whisper-large-v3-turbo (Best accuracy + speed on GPU, ~1.6 GB)',
+          })
+        )
+      );
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenCalledWith({
+          openaiModel: 'large-v3-turbo',
+        });
+      });
+
+      // Switch to NVIDIA GPU (CUDA)
+      fireEvent.click(getByLabelText('Compute Device'));
+      fireEvent.click(
+        await waitFor(() => getByRole('option', { name: 'NVIDIA GPU — CUDA (Speaches)' }))
+      );
+
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenCalledWith({
+          provider: 'openai_compatible',
+          openaiBaseUrl: 'http://whisper-nvidia:8000/v1',
+          openaiModel: 'Systran/faster-whisper-small',
+        });
+      });
+      expect(queryByLabelText('Local Whisper Model')).toBeTruthy();
+      expect(getByText('http://whisper-nvidia:8000/v1')).toBeTruthy();
+    } finally {
+      api.getAudioIdentifySettings = origGet;
+      api.updateAudioIdentifySettings = origUpdate;
+    }
+  });
 });

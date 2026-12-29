@@ -1,4 +1,5 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
+import { realpath as realpathAsync, stat as statAsync } from 'node:fs/promises';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
@@ -12,6 +13,7 @@ import {
   getInboxConfig,
 } from '../../lib/app-settings';
 import { identifyAudiobookFromAudio } from '../../lib/audio-identify';
+import { loadAudioIdentifyLibraryHints } from '../../lib/audio-identify-hints';
 import {
   type AudibleBookMatch,
   type AudibleRateLimitGate,
@@ -92,6 +94,55 @@ const FORBIDDEN_SYSTEM_INBOX_DIRS = [
   '/app',
 ];
 
+const DEFAULT_INBOX_FS_PROBE_TIMEOUT_MS = 5_000;
+
+interface InboxPathFsOps {
+  stat: (p: string) => Promise<{ isDirectory(): boolean }>;
+  realpath: (p: string) => Promise<string>;
+}
+
+const DEFAULT_INBOX_PATH_FS_OPS: InboxPathFsOps = {
+  stat: (p) => statAsync(p),
+  realpath: (p) => realpathAsync(p),
+};
+
+class FsProbeTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FsProbeTimeoutError';
+  }
+}
+
+async function withFsProbeTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<T> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+  if (!timeoutMs || timeoutMs <= 0) {
+    return promise;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    return await new Promise<T>((resolvePromise, rejectPromise) => {
+      timer = setTimeout(() => {
+        rejectPromise(new FsProbeTimeoutError(`Filesystem probe timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      if (signal) {
+        onAbort = () => rejectPromise(createAbortError());
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      promise.then(resolvePromise, rejectPromise);
+    });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 function resolveCanonicalPath(p: string): string {
   const abs = resolve(p);
   try {
@@ -99,6 +150,101 @@ function resolveCanonicalPath(p: string): string {
   } catch {
     return abs;
   }
+}
+
+async function resolveCanonicalPathAsync(
+  p: string,
+  timeoutMs: number,
+  fsOps: InboxPathFsOps,
+  signal?: AbortSignal
+): Promise<string> {
+  const abs = resolve(p);
+  try {
+    return await withFsProbeTimeout(fsOps.realpath(abs), timeoutMs, signal);
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    return abs;
+  }
+}
+
+function validateInboxPathOverlaps(
+  normalizedPath: string,
+  inboxResolved: string,
+  resolvedSystemDirs: Array<{ raw: string; resolved: string }>,
+  resolvedProtectedDirs: Array<{ raw: string; resolved: string }>,
+  resolvedLibraryFolders: Array<{ raw: string; resolved: string }>
+): InboxPathValidation {
+  // Reject filesystem root (e.g. "/" or "C:\")
+  if (inboxResolved === resolve(inboxResolved, '..')) {
+    return {
+      valid: false,
+      normalizedPath,
+      exists: true,
+      error: 'Inbox folder cannot be the filesystem root directory',
+    };
+  }
+
+  // Reject sensitive OS / application directories (exact match or nested inside)
+  for (const { raw: sysDir, resolved: sysResolved } of resolvedSystemDirs) {
+    if (inboxResolved === sysResolved || inboxResolved.startsWith(sysResolved + sep)) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot be inside system directory "${sysDir}"`,
+      };
+    }
+  }
+
+  // Reject server data/covers/backups directories (exact, inside, or containing them)
+  for (const { raw: dir, resolved: protectedResolved } of resolvedProtectedDirs) {
+    if (
+      inboxResolved === protectedResolved ||
+      inboxResolved.startsWith(protectedResolved + sep) ||
+      protectedResolved.startsWith(inboxResolved + sep)
+    ) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot overlap with server data directory "${dir}"`,
+      };
+    }
+  }
+
+  for (const { raw: fullPath, resolved: libResolved } of resolvedLibraryFolders) {
+    if (inboxResolved === libResolved) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot be the same as library folder "${fullPath}"`,
+      };
+    }
+    if (inboxResolved.startsWith(libResolved + sep)) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot be inside library folder "${fullPath}"`,
+      };
+    }
+    if (libResolved.startsWith(inboxResolved + sep)) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot contain library folder "${fullPath}"`,
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    normalizedPath,
+    exists: true,
+    error: null,
+  };
 }
 
 export function validateInboxPath(
@@ -144,88 +290,119 @@ export function validateInboxPath(
   }
 
   const inboxResolved = resolveCanonicalPath(normalizedPath);
-
-  // Reject filesystem root (e.g. "/" or "C:\")
-  if (inboxResolved === resolve(inboxResolved, '..')) {
-    return {
-      valid: false,
-      normalizedPath,
-      exists: true,
-      error: 'Inbox folder cannot be the filesystem root directory',
-    };
-  }
-
-  // Reject sensitive OS / application directories (exact match or nested inside)
-  for (const sysDir of FORBIDDEN_SYSTEM_INBOX_DIRS) {
-    const sysResolved = resolveCanonicalPath(sysDir);
-    if (inboxResolved === sysResolved || inboxResolved.startsWith(sysResolved + sep)) {
-      return {
-        valid: false,
-        normalizedPath,
-        exists: true,
-        error: `Inbox folder cannot be inside system directory "${sysDir}"`,
-      };
-    }
-  }
-
-  // Reject server data/covers/backups directories (exact, inside, or containing them)
   const effectiveProtected = (
     protectedDirs && protectedDirs.length > 0
       ? protectedDirs
       : [process.env.DATA_DIR?.trim() || '/data']
   ).filter((d): d is string => Boolean(d?.trim()));
-
-  for (const dir of effectiveProtected) {
-    const protectedResolved = resolveCanonicalPath(dir);
-    if (
-      inboxResolved === protectedResolved ||
-      inboxResolved.startsWith(protectedResolved + sep) ||
-      protectedResolved.startsWith(inboxResolved + sep)
-    ) {
-      return {
-        valid: false,
-        normalizedPath,
-        exists: true,
-        error: `Inbox folder cannot overlap with server data directory "${dir}"`,
-      };
-    }
-  }
-
   const allFolders = db.select().from(libraryFolders).all();
-  for (const folder of allFolders) {
-    const libResolved = resolveCanonicalPath(folder.fullPath);
-    if (inboxResolved === libResolved) {
-      return {
-        valid: false,
-        normalizedPath,
-        exists: true,
-        error: `Inbox folder cannot be the same as library folder "${folder.fullPath}"`,
-      };
-    }
-    if (inboxResolved.startsWith(libResolved + sep)) {
-      return {
-        valid: false,
-        normalizedPath,
-        exists: true,
-        error: `Inbox folder cannot be inside library folder "${folder.fullPath}"`,
-      };
-    }
-    if (libResolved.startsWith(inboxResolved + sep)) {
-      return {
-        valid: false,
-        normalizedPath,
-        exists: true,
-        error: `Inbox folder cannot contain library folder "${folder.fullPath}"`,
-      };
-    }
+
+  return validateInboxPathOverlaps(
+    normalizedPath,
+    inboxResolved,
+    FORBIDDEN_SYSTEM_INBOX_DIRS.map((raw) => ({ raw, resolved: resolveCanonicalPath(raw) })),
+    effectiveProtected.map((raw) => ({ raw, resolved: resolveCanonicalPath(raw) })),
+    allFolders.map((f) => ({ raw: f.fullPath, resolved: resolveCanonicalPath(f.fullPath) }))
+  );
+}
+
+export async function validateInboxPathAsync(
+  db: AppDatabase,
+  rawPath: string | null | undefined,
+  protectedDirs?: string[],
+  options?: {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    fsOps?: InboxPathFsOps;
+  }
+): Promise<InboxPathValidation> {
+  if (!rawPath?.trim()) {
+    return {
+      valid: false,
+      normalizedPath: null,
+      exists: false,
+      error: 'Inbox folder path is not configured',
+    };
   }
 
-  return {
-    valid: true,
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_INBOX_FS_PROBE_TIMEOUT_MS;
+  const fsOps = options?.fsOps ?? DEFAULT_INBOX_PATH_FS_OPS;
+  const signal = options?.signal;
+  const normalizedPath = normalizeFolderPath(rawPath);
+
+  try {
+    const st = await withFsProbeTimeout(fsOps.stat(normalizedPath), timeoutMs, signal);
+    if (!st.isDirectory()) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox path is not a directory: ${normalizedPath}`,
+      };
+    }
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    if (err instanceof FsProbeTimeoutError) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: false,
+        error: `Unable to access inbox directory (timed out): ${normalizedPath}`,
+      };
+    }
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: false,
+        error: `Inbox directory does not exist: ${normalizedPath}`,
+      };
+    }
+    return {
+      valid: false,
+      normalizedPath,
+      exists: false,
+      error: `Unable to access inbox directory: ${normalizedPath}`,
+    };
+  }
+
+  const inboxResolved = await resolveCanonicalPathAsync(normalizedPath, timeoutMs, fsOps, signal);
+  const effectiveProtected = (
+    protectedDirs && protectedDirs.length > 0
+      ? protectedDirs
+      : [process.env.DATA_DIR?.trim() || '/data']
+  ).filter((d): d is string => Boolean(d?.trim()));
+  const allFolders = db.select().from(libraryFolders).all();
+
+  const [resolvedSystemDirs, resolvedProtectedDirs, resolvedLibraryFolders] = await Promise.all([
+    Promise.all(
+      FORBIDDEN_SYSTEM_INBOX_DIRS.map(async (raw) => ({
+        raw,
+        resolved: await resolveCanonicalPathAsync(raw, timeoutMs, fsOps, signal),
+      }))
+    ),
+    Promise.all(
+      effectiveProtected.map(async (raw) => ({
+        raw,
+        resolved: await resolveCanonicalPathAsync(raw, timeoutMs, fsOps, signal),
+      }))
+    ),
+    Promise.all(
+      allFolders.map(async (f) => ({
+        raw: f.fullPath,
+        resolved: await resolveCanonicalPathAsync(f.fullPath, timeoutMs, fsOps, signal),
+      }))
+    ),
+  ]);
+
+  return validateInboxPathOverlaps(
     normalizedPath,
-    exists: true,
-    error: null,
-  };
+    inboxResolved,
+    resolvedSystemDirs,
+    resolvedProtectedDirs,
+    resolvedLibraryFolders
+  );
 }
 
 function getRawFallbackTitle(bookRelPath: string): string {
@@ -487,28 +664,14 @@ function computeBookGroupFingerprint(group: BookGroup): string {
 
 export async function listInboxBookRelativePaths(
   deps: Pick<InboxDeps, 'config' | 'db'>,
-  options: { signal?: AbortSignal; bypassCache?: boolean } = {}
+  options: { signal?: AbortSignal; bypassCache?: boolean; validationTimeoutMs?: number } = {}
 ): Promise<InboxBookPathListResult> {
   const inboxConfig = getInboxConfig(deps.db, deps.config);
   if (!inboxConfig.inboxPath?.trim()) {
     return { inboxPath: null, configured: false, valid: false, bookPaths: [] };
   }
 
-  const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, [
-    deps.config.DATA_DIR,
-    deps.config.coversDir,
-    deps.config.backupsDir,
-  ]);
-  if (!validation.valid || !validation.normalizedPath) {
-    return {
-      inboxPath: validation.normalizedPath,
-      configured: true,
-      valid: false,
-      bookPaths: [],
-    };
-  }
-
-  const normalizedPath = validation.normalizedPath;
+  const normalizedPath = normalizeFolderPath(inboxConfig.inboxPath);
   const now = Date.now();
   if (!options.bypassCache) {
     const cached = inboxListingCache.get(normalizedPath);
@@ -523,10 +686,31 @@ export async function listInboxBookRelativePaths(
 
   const runWalk = async (): Promise<InboxBookPathListResult> => {
     try {
+      const validation = await validateInboxPathAsync(
+        deps.db,
+        inboxConfig.inboxPath,
+        [deps.config.DATA_DIR, deps.config.coversDir, deps.config.backupsDir],
+        {
+          signal: options.signal,
+          ...(options.validationTimeoutMs !== undefined
+            ? { timeoutMs: options.validationTimeoutMs }
+            : {}),
+        }
+      );
+      if (!validation.valid || !validation.normalizedPath) {
+        return {
+          inboxPath: validation.normalizedPath,
+          configured: true,
+          valid: false,
+          bookPaths: [],
+        };
+      }
+
+      const validatedPath = validation.normalizedPath;
       const walk = await walkAudioFiles(
-        normalizedPath,
+        validatedPath,
         'inbox',
-        normalizedPath,
+        validatedPath,
         options.signal,
         deps.config.SCAN_CONCURRENCY,
         undefined,
@@ -535,14 +719,14 @@ export async function listInboxBookRelativePaths(
       const groups = groupFilesIntoBooks(
         walk.audioFiles,
         'inbox',
-        normalizedPath,
+        validatedPath,
         walk.imagesByDir,
         walk.metadataDirs,
         walk.sidecarPathByLower,
         walk.cueFilesByDir
       );
       const result: InboxBookPathListResult = {
-        inboxPath: normalizedPath,
+        inboxPath: validatedPath,
         configured: true,
         valid: true,
         bookPaths: groups.map((g) => normalizeRelPosix(g.bookRelPath)),
@@ -614,11 +798,12 @@ export async function scanInbox(
   const onProgress = options.onProgress;
   const onPartialResult = options.onPartialResult;
   const inboxConfig = getInboxConfig(db, config);
-  const validation = validateInboxPath(db, inboxConfig.inboxPath, [
-    config.DATA_DIR,
-    config.coversDir,
-    config.backupsDir,
-  ]);
+  const validation = await validateInboxPathAsync(
+    db,
+    inboxConfig.inboxPath,
+    [config.DATA_DIR, config.coversDir, config.backupsDir],
+    { signal: options.signal }
+  );
   if (!validation.valid || !validation.normalizedPath) {
     throw new InboxValidationError(validation.error ?? 'Inbox path is not configured', 400);
   }
@@ -1201,10 +1386,17 @@ export async function scanInbox(
                 percent: 55 + Math.round((matchedCount / workTotal) * 35),
               });
               try {
+                const hints = loadAudioIdentifyLibraryHints(db, {
+                  title: localMeta.title,
+                  authors: localMeta.authors,
+                  narrators: localMeta.narrators,
+                  series: localMeta.series,
+                });
                 return await identifyAudiobookFromAudio({
                   trackPaths: [firstPath, lastPath],
                   totalDurationSec: totalDurationSec > 0 ? totalDurationSec : null,
                   settings: audioIdentifyConfig,
+                  hints,
                   fetchFn,
                   signal: options.signal,
                 });

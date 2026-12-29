@@ -16,6 +16,11 @@ export type RefreshRotationResult =
     }
   | {
       ok: false;
+      aborted: true;
+    }
+  | {
+      ok: false;
+      aborted?: false;
       status: 401 | 403;
       error: string;
       code?: 'account_disabled';
@@ -28,6 +33,8 @@ export interface RotateRefreshTokenOptions {
   accessTokenTtlSec: number;
   /** HTTP status when an active session's user is disabled (default 403). */
   inactiveActiveStatus?: 401 | 403;
+  /** Optional request abort signal; prevents mutating/rotating tokens after client disconnect. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -38,7 +45,11 @@ export async function rotateRefreshTokenSession(
   deps: AppDependencies,
   opts: RotateRefreshTokenOptions
 ): Promise<RefreshRotationResult> {
-  const { audience, rawRefreshToken, accessTokenTtlSec, inactiveActiveStatus = 403 } = opts;
+  const { audience, rawRefreshToken, accessTokenTtlSec, inactiveActiveStatus = 403, signal } = opts;
+
+  if (signal?.aborted) {
+    return { ok: false, aborted: true };
+  }
 
   pruneExpiredGraceEntries(deps);
 
@@ -46,7 +57,6 @@ export async function rotateRefreshTokenSession(
   const now = new Date();
   const nowIso = now.toISOString();
   const ttlDays = Math.max(1, deps.config.REFRESH_TOKEN_TTL_DAYS);
-  const newExpiresAt = new Date(now.getTime() + ttlDays * 86_400 * 1000).toISOString();
   const graceMs = Math.max(0, deps.config.REFRESH_GRACE_SEC) * 1000;
 
   const signForUser = (user: User, sessionId: string) =>
@@ -97,8 +107,19 @@ export async function rotateRefreshTokenSession(
 
     const newRefreshToken = generateRefreshToken();
     const newRefreshHash = sha256Hex(newRefreshToken);
-    const graceUntilIso = graceMs > 0 ? new Date(now.getTime() + graceMs).toISOString() : null;
     const accessToken = await signForUser(user, currentSession.id);
+
+    if (signal?.aborted) {
+      return { ok: false, aborted: true };
+    }
+
+    // Compute commit/grace timestamps right before persisting so any async or event-loop
+    // pause prior to the DB write never eats into the grace window.
+    const commitNow = new Date();
+    const commitNowIso = commitNow.toISOString();
+    const newExpiresAt = new Date(commitNow.getTime() + ttlDays * 86_400 * 1000).toISOString();
+    const graceUntilIso =
+      graceMs > 0 ? new Date(commitNow.getTime() + graceMs).toISOString() : null;
 
     const updatedRows = deps.db
       .update(sessions)
@@ -106,7 +127,7 @@ export async function rotateRefreshTokenSession(
         refreshTokenHash: newRefreshHash,
         prevRefreshTokenHash: tokenHash,
         prevTokenGraceUntil: graceUntilIso,
-        lastUsedAt: nowIso,
+        lastUsedAt: commitNowIso,
         expiresAt: newExpiresAt,
       })
       .where(
@@ -143,7 +164,7 @@ export async function rotateRefreshTokenSession(
       deps.refreshGraceCache.set(tokenHash, {
         accessToken,
         refreshToken: newRefreshToken,
-        expiresAtMs: now.getTime() + graceMs,
+        expiresAtMs: commitNow.getTime() + graceMs,
       });
     }
 
@@ -221,16 +242,20 @@ export async function rotateRefreshTokenSession(
     // Fallback if server restarted during grace window: rotate cleanly without revoking
     const fallbackRefresh = generateRefreshToken();
     const fallbackHash = sha256Hex(fallbackRefresh);
+    const accessToken = await signForUser(user, prevSession.id);
+    if (signal?.aborted) {
+      return { ok: false, aborted: true };
+    }
+    const fallbackNowIso = new Date().toISOString();
     deps.db
       .update(sessions)
       .set({
         refreshTokenHash: fallbackHash,
-        lastUsedAt: nowIso,
+        lastUsedAt: fallbackNowIso,
       })
       .where(eq(sessions.id, prevSession.id))
       .run();
 
-    const accessToken = await signForUser(user, prevSession.id);
     const graceExpiresMs = prevSession.prevTokenGraceUntil
       ? Math.max(Date.now() + 5_000, Date.parse(prevSession.prevTokenGraceUntil))
       : Date.now() + 60_000;

@@ -39,7 +39,7 @@
         <a href="#features">Features</a>
         <a href="#platforms">Platforms</a>
         <a href="#quickstart">Quick Start</a>
-        <a href="https://github.com/chaptr-io/audiobook-server/blob/main/docs/SELF_HOSTING.md" target="_blank" rel="noopener noreferrer">Docs</a>
+        <a href="https://github.com/chaptr-io/audiobook-server#readme" target="_blank" rel="noopener noreferrer">Docs</a>
       </nav>
 
       <div class="header-actions">
@@ -90,7 +90,7 @@
       <a href="#features">Features</a>
       <a href="#platforms">Platforms</a>
       <a href="#quickstart">Quick Start</a>
-      <a href="https://github.com/chaptr-io/audiobook-server/blob/main/docs/SELF_HOSTING.md" target="_blank" rel="noopener noreferrer">Self-Hosting Docs</a>
+      <a href="https://github.com/chaptr-io/audiobook-server#readme" target="_blank" rel="noopener noreferrer">Docs</a>
       <a href="https://github.com/chaptr-io/audiobook-server/releases" target="_blank" rel="noopener noreferrer">Releases</a>
     </nav>
   </header>
@@ -377,14 +377,86 @@
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      DATA_DIR: /data
-      AUDIOBOOKS_DIR: /audiobooks
-      # Set to "true" (or "loopback"/"private"/"cloudflare") only behind a trusted reverse proxy
-      TRUST_PROXY: "false"
     volumes:
       - ./data:/data
       - ./tmp:/tmp
-      - ./audiobooks:/audiobooks</code></pre>
+      - ./audiobooks:/audiobooks
+      - whisper_vulkan_models:/whisper-models
+
+  # Local Whisper (CPU) for Audio Intro Identification — starts automatically
+  whisper:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    init: true
+    mem_limit: 4g
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+  # Optional NVIDIA GPU Whisper (CUDA): docker compose --profile whisper-nvidia up -d
+  whisper-nvidia:
+    profiles: ["whisper-nvidia"]
+    image: ghcr.io/speaches-ai/speaches:latest-cuda
+    restart: unless-stopped
+    init: true
+    mem_limit: 8g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      WHISPER__INFERENCE_DEVICE: cuda
+      WHISPER__COMPUTE_TYPE: default
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+  # Optional AMD / Intel GPU &amp; iGPU Whisper (Vulkan): docker compose --profile whisper-vulkan up -d
+  whisper-vulkan:
+    profiles: ["whisper-vulkan"]
+    image: ghcr.io/ggml-org/whisper.cpp:main-vulkan
+    restart: unless-stopped
+    init: true
+    mem_limit: 6g
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      WHISPER_VULKAN_MODEL: ${WHISPER_VULKAN_MODEL:-small}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        chmod 0777 /models || true
+        MODEL="$${WHISPER_VULKAN_MODEL:-small}"
+        MODEL_FILE="/models/ggml-$${MODEL}.bin"
+        if [ ! -f "$$MODEL_FILE" ]; then
+          /usr/local/bin/download-ggml-model.sh "$$MODEL" /models
+        fi
+        exec whisper-server -m "$$MODEL_FILE" --host 0.0.0.0 --port 8000 --convert --split-on-word --inference-path /v1/audio/transcriptions
+    volumes:
+      - whisper_vulkan_models:/models
+
+volumes:
+  whisper_cache:
+  whisper_vulkan_models:</code></pre>
             </div>
           </div>
 
@@ -403,7 +475,10 @@
                 <button type="button" class="copy-btn" data-copy-target="start-code">Copy</button>
               </div>
               <pre><code id="start-code">mkdir -p data audiobooks tmp
-docker compose up -d</code></pre>
+docker compose up -d
+# Optional GPU Whisper (then pick Compute Device in Admin -&gt; Integrations):
+# NVIDIA GPU:       docker compose --profile whisper-nvidia up -d
+# AMD / Intel GPU:  docker compose --profile whisper-vulkan up -d</code></pre>
             </div>
           </div>
 
@@ -414,8 +489,8 @@ docker compose up -d</code></pre>
                 <h3>Open <code>http://localhost:3000</code></h3>
                 <p>
                   The first user to register becomes an <strong>Admin</strong>. See the
-                  <a href="https://github.com/chaptr-io/audiobook-server/blob/main/docs/SELF_HOSTING.md" target="_blank" rel="noopener noreferrer">Self-Hosting Guide</a>
-                  for HTTPS, backups, and upgrades.
+                  <a href="https://github.com/chaptr-io/audiobook-server#readme" target="_blank" rel="noopener noreferrer">README</a>
+                  for configuration and environment options.
                 </p>
               </div>
             </div>
@@ -433,7 +508,7 @@ docker compose up -d</code></pre>
       </div>
       <div class="footer-links">
         <a href="https://github.com/chaptr-io/audiobook-server" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/chaptr-io/audiobook-server/blob/main/docs/SELF_HOSTING.md" target="_blank" rel="noopener noreferrer">Self-Hosting Guide</a>
+        <a href="https://github.com/chaptr-io/audiobook-server#readme" target="_blank" rel="noopener noreferrer">Docs</a>
         <a href="https://github.com/chaptr-io/audiobook-server/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         <a href="https://github.com/chaptr-io/audiobook-server/issues" target="_blank" rel="noopener noreferrer">Issues</a>
         <a href="https://github.com/chaptr-io/audiobook-server/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>

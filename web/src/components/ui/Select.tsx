@@ -185,7 +185,9 @@ export function Select<T extends string = string>({
             : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
         }`}
       >
-        <BaseSelect.ItemText className="min-w-0 flex-1 truncate">{opt.label}</BaseSelect.ItemText>
+        <BaseSelect.ItemText className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+          {opt.label}
+        </BaseSelect.ItemText>
         <BaseSelect.ItemIndicator keepMounted={false}>
           <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-amber-400" />
         </BaseSelect.ItemIndicator>
