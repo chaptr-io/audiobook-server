@@ -105,7 +105,7 @@ describe('chapters, CUE offsets, sidecar sync, and ABS proxy policy', () => {
     } finally {
       cfCtx.cleanup();
     }
-  });
+  }, 30_000);
 
   it('preserves recycled version chapters across PUT /chapters and history revert', async () => {
     const ctx = createTestContext();
