@@ -53,6 +53,7 @@ services:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
+      DOCKER_PROXY_URL: http://docker-proxy:2375
       # Optional: canonical external HTTPS origin for OIDC/SSO callbacks & proxy safety:
       # PUBLIC_URL: "https://books.example.com"
     volumes:
@@ -64,6 +65,30 @@ services:
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
       - whisper_vulkan_models:/whisper-models
+
+  # Restricted Docker Engine proxy so Admin Settings can start/stop existing
+  # Whisper containers without giving audiobook-server direct Docker socket access.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    logging: *default-logging
+    read_only: true
+    tmpfs:
+      - /run
+      - /tmp
+    mem_limit: 64m
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
   # Built-in local Whisper transcription (CPU) for Audio Intro Identification.
   # Starts automatically with `docker compose up -d`.

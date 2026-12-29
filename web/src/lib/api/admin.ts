@@ -94,6 +94,13 @@ export const adminApi = {
     typedRequest('post', '/api/admin/audio-identify-settings/gemini-models', {
       body: apiKey?.trim() ? { apiKey: apiKey.trim() } : {},
     }),
+  getWhisperContainers: () =>
+    typedRequest('get', '/api/admin/audio-identify-settings/whisper-containers'),
+  controlWhisperContainer: (id: 'cpu' | 'nvidia' | 'vulkan', action: 'start' | 'stop') =>
+    typedRequest('post', '/api/admin/audio-identify-settings/whisper-containers/{id}/{action}', {
+      params: { id, action },
+      timeoutMs: 30_000,
+    }),
   updateAdminSettings: (data: {
     allowRegistration?: boolean;
     disableLocalLogin?: boolean;

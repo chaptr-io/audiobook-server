@@ -343,4 +343,101 @@ describe('Audio Identify Admin & Match Routes', () => {
       unsubscribe();
     }
   });
+
+  it('lists and controls Whisper Docker containers for admins and rejects invalid params', async () => {
+    let cpuState = 'exited';
+    const origProxyUrl = ctx.deps.config.DOCKER_PROXY_URL;
+    const origProject = ctx.deps.config.DOCKER_COMPOSE_PROJECT;
+    const origFetch = ctx.deps.fetchFn;
+
+    ctx.deps.config.DOCKER_PROXY_URL = 'http://docker-proxy:2375';
+    ctx.deps.config.DOCKER_COMPOSE_PROJECT = 'audiobook-server';
+    ctx.deps.fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/containers/json?all=1')) {
+        return new Response(
+          JSON.stringify([
+            {
+              Id: 'cpu-cid',
+              Names: ['/audiobook-server-whisper-1'],
+              State: cpuState,
+              Status: cpuState === 'running' ? 'Up 5 seconds' : 'Exited (0) 2 minutes ago',
+              Labels: {
+                'com.docker.compose.project': 'audiobook-server',
+                'com.docker.compose.service': 'whisper',
+              },
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (init?.method === 'POST' && url.endsWith('/containers/cpu-cid/start')) {
+        cpuState = 'running';
+        return new Response(null, { status: 204 });
+      }
+      if (init?.method === 'POST' && url.endsWith('/containers/cpu-cid/stop?t=10')) {
+        cpuState = 'exited';
+        return new Response(null, { status: 204 });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const unauthRes = await ctx.app.request(
+        '/api/admin/audio-identify-settings/whisper-containers'
+      );
+      expect(unauthRes.status).toBe(401);
+
+      const listRes = await ctx.app.request(
+        '/api/admin/audio-identify-settings/whisper-containers',
+        { headers: { Authorization: `Bearer ${adminToken}` } }
+      );
+      expect(listRes.status).toBe(200);
+      const listBody = (await listRes.json()) as {
+        available: boolean;
+        containers: Array<{ id: string; state: string; canStart: boolean; canStop: boolean }>;
+      };
+      expect(listBody.available).toBe(true);
+      expect(listBody.containers.find((c) => c.id === 'cpu')?.state).toBe('stopped');
+      expect(listBody.containers.find((c) => c.id === 'nvidia')?.state).toBe('not_created');
+
+      const invalidRes = await ctx.app.request(
+        '/api/admin/audio-identify-settings/whisper-containers/api/stop',
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }
+      );
+      expect(invalidRes.status).toBe(400);
+
+      const startRes = await ctx.app.request(
+        '/api/admin/audio-identify-settings/whisper-containers/cpu/start',
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }
+      );
+      expect(startRes.status).toBe(200);
+      const startBody = (await startRes.json()) as {
+        changed: boolean;
+        container: { state: string; canStop: boolean };
+      };
+      expect(startBody.changed).toBe(true);
+      expect(startBody.container.state).toBe('running');
+      expect(startBody.container.canStop).toBe(true);
+
+      const missingRes = await ctx.app.request(
+        '/api/admin/audio-identify-settings/whisper-containers/nvidia/start',
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }
+      );
+      expect(missingRes.status).toBe(404);
+    } finally {
+      ctx.deps.config.DOCKER_PROXY_URL = origProxyUrl;
+      ctx.deps.config.DOCKER_COMPOSE_PROJECT = origProject;
+      ctx.deps.fetchFn = origFetch;
+    }
+  });
 });

@@ -147,6 +147,7 @@ export const queryKeys = {
     ssoProviders: () => ['admin', 'sso-providers'] as const,
     googleBooksSettings: () => ['admin', 'google-books-settings'] as const,
     audioIdentifySettings: () => ['admin', 'audio-identify-settings'] as const,
+    whisperContainers: () => ['admin', 'whisper-containers'] as const,
     recycleBinAll: ['admin', 'recycle-bin'] as const,
     recycleBin: (libraryFilter = '') => ['admin', 'recycle-bin', libraryFilter] as const,
   },

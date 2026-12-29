@@ -138,8 +138,58 @@ describe('AudioIdentifySettingsSection', () => {
 
     const origGet = api.getAudioIdentifySettings;
     const origUpdate = api.updateAudioIdentifySettings;
+    const origGetContainers = api.getWhisperContainers;
     api.getAudioIdentifySettings = getSpy;
     api.updateAudioIdentifySettings = updateSpy as typeof api.updateAudioIdentifySettings;
+    api.getWhisperContainers = mock(async () => ({
+      available: true,
+      reason: null,
+      composeProject: 'audiobook-server',
+      containers: [
+        {
+          id: 'cpu' as const,
+          serviceName: 'whisper',
+          label: 'CPU (Speaches)',
+          baseUrl: 'http://whisper:8000/v1',
+          profile: 'whisper',
+          devFlag: '--whisper',
+          state: 'running' as const,
+          dockerState: 'running',
+          statusText: 'Up 2 hours',
+          containerName: 'audiobook-server-whisper-1',
+          canStart: false,
+          canStop: true,
+        },
+        {
+          id: 'nvidia' as const,
+          serviceName: 'whisper-nvidia',
+          label: 'NVIDIA GPU (CUDA)',
+          baseUrl: 'http://whisper-nvidia:8000/v1',
+          profile: 'whisper-nvidia',
+          devFlag: '--whisper-nvidia',
+          state: 'not_created' as const,
+          dockerState: null,
+          statusText: null,
+          containerName: null,
+          canStart: false,
+          canStop: false,
+        },
+        {
+          id: 'vulkan' as const,
+          serviceName: 'whisper-vulkan',
+          label: 'AMD / Intel GPU (Vulkan)',
+          baseUrl: 'http://whisper-vulkan:8000/v1',
+          profile: 'whisper-vulkan',
+          devFlag: '--whisper-vulkan',
+          state: 'stopped' as const,
+          dockerState: 'exited',
+          statusText: 'Exited (0) 5 minutes ago',
+          containerName: 'audiobook-server-whisper-vulkan-1',
+          canStart: true,
+          canStop: false,
+        },
+      ],
+    }));
 
     try {
       const { getByLabelText, getByRole, getByText, queryByLabelText } = render(
@@ -183,7 +233,7 @@ describe('AudioIdentifySettingsSection', () => {
       fireEvent.click(
         await waitFor(() =>
           getByRole('option', {
-            name: 'whisper-large-v3-turbo (Best accuracy + speed on GPU, ~1.6 GB)',
+            name: 'whisper-large-v3-turbo (Best accuracy — faster than medium, ~1.6 GB VRAM)',
           })
         )
       );
@@ -211,6 +261,212 @@ describe('AudioIdentifySettingsSection', () => {
     } finally {
       api.getAudioIdentifySettings = origGet;
       api.updateAudioIdentifySettings = origUpdate;
+      api.getWhisperContainers = origGetContainers;
+    }
+  });
+
+  it('displays Whisper Docker containers and lets admin start and stop them', async () => {
+    const getSpy = mock(async () => ({
+      enabled: true,
+      provider: 'openai_compatible' as const,
+      geminiModel: 'gemini-3.5-flash-lite',
+      openaiBaseUrl: 'http://whisper-vulkan:8000/v1',
+      openaiModel: 'small',
+      introSeconds: 60,
+      outroSeconds: 45,
+      autoFallbackInInbox: false,
+      hasApiKey: false,
+      configured: true,
+    }));
+
+    const containersResponse = {
+      available: true,
+      reason: null,
+      composeProject: 'audiobook-server',
+      containers: [
+        {
+          id: 'cpu' as const,
+          serviceName: 'whisper',
+          label: 'CPU (Speaches)',
+          baseUrl: 'http://whisper:8000/v1',
+          profile: 'whisper',
+          devFlag: '--whisper',
+          state: 'running' as const,
+          dockerState: 'running',
+          statusText: 'Up 3 hours',
+          containerName: 'audiobook-server-whisper-1',
+          canStart: false,
+          canStop: true,
+        },
+        {
+          id: 'nvidia' as const,
+          serviceName: 'whisper-nvidia',
+          label: 'NVIDIA GPU (CUDA)',
+          baseUrl: 'http://whisper-nvidia:8000/v1',
+          profile: 'whisper-nvidia',
+          devFlag: '--whisper-nvidia',
+          state: 'not_created' as const,
+          dockerState: null,
+          statusText: null,
+          containerName: null,
+          canStart: false,
+          canStop: false,
+        },
+        {
+          id: 'vulkan' as const,
+          serviceName: 'whisper-vulkan',
+          label: 'AMD / Intel GPU (Vulkan)',
+          baseUrl: 'http://whisper-vulkan:8000/v1',
+          profile: 'whisper-vulkan',
+          devFlag: '--whisper-vulkan',
+          state: 'stopped' as const,
+          dockerState: 'exited',
+          statusText: 'Exited (0) 2 minutes ago',
+          containerName: 'audiobook-server-whisper-vulkan-1',
+          canStart: true,
+          canStop: false,
+        },
+      ],
+    };
+
+    const getContainersSpy = mock(async () => containersResponse);
+    const controlSpy = mock(async (id: 'cpu' | 'nvidia' | 'vulkan', action: 'start' | 'stop') => {
+      const updatedContainers = containersResponse.containers.map((c) => {
+        if (c.id !== id) return c;
+        return action === 'start'
+          ? {
+              ...c,
+              state: 'running' as const,
+              dockerState: 'running',
+              statusText: 'Up 1 second',
+              canStart: false,
+              canStop: true,
+            }
+          : {
+              ...c,
+              state: 'stopped' as const,
+              dockerState: 'exited',
+              statusText: 'Exited (0) Just now',
+              canStart: true,
+              canStop: false,
+            };
+      });
+      return {
+        changed: true,
+        container: updatedContainers.find((c) => c.id === id)!,
+        available: true,
+        reason: null,
+        composeProject: 'audiobook-server',
+        containers: updatedContainers,
+      };
+    });
+
+    const origGet = api.getAudioIdentifySettings;
+    const origGetContainers = api.getWhisperContainers;
+    const origControl = api.controlWhisperContainer;
+    api.getAudioIdentifySettings = getSpy;
+    api.getWhisperContainers = getContainersSpy;
+    api.controlWhisperContainer = controlSpy;
+
+    try {
+      const { getByRole, getByText, queryByText } = render(<AudioIdentifySettingsSection />);
+
+      await waitFor(() => {
+        expect(getSpy).toHaveBeenCalledTimes(1);
+      });
+
+      fireEvent.click(getByText('Audio Intro Identification'));
+
+      await waitFor(() => {
+        expect(getByText('Whisper Docker Containers')).toBeTruthy();
+        expect(getByText('1 running')).toBeTruthy();
+      });
+      // Collapsed by default
+      expect(queryByText('CPU (Speaches)')).toBeNull();
+
+      fireEvent.click(getByText('Whisper Docker Containers'));
+
+      await waitFor(() => {
+        expect(getByText('CPU (Speaches)')).toBeTruthy();
+        expect(getByText('NVIDIA GPU (CUDA)')).toBeTruthy();
+        expect(getByText('AMD / Intel GPU (Vulkan)')).toBeTruthy();
+        expect(getByText('Not created')).toBeTruthy();
+        expect(getByText('docker compose --profile whisper-nvidia up -d')).toBeTruthy();
+      });
+
+      fireEvent.click(getByRole('button', { name: 'Start' }));
+
+      await waitFor(() => {
+        expect(controlSpy).toHaveBeenCalledWith('vulkan', 'start');
+        expect(getByText('Started AMD / Intel GPU (Vulkan).')).toBeTruthy();
+      });
+    } finally {
+      api.getAudioIdentifySettings = origGet;
+      api.getWhisperContainers = origGetContainers;
+      api.controlWhisperContainer = origControl;
+    }
+  });
+
+  it('shows unavailable banner when Docker proxy is disabled', async () => {
+    const origGet = api.getAudioIdentifySettings;
+    const origGetContainers = api.getWhisperContainers;
+    api.getAudioIdentifySettings = mock(async () => ({
+      enabled: true,
+      provider: 'openai_compatible' as const,
+      geminiModel: 'gemini-3.5-flash-lite',
+      openaiBaseUrl: 'http://whisper:8000/v1',
+      openaiModel: 'Systran/faster-whisper-small',
+      introSeconds: 60,
+      outroSeconds: 45,
+      autoFallbackInInbox: false,
+      hasApiKey: false,
+      configured: true,
+    }));
+    api.getWhisperContainers = mock(async () => ({
+      available: false,
+      reason: 'Docker container controls are disabled (DOCKER_PROXY_URL is not configured).',
+      composeProject: null,
+      containers: [
+        {
+          id: 'cpu' as const,
+          serviceName: 'whisper',
+          label: 'CPU (Speaches)',
+          baseUrl: 'http://whisper:8000/v1',
+          profile: 'whisper',
+          devFlag: '--whisper',
+          state: 'not_created' as const,
+          dockerState: null,
+          statusText: null,
+          containerName: null,
+          canStart: false,
+          canStop: false,
+        },
+      ],
+    }));
+
+    try {
+      const { getByText, queryByRole } = render(<AudioIdentifySettingsSection />);
+      await waitFor(() => {
+        expect(getByText('Audio Intro Identification')).toBeTruthy();
+      });
+      fireEvent.click(getByText('Audio Intro Identification'));
+
+      await waitFor(() => {
+        expect(getByText('Whisper Docker Containers')).toBeTruthy();
+        expect(getByText('Unavailable')).toBeTruthy();
+      });
+      fireEvent.click(getByText('Whisper Docker Containers'));
+
+      await waitFor(() => {
+        expect(
+          getByText('Docker container controls are disabled (DOCKER_PROXY_URL is not configured).')
+        ).toBeTruthy();
+      });
+      expect(queryByRole('button', { name: 'Start' })).toBeNull();
+      expect(queryByRole('button', { name: 'Stop' })).toBeNull();
+    } finally {
+      api.getAudioIdentifySettings = origGet;
+      api.getWhisperContainers = origGetContainers;
     }
   });
 });

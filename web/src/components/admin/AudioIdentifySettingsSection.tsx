@@ -20,6 +20,7 @@ import { SettingSwitch } from '../ui/SettingSwitch';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Select } from '../ui/Select';
+import { WhisperContainersPanel } from './WhisperContainersPanel';
 
 const CUSTOM_GEMINI_MODEL_VALUE = '__custom__';
 const DEFAULT_LOCAL_WHISPER_MODEL = 'Systran/faster-whisper-small';
@@ -576,28 +577,34 @@ export function AudioIdentifySettingsSection() {
           )}
 
           {uiProviderChoice === 'local_whisper' && (
-            <div className="space-y-1 rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2 text-[11px] text-stone-400">
-              <p>
-                Targets the Docker Whisper service at{' '}
-                <code className="text-amber-300">{activeLocalBackend.baseUrl}</code> (no API key
-                needed).{' '}
-                {activeLocalBackend.id === 'cpu' ? (
-                  <>
-                    Included by default in <code className="text-stone-200">compose.yml</code> (dev:{' '}
-                    <code className="text-stone-200">./dev up {activeLocalBackend.devFlag}</code>).
-                  </>
-                ) : (
-                  <>
-                    Start it with{' '}
-                    <code className="text-stone-200">
-                      docker compose --profile {activeLocalBackend.profile} up -d
-                    </code>{' '}
-                    (dev:{' '}
-                    <code className="text-stone-200">./dev up {activeLocalBackend.devFlag}</code>).
-                  </>
-                )}{' '}
-                Selected model downloads automatically on first use.
-              </p>
+            <div className="space-y-3">
+              <WhisperContainersPanel activeBackendId={activeLocalBackend.id} />
+              <div className="space-y-1 rounded-lg border border-stone-800 bg-stone-950/60 px-3 py-2 text-[11px] text-stone-400">
+                <p>
+                  Targets the Docker Whisper service at{' '}
+                  <code className="text-amber-300">{activeLocalBackend.baseUrl}</code> (no API key
+                  needed).{' '}
+                  {activeLocalBackend.id === 'cpu' ? (
+                    <>
+                      Included by default in <code className="text-stone-200">compose.yml</code>{' '}
+                      (dev:{' '}
+                      <code className="text-stone-200">./dev up {activeLocalBackend.devFlag}</code>
+                      ).
+                    </>
+                  ) : (
+                    <>
+                      Start it with{' '}
+                      <code className="text-stone-200">
+                        docker compose --profile {activeLocalBackend.profile} up -d
+                      </code>{' '}
+                      (dev:{' '}
+                      <code className="text-stone-200">./dev up {activeLocalBackend.devFlag}</code>
+                      ).
+                    </>
+                  )}{' '}
+                  Selected model downloads automatically on first use.
+                </p>
+              </div>
             </div>
           )}
 

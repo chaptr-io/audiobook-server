@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.88.0',
+    date: '2026-12-29',
+    title: 'Whisper Docker Controls in Admin Settings',
+    changes: [
+      'Added live status indicators and Start/Stop controls for the local CPU, NVIDIA CUDA, and AMD/Intel Vulkan Whisper Docker containers under Admin → Integrations → Audio Intro Identification',
+      'Added a hardened docker-socket-proxy sidecar across Compose files so container start/stop actions work without mounting /var/run/docker.sock into the API container',
+    ],
+  },
+  {
     version: '1.87.7',
     date: '2026-12-29',
     title: 'Keep manual search strictly scoped to entered fields',

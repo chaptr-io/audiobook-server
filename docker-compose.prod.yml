@@ -45,6 +45,7 @@ services:
       DATA_DIR: /data
       AUDIOBOOKS_DIR: /audiobooks
       WEB_DIST_DIR: /app/web/dist
+      DOCKER_PROXY_URL: ${DOCKER_PROXY_URL:-http://docker-proxy:2375}
     volumes:
       - audiobook_data:/data
       # /tmp Option 1 (default): Disk-backed /tmp — safe on 4-8 GB hosts and handles multi-GB
@@ -54,6 +55,30 @@ services:
       - whisper_vulkan_models:/whisper-models
       # Optional: override the APK baked into the production image with a local build directory.
       # - ./android/app/build/outputs/apk/release:/android-apk:ro
+
+  # Restricted Docker Engine proxy so Admin Settings can inspect, start, and stop
+  # existing Whisper containers without mounting /var/run/docker.sock into the API.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    logging: *default-logging
+    read_only: true
+    tmpfs:
+      - /run
+      - /tmp
+    mem_limit: 64m
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
   # Built-in local Whisper transcription (CPU) for Audio Intro Identification.
   # Starts automatically with `docker compose -f docker-compose.prod.yml up -d`.

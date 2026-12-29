@@ -184,6 +184,24 @@ const envSchema = z.object({
     z.coerce.number().int().min(1).max(32).optional()
   ),
   GOOGLE_BOOKS_API_KEY: optionalTrimmedString,
+  DOCKER_PROXY_URL: z
+    .string()
+    .optional()
+    .transform((val) => {
+      const trimmed = val?.trim();
+      if (!trimmed) return undefined;
+      let parsed: URL;
+      try {
+        parsed = new URL(trimmed);
+      } catch {
+        throw new Error(`Invalid DOCKER_PROXY_URL "${val}". Expected an http(s):// URL.`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error(`Invalid DOCKER_PROXY_URL "${val}". Protocol must be http: or https:.`);
+      }
+      return parsed.origin;
+    }),
+  DOCKER_COMPOSE_PROJECT: optionalTrimmedString,
 });
 
 export type AppConfig = Omit<

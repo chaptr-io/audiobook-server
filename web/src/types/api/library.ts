@@ -127,3 +127,6 @@ export type ServerSearchMissingBookItem = ServerSearchResponse['missingBooks'][n
 export type AudioIdentifySettings = components['schemas']['AudioIdentifySettings'];
 export type AudioIdentifyProvider = AudioIdentifySettings['provider'];
 export type AudioIdentifyResult = ApiResponse<'/api/books/{id}/identify-audio', 'post'>;
+export type WhisperContainerStatus = components['schemas']['WhisperContainerStatus'];
+export type WhisperContainersResponse = components['schemas']['WhisperContainersResponse'];
+export type WhisperContainerId = WhisperContainerStatus['id'];

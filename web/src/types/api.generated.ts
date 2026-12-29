@@ -262,6 +262,81 @@ export interface paths {
       };
     };
   };
+  "/api/admin/audio-identify-settings/whisper-containers": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['WhisperContainersResponse'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/admin/audio-identify-settings/whisper-containers/{id}/{action}": {
+    post: {
+      parameters: {
+        path: {
+          action: "start" | "stop";
+          id: "cpu" | "nvidia" | "vulkan";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              available: boolean;
+              changed: boolean;
+              composeProject: string | null;
+              container: components['schemas']['WhisperContainerStatus'];
+              containers: components['schemas']['WhisperContainerStatus'][];
+              reason: string | null;
+            };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "502": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "503": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/admin/auto-match-settings": {
     get: {
       responses: {
@@ -13765,6 +13840,26 @@ export interface components {
         totalSeconds: number;
       }[];
       weekListeningSec: number;
+    };
+    WhisperContainersResponse: {
+      available: boolean;
+      composeProject: string | null;
+      containers: components['schemas']['WhisperContainerStatus'][];
+      reason: string | null;
+    };
+    WhisperContainerStatus: {
+      baseUrl: string;
+      canStart: boolean;
+      canStop: boolean;
+      containerName: string | null;
+      devFlag: string;
+      dockerState: string | null;
+      id: "cpu" | "nvidia" | "vulkan";
+      label: string;
+      profile: string;
+      serviceName: string;
+      state: "running" | "starting" | "stopped" | "not_created" | "error";
+      statusText: string | null;
     };
   };
 }

@@ -49,6 +49,7 @@ services:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
+      DOCKER_PROXY_URL: http://docker-proxy:2375
     volumes:
       # App database, covers, backups, and auto-generated secrets (keep on local disk):
       - ./data:/data
@@ -57,6 +58,28 @@ services:
       # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
       - whisper_vulkan_models:/whisper-models
+
+  # Restricted Docker proxy for starting/stopping local Whisper containers from Admin Settings.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /run
+      - /tmp
+    mem_limit: 64m
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
   # Local Whisper (CPU) for Audio Intro Identification — starts automatically.
   whisper:

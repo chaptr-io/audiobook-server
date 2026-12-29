@@ -30,10 +30,16 @@ import {
   validateAudioIdentifyBaseUrlSyntax,
 } from '../lib/audio-identify';
 import { detectHostGpuMemory } from '../lib/host-gpu';
+import {
+  controlWhisperContainer,
+  listWhisperContainers,
+  WhisperDockerError,
+} from '../lib/whisper-docker';
 import { METADATA_PROVIDERS } from '../lib/metadata-providers';
 import { naturalCompare } from '../lib/natural-sort';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
 import { isInternalTempName } from '../lib/temp-names';
+import { recordActivity } from '../services/activity-log';
 import { clearAllBookHistory, getBookHistoryStats } from '../services/book-history';
 import { normalizeFolderPath } from '../services/libraries';
 import { formatServerLogsAsText, getServerLogBuffer } from '../services/server-logs';
@@ -997,6 +1003,182 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         { error: err instanceof Error ? err.message : 'Failed to load Gemini models' },
         502
       );
+    }
+  });
+
+  const WhisperContainerIdSchema = z.enum(['cpu', 'nvidia', 'vulkan']);
+  const WhisperContainerActionSchema = z.enum(['start', 'stop']);
+  const WhisperContainerStateSchema = z.enum([
+    'running',
+    'starting',
+    'stopped',
+    'not_created',
+    'error',
+  ]);
+
+  const WhisperContainerStatusSchema = z
+    .object({
+      id: WhisperContainerIdSchema,
+      serviceName: z.string(),
+      label: z.string(),
+      baseUrl: z.string(),
+      profile: z.string(),
+      devFlag: z.string(),
+      state: WhisperContainerStateSchema,
+      dockerState: z.string().nullable(),
+      statusText: z.string().nullable(),
+      containerName: z.string().nullable(),
+      canStart: z.boolean(),
+      canStop: z.boolean(),
+    })
+    .openapi('WhisperContainerStatus');
+
+  const WhisperContainersResponseSchema = z
+    .object({
+      available: z.boolean(),
+      reason: z.string().nullable(),
+      composeProject: z.string().nullable(),
+      containers: z.array(WhisperContainerStatusSchema),
+    })
+    .openapi('WhisperContainersResponse');
+
+  const getWhisperContainersRoute = createRoute({
+    method: 'get',
+    path: '/audio-identify-settings/whisper-containers',
+    tags: ['Admin'],
+    summary: 'List local Whisper Docker container statuses (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: 'Status of the local Whisper Docker containers',
+        content: { 'application/json': { schema: WhisperContainersResponseSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  const controlWhisperContainerRoute = createRoute({
+    method: 'post',
+    path: '/audio-identify-settings/whisper-containers/{id}/{action}',
+    tags: ['Admin'],
+    summary: 'Start or stop a local Whisper Docker container (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({
+        id: WhisperContainerIdSchema,
+        action: WhisperContainerActionSchema,
+      }),
+    },
+    responses: {
+      200: {
+        description: 'Updated Whisper Docker container statuses',
+        content: {
+          'application/json': {
+            schema: z.object({
+              changed: z.boolean(),
+              container: WhisperContainerStatusSchema,
+              available: z.boolean(),
+              reason: z.string().nullable(),
+              composeProject: z.string().nullable(),
+              containers: z.array(WhisperContainerStatusSchema),
+            }),
+          },
+        },
+      },
+      400: {
+        description: 'Invalid container ID or action',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Whisper container has not been created yet',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      502: {
+        description: 'Docker proxy error',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      503: {
+        description: 'Docker proxy unavailable or disabled',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getWhisperContainersRoute, async (c) => {
+    const result = await listWhisperContainers(deps.config, {
+      fetchFn: deps.fetchFn,
+      signal: c.req.raw.signal,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(controlWhisperContainerRoute, async (c) => {
+    const { id, action } = c.req.valid('param');
+    const auth = c.get('auth');
+    try {
+      const result = await controlWhisperContainer(deps.config, id, action, {
+        fetchFn: deps.fetchFn,
+        signal: c.req.raw.signal,
+      });
+      recordActivity(deps.db, {
+        category: 'admin',
+        action: `whisper_container_${action}`,
+        status: 'completed',
+        summary: `${action === 'start' ? 'Started' : 'Stopped'} Whisper container (${result.container.label})`,
+        actorUserId: auth?.userId ?? null,
+        actorUsername: auth?.username ?? null,
+        targetType: 'whisper_container',
+        targetId: result.container.serviceName,
+        targetLabel: result.container.label,
+        details: {
+          containerId: id,
+          serviceName: result.container.serviceName,
+          containerName: result.container.containerName,
+          changed: result.changed,
+          state: result.container.state,
+        },
+      });
+      return c.json(
+        {
+          changed: result.changed,
+          container: result.container,
+          available: result.list.available,
+          reason: result.list.reason,
+          composeProject: result.list.composeProject,
+          containers: result.list.containers,
+        },
+        200
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : `Failed to ${action} Whisper container`;
+      const status = err instanceof WhisperDockerError ? err.statusCode : 502;
+      recordActivity(deps.db, {
+        category: 'admin',
+        action: `whisper_container_${action}`,
+        status: 'failed',
+        summary: `Failed to ${action} Whisper container (${id}): ${message}`,
+        actorUserId: auth?.userId ?? null,
+        actorUsername: auth?.username ?? null,
+        targetType: 'whisper_container',
+        targetId: id,
+        details: { containerId: id, action, error: message },
+      });
+      return c.json({ error: message }, status);
     }
   });
 

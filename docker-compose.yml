@@ -42,6 +42,7 @@ services:
       WEB_DIST_DIR: /app/web/dist
       ANDROID_APK_PATH: /android-app/build/outputs/apk/debug/app-debug.apk
       GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
+      DOCKER_PROXY_URL: ${DOCKER_PROXY_URL:-http://docker-proxy:2375}
     volumes:
       - ./server:/app/server
       - server_node_modules:/app/server/node_modules
@@ -103,6 +104,30 @@ services:
       - android_gradle_cache:/gradle-cache
       - android_user_home:/home/android/.android
     working_dir: /app/android
+
+  # Restricted Docker Engine proxy so the API can inspect, start, and stop only
+  # existing Whisper containers without direct /var/run/docker.sock access.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    logging: *default-logging
+    read_only: true
+    tmpfs:
+      - /run
+      - /tmp
+    mem_limit: 64m
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
   whisper:
     profiles: ["whisper"]
