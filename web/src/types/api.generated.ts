@@ -1063,12 +1063,17 @@ export interface paths {
           "application/json": {
             bookNumberPadding?: components['schemas']['BookNumberPadding'];
             cleanEmptyFolders?: boolean;
+            ebookFileTemplate?: string;
+            ebookSeriesFolderTemplate?: string;
+            ebookStandaloneFolderTemplate?: string;
             groupMultiAuthorSeries?: boolean;
             multiFileTemplate?: string;
             renameAudioFiles?: boolean;
+            renameEbookFiles?: boolean;
             seriesFolderTemplate?: string;
             singleFileTemplate?: string;
             standaloneFolderTemplate?: string;
+            useCustomEbookSchema?: boolean;
           };
         };
       };
@@ -1122,6 +1127,7 @@ export interface paths {
                 id: string;
                 libraryId: string | null;
                 libraryName: string | null;
+                mediaKind?: "audiobook" | "ebook";
                 originalRelativePath: string;
                 series: string | null;
                 seriesIndex: string | null;
@@ -3982,6 +3988,11 @@ export interface paths {
             "application/json": components['schemas']['ConvertSourceInfo'];
           };
         };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
         "404": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -4260,6 +4271,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "413": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
     delete: {
@@ -4291,6 +4307,11 @@ export interface paths {
           };
         };
         "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "413": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -4329,6 +4350,11 @@ export interface paths {
           };
         };
         "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -4385,6 +4411,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -4429,6 +4460,11 @@ export interface paths {
           };
         };
         "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -6706,7 +6742,7 @@ export interface paths {
             isShared?: boolean;
             isSmart?: boolean;
             name: string;
-            smartRules?: components['schemas']['SmartCollectionRules'];
+            smartRules?: components['schemas']['SmartCollectionRules'] | null;
           };
         };
       };
@@ -9953,6 +9989,100 @@ export interface paths {
       };
     };
   };
+  "/api/user-data/assets/book-ebook-alignment/{bookId}": {
+    get: {
+      parameters: {
+        path: {
+          bookId: string;
+        };
+      };
+      responses: {
+        "200": {
+          content?: never;
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          bookId: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              cueCount: number;
+              matchedRatio: number;
+              ok: boolean;
+            };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/user-data/assets/book-ebook/{bookId}": {
+    get: {
+      parameters: {
+        path: {
+          bookId: string;
+        };
+      };
+      responses: {
+        "200": {
+          content?: never;
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          bookId: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              filename: string;
+              ok: boolean;
+              sha256: string;
+            };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/user-data/auto-sync": {
     get: {
       responses: {
@@ -10327,6 +10457,7 @@ export interface paths {
                 asin?: string | null;
                 author?: string | null;
                 durationSec?: number;
+                ebookSha256?: string | null;
                 isbn?: string | null;
                 relativePath: string;
                 title: string;
@@ -10360,7 +10491,7 @@ export interface paths {
                 isShared?: boolean;
                 isSmart?: boolean;
                 name: string;
-                smartRules?: components['schemas']['SmartCollectionRules'];
+                smartRules?: components['schemas']['SmartCollectionRules'] | null;
                 updatedAt: string;
               }[];
               exportedAt: string;
@@ -11933,6 +12064,12 @@ export interface components {
       reason: string;
       title: string;
     };
+    InboxEbookInfo: {
+      filename: string;
+      sizeBytes: number;
+      sourceRelativePath: string;
+      targetFilename: string;
+    };
     InboxEmbeddedMetadata: {
       abridged: boolean;
       asin: string | null;
@@ -12036,12 +12173,19 @@ export interface components {
       description?: string | null;
       dramatized?: boolean;
       durationSec?: number;
+      ebook?: {
+        filename: string;
+        sizeBytes: number;
+        sourceRelativePath: string;
+        targetFilename?: string;
+      } | null;
       embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
       explicit?: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
       genres?: string[];
       hasLocalCover?: boolean;
       id: string;
+      importAction?: "create" | "attach_ebook" | "merge_audio";
       isbn?: string | null;
       language?: string | null;
       manualTargetRelativePath?: string | null;
@@ -12052,10 +12196,12 @@ export interface components {
       matchedSource?: string | null;
       matchedSourceUrl?: string | null;
       matchStatus?: "matched" | "low_confidence" | "unmatched" | "manual";
+      mediaKind?: "audiobook" | "ebook";
       narrators: string[];
       publishedDate?: string | null;
       publishedYear?: number | null;
       publisher?: string | null;
+      replaceExistingEbook?: boolean;
       selected?: boolean;
       series?: string | null;
       seriesIndex?: string | null;
@@ -12068,6 +12214,7 @@ export interface components {
       suggestionMatchType?: "subfolder" | "rule" | "series" | "author" | "genre" | "default";
       suggestionReason?: string;
       tags?: string[];
+      targetBookId?: string | null;
       targetFolderId?: string | null;
       targetLibraryId: string;
       title: string;
@@ -12124,12 +12271,14 @@ export interface components {
       dramatized?: boolean;
       duplicate: components['schemas']['InboxDuplicateWarning'] | null;
       durationSec: number;
+      ebook?: components['schemas']['InboxEbookInfo'] | null;
       embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
       explicit: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
       genres: string[];
       hasLocalCover: boolean;
       id: string;
+      importAction?: "create" | "attach_ebook" | "merge_audio";
       isbn: string | null;
       language: string | null;
       manualTargetRelativePath: string | null;
@@ -12140,11 +12289,13 @@ export interface components {
       matchedSource: string | null;
       matchedSourceUrl?: string | null;
       matchStatus: "matched" | "low_confidence" | "unmatched" | "manual";
+      mediaKind?: "audiobook" | "ebook";
       narrators: string[];
       potentialConflictTargets?: components['schemas']['InboxConflictTarget'][];
       publishedDate: string | null;
       publishedYear: number | null;
       publisher: string | null;
+      replaceExistingEbook?: boolean;
       schemaTargetRelativePath: string;
       selected: boolean;
       series: string | null;
@@ -12159,6 +12310,8 @@ export interface components {
       suggestionMatchType: "subfolder" | "rule" | "series" | "author" | "genre" | "default";
       suggestionReason: string;
       tags: string[];
+      targetBookId?: string | null;
+      targetBookSummary?: components['schemas']['InboxTargetBookSummary'] | null;
       targetFolderId: string;
       targetLibraryId: string;
       targetRelativePath: string;
@@ -12166,6 +12319,16 @@ export interface components {
       trackCount: number;
       tracks: components['schemas']['InboxTrackInfo'][];
       warnings: string[];
+    };
+    InboxTargetBookSummary: {
+      author: string | null;
+      hasAudio: boolean;
+      hasEbook: boolean;
+      id: string;
+      libraryId: string | null;
+      libraryName: string | null;
+      relativePath: string;
+      title: string;
     };
     InboxTrackInfo: {
       discNumber: number | null;
@@ -12208,22 +12371,32 @@ export interface components {
     LibraryOrganizationConfig: {
       bookNumberPadding: components['schemas']['BookNumberPadding'];
       cleanEmptyFolders: boolean;
+      ebookFileTemplate?: string;
+      ebookSeriesFolderTemplate?: string;
+      ebookStandaloneFolderTemplate?: string;
       groupMultiAuthorSeries: boolean;
       multiFileTemplate: string;
       renameAudioFiles: boolean;
+      renameEbookFiles?: boolean;
       seriesFolderTemplate: string;
       singleFileTemplate: string;
       standaloneFolderTemplate: string;
+      useCustomEbookSchema?: boolean;
     };
     LibraryOrganizationConfigPatch: {
       bookNumberPadding?: components['schemas']['BookNumberPadding'];
       cleanEmptyFolders?: boolean;
+      ebookFileTemplate?: string;
+      ebookSeriesFolderTemplate?: string;
+      ebookStandaloneFolderTemplate?: string;
       groupMultiAuthorSeries?: boolean;
       multiFileTemplate?: string;
       renameAudioFiles?: boolean;
+      renameEbookFiles?: boolean;
       seriesFolderTemplate?: string;
       singleFileTemplate?: string;
       standaloneFolderTemplate?: string;
+      useCustomEbookSchema?: boolean;
     };
     LibraryParentDirectory: {
       entries: components['schemas']['LibraryDirectoryEntry'][];
@@ -12729,7 +12902,7 @@ export interface components {
       longRewindSec: number;
       narratorDiscoveryIncludeHardcover: boolean;
       pageTransitionMs: number;
-      readerSettings?: components['schemas']['ReaderSettings'];
+      readerSettings?: components['schemas']['ReaderSettings'] | null;
       rewindSec: number;
       searchAllLibraries: boolean;
       searchLinksLayout: components['schemas']['SearchLinkLayoutItem'][] | null;
@@ -12800,7 +12973,7 @@ export interface components {
       lineHeight?: number;
       marginSize?: "narrow" | "medium" | "wide";
       themeMode?: "app" | "sepia" | "light" | "dark";
-    } | null;
+    };
     RecycledBookVersionItem: {
       bitrate: number | null;
       bookAuthor: string | null;
@@ -13160,7 +13333,7 @@ export interface components {
       match?: "all" | "any";
       seriesMode?: "all" | "next_in_series";
       sortBy?: "recently_added" | "title" | "author" | "duration_asc" | "duration_desc" | "published_desc" | "published_asc" | "rating_desc" | "my_rating_desc" | "recently_played" | "random";
-    } | null;
+    };
     SsoExchangeRequest: {
       codeVerifier?: string;
       deviceName?: string;
@@ -13709,7 +13882,7 @@ export interface components {
       longRewindSec?: number;
       narratorDiscoveryIncludeHardcover?: boolean;
       pageTransitionMs?: number;
-      readerSettings?: components['schemas']['ReaderSettings'];
+      readerSettings?: components['schemas']['ReaderSettings'] | null;
       rewindSec?: number;
       searchAllLibraries?: boolean;
       searchLinksLayout?: components['schemas']['SearchLinkLayoutItem'][] | null;
@@ -14054,6 +14227,7 @@ export interface components {
         asin?: string | null;
         author?: string | null;
         durationSec?: number;
+        ebookSha256?: string | null;
         isbn?: string | null;
         relativePath: string;
         title: string;
@@ -14087,7 +14261,7 @@ export interface components {
         isShared?: boolean;
         isSmart?: boolean;
         name: string;
-        smartRules?: components['schemas']['SmartCollectionRules'];
+        smartRules?: components['schemas']['SmartCollectionRules'] | null;
         updatedAt: string;
       }[];
       exportedAt: string;

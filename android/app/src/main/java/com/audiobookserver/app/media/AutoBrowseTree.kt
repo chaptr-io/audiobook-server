@@ -140,11 +140,12 @@ class AutoBrowseTree(
                         safePageSize,
                     )
                 }
-                books.map { bookToPlayableItem(it) }
+                books.filter { it.hasAudio }.map { bookToPlayableItem(it) }
             }
             parentId == TAB_DOWNLOADS -> {
                 val all = withContext(Dispatchers.IO) {
                     downloadStore?.listDownloadedBooks()
+                        ?.filter { hasPlayableAudio(it) }
                         ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
                         .orEmpty()
                 }
@@ -192,16 +193,20 @@ class AutoBrowseTree(
                     offset = safePage * safePageSize,
                     compact = true,
                     includeOrgStatus = false,
-                ).items.map { bookToPlayableItem(it) }
+                ).items.filter { it.hasAudio }.map { bookToPlayableItem(it) }
             }
             parentId.startsWith(PREFIX_SERIES) -> {
                 val seriesId = parentId.removePrefix(PREFIX_SERIES)
-                val all = apiClient.getSeries(seriesId).books.map { bookToPlayableItem(it) }
+                val all = apiClient.getSeries(seriesId).books
+                    .filter { it.hasAudio }
+                    .map { bookToPlayableItem(it) }
                 slicePage(all, safePage, safePageSize)
             }
             parentId.startsWith(PREFIX_AUTHOR) -> {
                 val authorId = parentId.removePrefix(PREFIX_AUTHOR)
-                val all = apiClient.getAuthor(authorId).books.map { bookToPlayableItem(it) }
+                val all = apiClient.getAuthor(authorId).books
+                    .filter { it.hasAudio }
+                    .map { bookToPlayableItem(it) }
                 slicePage(all, safePage, safePageSize)
             }
             else -> emptyList()
@@ -217,6 +222,7 @@ class AutoBrowseTree(
                 val needle = clean.lowercase()
                 withContext(Dispatchers.IO) {
                     downloadStore?.listDownloadedBooks()
+                        ?.filter { hasPlayableAudio(it) }
                         ?.map { downloadedBookToSummary(it) }
                         ?.filter { book ->
                             book.title.lowercase().contains(needle) ||
@@ -228,7 +234,7 @@ class AutoBrowseTree(
                         .orEmpty()
                 }
             }
-        return books.map { bookToPlayableItem(it) }
+        return books.filter { it.hasAudio }.map { bookToPlayableItem(it) }
     }
 
     private fun downloadedBookToSummary(rec: com.audiobookserver.app.data.DownloadedBookRecord): BookSummaryDto =
@@ -242,9 +248,15 @@ class AutoBrowseTree(
             series = rec.book.series,
             seriesIndex = rec.book.seriesIndex,
             durationSec = rec.book.durationSec,
+            trackCount = rec.book.tracks.size,
+            hasAudio = hasPlayableAudio(rec),
+            hasEbook = rec.book.ebook != null || rec.ebookFile != null,
             coverUrl = rec.book.coverUrl,
             progress = rec.book.progress,
         )
+
+    private fun hasPlayableAudio(rec: com.audiobookserver.app.data.DownloadedBookRecord): Boolean =
+        rec.book.hasAudio && (rec.book.tracks.isNotEmpty() || (rec.book.ebook == null && rec.ebookFile == null))
 
     private fun rootTabs(): List<MediaItem> = listOf(
         browsableItem(TAB_CONTINUE, "Continue Listening", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),

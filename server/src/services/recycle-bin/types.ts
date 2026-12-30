@@ -17,6 +17,8 @@ export const RECYCLED_INBOX_AUDIO_MIME_TYPES: Record<string, string> = {
 
 export type RecycleBinSource = 'library' | 'inbox' | 'version';
 
+export type RecycleBinMediaKind = 'audiobook' | 'ebook';
+
 export interface RecycleBinFilter {
   libraryId?: string;
   source?: RecycleBinSource;
@@ -47,6 +49,7 @@ export interface RecycledBookItem {
   id: string;
   source: RecycleBinSource;
   sourceKind: 'folder' | 'file' | null;
+  mediaKind?: RecycleBinMediaKind;
   libraryId: string | null;
   libraryName: string | null;
   bookId?: string | null;

@@ -168,6 +168,7 @@ export function pruneMissingSingleBook(
     }
   }
   invalidateCoverThumbnail(ctx.config.coversDir, book.id);
+  removeManagedEbookDir(ctx.config, book.id);
 
   return {
     booksPruned: 1,

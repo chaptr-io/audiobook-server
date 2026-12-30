@@ -23,6 +23,9 @@ const DB_CATEGORY_META: ReadonlyArray<{
     tables: [
       'books',
       'book_versions',
+      'book_ebooks',
+      'book_ebook_alignments',
+      'ebook_align_benchmarks',
       'tracks',
       'chapters',
       'libraries',
@@ -48,6 +51,7 @@ const DB_CATEGORY_META: ReadonlyArray<{
     description: 'Playback progress, ratings, collections, Hardcover, sessions, bookmarks, notes',
     tables: [
       'progress',
+      'reading_progress',
       'listening_sessions',
       'playback_position_history',
       'bookmarks',
@@ -57,6 +61,7 @@ const DB_CATEGORY_META: ReadonlyArray<{
       'collection_books',
       'user_hardcover_books',
       'archived_book_progress',
+      'archived_reading_progress',
       'archived_book_bookmarks',
       'archived_user_book_ratings',
       'archived_book_collections',

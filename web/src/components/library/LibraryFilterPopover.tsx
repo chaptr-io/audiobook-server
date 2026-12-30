@@ -22,10 +22,12 @@ import {
 import {
   isValidLibraryIssueFilter,
   isValidLibraryTypeFilter,
+  LIBRARY_FORMAT_LABELS,
   LIBRARY_ISSUE_LABELS,
   LIBRARY_MY_RATING_LABELS,
   LIBRARY_RATING_LABELS,
   LIBRARY_TYPE_LABELS,
+  type LibraryFormatFilter,
   type LibraryIssueFilter,
   type LibraryMyRatingFilter,
   type LibraryRatingFilter,
@@ -149,6 +151,13 @@ interface LibraryFilterPopoverProps {
   typeOptions?: Array<{ value: Exclude<LibraryTypeFilter, 'all'>; label: string; count: number }>;
   selectedType?: LibraryTypeFilter;
   onSelectType?: (value: LibraryTypeFilter) => void;
+  formatOptions?: Array<{
+    value: Exclude<LibraryFormatFilter, 'all'>;
+    label: string;
+    count: number;
+  }>;
+  selectedFormat?: LibraryFormatFilter;
+  onSelectFormat?: (value: LibraryFormatFilter) => void;
   ratingOptions?: Array<{ value: Exclude<LibraryRatingFilter, ''>; label: string; count: number }>;
   selectedRating?: LibraryRatingFilter;
   onSelectRating?: (value: LibraryRatingFilter | null) => void;
@@ -164,6 +173,7 @@ interface LibraryFilterPopoverProps {
 
 type FilterCategory =
   | 'type'
+  | 'format'
   | 'status'
   | 'rating'
   | 'myRating'
@@ -241,6 +251,9 @@ export function LibraryFilterPopover({
   typeOptions,
   selectedType = 'all',
   onSelectType,
+  formatOptions,
+  selectedFormat = 'all',
+  onSelectFormat,
   ratingOptions,
   selectedRating = '',
   onSelectRating,
@@ -361,6 +374,22 @@ export function LibraryFilterPopover({
         activeLabel,
         onSelect: (val) => onSelectType(val ?? 'all'),
         onClear: () => onSelectType('all'),
+      });
+    }
+
+    // Format (Audio / Ebook / Hybrid)
+    if (formatOptions && formatOptions.length > 1 && onSelectFormat) {
+      const activeLabel = selectedFormat !== 'all' ? LIBRARY_FORMAT_LABELS[selectedFormat] : null;
+      addSingleBucket({
+        key: 'format',
+        label: 'Format',
+        pluralLabel: 'formats',
+        options: formatOptions,
+        selected: selectedFormat,
+        inactiveValue: 'all',
+        activeLabel,
+        onSelect: (val) => onSelectFormat(val ?? 'all'),
+        onClear: () => onSelectFormat('all'),
       });
     }
 
@@ -650,6 +679,9 @@ export function LibraryFilterPopover({
     selectedRating,
     selectedStatus,
     selectedTag,
+    formatOptions,
+    onSelectFormat,
+    selectedFormat,
     selectedType,
     statusOptions,
     tags,

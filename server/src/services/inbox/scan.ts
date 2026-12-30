@@ -26,6 +26,7 @@ import type { QuickMatchBookInput } from '../../lib/audible-match';
 import { runAutoMatchForBook } from '../../lib/auto-match';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
+import { extractEpubMetadataFromFile, type EpubParsedMetadata } from '../../lib/epub-metadata';
 import { probeAudioFileFast } from '../../lib/fast-probe';
 import {
   createAbortError,
@@ -39,6 +40,7 @@ import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadat
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import { combineProbeAndPathMetadata } from '../../lib/path-metadata';
 import { normalizeRelPosix } from '../../lib/path-safety';
+import { isStandaloneBookFileRelativePath } from '../../lib/series-folder';
 import {
   readSidecarMetadataAsync,
   resolveSidecarCoverPath,
@@ -49,6 +51,7 @@ import {
 import { normalizeFolderPath } from '../libraries';
 import { type SeriesEntryInput, splitNames } from '../relations';
 import { type BookGroup, groupFilesIntoBooks, walkAudioFiles } from '../scanner';
+import { getGroupEpubPaths } from '../scanner/metadata-resolver';
 import { previewInboxItems } from './preview';
 import { buildLibraryLookupContext, suggestTargetLibrary } from './routing';
 import {
@@ -408,7 +411,7 @@ export async function validateInboxPathAsync(
 function getRawFallbackTitle(bookRelPath: string): string {
   const base = basename(bookRelPath);
   const ext = extname(base).toLowerCase();
-  if (AUDIO_EXTENSIONS.has(ext) && base.length > ext.length) {
+  if ((AUDIO_EXTENSIONS.has(ext) || ext === '.epub') && base.length > ext.length) {
     return base.slice(0, -ext.length);
   }
   return base || 'Untitled';
@@ -447,7 +450,7 @@ async function readInboxGroupSidecar(
   group: BookGroup,
   inboxPath: string
 ): Promise<SidecarMetadata | null> {
-  const isFileBook = AUDIO_EXTENSIONS.has(extname(group.bookRelPath).toLowerCase());
+  const isFileBook = isStandaloneBookFileRelativePath(group.bookRelPath);
   if (isFileBook) {
     const sidecarPath = resolveSidecarMetadataPath(inboxPath, group.bookRelPath);
     return sidecarPath ? readSidecarMetadataAsync(sidecarPath) : null;
@@ -462,9 +465,47 @@ async function readInboxGroupSidecar(
 export function buildInitialGroupMetadata(
   group: BookGroup,
   probes: ProbeResult[],
-  sidecar: SidecarMetadata | null
+  sidecar: SidecarMetadata | null,
+  epubMeta: EpubParsedMetadata | null = null
 ) {
-  const firstProbe = probes[0];
+  const firstProbe: ProbeResult | undefined =
+    probes[0] ??
+    (epubMeta
+      ? {
+          durationSec: 0,
+          codec: null,
+          bitrate: null,
+          sampleRate: null,
+          channels: null,
+          title: epubMeta.title,
+          album: epubMeta.title,
+          subtitle: epubMeta.subtitle,
+          artist: epubMeta.authors.length > 0 ? epubMeta.authors.join(', ') : null,
+          albumArtist: epubMeta.authors.length > 0 ? epubMeta.authors.join(', ') : null,
+          narrator: null,
+          series: epubMeta.series,
+          seriesIndex: epubMeta.seriesIndex,
+          seriesList: epubMeta.series
+            ? [{ name: epubMeta.series, sequence: epubMeta.seriesIndex }]
+            : [],
+          publisher: epubMeta.publisher,
+          description: epubMeta.description,
+          publishedYear: epubMeta.publishedYear,
+          publishedDate: epubMeta.publishedDate,
+          genres: epubMeta.genres,
+          tags: [],
+          language: epubMeta.language,
+          asin: epubMeta.asin,
+          isbn: epubMeta.isbn,
+          explicit: false,
+          abridged: false,
+          discNumber: null,
+          trackNumber: null,
+          hasEmbeddedCover: Boolean(epubMeta.coverZipPath),
+          chapters: [],
+          rawTags: {},
+        }
+      : undefined);
   const combined = combineProbeAndPathMetadata({
     probe: firstProbe,
     isMultiFile: group.files.length > 1,
@@ -525,6 +566,7 @@ export async function runAutoQuickMatchForStagedBook(params: {
   fetchFn: FetchLike;
   signal?: AbortSignal;
   isbn?: string | null;
+  mediaType?: 'audiobook' | 'ebook';
   googleBooksApiKey?: string;
   hardcoverToken?: string;
   autoMatchSettings?: AutoMatchSettings;
@@ -659,7 +701,17 @@ function computeBookGroupFingerprint(group: BookGroup): string {
   const fileParts = [...group.files]
     .sort((a, b) => a.relPath.localeCompare(b.relPath))
     .map((f) => `${normalizeRelPosix(f.relPath)}:${f.sizeBytes}:${Math.trunc(f.mtimeMs)}`);
-  return fileParts.join('|');
+  const epubParts = [...getGroupEpubPaths(group)]
+    .sort((a, b) => a.localeCompare(b))
+    .map((absPath) => {
+      try {
+        const st = statSync(absPath);
+        return `epub:${basename(absPath)}:${st.size}:${Math.trunc(st.mtimeMs)}`;
+      } catch {
+        return `epub:${basename(absPath)}:0:0`;
+      }
+    });
+  return [...fileParts, ...epubParts].join('|');
 }
 
 export async function listInboxBookRelativePaths(
@@ -723,7 +775,8 @@ export async function listInboxBookRelativePaths(
         walk.imagesByDir,
         walk.metadataDirs,
         walk.sidecarPathByLower,
-        walk.cueFilesByDir
+        walk.cueFilesByDir,
+        walk.epubsByDir
       );
       const result: InboxBookPathListResult = {
         inboxPath: validatedPath,
@@ -864,7 +917,8 @@ export async function scanInbox(
     walk.imagesByDir,
     walk.metadataDirs,
     walk.sidecarPathByLower,
-    walk.cueFilesByDir
+    walk.cueFilesByDir,
+    walk.epubsByDir
   );
 
   // Refresh the short-TTL listing cache from the walk we just performed
@@ -987,9 +1041,36 @@ export async function scanInbox(
         ({ file, probe }) => file.ext !== '.mp4' || (probe !== null && isAudioOnlyMedia(probe))
       );
 
-      if (probedFiles.length === 0) {
+      const groupEpubs = getGroupEpubPaths(group);
+      const primaryEpubPath = groupEpubs[0] ?? null;
+      const isEbookOnly = probedFiles.length === 0 && primaryEpubPath !== null;
+
+      if (probedFiles.length === 0 && !isEbookOnly) {
         probedCount += 1;
         return null;
+      }
+
+      const epubMeta =
+        isEbookOnly && primaryEpubPath ? extractEpubMetadataFromFile(primaryEpubPath) : null;
+      let primaryEpubInfo: InboxPreviewInput['ebook'] = null;
+      if (primaryEpubPath) {
+        let epubSize = 0;
+        try {
+          epubSize = statSync(primaryEpubPath).size;
+        } catch {
+          epubSize = 0;
+        }
+        const epubRel = normalizeRelPosix(
+          primaryEpubPath.startsWith(inboxPath)
+            ? primaryEpubPath.slice(inboxPath.length).replace(/^[/\\]+/, '')
+            : basename(primaryEpubPath)
+        );
+        primaryEpubInfo = {
+          filename: basename(primaryEpubPath),
+          sourceRelativePath: epubRel,
+          targetFilename: basename(primaryEpubPath),
+          sizeBytes: epubSize,
+        };
       }
 
       probedFiles.sort((a, b) =>
@@ -1010,7 +1091,7 @@ export async function scanInbox(
       const probes = probedFiles.map((p) => p.probe).filter((p): p is ProbeResult => p !== null);
 
       const sidecar = await readInboxGroupSidecar(group, inboxPath);
-      const localMeta = buildInitialGroupMetadata(group, probes, sidecar);
+      const localMeta = buildInitialGroupMetadata(group, probes, sidecar, epubMeta);
 
       probedCount += 1;
       if (autoQuickMatch) {
@@ -1046,15 +1127,17 @@ export async function scanInbox(
         });
       }
 
-      const sourceKind: 'folder' | 'file' = AUDIO_EXTENSIONS.has(
-        extname(group.bookRelPath).toLowerCase()
-      )
+      const mediaKind: 'audiobook' | 'ebook' = isEbookOnly ? 'ebook' : 'audiobook';
+      const sourceKind: 'folder' | 'file' = isStandaloneBookFileRelativePath(group.bookRelPath)
         ? 'file'
         : 'folder';
 
       const totalDurationSec = probedFiles.reduce((sum, p) => sum + (p.probe?.durationSec ?? 0), 0);
-      const totalSizeBytes = probedFiles.reduce((sum, p) => sum + p.file.sizeBytes, 0);
-      const hasLocalCover = groupHasLocalCover(group, probes, inboxPath);
+      const totalSizeBytes =
+        probedFiles.reduce((sum, p) => sum + p.file.sizeBytes, 0) +
+        (primaryEpubInfo?.sizeBytes ?? 0);
+      const hasLocalCover =
+        groupHasLocalCover(group, probes, inboxPath) || Boolean(epubMeta?.coverZipPath);
 
       let title = localMeta.title;
       let subtitle = localMeta.subtitle;
@@ -1161,6 +1244,8 @@ export async function scanInbox(
           id: itemId,
           sourceRelativePath: relPath,
           sourceKind,
+          mediaKind,
+          ebook: primaryEpubInfo,
           selected: false,
           title,
           subtitle,
@@ -1271,6 +1356,7 @@ export async function scanInbox(
               fetchFn,
               signal: options.signal,
               isbn: localMeta.isbn,
+              mediaType: mediaKind,
               googleBooksApiKey,
               hardcoverToken,
               autoMatchSettings,

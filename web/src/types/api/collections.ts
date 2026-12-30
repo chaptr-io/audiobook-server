@@ -8,6 +8,5 @@ export type SmartCollectionCondition = components['schemas']['SmartCollectionCon
 export type SmartCollectionRules = NonNullable<components['schemas']['SmartCollectionRules']>;
 export type SmartCollectionOptions = components['schemas']['SmartCollectionOptions'];
 export type SmartCollectionPreview = components['schemas']['SmartCollectionPreview'];
-export type SmartCollectionPreviewItem = components['schemas']['SmartCollectionPreviewItem'];
 export type CreateCollectionInput = ApiRequestBody<'/api/collections', 'post'>;
 export type UpdateCollectionInput = ApiRequestBody<'/api/collections/{id}', 'patch'>;

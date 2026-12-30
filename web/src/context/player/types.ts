@@ -3,6 +3,7 @@ import type { EqBands, EqPresetId } from '../../lib/audio-eq';
 import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
 import type { BookTimeline, TimelineChapter } from '../../lib/chapters';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
+import type { ReaderSettingsValue } from '../../lib/reader-settings';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
 import type { ThemeStyleSettings } from '../../lib/theme-style';
 import type { SavedCustomVisualTheme, VisualThemeId } from '../../lib/themes';
@@ -108,6 +109,7 @@ export interface PlayerStateContextValue {
   narratorDiscoveryIncludeHardcover: boolean;
   homeLayout: HomeSectionItem[] | null;
   uiLocale: UiLocalePreference;
+  readerSettings: ReaderSettingsValue | null;
   bookmarks: Bookmark[];
   bookmarkReturnPosition: BookmarkReturnPosition | null;
   sleepTimer: SleepTimerMode;
@@ -250,6 +252,7 @@ export type PlayerPreferencesContextValue = Pick<
   | 'narratorDiscoveryIncludeHardcover'
   | 'homeLayout'
   | 'uiLocale'
+  | 'readerSettings'
   | 'setUseChapterTrack'
   | 'setRewindSec'
   | 'setForwardSec'

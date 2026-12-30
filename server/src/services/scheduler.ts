@@ -1407,7 +1407,12 @@ export class TaskScheduler {
   }
 
   private collectBookIdsMissingLoudness(libraryId: string | null): string[] {
-    const conditions = [isNull(books.missingAt), isNull(books.trashedAt), isNull(books.loudnessI)];
+    const conditions = [
+      isNull(books.missingAt),
+      isNull(books.trashedAt),
+      isNull(books.loudnessI),
+      sql`EXISTS (SELECT 1 FROM tracks WHERE tracks.book_id = ${books.id} AND tracks.missing_at IS NULL)`,
+    ];
     if (libraryId) {
       conditions.push(eq(books.libraryId, libraryId));
     }

@@ -1389,6 +1389,35 @@ export const readingProgress = sqliteTable(
   ]
 );
 
+export const archivedReadingProgress = sqliteTable(
+  'archived_reading_progress',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    ebookSha256: text('ebook_sha256'),
+    titleNorm: text('title_norm').notNull(),
+    authorNorm: text('author_norm'),
+    relativePathNorm: text('relative_path_norm'),
+    cfi: text('cfi'),
+    fraction: real('fraction').notNull().default(0),
+    chapterIndex: integer('chapter_index'),
+    chapterTitle: text('chapter_title'),
+    chapterFraction: real('chapter_fraction'),
+    clientUpdatedAt: text('client_updated_at').notNull(),
+    serverUpdatedAt: text('server_updated_at').notNull(),
+    archivedAt: text('archived_at').notNull(),
+  },
+  (table) => [
+    index('idx_archived_reading_progress_user').on(table.userId),
+    index('idx_archived_reading_progress_sha').on(table.userId, table.ebookSha256),
+    index('idx_archived_reading_progress_title').on(table.userId, table.titleNorm),
+  ]
+);
+
 export type BatchJobRow = typeof batchJobs.$inferSelect;
 export type NewBatchJobRow = typeof batchJobs.$inferInsert;
 export type UserDismissedBatchJobRow = typeof userDismissedBatchJobs.$inferSelect;

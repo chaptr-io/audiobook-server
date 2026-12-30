@@ -224,6 +224,10 @@ export const booksApi = {
       params: { id },
       body,
     }),
+  deleteReadingProgress: (id: string) =>
+    typedRequest('delete', '/api/books/{id}/reading-progress', {
+      params: { id },
+    }),
   startEmbed: (id: string, embedCover = true, embedChapters = false) =>
     typedRequest('post', '/api/books/{id}/embed', {
       params: { id },

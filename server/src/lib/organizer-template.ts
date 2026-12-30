@@ -1,5 +1,5 @@
 import { extname } from 'node:path';
-import { isStandaloneAudioRelativePath } from './series-folder';
+import { isStandaloneBookFileRelativePath } from './series-folder';
 
 export const BOOK_NUMBER_PADDING_VALUES = ['auto', '2', '3', 'none'] as const;
 export type BookNumberPadding = (typeof BOOK_NUMBER_PADDING_VALUES)[number];
@@ -13,6 +13,11 @@ export interface LibraryOrganizationConfig {
   bookNumberPadding: BookNumberPadding;
   groupMultiAuthorSeries: boolean;
   cleanEmptyFolders: boolean;
+  useCustomEbookSchema: boolean;
+  ebookSeriesFolderTemplate: string;
+  ebookStandaloneFolderTemplate: string;
+  renameEbookFiles: boolean;
+  ebookFileTemplate: string;
 }
 
 export const DEFAULT_LIBRARY_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
@@ -26,6 +31,12 @@ export const DEFAULT_LIBRARY_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
   bookNumberPadding: 'auto',
   groupMultiAuthorSeries: true,
   cleanEmptyFolders: true,
+  useCustomEbookSchema: false,
+  ebookSeriesFolderTemplate:
+    '{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]',
+  ebookStandaloneFolderTemplate: '{author}/{title}[ ({edition})]',
+  renameEbookFiles: true,
+  ebookFileTemplate: '[{series} {book_number}][ - {distinct_title}][ ({edition})]',
 };
 
 export type FolderTemplateToken =
@@ -43,6 +54,7 @@ export type FolderTemplateToken =
   | 'narrator'
   | 'narrators'
   | 'asin'
+  | 'isbn'
   | 'publisher'
   | 'library'
   | 'edition';
@@ -73,6 +85,7 @@ const FOLDER_TOKENS = new Set<string>([
   'narrator',
   'narrators',
   'asin',
+  'isbn',
   'publisher',
   'library',
   'edition',
@@ -122,6 +135,7 @@ export interface OrganizeBookTemplateContext {
   narrator?: string | null;
   narrators?: string[];
   asin?: string | null;
+  isbn?: string | null;
   publisher?: string | null;
   libraryName?: string | null;
   dramatized?: boolean;
@@ -335,6 +349,19 @@ export function validateLibraryOrganizationConfig(
   const multiErr = validateTemplateString(config.multiFileTemplate, 'multi_file');
   if (multiErr) return `Multi-file track template: ${multiErr}`;
 
+  if (config.useCustomEbookSchema) {
+    const ebSeriesErr = validateTemplateString(config.ebookSeriesFolderTemplate, 'folder');
+    if (ebSeriesErr) return `Ebook series folder template: ${ebSeriesErr}`;
+
+    const ebStandaloneErr = validateTemplateString(config.ebookStandaloneFolderTemplate, 'folder');
+    if (ebStandaloneErr) return `Ebook standalone folder template: ${ebStandaloneErr}`;
+  }
+
+  if (config.ebookFileTemplate) {
+    const ebFileErr = validateTemplateString(config.ebookFileTemplate, 'single_file');
+    if (ebFileErr) return `Ebook file name template: ${ebFileErr}`;
+  }
+
   return null;
 }
 
@@ -345,21 +372,24 @@ export function mergeLibraryOrganizationConfig(
   if (!patch) {
     return { ...base };
   }
+  const mergedSeries =
+    typeof patch.seriesFolderTemplate === 'string'
+      ? patch.seriesFolderTemplate.trim()
+      : base.seriesFolderTemplate;
+  const mergedStandalone =
+    typeof patch.standaloneFolderTemplate === 'string'
+      ? patch.standaloneFolderTemplate.trim()
+      : base.standaloneFolderTemplate;
+  const mergedSingle =
+    typeof patch.singleFileTemplate === 'string'
+      ? patch.singleFileTemplate.trim()
+      : base.singleFileTemplate;
   return {
-    seriesFolderTemplate:
-      typeof patch.seriesFolderTemplate === 'string'
-        ? patch.seriesFolderTemplate.trim()
-        : base.seriesFolderTemplate,
-    standaloneFolderTemplate:
-      typeof patch.standaloneFolderTemplate === 'string'
-        ? patch.standaloneFolderTemplate.trim()
-        : base.standaloneFolderTemplate,
+    seriesFolderTemplate: mergedSeries,
+    standaloneFolderTemplate: mergedStandalone,
     renameAudioFiles:
       typeof patch.renameAudioFiles === 'boolean' ? patch.renameAudioFiles : base.renameAudioFiles,
-    singleFileTemplate:
-      typeof patch.singleFileTemplate === 'string'
-        ? patch.singleFileTemplate.trim()
-        : base.singleFileTemplate,
+    singleFileTemplate: mergedSingle,
     multiFileTemplate:
       typeof patch.multiFileTemplate === 'string'
         ? patch.multiFileTemplate.trim()
@@ -376,6 +406,25 @@ export function mergeLibraryOrganizationConfig(
       typeof patch.cleanEmptyFolders === 'boolean'
         ? patch.cleanEmptyFolders
         : base.cleanEmptyFolders,
+    useCustomEbookSchema:
+      typeof patch.useCustomEbookSchema === 'boolean'
+        ? patch.useCustomEbookSchema
+        : base.useCustomEbookSchema,
+    ebookSeriesFolderTemplate:
+      typeof patch.ebookSeriesFolderTemplate === 'string' && patch.ebookSeriesFolderTemplate.trim()
+        ? patch.ebookSeriesFolderTemplate.trim()
+        : base.ebookSeriesFolderTemplate || mergedSeries,
+    ebookStandaloneFolderTemplate:
+      typeof patch.ebookStandaloneFolderTemplate === 'string' &&
+      patch.ebookStandaloneFolderTemplate.trim()
+        ? patch.ebookStandaloneFolderTemplate.trim()
+        : base.ebookStandaloneFolderTemplate || mergedStandalone,
+    renameEbookFiles:
+      typeof patch.renameEbookFiles === 'boolean' ? patch.renameEbookFiles : base.renameEbookFiles,
+    ebookFileTemplate:
+      typeof patch.ebookFileTemplate === 'string' && patch.ebookFileTemplate.trim()
+        ? patch.ebookFileTemplate.trim()
+        : base.ebookFileTemplate || mergedSingle,
   };
 }
 
@@ -1176,6 +1225,7 @@ function buildBookTokenMap(
     narrator: sanitizeTokenValue(primaryNarrator),
     narrators: sanitizeTokenValue(allNarrators),
     asin: sanitizeTokenValue(ctx.asin ?? ''),
+    isbn: sanitizeTokenValue(ctx.isbn ?? ''),
     publisher: sanitizeTokenValue(ctx.publisher ?? ''),
     library: sanitizeTokenValue(ctx.libraryName ?? ''),
     edition: sanitizeTokenValue(ctx.dramatized ? 'Dramatized' : ''),
@@ -1236,6 +1286,49 @@ export function renderBookFolderPath(
     folderName,
     warnings,
   };
+}
+
+export function renderEbookFolderPath(
+  config: LibraryOrganizationConfig,
+  ctx: OrganizeBookTemplateContext
+): RenderedFolderResult {
+  if (!config.useCustomEbookSchema) {
+    return renderBookFolderPath(config, ctx);
+  }
+  return renderBookFolderPath(
+    {
+      ...config,
+      seriesFolderTemplate: config.ebookSeriesFolderTemplate || config.seriesFolderTemplate,
+      standaloneFolderTemplate:
+        config.ebookStandaloneFolderTemplate || config.standaloneFolderTemplate,
+    },
+    ctx
+  );
+}
+
+export function renderEbookFilename(
+  config: LibraryOrganizationConfig,
+  ctx: OrganizeBookTemplateContext,
+  options: { originalFilename: string; folderName: string }
+): RenderedTrackFilenameResult {
+  const effectiveTemplate = config.useCustomEbookSchema
+    ? config.ebookFileTemplate || config.singleFileTemplate
+    : config.singleFileTemplate;
+  return renderTrackFilename(
+    {
+      ...config,
+      singleFileTemplate: effectiveTemplate,
+    },
+    ctx,
+    {
+      trackIndex: 0,
+      totalTracks: 1,
+      originalFilename: options.originalFilename.toLowerCase().endsWith('.epub')
+        ? options.originalFilename
+        : `${options.originalFilename}.epub`,
+      folderName: options.folderName,
+    }
+  );
 }
 
 export interface RenderedTrackFilenameResult {
@@ -1430,11 +1523,12 @@ export function validateAndNormalizeManualFolderPath(
   const normalizedPath = cleanedSegments.join('/');
   const folderName = cleanedSegments[cleanedSegments.length - 1]!;
 
-  if (isStandaloneAudioRelativePath(normalizedPath)) {
+  if (isStandaloneBookFileRelativePath(normalizedPath)) {
     return {
       normalizedPath: null,
       folderName: null,
-      error: 'Folder path cannot end with an audio file extension (.mp3, .m4b, .m4a, etc.)',
+      error:
+        'Folder path cannot end with an audio or ebook file extension (.mp3, .m4b, .m4a, .epub, etc.)',
     };
   }
 

@@ -17,13 +17,16 @@ import androidx.media3.session.SessionCommand
 import com.audiobookserver.app.BuildConfig
 import com.audiobookserver.app.data.ApiClient
 import com.audiobookserver.app.data.AuthTokenStore
+import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.BookDownloadManager
 import com.audiobookserver.app.data.DownloadStore
 import com.audiobookserver.app.data.DownloadsSnapshotDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.OfflineSyncStore
+import com.audiobookserver.app.data.ReadingProgressDto
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.TokenRefreshResult
+import com.audiobookserver.app.data.UpsertReadingProgressRequest
 import com.audiobookserver.app.media.AudiobookMediaService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -136,6 +139,40 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun getActiveServerId(): String = activeServerIdProvider()
+
+    @JavascriptInterface
+    fun getLocalBookDetailJson(bookId: String): String? {
+        if (!requireTrustedOrigin("getLocalBookDetailJson")) return null
+        if (bookId.isBlank()) return null
+        val local = downloadStore.getDownloadedBook(bookId)?.book ?: return null
+        return runCatching { json.encodeToString(BookDetailDto.serializer(), local) }.getOrNull()
+    }
+
+    @JavascriptInterface
+    fun saveOfflineReadingProgress(bookId: String, payloadJson: String) {
+        if (!requireTrustedOrigin("saveOfflineReadingProgress")) return
+        if (bookId.isBlank() || payloadJson.isBlank()) return
+        val req = runCatching {
+            json.decodeFromString<UpsertReadingProgressRequest>(payloadJson)
+        }.getOrNull() ?: return
+        val nowIso = req.updatedAt?.takeIf { it.isNotBlank() } ?: java.time.Instant.now().toString()
+        val normalizedReq = req.copy(updatedAt = nowIso)
+        offlineSyncStore.queueReadingProgress(bookId, normalizedReq)
+        downloadStore.updateLocalReadingProgress(
+            bookId = bookId,
+            readingProgress = ReadingProgressDto(
+                bookId = bookId,
+                cfi = normalizedReq.cfi,
+                fraction = normalizedReq.fraction,
+                chapterIndex = normalizedReq.chapterIndex,
+                chapterTitle = normalizedReq.chapterTitle,
+                chapterFraction = normalizedReq.chapterFraction,
+                ebookSha256 = normalizedReq.ebookSha256,
+                clientUpdatedAt = nowIso,
+                serverUpdatedAt = nowIso,
+            ),
+        )
+    }
 
     @JavascriptInterface
     fun getActiveUsername(): String? {

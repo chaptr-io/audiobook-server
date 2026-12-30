@@ -6,6 +6,8 @@ import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import {
   type Book,
+  bookEbooks,
+  type BookEbookRow,
   bookSeries,
   books,
   type Library,
@@ -25,6 +27,7 @@ import {
   type OrganizeBookTemplateContext,
   parseLibraryOrganizationConfig,
   renderBookFolderPath,
+  renderEbookFolderPath,
   renderTrackFilename,
   validateAndNormalizeManualFolderPath,
   validateAndNormalizeManualTrackFilename,
@@ -460,14 +463,24 @@ export function evaluateBooksOrganizationStatus(
     tracksByBookId.set(t.bookId, list);
   }
 
+  const libraryEbooksByBookId = new Map<string, BookEbookRow>();
+  for (const eb of db
+    .select()
+    .from(bookEbooks)
+    .where(and(inArray(bookEbooks.bookId, eligibleIds), eq(bookEbooks.storageKind, 'library')))
+    .all()) {
+    libraryEbooksByBookId.set(eb.bookId, eb);
+  }
+
   for (const book of eligibleBooks) {
     const libId = book.libraryId!;
     const lib = libById.get(libId);
     const libConfig =
       configByLibId.get(libId) ?? parseLibraryOrganizationConfig(undefined, serverDefaultOrg);
     const bookTracks = tracksByBookId.get(book.id) ?? [];
+    const libraryEbook = libraryEbooksByBookId.get(book.id) ?? null;
 
-    if (bookTracks.length === 0) {
+    if (bookTracks.length === 0 && !libraryEbook) {
       result.set(book.id, false);
       continue;
     }
@@ -492,13 +505,21 @@ export function evaluateBooksOrganizationStatus(
 
     const templateCtx = buildBookOrganizeTemplateContext(book, rel, lib, libConfig, seriesStats);
 
-    const folderRender = renderBookFolderPath(libConfig, templateCtx);
+    const folderRender =
+      bookTracks.length === 0
+        ? renderEbookFolderPath(libConfig, templateCtx)
+        : renderBookFolderPath(libConfig, templateCtx);
     const schemaTargetRel = folderRender.relativePath
       ? normalizeRelPosix(folderRender.relativePath)
       : '';
 
     if (!schemaTargetRel || currentRel !== schemaTargetRel) {
       result.set(book.id, false);
+      continue;
+    }
+
+    if (bookTracks.length === 0) {
+      result.set(book.id, true);
       continue;
     }
 
@@ -810,6 +831,18 @@ export async function planOrganization(
     return false;
   };
 
+  const planLibraryEbooksByBookId = new Map<string, BookEbookRow>();
+  if (targetBooks.length > 0) {
+    const targetIds = targetBooks.map((b) => b.id);
+    for (const eb of db
+      .select()
+      .from(bookEbooks)
+      .where(and(inArray(bookEbooks.bookId, targetIds), eq(bookEbooks.storageKind, 'library')))
+      .all()) {
+      planLibraryEbooksByBookId.set(eb.bookId, eb);
+    }
+  }
+
   for (const book of targetBooks) {
     const effectiveTargetLibraryId = resolvedTargetLibrary
       ? resolvedTargetLibrary.id
@@ -933,8 +966,10 @@ export async function planOrganization(
       continue;
     }
 
-    if (bookTracks.length === 0) {
-      items.push(makeBaseItem('skipped', 'Book has no active audio tracks'));
+    const libraryEbook = planLibraryEbooksByBookId.get(book.id) ?? null;
+
+    if (bookTracks.length === 0 && !libraryEbook) {
+      items.push(makeBaseItem('skipped', 'Book has no active audio tracks or library EPUB'));
       continue;
     }
 
@@ -1034,11 +1069,15 @@ export async function planOrganization(
       narrator: bookNarrators[0] ?? null,
       narrators: bookNarrators,
       asin: book.asin,
+      isbn: book.isbn,
       publisher: book.publisher,
       libraryName: targetLib?.name ?? null,
     };
 
-    const folderRender = renderBookFolderPath(libConfig, templateCtx);
+    const folderRender =
+      bookTracks.length === 0
+        ? renderEbookFolderPath(libConfig, templateCtx)
+        : renderBookFolderPath(libConfig, templateCtx);
     const schemaTargetRel = folderRender.relativePath
       ? normalizeRelPosix(folderRender.relativePath)
       : '';

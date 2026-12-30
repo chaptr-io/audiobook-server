@@ -1354,11 +1354,15 @@ export async function runScanSingleLibrary(
         anyTrackMoved ||
         wasRestored ||
         chaptersChangedFromCue ||
-        chaptersChangedFromSidecar;
+        chaptersChangedFromSidecar ||
+        epubChanged;
 
       const updateReasons: string[] = [];
       let metadataReason: string | null = null;
       if (!isNewBook && anyChanged) {
+        if (epubChanged) {
+          updateReasons.push('EPUB updated');
+        }
         if (wasRestored) {
           updateReasons.push('Restored');
         }

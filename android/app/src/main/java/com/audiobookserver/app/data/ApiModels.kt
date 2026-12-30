@@ -130,6 +130,63 @@ data class ChapterDto(
 )
 
 @Serializable
+data class BookEbookAlignmentSummaryDto(
+    val versionId: String = "primary",
+    val ebookSha256: String = "",
+    val status: String = "ready",
+    val cueCount: Int = 0,
+    val matchedRatio: Double = 0.0,
+    val whisperModel: String? = null,
+    val durationMs: Long? = null,
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class BookEbookDto(
+    val bookId: String = "",
+    val storageKind: String = "library",
+    val filename: String = "book.epub",
+    val mimeType: String = "application/epub+zip",
+    val sizeBytes: Long = 0L,
+    val downloadUrl: String = "",
+    val sha256: String = "",
+    val source: String = "scan",
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val alignment: BookEbookAlignmentSummaryDto? = null,
+)
+
+@Serializable
+data class ReadingProgressDto(
+    val bookId: String,
+    val cfi: String? = null,
+    val fraction: Double = 0.0,
+    val chapterIndex: Int? = null,
+    val chapterTitle: String? = null,
+    val chapterFraction: Double? = null,
+    val ebookSha256: String? = null,
+    val clientUpdatedAt: String = "",
+    val serverUpdatedAt: String = "",
+)
+
+@Serializable
+data class UpsertReadingProgressRequest(
+    val cfi: String? = null,
+    val fraction: Double = 0.0,
+    val chapterIndex: Int? = null,
+    val chapterTitle: String? = null,
+    val chapterFraction: Double? = null,
+    val ebookSha256: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class UpsertReadingProgressResponse(
+    val applied: Boolean = true,
+    val readingProgress: ReadingProgressDto,
+)
+
+@Serializable
 data class BookSummaryDto(
     val id: String,
     val libraryId: String? = null,
@@ -142,6 +199,9 @@ data class BookSummaryDto(
     @kotlinx.serialization.SerialName("seriesList")
     val seriesItems: List<BookSeriesRefDto> = emptyList(),
     val durationSec: Double = 0.0,
+    val trackCount: Int = 0,
+    val hasAudio: Boolean = true,
+    val hasEbook: Boolean = false,
     val coverUrl: String? = null,
     val dramatized: Boolean = false,
     val progress: ProgressDto? = null,
@@ -266,6 +326,9 @@ data class BookDetailDto(
     val seriesIndex: String? = null,
     val seriesList: List<BookSeriesRefDto> = emptyList(),
     val durationSec: Double = 0.0,
+    val trackCount: Int = 0,
+    val hasAudio: Boolean = true,
+    val hasEbook: Boolean = false,
     val coverUrl: String? = null,
     val dramatized: Boolean = false,
     val missingAt: String? = null,
@@ -277,6 +340,8 @@ data class BookDetailDto(
     val bookmarks: List<BookmarkDto> = emptyList(),
     val progress: ProgressDto? = null,
     val loudness: BookLoudnessDto? = null,
+    val ebook: BookEbookDto? = null,
+    val readingProgress: ReadingProgressDto? = null,
 )
 
 @Serializable
@@ -556,6 +621,8 @@ data class DownloadedBookRecord(
     val downloadedAt: String,
     val totalBytes: Long,
     val trackFiles: Map<String, String> = emptyMap(),
+    val ebookFile: String? = null,
+    val alignmentFile: String? = null,
 )
 
 @Serializable
@@ -594,6 +661,8 @@ data class BookDownloadStateDto(
     val error: String? = null,
     val downloadedAt: String? = null,
     val progress: ProgressDto? = null,
+    val hasAudio: Boolean = true,
+    val hasEbook: Boolean = false,
     val tracks: List<DownloadTrackDigestDto> = emptyList(),
     val libraryId: String? = null,
     val series: String? = null,
@@ -639,6 +708,7 @@ data class PendingBookmarkOp(
 @Serializable
 data class OfflineSyncQueueSnapshot(
     val pendingProgress: Map<String, PendingProgressEntry> = emptyMap(),
+    val pendingReadingProgress: Map<String, UpsertReadingProgressRequest> = emptyMap(),
     val pendingSessions: List<ListeningSessionRequest> = emptyList(),
     val pendingPreferences: PlayerPreferencesDto? = null,
     val pendingBookmarks: List<PendingBookmarkOp> = emptyList(),

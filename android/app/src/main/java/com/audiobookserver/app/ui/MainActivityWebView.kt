@@ -177,7 +177,11 @@ internal fun MainActivity.createConfiguredWebView(
                     val currentServerUrl = activeServerUrl()
                     if (request.isForMainFrame && WebShellCache.isSpaNavigationUrl(reqUrl, currentServerUrl)) {
                         val isReload = WebShellCache.isReloadRequest(request.requestHeaders)
-                        if (bypassShellCacheOnce || isReload || !hasActiveNetwork()) {
+                        val isOfflineReaderRoute = !hasActiveNetwork() &&
+                            reqUrl != null &&
+                            reqUrl.contains("/books/") &&
+                            reqUrl.endsWith("/read")
+                        if (bypassShellCacheOnce || isReload || (!hasActiveNetwork() && !isOfflineReaderRoute)) {
                             bypassShellCacheOnce = false
                             servedFromShellCacheThisLoad = false
                             return null
@@ -185,11 +189,13 @@ internal fun MainActivity.createConfiguredWebView(
                         val cached = webShellCache.readCachedHtml(currentServerUrl)
                         if (reqUrl != null && cached != null && webAssetCache.hasAllShellAssets(currentServerUrl, cached)) {
                             servedFromShellCacheThisLoad = true
-                            revalidateShellCacheInBackground(
-                                serverUrl = currentServerUrl,
-                                targetUrl = reqUrl,
-                                reloadIfChanged = true,
-                            )
+                            if (hasActiveNetwork()) {
+                                revalidateShellCacheInBackground(
+                                    serverUrl = currentServerUrl,
+                                    targetUrl = reqUrl,
+                                    reloadIfChanged = true,
+                                )
+                            }
                             return WebResourceResponse(
                                 "text/html",
                                 "utf-8",
@@ -216,6 +222,48 @@ internal fun MainActivity.createConfiguredWebView(
                             }
                         }
                     } else if (!request.isForMainFrame) {
+                        // Serve natively downloaded EPUBs and alignments directly from local DownloadStore
+                        val reqPath = request.url?.path
+                        if (reqUrl != null && reqPath != null && isTrustedServerOrigin(reqUrl, currentServerUrl)) {
+                            val ebookMatch = Regex("^/api/books/([^/]+)/ebook/file$").matchEntire(reqPath)
+                            if (ebookMatch != null) {
+                                val ebookBookId = android.net.Uri.decode(ebookMatch.groupValues[1])
+                                val localEpub = runCatching {
+                                    app.downloadStore.getLocalEbookFile(ebookBookId)
+                                }.getOrNull()
+                                if (localEpub != null && localEpub.exists() && localEpub.length() > 0L) {
+                                    return WebResourceResponse(
+                                        "application/epub+zip",
+                                        null,
+                                        200,
+                                        "OK",
+                                        mapOf(
+                                            "Cache-Control" to "private, no-cache",
+                                            "Content-Length" to localEpub.length().toString(),
+                                        ),
+                                        localEpub.inputStream(),
+                                    )
+                                }
+                            }
+                            val alignMatch = Regex("^/api/books/([^/]+)/ebook/alignment$").matchEntire(reqPath)
+                            if (alignMatch != null && !hasActiveNetwork()) {
+                                val alignBookId = android.net.Uri.decode(alignMatch.groupValues[1])
+                                val localAlign = runCatching {
+                                    app.downloadStore.getLocalAlignmentFile(alignBookId)
+                                }.getOrNull()
+                                if (localAlign != null && localAlign.exists() && localAlign.length() > 0L) {
+                                    return WebResourceResponse(
+                                        "application/json",
+                                        "utf-8",
+                                        200,
+                                        "OK",
+                                        mapOf("Cache-Control" to "private, no-cache"),
+                                        localAlign.inputStream(),
+                                    )
+                                }
+                            }
+                        }
+
                         val coverBookId = WebCoverCache.extractSameOriginCoverBookId(reqUrl, currentServerUrl)
                         if (coverBookId != null && reqUrl != null) {
                             val activeServerId = app.serverConfigStore.activeServerId

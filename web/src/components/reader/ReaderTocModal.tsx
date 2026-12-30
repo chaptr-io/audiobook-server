@@ -1,4 +1,5 @@
-import { Headphones } from 'lucide-react';
+import { Headphones, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import type { EpubChapterEntry } from '../../lib/ebook-sync';
 import { Modal } from '../ui/Modal';
 
@@ -19,6 +20,16 @@ export function ReaderTocModal({
   onSelectChapter,
   onClose,
 }: ReaderTocModalProps) {
+  const activeButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const raf = window.requestAnimationFrame(() => {
+      activeButtonRef.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isOpen, activeChapterIndex]);
+
   if (!isOpen) return null;
 
   return (
@@ -29,8 +40,16 @@ export function ReaderTocModal({
       backdropClassName="animate-backdrop-in"
       panelClassName="animate-modal-in max-w-md rounded-t-2xl border border-stone-800 bg-stone-900 theme-sheet-shadow sm:rounded-2xl"
     >
-      <div className="shrink-0 border-b border-stone-800 px-4 py-3 text-sm font-semibold text-stone-100">
-        Table of Contents
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-4 py-3">
+        <span className="text-sm font-semibold text-stone-100">Table of Contents</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close table of contents"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
       <div className="min-h-0 flex-1 divide-y divide-stone-800/70 overflow-y-auto">
         {chapters.length === 0 ? (
@@ -44,6 +63,7 @@ export function ReaderTocModal({
             return (
               <div key={`${chapter.index}-${chapter.href}`} className="flex items-stretch">
                 <button
+                  ref={isActive ? activeButtonRef : undefined}
                   type="button"
                   onClick={() => {
                     onSelectChapter(chapter);

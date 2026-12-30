@@ -184,13 +184,13 @@ export function useHomeShelfData({
     return map;
   }, [resolvedLayout, collectionsById, bookById]);
 
-  // All in-progress books sorted by last played descending, with currently loaded book prioritized first
+  // All in-progress books sorted by last activity (listening or reading) descending
   const inProgressBooks = useMemo(
     () =>
       books
         .filter((b) => isBookInProgress(b))
         .sort((a, b) =>
-          (b.progress?.serverUpdatedAt ?? '').localeCompare(a.progress?.serverUpdatedAt ?? '')
+          (getBookLastPlayedKey(b) ?? '').localeCompare(getBookLastPlayedKey(a) ?? '')
         ),
     [books]
   );

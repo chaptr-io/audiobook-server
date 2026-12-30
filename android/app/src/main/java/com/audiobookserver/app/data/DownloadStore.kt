@@ -215,12 +215,48 @@ class DownloadStore(
 
     fun isBookDownloaded(bookId: String): Boolean {
         val record = getDownloadedBook(bookId) ?: return false
-        if (record.book.tracks.isEmpty()) return false
         val dir = bookDir(bookId)
+        if (record.book.tracks.isEmpty()) {
+            val ebookRel = record.ebookFile ?: return false
+            val ef = File(dir, ebookRel)
+            return ef.exists() && ef.length() > 0L
+        }
         return record.book.tracks.all { track ->
             val relName = record.trackFiles[track.id] ?: return@all false
             val f = File(dir, relName)
             f.exists() && f.length() > 0L
+        }
+    }
+
+    fun ebookFileFor(bookId: String): File = File(bookDir(bookId), "book.epub")
+
+    fun alignmentFileFor(bookId: String): File = File(bookDir(bookId), "alignment.json")
+
+    fun getLocalEbookFile(bookId: String): File? {
+        val record = getDownloadedBook(bookId) ?: return null
+        val relName = record.ebookFile ?: return null
+        val f = File(bookDir(bookId), relName)
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun getLocalAlignmentFile(bookId: String): File? {
+        val record = getDownloadedBook(bookId) ?: return null
+        val relName = record.alignmentFile ?: return null
+        val f = File(bookDir(bookId), relName)
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun updateLocalReadingProgress(
+        bookId: String,
+        readingProgress: ReadingProgressDto,
+        serverId: String? = activeServerIdProvider?.invoke(),
+    ) {
+        synchronized(lock) {
+            val dir = if (serverId != null) bookDirForServer(serverId, bookId) else bookDir(bookId)
+            val file = File(dir, "metadata.json")
+            val existing = readRecordLocked(file) ?: return
+            val updated = existing.copy(book = existing.book.copy(readingProgress = readingProgress))
+            writeMetadataFileLocked(dir, file, updated)
         }
     }
 

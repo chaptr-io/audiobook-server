@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, isNull } from 'drizzle-orm';
+import { strToU8, zipSync } from 'fflate';
 import { createConfig } from '../config';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import {
+  bookEbooks,
   books,
   bookVersions,
   chapters,
@@ -462,6 +464,121 @@ describe('recycle-bin service', () => {
     expect(cover).not.toBeNull();
     expect(cover?.mimeType).toBe('image/png');
     expect(cover?.bytes.byteLength).toBe(pngBytes.byteLength);
+  });
+
+  test('extracts embedded EPUB cover art and reports mediaKind=ebook for recycled inbox and library EPUBs', async () => {
+    const deps = makeDeps();
+    const inboxDir = join(tmpRoot, 'inbox-epub');
+    mkdirSync(inboxDir, { recursive: true });
+    setInboxConfig(conn.db, deps.config, { inboxPath: inboxDir });
+
+    // Minimal valid 1x1 PNG header
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    ]);
+    const buildMiniEpub = (title: string): Uint8Array => {
+      const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`;
+      const opfXml = `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>${title}</dc:title>
+  </metadata>
+  <manifest>
+    <item id="cover-img" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+  </manifest>
+</package>`;
+      return zipSync(
+        {
+          mimetype: strToU8('application/epub+zip'),
+          'META-INF/container.xml': strToU8(containerXml),
+          'OEBPS/content.opf': strToU8(opfXml),
+          'OEBPS/images/cover.png': pngBytes,
+        },
+        { level: 0 }
+      );
+    };
+
+    // 1. Single-file inbox EPUB
+    writeFileSync(join(inboxDir, 'Blood World.epub'), buildMiniEpub('Blood World'));
+    // 2. Folder-based inbox EPUB
+    mkdirSync(join(inboxDir, 'EpubFolder'), { recursive: true });
+    writeFileSync(join(inboxDir, 'EpubFolder', 'Book.epub'), buildMiniEpub('Folder Book'));
+    // 3. Single-file inbox audiobook
+    writeFileSync(join(inboxDir, 'AudioBook.m4b'), Buffer.alloc(64));
+
+    const delRes = deleteInboxItems(
+      { db: conn.db, config: deps.config },
+      [
+        { sourceRelativePath: 'Blood World.epub', sourceKind: 'file', title: 'Blood World' },
+        { sourceRelativePath: 'EpubFolder', sourceKind: 'folder', title: 'Folder Book' },
+        { sourceRelativePath: 'AudioBook.m4b', sourceKind: 'file', title: 'Audio Book' },
+      ],
+      { mode: 'recycle_bin', actorUserId: userId }
+    );
+    expect(delRes.recycledIds.length).toBe(3);
+    const [singleEpubId, folderEpubId, audioInboxId] = delRes.recycledIds;
+
+    // 4. Library ebook-only book (has bookEbooks row, no tracks)
+    const now = new Date().toISOString();
+    const libEbookId = crypto.randomUUID();
+    const libEbookDir = join(audioDir, 'Author E', 'Ebook Only');
+    mkdirSync(libEbookDir, { recursive: true });
+    writeFileSync(join(libEbookDir, 'Ebook Only.epub'), buildMiniEpub('Ebook Only'));
+    conn.db
+      .insert(books)
+      .values({
+        id: libEbookId,
+        libraryId: libId,
+        folderId,
+        relativePath: 'Author E/Ebook Only',
+        isSingleFile: false,
+        title: 'Ebook Only',
+        author: 'Author E',
+        durationSec: 0,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    conn.db
+      .insert(bookEbooks)
+      .values({
+        bookId: libEbookId,
+        storageKind: 'library',
+        relativePath: 'Author E/Ebook Only/Ebook Only.epub',
+        filename: 'Ebook Only.epub',
+        sizeBytes: 256,
+        sha256: 'test-sha256',
+        mtimeMs: Date.now(),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    moveBooksToRecycleBin(deps, [libEbookId], userId, 'admin');
+
+    // Cover extraction works for both single-file and folder inbox EPUBs
+    const singleCover = await resolveRecycledInboxCover(deps, singleEpubId!);
+    expect(singleCover).not.toBeNull();
+    expect(singleCover?.mimeType).toBe('image/png');
+    expect(singleCover?.bytes.byteLength).toBe(pngBytes.byteLength);
+
+    const folderCover = await resolveRecycledInboxCover(deps, folderEpubId!);
+    expect(folderCover).not.toBeNull();
+    expect(folderCover?.mimeType).toBe('image/png');
+    expect(folderCover?.bytes.byteLength).toBe(pngBytes.byteLength);
+
+    // listRecycledBooks reports mediaKind accurately for all 4 items
+    const listed = listRecycledBooks(deps);
+    const byId = new Map(listed.items.map((i) => [i.id, i]));
+    expect(byId.get(singleEpubId!)?.mediaKind).toBe('ebook');
+    expect(byId.get(folderEpubId!)?.mediaKind).toBe('ebook');
+    expect(byId.get(audioInboxId!)?.mediaKind).toBe('audiobook');
+    expect(byId.get(libEbookId)?.mediaKind).toBe('ebook');
   });
 
   async function seedBookWithTrashedVersion(relDir: string, title: string) {

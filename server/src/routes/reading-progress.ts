@@ -252,6 +252,15 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
 
     const serialized = serializeReadingProgress(nextRow);
     deps.events.emitReadingProgress(auth.userId, auth.sessionId, serialized);
+    if (book.durationSec <= 0) {
+      deps.hardcoverSync?.scheduleProgressSync(auth.userId, id, {
+        overallPositionSec: Math.round(nextRow.fraction * 10_000),
+        isFinished: nextRow.fraction >= 0.995,
+        finishedAt: null,
+        wasFinished: false,
+        durationSec: book.durationSec,
+      });
+    }
 
     return c.json(
       {

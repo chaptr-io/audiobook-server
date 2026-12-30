@@ -302,6 +302,12 @@ export function mapAbsLibraryItem(params: {
   sizeBytes?: number;
   durationSec?: number;
   overallPositionSec?: number;
+  ebook?: {
+    filename: string;
+    relativePath: string;
+    sizeBytes: number;
+    mtimeMs: number;
+  } | null;
 }) {
   const { book, tracks: bookTracks, chapters: bookChapters, expanded = false } = params;
   const genres = parseJsonStringArray(book.genresJson);
@@ -395,7 +401,24 @@ export function mapAbsLibraryItem(params: {
             metadata: af.metadata,
           };
         }),
-        ebookFile: null,
+        ebookFile: params.ebook
+          ? {
+              ino: `${book.id}-ebook`,
+              metadata: {
+                filename: params.ebook.filename,
+                ext: '.epub',
+                path: params.ebook.relativePath,
+                relPath: params.ebook.relativePath,
+                size: params.ebook.sizeBytes,
+                mtimeMs: params.ebook.mtimeMs,
+                ctimeMs: params.ebook.mtimeMs,
+                birthtimeMs: params.ebook.mtimeMs,
+              },
+              ebookFormat: 'epub',
+              addedAt: toUnixMs(book.createdAt),
+              updatedAt: toUnixMs(book.updatedAt),
+            }
+          : null,
       }
     : {
         id: book.id,
@@ -407,7 +430,7 @@ export function mapAbsLibraryItem(params: {
         numChapters,
         duration: totalDuration,
         size: totalSize,
-        ebookFormat: null,
+        ebookFormat: params.ebook ? 'epub' : null,
       };
 
   const item: Record<string, unknown> = {

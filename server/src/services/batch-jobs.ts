@@ -180,6 +180,7 @@ const PER_ITEM_PERSIST_KINDS = new Set<BatchJobKind>([
   'import',
   'batch_delete',
   'embed',
+  'align_ebook',
   'recycle_restore',
   'recycle_delete',
   'inbox_delete',
@@ -192,6 +193,7 @@ const PER_ITEM_PERSIST_KINDS = new Set<BatchJobKind>([
  */
 const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
   'embed',
+  'align_ebook',
   'rescan',
   'import_file_metadata',
   'quick_match',
@@ -220,6 +222,7 @@ const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
 
 const FILE_OR_CATALOG_MUTATING_JOB_KINDS = new Set<BatchJobKind>([
   'embed',
+  'align_ebook',
   'rescan',
   'import_file_metadata',
   'quick_match',

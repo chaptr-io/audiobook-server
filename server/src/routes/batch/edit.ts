@@ -1,7 +1,14 @@
 import { existsSync } from 'node:fs';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import { books, bookVersions, type Progress, progress, tracks } from '../../db/schema';
+import {
+  books,
+  bookVersions,
+  type Progress,
+  progress,
+  readingProgress,
+  tracks,
+} from '../../db/schema';
 import {
   normalizeStringList,
   parsePublishedDateString,
@@ -196,6 +203,16 @@ export function registerBatchEditRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           deps.db.insert(progress).values(nextRow).run();
         }
         updatedRows.push(nextRow);
+      }
+      if (!body.isFinished && foundIds.length > 0) {
+        for (const chunk of chunkArray(foundIds)) {
+          deps.db
+            .delete(readingProgress)
+            .where(
+              and(eq(readingProgress.userId, auth.userId), inArray(readingProgress.bookId, chunk))
+            )
+            .run();
+        }
       }
     });
     tx();

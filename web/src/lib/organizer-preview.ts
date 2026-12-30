@@ -11,6 +11,12 @@ export const DEFAULT_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
   bookNumberPadding: 'auto',
   groupMultiAuthorSeries: true,
   cleanEmptyFolders: true,
+  useCustomEbookSchema: false,
+  ebookSeriesFolderTemplate:
+    '{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]',
+  ebookStandaloneFolderTemplate: '{author}/{title}[ ({edition})]',
+  renameEbookFiles: true,
+  ebookFileTemplate: '[{series} {book_number}][ - {distinct_title}][ ({edition})]',
 };
 
 export interface OrganizationPreset {
@@ -93,6 +99,7 @@ export const SERIES_FOLDER_TOKENS = [
   '{narrator}',
   '{edition}',
   '{asin}',
+  '{isbn}',
   '{book_author}',
   '{authors}',
   '{author_sort}',
@@ -106,6 +113,7 @@ export const STANDALONE_FOLDER_TOKENS = [
   '{narrator}',
   '{edition}',
   '{asin}',
+  '{isbn}',
   '{authors}',
   '{author_sort}',
 ] as const;
@@ -121,6 +129,7 @@ export const SINGLE_FILE_TOKENS = [
   '{narrator}',
   '{edition}',
   '{asin}',
+  '{isbn}',
 ] as const;
 
 export const MULTI_FILE_TOKENS = [
@@ -153,6 +162,7 @@ const FOLDER_TOKENS = new Set([
   'narrators',
   'edition',
   'asin',
+  'isbn',
   'publisher',
   'library',
 ]);
@@ -351,6 +361,23 @@ export function validateOrganizationConfigClient(config: LibraryOrganizationConf
   if (fErr) return `Single-file name: ${fErr}`;
   const mErr = validateTemplateClient(config.multiFileTemplate, 'multi_file');
   if (mErr) return `Multi-file track: ${mErr}`;
+  if (config.useCustomEbookSchema) {
+    const ebSeriesErr = validateTemplateClient(
+      config.ebookSeriesFolderTemplate ?? config.seriesFolderTemplate,
+      'folder'
+    );
+    if (ebSeriesErr) return `Ebook series folder: ${ebSeriesErr}`;
+    const ebStandaloneErr = validateTemplateClient(
+      config.ebookStandaloneFolderTemplate ?? config.standaloneFolderTemplate,
+      'folder'
+    );
+    if (ebStandaloneErr) return `Ebook standalone folder: ${ebStandaloneErr}`;
+    const ebFileErr = validateTemplateClient(
+      config.ebookFileTemplate ?? config.singleFileTemplate,
+      'single_file'
+    );
+    if (ebFileErr) return `Ebook file name: ${ebFileErr}`;
+  }
   return null;
 }
 
@@ -374,7 +401,10 @@ export function isCustomOrganizationConfig(config: LibraryOrganizationConfig): b
     config.multiFileTemplate !== DEFAULT_ORGANIZATION_CONFIG.multiFileTemplate ||
     config.bookNumberPadding !== DEFAULT_ORGANIZATION_CONFIG.bookNumberPadding ||
     config.groupMultiAuthorSeries !== DEFAULT_ORGANIZATION_CONFIG.groupMultiAuthorSeries ||
-    config.cleanEmptyFolders !== DEFAULT_ORGANIZATION_CONFIG.cleanEmptyFolders
+    config.cleanEmptyFolders !== DEFAULT_ORGANIZATION_CONFIG.cleanEmptyFolders ||
+    Boolean(config.useCustomEbookSchema) !==
+      Boolean(DEFAULT_ORGANIZATION_CONFIG.useCustomEbookSchema) ||
+    (config.renameEbookFiles ?? true) !== (DEFAULT_ORGANIZATION_CONFIG.renameEbookFiles ?? true)
   );
 }
 
@@ -1296,8 +1326,8 @@ export function validateManualFolderPathClient(raw: string): string | null {
 
   const leaf = cleanedSegments[cleanedSegments.length - 1]!;
   const { ext } = splitFilenameStemExt(leaf);
-  if (ext && STANDALONE_AUDIO_EXTS.has(ext.toLowerCase())) {
-    return 'Folder path cannot end with an audio file extension (.mp3, .m4b, .m4a, etc.)';
+  if (ext && (STANDALONE_AUDIO_EXTS.has(ext.toLowerCase()) || ext.toLowerCase() === '.epub')) {
+    return 'Folder path cannot end with an audio or ebook file extension (.mp3, .m4b, .m4a, .epub, etc.)';
   }
   if (cleanedSegments.length > 1 && DISC_FOLDER_REGEX.test(leaf)) {
     return `Leaf folder "${leaf}" looks like a disc subfolder and would merge into its parent on scan`;

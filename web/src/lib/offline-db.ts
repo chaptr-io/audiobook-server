@@ -415,11 +415,22 @@ export async function deleteOfflineBook(bookId: string): Promise<void> {
   const existing = await getOfflineBook(bookId);
   const trackIds = existing?.trackIds ?? existing?.detail.tracks.map((t) => t.id) ?? [];
   await deleteBookAudio(bookId, trackIds);
+  await deleteOfflineEbook(bookId);
 
   try {
     const db = await openDb();
-    const tx = db.transaction(STORE_BOOKS, 'readwrite');
+    const tx = db.transaction([STORE_BOOKS, STORE_EBOOK_ALIGNMENTS], 'readwrite');
     tx.objectStore(STORE_BOOKS).delete(bookId);
+    const alignStore = tx.objectStore(STORE_EBOOK_ALIGNMENTS);
+    const req = alignStore.getAllKeys();
+    req.onsuccess = () => {
+      const prefix = `${bookId}:`;
+      for (const key of (req.result as IDBValidKey[]) ?? []) {
+        if (typeof key === 'string' && key.startsWith(prefix)) {
+          alignStore.delete(key);
+        }
+      }
+    };
     await idbTxDone(tx);
   } catch {
     // ignore
@@ -677,12 +688,13 @@ export async function remapOfflineBookBookmarkId(
 }
 
 export async function countPendingSyncItems(): Promise<number> {
-  const [progressItems, sessionItems, bookmarkItems] = await Promise.all([
+  const [progressItems, sessionItems, bookmarkItems, readingItems] = await Promise.all([
     listPendingProgress(),
     listPendingSessions(),
     listPendingBookmarkOps(),
+    listPendingReadingProgress(),
   ]);
-  return progressItems.length + sessionItems.length + bookmarkItems.length;
+  return progressItems.length + sessionItems.length + bookmarkItems.length + readingItems.length;
 }
 
 export type StorageUnavailableReason = 'insecure_context' | 'unsupported';

@@ -2,9 +2,18 @@ import type { Progress } from '../types/api';
 
 export type BookProgressLike = {
   progress?: Progress | null;
+  readingProgress?: { fraction: number; serverUpdatedAt?: string } | null;
+  readingProgressSummary?: { fraction: number; serverUpdatedAt?: string } | null;
+  hasAudio?: boolean;
+  hasEbook?: boolean;
   isSingleFile?: boolean;
   tracks?: readonly { id: string; durationSec: number }[];
 };
+
+function getBookReadingFraction(book: BookProgressLike): number {
+  const raw = book.readingProgress?.fraction ?? book.readingProgressSummary?.fraction ?? 0;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.min(1, raw) : 0;
+}
 
 export type BookProgressMetricsLike = BookProgressLike & {
   durationSec: number;
@@ -25,10 +34,12 @@ export function isBookFinished(book: BookProgressLike): boolean {
  */
 export function isBookInProgress(book: BookProgressLike): boolean {
   const p = book.progress;
-  if (!p || p.isFinished) return false;
-  if (p.positionSec > 0) return true;
-  if (book.isSingleFile) return false;
-  return p.trackId !== null;
+  if (p?.isFinished) return false;
+  if (p) {
+    if (p.positionSec > 0) return true;
+    if (!book.isSingleFile && p.trackId !== null) return true;
+  }
+  return getBookReadingFraction(book) > 0;
 }
 
 export function isBookUnread(book: BookProgressLike): boolean {
@@ -118,13 +129,33 @@ export function enrichProgressWithOverallPosition(
   return progress;
 }
 
+export function getBookAudioProgressPct(book: BookProgressMetricsLike): number {
+  if (isBookFinished(book)) return 100;
+  const durationSec = Math.max(0, book.durationSec || 0);
+  const posSec = getBookOverallPositionSec(book);
+  if (durationSec > 0 && posSec > 0) {
+    return Math.min(99, Math.max(1, Math.round((posSec / durationSec) * 100)));
+  }
+  return 0;
+}
+
+export function getBookReadingProgressPct(book: BookProgressLike): number {
+  const readingFraction = getBookReadingFraction(book);
+  if (readingFraction > 0) {
+    return Math.min(99, Math.max(1, Math.round(readingFraction * 100)));
+  }
+  return 0;
+}
+
 export function getBookProgressPct(book: BookProgressMetricsLike): number {
   if (isBookFinished(book)) return 100;
   if (!isBookInProgress(book)) return 0;
-  const durationSec = Math.max(0, book.durationSec || 0);
-  const posSec = getBookOverallPositionSec(book);
-  if (durationSec <= 0 || posSec <= 0) return 0;
-  return Math.min(99, Math.max(1, Math.round((posSec / durationSec) * 100)));
+  const audioPct = getBookAudioProgressPct(book);
+  const readingPct = getBookReadingProgressPct(book);
+  if (audioPct > 0 || readingPct > 0) {
+    return Math.max(audioPct, readingPct);
+  }
+  return 0;
 }
 
 export const UP_NEXT_NEARLY_FINISHED_MIN_PCT = 95;
@@ -149,8 +180,9 @@ export function getBookProgressMetrics(book: BookProgressMetricsLike) {
  */
 export function isBookNearlyFinished(book: BookProgressMetricsLike): boolean {
   const { durationSec, isFinished, isInProgress, pct, remainingSec } = getBookProgressMetrics(book);
-  if (isFinished || !isInProgress || durationSec <= 0) return false;
+  if (isFinished || !isInProgress) return false;
   if (pct >= UP_NEXT_NEARLY_FINISHED_HIGH_PCT) return true;
+  if (durationSec <= 0) return false;
   return (
     pct >= UP_NEXT_NEARLY_FINISHED_MIN_PCT &&
     remainingSec <= UP_NEXT_NEARLY_FINISHED_MAX_REMAINING_SEC

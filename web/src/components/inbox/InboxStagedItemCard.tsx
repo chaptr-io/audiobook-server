@@ -299,7 +299,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const sourceInfo = getSourceDisplayInfo(inboxPath, item);
   const firstFilename = sourceInfo.filenames[0] ?? null;
   const extraFileCount = Math.max(0, sourceInfo.filenames.length - 1);
-  const firstTargetFilename = item.tracks[0]?.targetFilename ?? null;
+  const isEbookOnly = item.mediaKind === 'ebook';
+  const firstTargetFilename = item.tracks[0]?.targetFilename ?? item.ebook?.targetFilename ?? null;
   const extraTargetFileCount = Math.max(0, item.tracks.length - 1);
   const audibleRegion = resolveInboxAudibleRegion(item.matchedSource, defaultAudibleRegion);
   const itemLinksRegion = linksRegionOverride ?? audibleRegion;
@@ -506,18 +507,95 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   </span>
                 )}
 
-                <span className="inline-flex flex-wrap items-center gap-1 text-[11px] text-stone-400">
-                  <span>
-                    {item.trackCount} track{item.trackCount === 1 ? '' : 's'}
-                    {formatLabel ? ` (${formatLabel})` : ''}
+                {isEbookOnly && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300 ring-1 ring-sky-500/30">
+                    EPUB
                   </span>
-                  {item.durationSec > 0 && <span>• {formatDuration(item.durationSec)}</span>}
+                )}
+                {!isEbookOnly && item.ebook && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300 ring-1 ring-sky-500/30">
+                    + EPUB
+                  </span>
+                )}
+
+                <span className="inline-flex flex-wrap items-center gap-1 text-[11px] text-stone-400">
+                  {isEbookOnly ? (
+                    <span>{item.ebook?.filename ?? 'Ebook (.epub)'}</span>
+                  ) : (
+                    <>
+                      <span>
+                        {item.trackCount} track{item.trackCount === 1 ? '' : 's'}
+                        {formatLabel ? ` (${formatLabel})` : ''}
+                      </span>
+                      {item.durationSec > 0 && <span>• {formatDuration(item.durationSec)}</span>}
+                    </>
+                  )}
                   <span>• {formatBytes(item.sizeBytes)}</span>
                 </span>
               </>
             );
           })()}
         />
+
+        {(item.importAction === 'attach_ebook' || item.importAction === 'merge_audio') &&
+          item.targetBookSummary && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-950/20 px-3 py-2 text-xs text-sky-200">
+              <div className="min-w-0">
+                <span className="font-semibold">
+                  {item.importAction === 'attach_ebook'
+                    ? 'Attach EPUB to existing book: '
+                    : 'Merge audio into existing ebook: '}
+                </span>
+                <span className="text-sky-100">{item.targetBookSummary.title}</span>
+                {item.targetBookSummary.libraryName && (
+                  <span className="text-sky-300/80"> ({item.targetBookSummary.libraryName})</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {item.importAction === 'attach_ebook' && item.targetBookSummary.hasEbook && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-200">
+                    <input
+                      id={`inbox-replace-epub-${item.id}`}
+                      name={`replaceExistingEbook-${item.id}`}
+                      type="checkbox"
+                      checked={Boolean(item.replaceExistingEbook)}
+                      disabled={locked}
+                      onChange={(e) => {
+                        if (locked) return;
+                        onUpdateItemAndPreview(
+                          item.id,
+                          (cur) => ({ ...cur, replaceExistingEbook: e.target.checked }),
+                          0
+                        );
+                      }}
+                      className="h-3.5 w-3.5 rounded border-amber-500/50 bg-stone-900 accent-amber-500"
+                    />
+                    Replace existing EPUB
+                  </label>
+                )}
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    if (locked) return;
+                    onUpdateItemAndPreview(
+                      item.id,
+                      (cur) => ({
+                        ...cur,
+                        importAction: 'create',
+                        targetBookId: null,
+                        replaceExistingEbook: false,
+                      }),
+                      0
+                    );
+                  }}
+                  className="rounded-lg border border-sky-400/30 bg-sky-900/40 px-2 py-0.5 text-[11px] font-medium text-sky-100 transition hover:bg-sky-800/50 disabled:opacity-50"
+                >
+                  Create as new instead
+                </button>
+              </div>
+            </div>
+          )}
 
         {/* Target Library + Quick Actions */}
         <div
@@ -591,20 +669,22 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             }`}
           >
             <div className="flex flex-wrap items-center gap-1.5">
-              <InboxAudioPreviewControls
-                displayTitle={displayTitle}
-                hasPreviewTrack={Boolean(previewPath)}
-                isThisPreview={isThisPreview}
-                isThisPlaying={isThisPlaying}
-                isThisLoading={isThisLoading}
-                previewTimeSec={previewTimeSec}
-                errorMessage={hasThisError ? previewError.message : null}
-                disabled={locked}
-                onToggle={() => onToggleItemPreview(item)}
-                onSeek={
-                  onSeekItemPreview ? (deltaSec) => onSeekItemPreview(item, deltaSec) : undefined
-                }
-              />
+              {!isEbookOnly && (
+                <InboxAudioPreviewControls
+                  displayTitle={displayTitle}
+                  hasPreviewTrack={Boolean(previewPath)}
+                  isThisPreview={isThisPreview}
+                  isThisPlaying={isThisPlaying}
+                  isThisLoading={isThisLoading}
+                  previewTimeSec={previewTimeSec}
+                  errorMessage={hasThisError ? previewError.message : null}
+                  disabled={locked}
+                  onToggle={() => onToggleItemPreview(item)}
+                  onSeek={
+                    onSeekItemPreview ? (deltaSec) => onSeekItemPreview(item, deltaSec) : undefined
+                  }
+                />
+              )}
             </div>
 
             <div ref={actionRowRef} className="flex flex-wrap items-center gap-1.5">

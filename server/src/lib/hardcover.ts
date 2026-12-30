@@ -407,7 +407,12 @@ export function isAudioEdition(edition: HardcoverEdition): boolean {
  */
 export function pickBestEdition(
   editions: HardcoverEdition[],
-  opts?: { localDurationSec?: number | null; asin?: string | null; isbn?: string | null }
+  opts?: {
+    localDurationSec?: number | null;
+    asin?: string | null;
+    isbn?: string | null;
+    preferEbookEdition?: boolean;
+  }
 ): HardcoverEdition | null {
   if (editions.length === 0) return null;
 
@@ -419,6 +424,20 @@ export function pickBestEdition(
       (normalizeIdentifier(ed.isbn13) === targetIsbn ||
         normalizeIdentifier(ed.isbn10) === targetIsbn)
     );
+
+  if (opts?.preferEbookEdition) {
+    if (targetIsbn) {
+      const nonAudioIsbn = editions.find((ed) => !isAudioEdition(ed) && matchesIsbn(ed));
+      if (nonAudioIsbn) return nonAudioIsbn;
+      const anyIsbn = editions.find(matchesIsbn);
+      if (anyIsbn) return anyIsbn;
+    }
+    const nonAudio = editions.filter((ed) => !isAudioEdition(ed));
+    const nonAudioWithPages = nonAudio.find((ed) => typeof ed.pages === 'number' && ed.pages > 0);
+    if (nonAudioWithPages) return nonAudioWithPages;
+    if (nonAudio.length > 0) return nonAudio[0]!;
+    return editions[0]!;
+  }
 
   // 1. Exact ASIN match (preferring audio format if multiple)
   if (targetAsin) {

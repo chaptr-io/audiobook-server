@@ -27,6 +27,8 @@ import {
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
 import { safeClientError } from '../lib/error-response';
+import { findEpubsInBookDir } from '../lib/ebook-files';
+import { extractEpubMetadataFromFile } from '../lib/epub-metadata';
 import { probeAudioFileFast } from '../lib/fast-probe';
 import { combineAbortSignals } from '../lib/spawn-utils';
 import {
@@ -246,11 +248,39 @@ const InboxFileMetadataResponseSchema = z
   })
   .openapi('InboxFileMetadataResponse');
 
+const InboxTargetBookSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    libraryId: z.string().uuid().nullable(),
+    libraryName: z.string().nullable(),
+    title: z.string(),
+    author: z.string().nullable(),
+    relativePath: z.string(),
+    hasAudio: z.boolean(),
+    hasEbook: z.boolean(),
+  })
+  .openapi('InboxTargetBookSummary');
+
+const InboxEbookInfoSchema = z
+  .object({
+    filename: SafeSingleFilenameSchema,
+    sourceRelativePath: z.string(),
+    targetFilename: SafeSingleFilenameSchema,
+    sizeBytes: z.number().int().nonnegative(),
+  })
+  .openapi('InboxEbookInfo');
+
 const InboxStagedItemSchema = z
   .object({
     id: z.string().uuid(),
     sourceRelativePath: z.string(),
     sourceKind: z.enum(['folder', 'file']),
+    mediaKind: z.enum(['audiobook', 'ebook']).optional(),
+    importAction: z.enum(['create', 'attach_ebook', 'merge_audio']).optional(),
+    targetBookId: z.string().uuid().nullable().optional(),
+    targetBookSummary: nullableRef(InboxTargetBookSummarySchema).optional(),
+    replaceExistingEbook: z.boolean().optional(),
+    ebook: nullableRef(InboxEbookInfoSchema).optional(),
     selected: z.boolean(),
     title: z.string(),
     subtitle: z.string().nullable(),
@@ -309,6 +339,19 @@ const InboxPreviewItemInputSchema = z
     id: z.string().uuid(),
     sourceRelativePath: z.string(),
     sourceKind: z.enum(['folder', 'file']),
+    mediaKind: z.enum(['audiobook', 'ebook']).optional(),
+    importAction: z.enum(['create', 'attach_ebook', 'merge_audio']).optional(),
+    targetBookId: z.string().uuid().nullable().optional(),
+    replaceExistingEbook: z.boolean().optional(),
+    ebook: z
+      .object({
+        filename: z.string(),
+        sourceRelativePath: z.string(),
+        targetFilename: z.string().optional(),
+        sizeBytes: z.number().int().nonnegative(),
+      })
+      .nullable()
+      .optional(),
     selected: z.boolean().optional(),
     title: z.string(),
     subtitle: z.string().nullable().optional(),
@@ -2000,6 +2043,16 @@ export function createInboxRoutes(deps: AppDependencies) {
           // fall through to embedded cover extraction
         }
       }
+      // Fallback: check for an EPUB cover inside an ebook-only inbox folder
+      if (!trackRelativePath) {
+        const folderEpubs = findEpubsInBookDir(sourceAbsPath);
+        if (folderEpubs[0]) {
+          const parsed = extractEpubMetadataFromFile(folderEpubs[0], { includeCover: true });
+          if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
+            return sendImageBytes(parsed.cover.bytes);
+          }
+        }
+      }
     } else if (sourceStat.isFile()) {
       const stem = basename(sourceAbsPath, extname(sourceAbsPath));
       const parentDir = dirname(sourceAbsPath);
@@ -2013,6 +2066,13 @@ export function createInboxRoutes(deps: AppDependencies) {
             // fall through
           }
         }
+      }
+      if (extname(sourceAbsPath).toLowerCase() === '.epub') {
+        const parsed = extractEpubMetadataFromFile(sourceAbsPath, { includeCover: true });
+        if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
+          return sendImageBytes(parsed.cover.bytes);
+        }
+        return c.json({ error: 'No local cover found' }, 404);
       }
       const embedded = await extractEmbeddedCoverBytes(sourceAbsPath, c.req.raw.signal);
       if (embedded && embedded.length > 0) {
@@ -2109,8 +2169,8 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     const ext = extname(absPath).toLowerCase();
-    if (!INBOX_AUDIO_MIME_TYPES[ext]) {
-      return c.json({ error: 'Unsupported audio file type' }, 400);
+    if (!INBOX_AUDIO_MIME_TYPES[ext] && ext !== '.epub') {
+      return c.json({ error: 'Unsupported audio or ebook file type' }, 400);
     }
 
     let fileStat: ReturnType<typeof statSync>;
@@ -2121,6 +2181,53 @@ export function createInboxRoutes(deps: AppDependencies) {
       }
     } catch {
       return c.json({ error: 'Inbox file not found' }, 404);
+    }
+
+    if (ext === '.epub') {
+      const parsed = extractEpubMetadataFromFile(absPath);
+      if (!parsed) {
+        return c.json({ error: 'Failed to parse EPUB OPF metadata' }, 500);
+      }
+      return c.json(
+        {
+          relativePath: relPath,
+          filename: basename(absPath),
+          sizeBytes: fileStat.size,
+          durationSec: 0,
+          codec: 'epub',
+          bitrate: null,
+          channels: null,
+          channelLayout: null,
+          sampleRate: null,
+          hasEmbeddedCover: Boolean(parsed.coverZipPath),
+          parsed: {
+            title: parsed.title,
+            subtitle: parsed.subtitle,
+            album: parsed.title,
+            artist: parsed.authors.join(', ') || null,
+            albumArtist: parsed.authors.join(', ') || null,
+            narrator: null,
+            series: parsed.series,
+            seriesIndex: parsed.seriesIndex,
+            publisher: parsed.publisher,
+            publishedYear: parsed.publishedYear,
+            publishedDate: parsed.publishedDate,
+            language: parsed.language,
+            asin: parsed.asin,
+            isbn: parsed.isbn,
+            genres: parsed.genres,
+            tags: [],
+            description: parsed.description,
+            trackNumber: null,
+            discNumber: null,
+            explicit: false,
+            abridged: false,
+          },
+          chapters: [],
+          rawTags: {},
+        },
+        200
+      );
     }
 
     try {

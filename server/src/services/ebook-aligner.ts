@@ -266,7 +266,11 @@ async function transcribeChunkWithWhisper(params: {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), WHISPER_REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, WHISPER_REQUEST_TIMEOUT_MS);
   const onOuterAbort = () => controller.abort();
   params.signal?.addEventListener('abort', onOuterAbort, { once: true });
 
@@ -275,6 +279,7 @@ async function transcribeChunkWithWhisper(params: {
       method: 'POST',
       headers,
       body: form,
+      redirect: 'error',
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -309,6 +314,11 @@ async function transcribeChunkWithWhisper(params: {
       });
     }
     return segments;
+  } catch (err) {
+    if (timedOut && !params.signal?.aborted) {
+      throw new Error('Whisper transcription request timed out');
+    }
+    throw err;
   } finally {
     clearTimeout(timeout);
     params.signal?.removeEventListener('abort', onOuterAbort);

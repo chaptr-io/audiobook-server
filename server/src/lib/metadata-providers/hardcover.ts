@@ -66,16 +66,24 @@ function cleanHardcoverSeriesName(seriesName: string, authors: string[]): string
 export function mapHardcoverBookToMatch(
   book: HardcoverBookCandidate,
   region: AudibleRegion,
-  editionOpts?: { localDurationSec?: number | null; asin?: string | null; isbn?: string | null }
+  editionOpts?: {
+    localDurationSec?: number | null;
+    asin?: string | null;
+    isbn?: string | null;
+    preferEbookEdition?: boolean;
+  }
 ): AudibleBookMatch | null {
   const title = cleanString(book.title);
   if (!title) return null;
 
   const bestEdition = pickBestEdition(book.editions, editionOpts);
   const isbn = cleanString(bestEdition?.isbn13 ?? bestEdition?.isbn10 ?? null);
-  const asin = cleanString(bestEdition?.asin ?? null) ?? '';
-  const durationSec =
-    typeof bestEdition?.audioSeconds === 'number' && bestEdition.audioSeconds > 0
+  const asin = editionOpts?.preferEbookEdition
+    ? ''
+    : (cleanString(bestEdition?.asin ?? null) ?? '');
+  const durationSec = editionOpts?.preferEbookEdition
+    ? null
+    : typeof bestEdition?.audioSeconds === 'number' && bestEdition.audioSeconds > 0
       ? Math.round(bestEdition.audioSeconds)
       : null;
 
@@ -85,12 +93,16 @@ export function mapHardcoverBookToMatch(
       : null;
 
   const publisher =
-    bestEdition && isAudioEdition(bestEdition) ? cleanString(bestEdition.publisher) : null;
-  const narrators = normalizeStringList(
-    (bestEdition?.narrators && bestEdition.narrators.length > 0
-      ? bestEdition.narrators
-      : book.narrators) ?? []
-  );
+    bestEdition && (editionOpts?.preferEbookEdition || isAudioEdition(bestEdition))
+      ? cleanString(bestEdition.publisher)
+      : null;
+  const narrators = editionOpts?.preferEbookEdition
+    ? []
+    : normalizeStringList(
+        (bestEdition?.narrators && bestEdition.narrators.length > 0
+          ? bestEdition.narrators
+          : book.narrators) ?? []
+      );
 
   const authors = normalizeStringList(book.authors);
   const seriesList = (book.seriesList ?? []).map((entry) => ({
@@ -152,6 +164,7 @@ export async function searchHardcoverMetadata(
   const editionOpts = {
     localDurationSec: opts.durationSec ?? null,
     isbn,
+    preferEbookEdition: opts.preferEbookEdition,
   };
 
   const hardcoverEndpoint = 'https://api.hardcover.app/v1/graphql';

@@ -52,6 +52,7 @@ import {
   type LibraryRatingFilter,
   type LibraryTypeFilter,
 } from './LibraryFilterPopover';
+import type { LibraryFormatFilter } from '../../lib/library-filters';
 import {
   DownloadZipMenuItem,
   hasOfflineDownloadAction,
@@ -138,6 +139,7 @@ interface LibraryToolbarProps {
   hideNarratorFilter: boolean;
   hasSecondaryFilters: boolean;
   selectedType: LibraryTypeFilter;
+  selectedFormat?: LibraryFormatFilter;
   selectedRating: LibraryRatingFilter;
   selectedMyRating: LibraryMyRatingFilter;
   selectedAuthor: string;
@@ -153,6 +155,11 @@ interface LibraryToolbarProps {
   statusFilter: LibraryStatusFilter;
   statusPills: Array<{ key: LibraryStatusFilter; label: string; count: number }>;
   typeOptions: Array<{ value: Exclude<LibraryTypeFilter, 'all'>; label: string; count: number }>;
+  formatOptions?: Array<{
+    value: Exclude<LibraryFormatFilter, 'all'>;
+    label: string;
+    count: number;
+  }>;
   ratingOptions: Array<{ value: Exclude<LibraryRatingFilter, ''>; label: string; count: number }>;
   myRatingOptions: Array<{
     value: Exclude<LibraryMyRatingFilter, ''>;
@@ -234,6 +241,7 @@ export function LibraryToolbar({
   hideNarratorFilter,
   hasSecondaryFilters,
   selectedType,
+  selectedFormat = 'all',
   selectedRating,
   selectedMyRating,
   selectedAuthor,
@@ -249,6 +257,7 @@ export function LibraryToolbar({
   statusFilter,
   statusPills,
   typeOptions,
+  formatOptions,
   ratingOptions,
   myRatingOptions,
   authorOptions,
@@ -386,6 +395,10 @@ export function LibraryToolbar({
     (v: string) => onUpdateQueryParam('type', v),
     [onUpdateQueryParam]
   );
+  const handleSelectFormat = useCallback(
+    (v: string) => onUpdateQueryParam('format', v === 'all' ? null : v),
+    [onUpdateQueryParam]
+  );
   const handleSelectRating = useCallback(
     (v: string | null) => onUpdateQueryParam('rating', v),
     [onUpdateQueryParam]
@@ -488,6 +501,11 @@ export function LibraryToolbar({
               }
               selectedType={selectedType}
               onSelectType={handleSelectType}
+              formatOptions={
+                !isShowingMissingBooks && totalBookCount > 0 ? formatOptions : undefined
+              }
+              selectedFormat={selectedFormat}
+              onSelectFormat={handleSelectFormat}
               ratingOptions={
                 !isShowingMissingBooks && (totalBookCount > 0 || hasMissingOrTrackedItems)
                   ? ratingOptions

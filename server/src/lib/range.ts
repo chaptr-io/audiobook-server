@@ -70,7 +70,7 @@ export function parseRangeHeader(
   return { start, end };
 }
 
-export function buildAttachmentDisposition(filename: string): string {
+export function buildContentDisposition(type: 'inline' | 'attachment', filename: string): string {
   const asciiSafe =
     filename
       .replace(/[^\x20-\x7e]/g, '_')
@@ -80,7 +80,11 @@ export function buildAttachmentDisposition(filename: string): string {
     /[!'()*]/g,
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
   );
-  return `attachment; filename="${asciiSafe}"; filename*=UTF-8''${encodedName}`;
+  return `${type}; filename="${asciiSafe}"; filename*=UTF-8''${encodedName}`;
+}
+
+export function buildAttachmentDisposition(filename: string): string {
+  return buildContentDisposition('attachment', filename);
 }
 
 export async function serveAudioFile(

@@ -173,7 +173,7 @@ export function BookManageMenu({
   const embedDisabled = isEmbedding || Boolean(book.missingAt) || trackCount === 0;
   const analyzeLoudnessDisabled =
     isAnalyzingLoudness || Boolean(book.missingAt) || trackCount === 0;
-  const downloadDisabled = Boolean(book.missingAt) || trackCount === 0;
+  const downloadDisabled = Boolean(book.missingAt) || (trackCount === 0 && !ebook);
 
   let hasRenderedSection = false;
   const nextSectionIsFirst = () => {
@@ -414,10 +414,14 @@ export function BookManageMenu({
                                 </span>
                                 <span className="block truncate text-[11px] text-stone-400">
                                   {book.missingAt
-                                    ? 'Audio files are missing on disk'
+                                    ? 'Files are missing on disk'
                                     : trackCount === 0
-                                      ? 'No audio files available'
-                                      : 'Save audio to this device for offline listening'}
+                                      ? ebook
+                                        ? 'Save EPUB to this device for offline reading'
+                                        : 'No downloadable files available'
+                                      : ebook
+                                        ? 'Save audio & EPUB to this device for offline use'
+                                        : 'Save audio to this device for offline listening'}
                                 </span>
                               </span>
                             </button>
@@ -490,7 +494,7 @@ export function BookManageMenu({
                             </span>
                           </button>
 
-                          {ebook && onAlignEbook && (
+                          {ebook && onAlignEbook && trackCount !== 0 && (
                             <button
                               type="button"
                               role="menuitem"
@@ -524,7 +528,7 @@ export function BookManageMenu({
                             </button>
                           )}
 
-                          {ebook && onRemoveEbook && (
+                          {ebook && onRemoveEbook && trackCount !== 0 && (
                             <button
                               type="button"
                               role="menuitem"

@@ -1877,6 +1877,7 @@ class AudiobookMediaService : MediaLibraryService() {
                                             sequence = rec.seriesIndex,
                                             isFinished = rec.progress?.isFinished == true,
                                             dramatized = rec.dramatized,
+                                            hasAudio = rec.hasAudio,
                                         )
                                     } else {
                                         null

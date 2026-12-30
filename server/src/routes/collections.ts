@@ -95,7 +95,7 @@ const CreateCollectionBodySchema = z
     description: z.string().trim().max(1000).nullable().optional(),
     isShared: z.boolean().optional().default(false),
     isSmart: z.boolean().optional().default(false),
-    smartRules: SmartCollectionRulesSchema.nullable().optional(),
+    smartRules: nullableRef(SmartCollectionRulesSchema).optional(),
   })
   .superRefine((body, ctx) => {
     if (body.isSmart && !body.smartRules) {

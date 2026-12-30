@@ -1,7 +1,14 @@
 import { existsSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import { asc, inArray, isNull } from 'drizzle-orm';
-import { books, type LibraryFolder, libraries, libraryFolders, tracks } from '../../db/schema';
+import {
+  bookEbooks,
+  books,
+  type LibraryFolder,
+  libraries,
+  libraryFolders,
+  tracks,
+} from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
 import {
   extractSequenceMaxInt,
@@ -9,6 +16,8 @@ import {
   type OrganizeBookTemplateContext,
   parseLibraryOrganizationConfig,
   renderBookFolderPath,
+  renderEbookFilename,
+  renderEbookFolderPath,
   renderTrackFilename,
   validateAndNormalizeManualFolderPath,
 } from '../../lib/organizer-template';
@@ -22,7 +31,10 @@ import {
   type PathOverlapRelation,
   pathsOverlapCaseInsensitive,
 } from '../../lib/path-safety';
-import { isStandaloneAudioRelativePath } from '../../lib/series-folder';
+import {
+  isStandaloneAudioRelativePath,
+  isStandaloneBookFileRelativePath,
+} from '../../lib/series-folder';
 import { computeSeriesStatsFromBooks } from '../organizer/series-stats';
 import { MAX_WINDOWS_PATH_WARNING, type SeriesAggregateStats } from '../organizer/types';
 import { type BookRelationsDTO, loadBookRelationsMap, splitNames } from '../relations';
@@ -31,8 +43,12 @@ import {
   type InboxConflictTarget,
   type InboxDeps,
   type InboxDuplicateWarning,
+  type InboxEbookInfo,
+  type InboxImportAction,
+  type InboxMediaKind,
   type InboxPreviewInput,
   type InboxStagedItem,
+  type InboxTargetBookSummary,
   type InboxTrackInfo,
   InboxValidationError,
 } from './types';
@@ -383,6 +399,23 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     }
   }
 
+  const dbBookByIdAll = new Map(allDbBooks.map((b) => [b.id, b]));
+  const ebookBookIds = new Set<string>(
+    deps.db
+      .select({ bookId: bookEbooks.bookId })
+      .from(bookEbooks)
+      .all()
+      .map((r) => r.bookId)
+  );
+  const audioBookIds = new Set<string>(
+    deps.db
+      .selectDistinct({ bookId: tracks.bookId })
+      .from(tracks)
+      .where(isNull(tracks.missingAt))
+      .all()
+      .map((r) => r.bookId)
+  );
+
   const dbBooksByFolderId = new Map<string, typeof allDbBooks>();
   const activeDbBooksByLibId = new Map<string, typeof allDbBooks>();
   for (const b of allDbBooks) {
@@ -443,8 +476,16 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   const evaluateItemPlacement = (
     item: InboxPreviewInput,
     lib: (typeof allLibraries)[number],
-    targetFolder: LibraryFolder | null
+    targetFolder: LibraryFolder | null,
+    options?: {
+      mediaKind: InboxMediaKind;
+      importAction: InboxImportAction;
+      targetBook: (typeof allDbBooks)[number] | null;
+    }
   ) => {
+    const mediaKind = options?.mediaKind ?? 'audiobook';
+    const importAction = options?.importAction ?? 'create';
+    const targetBook = options?.targetBook ?? null;
     const orgConfig =
       orgConfigByLibId.get(lib.id) ??
       parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg);
@@ -474,24 +515,47 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       narrator: item.narrators[0]?.trim() || null,
       narrators: item.narrators,
       asin: item.asin?.trim() || null,
+      isbn: item.isbn?.trim() || null,
       publisher: item.publisher?.trim() || null,
       libraryName: lib.name,
       dramatized: item.dramatized ?? false,
     };
 
-    const folderRender = renderBookFolderPath(orgConfig, templateCtx);
+    const folderRender =
+      mediaKind === 'ebook'
+        ? renderEbookFolderPath(orgConfig, templateCtx)
+        : renderBookFolderPath(orgConfig, templateCtx);
     const schemaTargetRel = folderRender.relativePath
       ? normalizeRelPosix(folderRender.relativePath)
       : '';
 
-    const manualRelRaw = item.manualTargetRelativePath?.trim() || null;
+    const manualRelRaw =
+      importAction === 'attach_ebook' ? null : item.manualTargetRelativePath?.trim() || null;
     let targetRelativePath = schemaTargetRel;
     let effectiveFolderName = folderRender.folderName;
     let conflictReason: string | null = null;
     let conflictTarget: InboxConflictTarget | null = null;
     const warnings = [...folderRender.warnings];
 
-    if (manualRelRaw) {
+    if (importAction === 'attach_ebook' && targetBook) {
+      targetRelativePath = normalizeRelPosix(targetBook.relativePath);
+      effectiveFolderName = basename(targetRelativePath || 'book');
+      if (ebookBookIds.has(targetBook.id) && !item.replaceExistingEbook) {
+        conflictReason =
+          'Target book already has an EPUB attached — enable "Replace existing EPUB" or switch to Create New';
+      }
+    } else if (importAction === 'merge_audio' && targetBook) {
+      const targetBookRel = normalizeRelPosix(targetBook.relativePath);
+      if (isStandaloneBookFileRelativePath(targetBookRel)) {
+        // Standalone .epub book will be promoted into a book folder during merge
+        targetRelativePath = manualRelRaw
+          ? (validateAndNormalizeManualFolderPath(manualRelRaw).normalizedPath ?? schemaTargetRel)
+          : schemaTargetRel;
+      } else {
+        targetRelativePath = targetBookRel;
+      }
+      effectiveFolderName = basename(targetRelativePath || 'book');
+    } else if (manualRelRaw) {
       const manualVal = validateAndNormalizeManualFolderPath(manualRelRaw);
       if (manualVal.error !== null) {
         targetRelativePath = manualRelRaw;
@@ -506,7 +570,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
 
     if (!targetFolder) {
       conflictReason = conflictReason ?? `Library "${lib.name}" has no folders configured`;
-    } else if (targetRelativePath && !conflictReason) {
+    } else if (targetRelativePath && !conflictReason && importAction !== 'attach_ebook') {
       const targetAbs = resolve(targetFolder.fullPath, targetRelativePath);
       if (!isStrictlyInsideRoot(targetFolder.fullPath, targetAbs)) {
         conflictReason = 'Destination folder resolves outside the target library root';
@@ -558,6 +622,25 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       });
     }
 
+    // Compute target EPUB filename (if present)
+    let ebookOut: InboxEbookInfo | null = null;
+    if (item.ebook) {
+      let targetEbookName = item.ebook.filename;
+      if (orgConfig.renameEbookFiles) {
+        const rendered = renderEbookFilename(orgConfig, templateCtx, {
+          originalFilename: item.ebook.filename,
+          folderName: effectiveFolderName || basename(targetRelativePath || 'book'),
+        });
+        targetEbookName = rendered.filename;
+      }
+      ebookOut = {
+        filename: item.ebook.filename,
+        sourceRelativePath: normalizeRelPosix(item.ebook.sourceRelativePath),
+        targetFilename: targetEbookName,
+        sizeBytes: item.ebook.sizeBytes,
+      };
+    }
+
     if (maxPathLen > MAX_WINDOWS_PATH_WARNING) {
       warnings.push(
         `Destination path is ${maxPathLen} characters (may exceed Windows 260-character MAX_PATH limit)`
@@ -565,11 +648,12 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     }
 
     // Check against existing DB books & disk paths in the target folder
-    if (!conflictReason && targetFolder && targetRelativePath) {
+    if (!conflictReason && targetFolder && targetRelativePath && importAction !== 'attach_ebook') {
       const folderBooks = dbBooksByFolderId.get(targetFolder.id) ?? [];
       for (const other of folderBooks) {
+        if (targetBook && other.id === targetBook.id) continue;
         const otherRel = normalizeRelPosix(other.relativePath);
-        const otherIsFile = isStandaloneAudioRelativePath(otherRel);
+        const otherIsFile = isStandaloneBookFileRelativePath(otherRel);
         const overlaps = otherIsFile
           ? otherRel.toLowerCase() === targetRelativePath.toLowerCase() ||
             isStrictlyDescendantCaseInsensitive(otherRel, targetRelativePath)
@@ -592,7 +676,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
         }
       }
 
-      if (!conflictReason) {
+      if (!conflictReason && importAction === 'create') {
         const targetAbs = resolve(targetFolder.fullPath, targetRelativePath);
         if (existsSync(targetAbs) && !isEmptyDir(targetAbs)) {
           conflictReason = `Destination folder already exists on disk with untracked files (${targetRelativePath}) — scan the library if it's an existing book, remove or move the folder on disk, or choose a different destination`;
@@ -608,6 +692,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       schemaTargetRelativePath: schemaTargetRel,
       manualTargetRelativePath: manualRelRaw,
       tracksOut,
+      ebookOut,
       warnings,
       conflictReason,
       conflictTarget,
@@ -617,67 +702,38 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   const stagedItems: InboxStagedItem[] = [];
 
   for (const item of inputs) {
-    const lib = libById.get(item.targetLibraryId) ?? allLibraries[0] ?? null;
-    if (!lib) {
-      throw new InboxValidationError('No target library exists', 400);
-    }
+    const mediaKind: InboxMediaKind =
+      item.mediaKind ?? (item.tracks.length === 0 && item.ebook ? 'ebook' : 'audiobook');
+    const primaryAuthorRaw = item.authors[0]?.trim() || null;
 
-    const libFolders = foldersByLibId.get(lib.id) ?? [];
-    const requestedFolder = item.targetFolderId ? folderById.get(item.targetFolderId) : undefined;
-    const targetFolder =
-      requestedFolder && requestedFolder.libraryId === lib.id
-        ? requestedFolder
-        : (libFolders[0] ?? null);
-
-    const placement = evaluateItemPlacement(item, lib, targetFolder);
-
-    const {
-      primaryAuthor,
-      targetRelativePath,
-      schemaTargetRelativePath: schemaTargetRel,
-      manualTargetRelativePath: manualRelRaw,
-      tracksOut,
-      warnings,
-      conflictReason,
-      conflictTarget,
-    } = placement;
-
-    // Duplicate detection against existing DB books (active and missing)
-    let duplicate: InboxDuplicateWarning | null = null;
-    const makeDbDuplicate = (
-      hit: (typeof orderedDbBooks)[number],
-      baseReason: string
-    ): InboxDuplicateWarning => ({
-      bookId: hit.id,
-      libraryId: hit.libraryId,
-      libraryName: hit.libraryId ? (libById.get(hit.libraryId)?.name ?? null) : null,
-      title: hit.title,
-      author: hit.author,
-      reason: hit.missingAt !== null ? `${baseReason} (currently missing)` : baseReason,
-    });
+    // Duplicate / existing-book lookup against DB books (active preferred over missing)
+    let matchedDbBook: (typeof orderedDbBooks)[number] | null = null;
+    let duplicateReason: string | null = null;
 
     const cleanAsin = item.asin?.trim().toUpperCase();
     if (cleanAsin) {
       const asinHits = dbByAsin.get(cleanAsin);
       if (asinHits && asinHits.length > 0) {
-        duplicate = makeDbDuplicate(asinHits[0]!, `ASIN ${cleanAsin} already exists in library`);
+        matchedDbBook = asinHits[0]!;
+        duplicateReason = `ASIN ${cleanAsin} already exists in library`;
       }
     }
-    if (!duplicate) {
+    if (!matchedDbBook) {
       const cleanIsbn = normalizeIsbn(item.isbn);
       if (cleanIsbn) {
         const isbnHits = dbByIsbn.get(cleanIsbn);
         if (isbnHits && isbnHits.length > 0) {
-          duplicate = makeDbDuplicate(isbnHits[0]!, `ISBN ${cleanIsbn} already exists in library`);
+          matchedDbBook = isbnHits[0]!;
+          duplicateReason = `ISBN ${cleanIsbn} already exists in library`;
         }
       }
     }
-    if (!duplicate) {
+    if (!matchedDbBook) {
       const normTitle = normalizeForMatch(item.title);
       if (normTitle) {
         const itemEdition = getStagedEditionContext({
           ...item,
-          series: placement.series,
+          series: item.series?.trim() || null,
         });
         const tsaKey = `${normTitle}::${buildSortedAuthorsKey(item.authors)}`;
         const sortedHit = dbByTitleSortedAuthors
@@ -686,30 +742,122 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
             (hit) => !isDistinctEditionOrSeriesEntry(itemEdition, getDbBookEditionContext(hit))
           );
         if (sortedHit) {
-          duplicate = makeDbDuplicate(
-            sortedHit,
-            'Matching title & author already exist in library'
-          );
+          matchedDbBook = sortedHit;
+          duplicateReason = 'Matching title & author already exist in library';
         } else {
-          const tpaKey = `${normTitle}::${normalizeForMatch(primaryAuthor)}`;
+          const tpaKey = `${normTitle}::${normalizeForMatch(primaryAuthorRaw)}`;
           const primaryHit = dbByTitlePrimaryAuthor
             .get(tpaKey)
             ?.find(
               (hit) => !isDistinctEditionOrSeriesEntry(itemEdition, getDbBookEditionContext(hit))
             );
           if (primaryHit) {
-            duplicate = makeDbDuplicate(
-              primaryHit,
-              'Matching title & author already exist in library'
-            );
+            matchedDbBook = primaryHit;
+            duplicateReason = 'Matching title & author already exist in library';
           }
         }
       }
     }
 
+    // Resolve importAction (create | attach_ebook | merge_audio) & targetBook
+    let importAction: InboxImportAction = 'create';
+    let targetBook: (typeof allDbBooks)[number] | null = null;
+
+    if (item.importAction === 'create') {
+      importAction = 'create';
+      targetBook = null;
+    } else if (item.targetBookId) {
+      const explicitTarget = dbBookByIdAll.get(item.targetBookId) ?? null;
+      if (explicitTarget && explicitTarget.missingAt === null) {
+        if (mediaKind === 'ebook') {
+          importAction = 'attach_ebook';
+          targetBook = explicitTarget;
+        } else if (!audioBookIds.has(explicitTarget.id) && ebookBookIds.has(explicitTarget.id)) {
+          importAction = 'merge_audio';
+          targetBook = explicitTarget;
+        }
+      }
+    } else if (matchedDbBook && matchedDbBook.missingAt === null) {
+      if (mediaKind === 'ebook') {
+        importAction = 'attach_ebook';
+        targetBook = matchedDbBook;
+      } else if (!audioBookIds.has(matchedDbBook.id) && ebookBookIds.has(matchedDbBook.id)) {
+        importAction = 'merge_audio';
+        targetBook = matchedDbBook;
+      }
+    }
+
+    const effectiveLibId =
+      targetBook?.libraryId && libById.has(targetBook.libraryId)
+        ? targetBook.libraryId
+        : item.targetLibraryId;
+    const lib = libById.get(effectiveLibId) ?? allLibraries[0] ?? null;
+    if (!lib) {
+      throw new InboxValidationError('No target library exists', 400);
+    }
+
+    const libFolders = foldersByLibId.get(lib.id) ?? [];
+    const requestedFolderId = targetBook?.folderId ?? item.targetFolderId;
+    const requestedFolder = requestedFolderId ? folderById.get(requestedFolderId) : undefined;
+    const targetFolder =
+      requestedFolder && requestedFolder.libraryId === lib.id
+        ? requestedFolder
+        : (libFolders[0] ?? null);
+
+    const placement = evaluateItemPlacement(item, lib, targetFolder, {
+      mediaKind,
+      importAction,
+      targetBook,
+    });
+
+    const {
+      targetRelativePath,
+      schemaTargetRelativePath: schemaTargetRel,
+      manualTargetRelativePath: manualRelRaw,
+      tracksOut,
+      ebookOut,
+      warnings,
+      conflictReason,
+      conflictTarget,
+    } = placement;
+
+    const duplicate: InboxDuplicateWarning | null =
+      matchedDbBook && duplicateReason && targetBook?.id !== matchedDbBook.id
+        ? {
+            bookId: matchedDbBook.id,
+            libraryId: matchedDbBook.libraryId,
+            libraryName: matchedDbBook.libraryId
+              ? (libById.get(matchedDbBook.libraryId)?.name ?? null)
+              : null,
+            title: matchedDbBook.title,
+            author: matchedDbBook.author,
+            reason:
+              matchedDbBook.missingAt !== null
+                ? `${duplicateReason} (currently missing)`
+                : duplicateReason,
+          }
+        : null;
+
+    const targetBookSummary: InboxTargetBookSummary | null = targetBook
+      ? {
+          id: targetBook.id,
+          libraryId: targetBook.libraryId,
+          libraryName: targetBook.libraryId
+            ? (libById.get(targetBook.libraryId)?.name ?? null)
+            : null,
+          title: targetBook.title,
+          author: targetBook.author,
+          relativePath: normalizeRelPosix(targetBook.relativePath),
+          hasAudio: audioBookIds.has(targetBook.id),
+          hasEbook: ebookBookIds.has(targetBook.id),
+        }
+      : null;
+
     const totalDurationSec =
       item.durationSec ?? tracksOut.reduce((sum, t) => sum + t.durationSec, 0);
-    const totalSizeBytes = item.sizeBytes ?? tracksOut.reduce((sum, t) => sum + t.sizeBytes, 0);
+    const totalSizeBytes =
+      item.sizeBytes ??
+      tracksOut.reduce((sum, t) => sum + t.sizeBytes, 0) + (ebookOut?.sizeBytes ?? 0);
 
     const suggestedLibId = item.suggestedLibraryId || lib.id;
     const suggestedFoldId =
@@ -720,6 +868,12 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       id: item.id,
       sourceRelativePath: normalizeRelPosix(item.sourceRelativePath),
       sourceKind: item.sourceKind,
+      mediaKind,
+      importAction,
+      targetBookId: targetBook?.id ?? null,
+      targetBookSummary,
+      replaceExistingEbook: Boolean(item.replaceExistingEbook),
+      ebook: ebookOut,
       selected: item.selected ?? false,
       title: placement.title,
       subtitle: item.subtitle ?? null,

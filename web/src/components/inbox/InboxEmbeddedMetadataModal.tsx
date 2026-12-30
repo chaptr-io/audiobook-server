@@ -63,7 +63,8 @@ export function InboxEmbeddedMetadataModal({
   onClose,
 }: InboxEmbeddedMetadataModalProps) {
   const tracks = item.tracks;
-  const defaultTrackPath = tracks[0]?.sourceRelativePath ?? item.sourceRelativePath;
+  const defaultTrackPath =
+    tracks[0]?.sourceRelativePath ?? item.ebook?.sourceRelativePath ?? item.sourceRelativePath;
   const [selectedTrackPath, setSelectedTrackPath] = useState<string>(defaultTrackPath);
   const [fileMeta, setFileMeta] = useState<InboxFileMetadataResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -73,8 +74,10 @@ export function InboxEmbeddedMetadataModal({
   const [tagFilter, setTagFilter] = useState('');
 
   useEffect(() => {
-    setSelectedTrackPath(tracks[0]?.sourceRelativePath ?? item.sourceRelativePath);
-  }, [item.id, item.sourceRelativePath, tracks]);
+    setSelectedTrackPath(
+      tracks[0]?.sourceRelativePath ?? item.ebook?.sourceRelativePath ?? item.sourceRelativePath
+    );
+  }, [item.id, item.ebook?.sourceRelativePath, item.sourceRelativePath, tracks]);
 
   useEffect(() => {
     if (!selectedTrackPath) return;

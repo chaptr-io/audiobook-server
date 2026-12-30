@@ -261,10 +261,13 @@ export function getBookPublishedSortKey(book: BookSummary): string | null {
 }
 
 export function getBookLastPlayedKey(book: BookSummary): string | null {
-  const p = book.progress;
-  if (!p) return null;
   if (!isBookFinished(book) && !isBookInProgress(book)) return null;
-  return p.serverUpdatedAt || p.clientUpdatedAt || null;
+  const audioTs = book.progress?.serverUpdatedAt || book.progress?.clientUpdatedAt || null;
+  const readingTs = book.readingProgressSummary?.serverUpdatedAt || null;
+  if (audioTs && readingTs) {
+    return Date.parse(readingTs) > Date.parse(audioTs) ? readingTs : audioTs;
+  }
+  return audioTs || readingTs || null;
 }
 
 export function getBookProgressRatio(book: BookSummary): number {
@@ -272,8 +275,13 @@ export function getBookProgressRatio(book: BookSummary): number {
   if (!isBookInProgress(book)) return 0;
   const durationSec = Math.max(0, book.durationSec || 0);
   const posSec = getBookOverallPositionSec(book);
-  if (durationSec <= 0 || posSec <= 0) return 0;
-  return Math.min(0.999, posSec / durationSec);
+  const audioRatio = durationSec > 0 && posSec > 0 ? Math.min(0.999, posSec / durationSec) : 0;
+  const readingFrac = book.readingProgressSummary?.fraction ?? 0;
+  const readingRatio =
+    typeof readingFrac === 'number' && Number.isFinite(readingFrac) && readingFrac > 0
+      ? Math.min(0.999, readingFrac)
+      : 0;
+  return Math.max(audioRatio, readingRatio);
 }
 
 /**

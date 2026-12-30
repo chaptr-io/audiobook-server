@@ -1025,6 +1025,96 @@ class ApiClient(
             req,
         ).recorded
 
+    suspend fun putReadingProgress(
+        bookId: String,
+        req: UpsertReadingProgressRequest,
+    ): UpsertReadingProgressResponse =
+        sendJson("PUT", "/api/books/${enc(bookId)}/reading-progress", req)
+
+    suspend fun downloadEbookToFile(
+        bookId: String,
+        destFile: File,
+        expectedSizeBytes: Long = 0L,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): Long = withContext(Dispatchers.IO) {
+        val base = baseUrl() ?: throw IOException("Server URL not configured")
+        val url = "$base/api/books/${enc(bookId)}/ebook/file"
+        destFile.parentFile?.mkdirs()
+        val tmpFile = File(destFile.parentFile, "${destFile.name}.part")
+
+        fun executeCall(token: String): okhttp3.Response {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+            return downloadHttpClient.newCall(req).execute()
+        }
+
+        var token = authTokenStore.accessToken ?: throw AuthExpiredException("Not authenticated")
+        var res = executeCall(token)
+        if (res.code == 401) {
+            res.close()
+            when (refreshTokensDetailed(force = false, failedAccessToken = token)) {
+                TokenRefreshResult.OK -> Unit
+                TokenRefreshResult.UNAUTHORIZED -> throw AuthExpiredException("Authentication expired")
+                TokenRefreshResult.TRANSIENT_ERROR -> throw IOException("Temporary token refresh failure")
+            }
+            token = authTokenStore.accessToken ?: throw AuthExpiredException("Authentication expired")
+            res = executeCall(token)
+        }
+
+        res.use { response ->
+            if (!response.isSuccessful) {
+                throw ApiHttpException(response.code, "Failed to download EPUB (HTTP ${response.code})")
+            }
+            val body = response.body
+            val contentLength = body.contentLength().takeIf { it > 0L } ?: expectedSizeBytes
+            var written = 0L
+            try {
+                body.byteStream().use { input ->
+                    tmpFile.outputStream().use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            onProgress(written, maxOf(contentLength, written))
+                        }
+                        output.flush()
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tmpFile.renameTo(destFile)) {
+                    tmpFile.copyTo(destFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                written
+            } catch (err: Throwable) {
+                tmpFile.delete()
+                throw err
+            }
+        }
+    }
+
+    suspend fun fetchEbookAlignmentBytes(bookId: String): ByteArray? = withContext(Dispatchers.IO) {
+        val base = baseUrl() ?: return@withContext null
+        val token = authTokenStore.accessToken ?: return@withContext null
+        val url = "$base/api/books/${enc(bookId)}/ebook/alignment"
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                res.body.bytes().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 }
 

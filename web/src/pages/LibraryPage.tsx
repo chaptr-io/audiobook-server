@@ -316,6 +316,7 @@ export function LibraryPage({
     groupedMissingSeries,
     ungroupedMissingBooks,
     selectedType,
+    selectedFormat,
     selectedRating,
     selectedMyRating,
     selectedAuthor,
@@ -342,6 +343,7 @@ export function LibraryPage({
     handleColumnSort,
     deferredSearch,
     typeOptions,
+    formatOptions,
     ratingOptions,
     myRatingOptions,
     authorOptions,
@@ -907,6 +909,7 @@ export function LibraryPage({
         hideNarratorFilter={hideNarratorFilter}
         hasSecondaryFilters={hasSecondaryFilters}
         selectedType={selectedType}
+        selectedFormat={selectedFormat}
         selectedRating={selectedRating}
         selectedMyRating={selectedMyRating}
         selectedAuthor={selectedAuthor}
@@ -922,6 +925,7 @@ export function LibraryPage({
         statusFilter={statusFilter}
         statusPills={statusPills}
         typeOptions={typeOptions}
+        formatOptions={formatOptions}
         ratingOptions={ratingOptions}
         myRatingOptions={myRatingOptions}
         authorOptions={authorOptions}

@@ -56,6 +56,8 @@ export interface NativeDownloadItem {
   downloadedAt: string | null;
   progress: Progress | null;
   tracks?: TrackDigest[];
+  hasAudio?: boolean;
+  hasEbook?: boolean;
   libraryId?: string | null;
   series?: string | null;
   seriesId?: string | null;
@@ -85,6 +87,8 @@ export interface AudiobookNativeBridge {
   getDeviceName(): string;
   getAppVersion?: () => string;
   getActiveServerId?: () => string;
+  getLocalBookDetailJson?: (bookId: string) => string | null;
+  saveOfflineReadingProgress?: (bookId: string, payloadJson: string) => void;
   getActiveUsername?: () => string | null;
   getCurrentServerAccountsJson?: () => string;
   switchServerProfile?: (profileId: string) => void;
@@ -759,6 +763,11 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     chapters,
     bookmarks: Array.isArray(raw.bookmarks) ? raw.bookmarks : [],
     loudness: raw.loudness ?? null,
+    hasAudio: typeof raw.hasAudio === 'boolean' ? raw.hasAudio : tracks.length > 0,
+    hasEbook: typeof raw.hasEbook === 'boolean' ? raw.hasEbook : Boolean(raw.ebook),
+    ebook: raw.ebook ?? null,
+    readingProgress: raw.readingProgress ?? null,
+    readingProgressSummary: raw.readingProgressSummary ?? null,
     ...(raw.activeVersionId !== undefined ? { activeVersionId: raw.activeVersionId } : {}),
     ...(Array.isArray(raw.versions) ? { versions: raw.versions } : {}),
   };

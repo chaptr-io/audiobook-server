@@ -7,6 +7,69 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.95.4',
+    date: '2026-12-30',
+    title: 'Wire Library Format Filter, Ebook Backups & Asset Sync',
+    changes: [
+      'Wire Library Format filter (Audiobooks, Ebooks, Audio + Ebook, Ebook Only, Audio Only) into Library popover and URL state',
+      'Include managed EPUBs & alignments in backups and server-to-server binary sync, archive reading_progress on prune, and add Read actions in Downloads',
+    ],
+  },
+  {
+    version: '1.95.3',
+    date: '2026-12-30',
+    title: 'Harden Ebook Reader, Offline Sync & Ebook-Only Fixes',
+    changes: [
+      'Fix Service Worker IDB v4 & offline EPUB cache retention, precache reader chunks, and preserve offline reading progress',
+      'Fix non-overlapping reader sync banner, Audio Position Sync (Forward/Always Auto), dual-icon hybrid progress, and EPUB security/Unicode filename handling',
+    ],
+  },
+  {
+    version: '1.95.2',
+    date: '2026-12-30',
+    title: 'Stabilize Read-Along Highlighting',
+    changes: [
+      'Prevent ebook read-along sentence highlights from briefly bouncing back to the previous sentence when player time updates arrive with slight latency jitter',
+    ],
+  },
+  {
+    version: '1.95.1',
+    date: '2026-12-30',
+    title: 'Recycle Bin EPUB Fixes',
+    changes: [
+      'Extract embedded EPUB cover art for recycled Inbox eBooks',
+      'Show EPUB badge, hide Play button, and fix Restore/Delete modal wording for recycled eBooks',
+    ],
+  },
+  {
+    version: '1.95.0',
+    date: '2026-12-30',
+    title: 'Ebook-Only Library & Inbox Support',
+    changes: [
+      'Add first-class ebook-only (.epub) books in unified libraries with OPF metadata extraction, customizable ebook organization schemas, and 2-way Inbox EPUB/audiobook workflows',
+      'Add ebook-only auto-match providers, unified Continue/In Progress tracking, web offline EPUB downloads with queued reading progress sync, and Android offline reader bridge',
+    ],
+  },
+  {
+    version: '1.94.14',
+    date: '2026-12-30',
+    title: 'Hide loudness analysis for ebook inbox imports',
+    changes: [
+      'Hide the loudness analysis indicator and use ebook-appropriate copy in the Inbox import confirmation modal when importing only ebooks.',
+      'Skip server-side loudness analysis when attaching an inbox EPUB to an existing audiobook.',
+    ],
+  },
+  {
+    version: '1.94.13',
+    date: '2026-12-30',
+    title: 'Ebook Reader TOC, Settings Persistence & Dismiss Tap Fix',
+    changes: [
+      'Synthesize Table of Contents from EPUB spine sections when an EPUB ships with a missing or single-entry stub NCX/TOC, and auto-scroll the active chapter into view.',
+      'Persist Ebook Reader settings to local storage, account preferences, and server-to-server sync.',
+      'Prevent tapping outside Reader Settings or Table of Contents from leaking through as a page turn or chrome toggle.',
+    ],
+  },
+  {
     version: '1.94.12',
     date: '2026-12-30',
     title: 'Adaptive Whisper alignment estimates',

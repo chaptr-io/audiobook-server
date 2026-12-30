@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import {
   computeHighlightTimeSec,
+  createHighlightTimeStabilizer,
   createReaderTapController,
+  DEFAULT_BACKWARD_JITTER_TOLERANCE_SEC,
   DEFAULT_HIGHLIGHT_LEAD_SEC,
   type EbookAlignmentCue,
   findCueAtTextOffset,
@@ -98,6 +100,69 @@ describe('ebook-alignment lookup', () => {
         offsetSec: -0.1,
       })
     ).toBeCloseTo(10.15, 6);
+  });
+});
+
+describe('createHighlightTimeStabilizer', () => {
+  it('prevents highlight bounce-back across a cue boundary when a lagged player tick arrives', () => {
+    const stabilizer = createHighlightTimeStabilizer();
+
+    // Wall-clock interpolation crosses into cue 1 (starts at 10.0s)
+    const beforeTick = computeHighlightTimeSec({
+      baseTimeSec: 8.85,
+      elapsedWallSec: 0.98,
+      playbackRate: 1,
+    });
+    const stabilizedBefore = stabilizer.update(beforeTick, 1);
+    expect(findCueAtTime(SAMPLE_CUES, stabilizedBefore)?.id).toBe(1);
+
+    // Next player tick arrives with ~120ms bridge/render lag, dipping rawHighlightTime below 10.0s
+    const afterLaggedTick = computeHighlightTimeSec({
+      baseTimeSec: 9.7,
+      elapsedWallSec: 0.016,
+      playbackRate: 1,
+    });
+    expect(afterLaggedTick).toBeLessThan(10.0);
+    expect(findCueAtTime(SAMPLE_CUES, afterLaggedTick)?.id).toBe(0);
+
+    // Stabilizer holds the highlight on cue 1 instead of bouncing back to cue 0
+    const stabilizedAfter = stabilizer.update(afterLaggedTick, 1);
+    expect(stabilizedAfter).toBeCloseTo(stabilizedBefore, 6);
+    expect(findCueAtTime(SAMPLE_CUES, stabilizedAfter)?.id).toBe(1);
+
+    // Once raw time catches up past the held value, it resumes advancing normally
+    const caughtUp = stabilizer.update(10.45, 1);
+    expect(caughtUp).toBeCloseTo(10.45, 6);
+  });
+
+  it('scales backward jitter tolerance with playback rate and allows genuine backward seeks', () => {
+    const stabilizer = createHighlightTimeStabilizer(DEFAULT_BACKWARD_JITTER_TOLERANCE_SEC);
+
+    expect(stabilizer.update(20.0, 2)).toBe(20.0);
+    // At 2x speed, a 2.0s audio dip is within 1.25s * 2 = 2.5s wall-clock jitter tolerance
+    expect(stabilizer.update(18.0, 2)).toBe(20.0);
+    // A larger backward jump (e.g. rewind button) applies immediately
+    expect(stabilizer.update(12.0, 2)).toBe(12.0);
+  });
+
+  it('resets cleanly on pause/resume or explicit double-tap seed', () => {
+    const stabilizer = createHighlightTimeStabilizer();
+
+    expect(stabilizer.update(10.5, 1)).toBe(10.5);
+    // Pause reset allows smart-rewind (e.g. 0.8s back) to take effect immediately on resume
+    stabilizer.reset();
+    expect(stabilizer.update(9.7, 1)).toBe(9.7);
+
+    // Double-tap on an earlier sentence seeds the stabilizer at that sentence
+    stabilizer.reset(5.0);
+    expect(stabilizer.update(5.1, 1)).toBe(5.1);
+  });
+
+  it('handles non-finite values without corrupting state', () => {
+    const stabilizer = createHighlightTimeStabilizer();
+    expect(stabilizer.update(Number.NaN, 1)).toBe(0);
+    expect(stabilizer.update(12.0, 1)).toBe(12.0);
+    expect(stabilizer.update(Number.POSITIVE_INFINITY, 1)).toBe(12.0);
   });
 });
 

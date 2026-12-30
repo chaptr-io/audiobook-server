@@ -89,7 +89,6 @@ export const SMART_STATUS_VALUES = ['unread', 'in_progress', 'finished', 'unfini
 export type SmartStatusValue = (typeof SMART_STATUS_VALUES)[number];
 
 export const SMART_COLLECTION_SERIES_MODES = ['all', 'next_in_series'] as const;
-export type SmartCollectionSeriesMode = (typeof SMART_COLLECTION_SERIES_MODES)[number];
 
 const ALLOWED_OPERATORS_BY_FIELD: Record<SmartCollectionField, readonly SmartCollectionOperator[]> =
   {

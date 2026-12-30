@@ -8,6 +8,7 @@ import {
   ORGANIZATION_PRESETS,
 } from '../../lib/organizer-preview';
 import type { BookNumberPadding, LibraryOrganizationConfig } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
 import { InfoPopover } from '../ui/InfoPopover';
 import {
   CollapsibleOrganizationGroup,
@@ -201,6 +202,154 @@ export function LibraryOrganizationSchemaSection({
               </span>
             </span>
           </label>
+
+          <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2.5 text-xs">
+            <input
+              id="library-form-rename-ebook-files"
+              name="renameEbookFiles"
+              type="checkbox"
+              checked={organization.renameEbookFiles ?? true}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  renameEbookFiles: e.target.checked,
+                }))
+              }
+              className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
+            />
+            <span>
+              <strong className="block text-xs font-medium text-stone-200">
+                Rename ebook (.epub) files inside book folders
+              </strong>
+              <span className="text-[11px] text-stone-500">
+                Renames .epub files using the single-file template (or custom ebook template below)
+                while keeping the .epub extension.
+              </span>
+            </span>
+          </label>
+
+          <div className="px-3 py-2.5 text-xs">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                id="library-form-custom-ebook-schema"
+                name="useCustomEbookSchema"
+                type="checkbox"
+                checked={Boolean(organization.useCustomEbookSchema)}
+                onChange={(e) =>
+                  onChange((prev) => ({
+                    ...prev,
+                    useCustomEbookSchema: e.target.checked,
+                    ebookSeriesFolderTemplate:
+                      prev.ebookSeriesFolderTemplate || prev.seriesFolderTemplate,
+                    ebookStandaloneFolderTemplate:
+                      prev.ebookStandaloneFolderTemplate || prev.standaloneFolderTemplate,
+                    ebookFileTemplate: prev.ebookFileTemplate || prev.singleFileTemplate,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
+              />
+              <span>
+                <strong className="block text-xs font-medium text-stone-200">
+                  Customize organization schema for ebook-only books
+                </strong>
+                <span className="text-[11px] text-stone-500">
+                  By default, ebook-only books share the exact same folder &amp; filename templates
+                  as audiobooks so formats naturally stay in one folder. Enable to override.
+                </span>
+              </span>
+            </label>
+
+            {organization.useCustomEbookSchema && (
+              <div className="mt-3 space-y-2.5 border-t border-stone-800/70 pt-3">
+                <div>
+                  <label
+                    htmlFor="library-form-ebook-series-template"
+                    className="mb-1 block text-[11px] font-medium text-stone-300"
+                  >
+                    Ebook Series Folder Template
+                  </label>
+                  <ClearableInput
+                    id="library-form-ebook-series-template"
+                    name="ebookSeriesFolderTemplate"
+                    value={
+                      organization.ebookSeriesFolderTemplate ?? organization.seriesFolderTemplate
+                    }
+                    onChange={(e) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        ebookSeriesFolderTemplate: e.target.value,
+                      }))
+                    }
+                    onClear={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        ebookSeriesFolderTemplate: '',
+                      }))
+                    }
+                    className="w-full rounded-lg border border-stone-700 bg-stone-900/90 px-2.5 py-1.5 font-mono text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
+                    placeholder="{author}/{series}/{series} {book_number} - {distinct_title}"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="library-form-ebook-standalone-template"
+                    className="mb-1 block text-[11px] font-medium text-stone-300"
+                  >
+                    Ebook Standalone Folder Template
+                  </label>
+                  <ClearableInput
+                    id="library-form-ebook-standalone-template"
+                    name="ebookStandaloneFolderTemplate"
+                    value={
+                      organization.ebookStandaloneFolderTemplate ??
+                      organization.standaloneFolderTemplate
+                    }
+                    onChange={(e) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        ebookStandaloneFolderTemplate: e.target.value,
+                      }))
+                    }
+                    onClear={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        ebookStandaloneFolderTemplate: '',
+                      }))
+                    }
+                    className="w-full rounded-lg border border-stone-700 bg-stone-900/90 px-2.5 py-1.5 font-mono text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
+                    placeholder="{author}/{title}"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="library-form-ebook-file-template"
+                    className="mb-1 block text-[11px] font-medium text-stone-300"
+                  >
+                    Ebook File Name Template (.epub)
+                  </label>
+                  <ClearableInput
+                    id="library-form-ebook-file-template"
+                    name="ebookFileTemplate"
+                    value={organization.ebookFileTemplate ?? organization.singleFileTemplate}
+                    onChange={(e) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        ebookFileTemplate: e.target.value,
+                      }))
+                    }
+                    onClear={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        ebookFileTemplate: '',
+                      }))
+                    }
+                    className="w-full rounded-lg border border-stone-700 bg-stone-900/90 px-2.5 py-1.5 font-mono text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
+                    placeholder="[{series} {book_number}][ - {distinct_title}]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
 
           <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2.5 text-xs">
             <input

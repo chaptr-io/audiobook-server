@@ -248,6 +248,7 @@ export interface RunAutoMatchParams {
   signal?: AbortSignal;
   abortMessage?: string;
   isbn?: string | null;
+  mediaType?: 'audiobook' | 'ebook';
   googleBooksApiKey?: string;
   hardcoverToken?: string;
   provider?: AutoMatchProviderOption;
@@ -294,6 +295,7 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
     signal,
     abortMessage = 'Quick match cancelled',
     isbn,
+    mediaType = 'audiobook',
     googleBooksApiKey,
     hardcoverToken,
     provider = 'auto',
@@ -309,9 +311,24 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
   const minConfidence = isAuto ? autoMatchSettings.minConfidence : 55;
   const minScore = Math.max(0, Math.min(1, minConfidence / 100));
   const confidentThreshold = autoMatchSettings.confidentMatchThreshold;
-  const providersToSearch: MetadataProvider[] = isAuto
+  const isEbookOnly = mediaType === 'ebook';
+  const configuredProviders: MetadataProvider[] = isAuto
     ? resolveAutoMatchProviders(autoMatchSettings, Boolean(hardcoverToken))
     : [provider];
+  const EBOOK_PREFERRED_ORDER: readonly MetadataProvider[] = [
+    'hardcover',
+    'google_books',
+    'open_library',
+  ];
+  const ebookFilteredProviders = EBOOK_PREFERRED_ORDER.filter((p) =>
+    configuredProviders.includes(p)
+  );
+  const providersToSearch: MetadataProvider[] =
+    isAuto && isEbookOnly
+      ? ebookFilteredProviders.length > 0
+        ? ebookFilteredProviders
+        : configuredProviders
+      : configuredProviders;
 
   const queries = buildQuickMatchSearchQueries(input);
   const externalQueries: Array<{ title: string; author?: string }> = [];
@@ -499,18 +516,34 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             : `Searching ${providerLabel}`
         );
         try {
-          const extItems = await searchExternalMetadataProvider(activeProvider, {
+          let extItems = await searchExternalMetadataProvider(activeProvider, {
             title: extQuery.title,
             author: extQuery.author,
             isbn: qIdx === 0 ? (isbn ?? undefined) : undefined,
-            durationSec: input.durationSec ?? null,
+            durationSec: isEbookOnly ? null : (input.durationSec ?? null),
             region,
             limit: 10,
             fetchFn,
             signal,
             googleBooksApiKey,
             hardcoverToken,
+            preferEbookEdition: isEbookOnly,
           });
+          // If an ISBN search returned 0 results and we have a title, retry by title+author
+          if (extItems.length === 0 && qIdx === 0 && isbn && extQuery.title) {
+            extItems = await searchExternalMetadataProvider(activeProvider, {
+              title: extQuery.title,
+              author: extQuery.author,
+              durationSec: isEbookOnly ? null : (input.durationSec ?? null),
+              region,
+              limit: 10,
+              fetchFn,
+              signal,
+              googleBooksApiKey,
+              hardcoverToken,
+              preferEbookEdition: isEbookOnly,
+            });
+          }
           for (const item of extItems) {
             const key = `${item.source}:${getMatchKey(item).toUpperCase()}`;
             if (!seenProviderKeys.has(key)) {

@@ -178,6 +178,7 @@ function writeFileAtomically(targetAbsPath: string, data: Uint8Array): void {
 }
 
 export function removeManagedEbookDir(config: AppConfig, bookId: string): void {
+  if (!config.ebooksDir) return;
   const dir = resolvePathInsideRoot(config.ebooksDir, bookId, { strict: true });
   if (!dir || !existsSync(dir)) return;
   try {

@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -542,29 +543,50 @@ export function DownloadsPage() {
                 <span>Update</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (isCurrent) {
-                  void player.togglePlay();
-                } else {
-                  void player.playBook(entry.bookId);
-                }
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-            >
-              {isPlaying ? (
-                <>
-                  <Pause className="h-3.5 w-3.5 fill-current" />
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Play</span>
-                </>
-              )}
-            </button>
+            {entry.hasAudio === false && entry.hasEbook ? (
+              <Link
+                to={`/books/${entry.bookId}/read`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Read</span>
+              </Link>
+            ) : (
+              <>
+                {entry.hasEbook && (
+                  <Link
+                    to={`/books/${entry.bookId}/read`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-950/70 px-3 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>Read</span>
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isCurrent) {
+                      void player.togglePlay();
+                    } else {
+                      void player.playBook(entry.bookId);
+                    }
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+                >
+                  {isPlaying ? (
+                    <>
+                      <Pause className="h-3.5 w-3.5 fill-current" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Play</span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
 
             <button
               type="button"

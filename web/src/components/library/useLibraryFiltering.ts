@@ -13,18 +13,22 @@ import {
   hasAnyPersistedLibraryFilters,
   hasExplicitLibraryFilterParams,
   isLibraryFilterQueryKey,
+  isValidLibraryFormatFilter,
   isValidLibraryMyRatingFilter,
   isValidLibraryRatingFilter,
   isValidLibraryStatusFilter,
+  LIBRARY_FORMAT_LABELS,
   LIBRARY_MY_RATING_LABELS,
   LIBRARY_MY_RATING_ORDER,
   LIBRARY_RATING_LABELS,
   LIBRARY_RATING_ORDER,
+  type LibraryFormatFilter,
   type LibraryMyRatingFilter,
   type LibraryRatingFilter,
   type LibraryStatusFilter,
   loadPersistedLibraryFilters,
   matchesBookCodecFilter,
+  matchesBookFormatFilter,
   matchesBookMyRatingFilter,
   matchesBookRatingFilter,
   normalizeLibraryCodecKey,
@@ -434,6 +438,10 @@ export function useLibraryFiltering({
   // URL-synced filters & sort
   const typeParam = effectiveSearchParams.get('type');
   const selectedType: LibraryTypeFilter = isValidLibraryTypeFilter(typeParam) ? typeParam : 'all';
+  const formatParam = effectiveSearchParams.get('format');
+  const selectedFormat: LibraryFormatFilter = isValidLibraryFormatFilter(formatParam)
+    ? formatParam
+    : 'all';
   const ratingParam = effectiveSearchParams.get('rating');
   const selectedRating: LibraryRatingFilter = isValidLibraryRatingFilter(ratingParam)
     ? ratingParam
@@ -631,6 +639,7 @@ export function useLibraryFiltering({
   // Facet counts computed across all library books
   const {
     typeOptions,
+    formatOptions,
     ratingOptions,
     myRatingOptions,
     authorOptions,
@@ -824,6 +833,21 @@ export function useLibraryFiltering({
         .map((v) => ({ value: v.label, label: v.label, count: v.count }))
         .sort((a, b) => naturalCompare(a.label, b.label));
 
+    const formatCounts: Record<Exclude<LibraryFormatFilter, 'all'>, number> = {
+      audio: 0,
+      ebook: 0,
+      hybrid: 0,
+      ebook_only: 0,
+      audio_only: 0,
+    };
+    for (const b of stableCatalogBooks) {
+      if (matchesBookFormatFilter(b, 'audio')) formatCounts.audio++;
+      if (matchesBookFormatFilter(b, 'ebook')) formatCounts.ebook++;
+      if (matchesBookFormatFilter(b, 'hybrid')) formatCounts.hybrid++;
+      if (matchesBookFormatFilter(b, 'ebook_only')) formatCounts.ebook_only++;
+      if (matchesBookFormatFilter(b, 'audio_only')) formatCounts.audio_only++;
+    }
+
     return {
       typeOptions: [
         {
@@ -837,6 +861,13 @@ export function useLibraryFiltering({
           count: standaloneCount,
         },
       ],
+      formatOptions: (['audio', 'ebook', 'hybrid', 'ebook_only', 'audio_only'] as const)
+        .filter((value) => formatCounts[value] > 0)
+        .map((value) => ({
+          value,
+          label: LIBRARY_FORMAT_LABELS[value],
+          count: formatCounts[value],
+        })),
       ratingOptions: LIBRARY_RATING_ORDER.map((value) => ({
         value,
         label: LIBRARY_RATING_LABELS[value],
@@ -1042,6 +1073,9 @@ export function useLibraryFiltering({
         if (selectedType === 'series' && !hasSeries) return false;
         if (selectedType === 'standalone' && hasSeries) return false;
       }
+      if (selectedFormat !== 'all' && !matchesBookFormatFilter(b, selectedFormat)) {
+        return false;
+      }
       if (selectedRating && !matchesBookRatingFilter(b, selectedRating)) {
         return false;
       }
@@ -1104,6 +1138,7 @@ export function useLibraryFiltering({
     selectedRating,
     selectedTag,
     selectedType,
+    selectedFormat,
     seriesIssueSets,
     seriesMissingReleasedCounts,
   ]);
@@ -1382,6 +1417,7 @@ export function useLibraryFiltering({
 
   const hasSecondaryFilters = Boolean(
     selectedType !== 'all' ||
+    selectedFormat !== 'all' ||
     selectedRating ||
     selectedMyRating ||
     selectedAuthor ||
@@ -1426,6 +1462,7 @@ export function useLibraryFiltering({
     ungroupedMissingBooks,
     // URL-synced filters & sort
     selectedType,
+    selectedFormat,
     selectedRating,
     selectedMyRating,
     selectedAuthor,
@@ -1456,6 +1493,7 @@ export function useLibraryFiltering({
     // Facet options & counts
     seriesIssueSets,
     typeOptions,
+    formatOptions,
     ratingOptions,
     myRatingOptions,
     authorOptions,

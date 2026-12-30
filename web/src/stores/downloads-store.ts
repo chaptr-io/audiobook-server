@@ -31,6 +31,8 @@ export interface DownloadEntry {
   progress: Progress | null;
   localCoverObjectUrl?: string | null;
   tracks?: TrackDigest[];
+  hasAudio?: boolean;
+  hasEbook?: boolean;
   syncStatus?: DownloadSyncStatus;
   libraryId?: string | null;
   series?: string | null;

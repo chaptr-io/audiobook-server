@@ -6,6 +6,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { books, tracks } from '../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
+import { removeManagedEbookDir } from '../../lib/ebook-files';
 import {
   hasAnyPathInsideRoot,
   isStrictlyInsideRoot,
@@ -213,6 +214,7 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             }
           }
           invalidateCoverThumbnail(deps.config.coversDir, b.id);
+          removeManagedEbookDir(deps.config, b.id);
         }
 
         deps.events.emitLibraryUpdated('prune');

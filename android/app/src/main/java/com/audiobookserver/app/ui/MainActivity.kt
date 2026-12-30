@@ -1299,6 +1299,22 @@ class MainActivity : ComponentActivity() {
                                     AudiobookMediaService.playBookBundle(bookId, "", 0.0, true),
                                 )
                             },
+                            onReadBook = { bookId ->
+                                val baseUrl = (savedServerUrl ?: app.serverConfigStore.serverUrl).orEmpty().trimEnd('/')
+                                if (baseUrl.isNotBlank()) {
+                                    val targetUrl = "$baseUrl/books/${android.net.Uri.encode(bookId)}/read"
+                                    webErrorMessage = null
+                                    bypassShellCacheOnce = false
+                                    pendingRestoreUrl = targetUrl
+                                    lastWebUrl = targetUrl
+                                    showOfflineLibrary = false
+                                    syncUiState()
+                                    val wv = webView
+                                    if (wv != null && wv.url != targetUrl) {
+                                        wv.loadUrl(targetUrl)
+                                    }
+                                }
+                            },
                             playerControls = remember {
                                 buildBasePlayerControlsCallbacks().copy(
                                     onCreateBookmark = { note ->

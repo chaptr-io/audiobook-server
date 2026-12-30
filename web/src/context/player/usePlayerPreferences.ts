@@ -27,6 +27,7 @@ import {
 } from '../../lib/external-links';
 import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
+import { normalizeReaderSettings } from '../../lib/reader-settings';
 import { clampSmartRewindMaxSec } from '../../lib/smart-rewind';
 import {
   BORDER_PRESET_STRENGTH,
@@ -451,6 +452,9 @@ export function usePlayerPreferences({
       }
       if (patch.uiLocale !== undefined) {
         sanitizedPatch.uiLocale = normalizeUiLocalePreference(patch.uiLocale);
+      }
+      if (patch.readerSettings !== undefined) {
+        sanitizedPatch.readerSettings = normalizeReaderSettings(patch.readerSettings);
       }
       if (Object.keys(sanitizedPatch).length === 0) return;
 

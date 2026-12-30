@@ -13,17 +13,20 @@ import {
   deleteBookAudio,
   deletePendingBookmarkOp,
   deletePendingProgressIfUnchanged,
+  deletePendingReadingProgress,
   deletePendingSession,
   getOfflineBook,
   hasTrackAudio,
   listPendingBookmarkOps,
   listPendingProgress,
+  listPendingReadingProgress,
   listPendingSessions,
   type OfflineBookRecord,
   putOfflineBook,
   registerOfflineBackgroundSync,
   remapOfflineBookBookmarkId,
   remapPendingBookmarkOpIds,
+  saveOfflineEbook,
   saveTrackAudio,
   saveTrackAudioStream,
   updateOfflineBookDetail,
@@ -114,11 +117,13 @@ export async function downloadBookToWeb(
   );
 
   const detail = await api.getBook(bookId);
-  if (detail.tracks.length === 0) {
-    throw new Error('This book has no downloadable audio tracks.');
+  if (detail.tracks.length === 0 && !detail.ebook) {
+    throw new Error('This book has no downloadable audio tracks or EPUB.');
   }
 
-  const expectedTotalBytes = detail.tracks.reduce((sum, t) => sum + Math.max(t.sizeBytes, 0), 0);
+  const expectedTotalBytes =
+    detail.tracks.reduce((sum, t) => sum + Math.max(t.sizeBytes, 0), 0) +
+    (detail.ebook ? Math.max(detail.ebook.sizeBytes, 0) : 0);
   let bytesDownloaded = 0;
   let totalBytes = expectedTotalBytes;
   let storageBackend: 'cache' | 'idb' = 'cache';
@@ -454,6 +459,31 @@ export async function downloadBookToWeb(
       }
     }
 
+    // Download & cache attached EPUB (for both ebook-only and hybrid books)
+    if (detail.ebook) {
+      if (options.signal?.aborted) {
+        throw new DOMException('Download cancelled', 'AbortError');
+      }
+      const epubRes = await fetch(`/api/books/${encodeURIComponent(detail.id)}/ebook/file`, {
+        credentials: 'include',
+        signal: options.signal,
+      });
+      if (!epubRes.ok) {
+        if (detail.tracks.length === 0) {
+          throw new Error(`Failed to download EPUB (HTTP ${epubRes.status})`);
+        }
+      } else {
+        const epubBlob = await epubRes.blob();
+        await saveOfflineEbook(
+          detail.id,
+          { sha256: detail.ebook.sha256, filename: detail.ebook.filename },
+          epubBlob
+        );
+        bytesDownloaded += epubBlob.size || Math.max(detail.ebook.sizeBytes, 0);
+        emitProgress(true);
+      }
+    }
+
     let coverBlob: Blob | undefined;
     const coverUrl = buildCoverUrl(detail.coverUrl, { size: 'thumb' });
     if (coverUrl) {
@@ -581,6 +611,9 @@ export interface OfflineSyncFlushDeps {
   deletePendingBookmarkOp?: typeof deletePendingBookmarkOp;
   remapPendingBookmarkOpIds?: typeof remapPendingBookmarkOpIds;
   remapOfflineBookBookmarkId?: typeof remapOfflineBookBookmarkId;
+  listPendingReadingProgress?: typeof listPendingReadingProgress;
+  upsertReadingProgress?: typeof api.upsertReadingProgress;
+  deletePendingReadingProgress?: typeof deletePendingReadingProgress;
   registerOfflineBackgroundSync?: typeof registerOfflineBackgroundSync;
   countPendingSyncItems: typeof countPendingSyncItems;
 }
@@ -804,6 +837,37 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     }
   }
 
+  if (
+    !networkFailed &&
+    deps.listPendingReadingProgress &&
+    deps.upsertReadingProgress &&
+    deps.deletePendingReadingProgress
+  ) {
+    const pendingReading = await deps.listPendingReadingProgress();
+    for (const entry of pendingReading) {
+      try {
+        await deps.upsertReadingProgress(entry.bookId, {
+          cfi: entry.cfi,
+          fraction: entry.fraction,
+          chapterIndex: entry.chapterIndex,
+          chapterTitle: entry.chapterTitle,
+          chapterFraction: entry.chapterFraction,
+          ebookSha256: entry.ebookSha256,
+          updatedAt: entry.updatedAt,
+        });
+        await deps.deletePendingReadingProgress(entry.bookId);
+      } catch (err) {
+        const status = getSyncErrorStatus(err);
+        if (status !== null && isPermanentSyncHttpStatus(status)) {
+          await deps.deletePendingReadingProgress(entry.bookId);
+        } else if (isNetworkOrOfflineSyncError(status)) {
+          networkFailed = true;
+          break;
+        }
+      }
+    }
+  }
+
   const remainingCount = await deps.countPendingSyncItems();
   if (remainingCount > 0) {
     void deps.registerOfflineBackgroundSync?.();
@@ -830,6 +894,9 @@ export async function flushWebOfflineSyncQueue(): Promise<{
     deletePendingBookmarkOp,
     remapPendingBookmarkOpIds,
     remapOfflineBookBookmarkId,
+    listPendingReadingProgress,
+    upsertReadingProgress: api.upsertReadingProgress,
+    deletePendingReadingProgress,
     registerOfflineBackgroundSync,
     countPendingSyncItems,
   });

@@ -12,9 +12,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
-import { eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
-import { books, bookVersions, tracks } from '../../db/schema';
+import { bookEbooks, books, bookVersions, tracks } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import { copyPathRecursiveWithProgress, type FileTransferProgress } from '../../lib/file-transfer';
@@ -500,6 +500,26 @@ export async function ensureAncestorDirCasing(opts: {
                 db.update(bookVersions)
                   .set({ storageSubdir: updatedSubdir, updatedAt: nowIso })
                   .where(eq(bookVersions.id, v.id))
+                  .run();
+              }
+            }
+
+            const folderEbooks = db
+              .select({ bookId: bookEbooks.bookId, relativePath: bookEbooks.relativePath })
+              .from(bookEbooks)
+              .where(
+                and(
+                  inArray(bookEbooks.bookId, folderBookIds),
+                  eq(bookEbooks.storageKind, 'library')
+                )
+              )
+              .all();
+            for (const eb of folderEbooks) {
+              if (eb.relativePath.startsWith(prefixSlash)) {
+                const updatedEbookRel = newPrefix + eb.relativePath.slice(oldPrefix.length);
+                db.update(bookEbooks)
+                  .set({ relativePath: updatedEbookRel, updatedAt: nowIso })
+                  .where(eq(bookEbooks.bookId, eb.bookId))
                   .run();
               }
             }

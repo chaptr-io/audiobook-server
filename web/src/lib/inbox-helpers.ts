@@ -76,13 +76,14 @@ export function getSourceDisplayInfo(
 
   if (item.sourceKind === 'folder') {
     const folderPrefix = rel ? `${rel}/` : '';
-    const filenames = item.tracks.map((tr) => {
+    const trackNames = item.tracks.map((tr) => {
       const trRel = tr.sourceRelativePath.replace(/^\/+/, '');
       if (folderPrefix && trRel.startsWith(folderPrefix)) {
         return trRel.slice(folderPrefix.length);
       }
       return tr.filename;
     });
+    const filenames = trackNames.length > 0 ? trackNames : item.ebook ? [item.ebook.filename] : [];
     return {
       pathPrefix: base ? `${base}/` : '',
       pathHighlight: rel || '/',
@@ -632,11 +633,16 @@ export function groupInboxItemsBySeries<T extends Pick<InboxStagedItem, 'id' | '
 }
 
 export function getInboxPreviewTrackPath(
-  item: Pick<InboxStagedItem, 'sourceKind' | 'sourceRelativePath' | 'tracks'>
+  item: Pick<InboxStagedItem, 'sourceKind' | 'sourceRelativePath' | 'tracks' | 'mediaKind'>
 ): string | null {
+  if (item.mediaKind === 'ebook') return null;
   const firstTrackPath = item.tracks?.[0]?.sourceRelativePath?.trim();
   if (firstTrackPath) return firstTrackPath;
-  if (item.sourceKind === 'file' && item.sourceRelativePath.trim()) {
+  if (
+    item.sourceKind === 'file' &&
+    item.sourceRelativePath.trim() &&
+    !item.sourceRelativePath.trim().toLowerCase().endsWith('.epub')
+  ) {
     return item.sourceRelativePath.trim();
   }
   return null;

@@ -1,11 +1,15 @@
-import { ArrowRight, Check, Clock, Headphones, Pause, Play, Shuffle } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Clock, Headphones, Pause, Play, Shuffle } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatDuration, formatRelativeTime } from '../../lib/format';
 import { LibraryIcon } from '../../lib/library-icons';
 import type { libraryPaths } from '../../lib/library-routes';
-import { getBookProgressMetrics } from '../../lib/progress';
+import {
+  getBookAudioProgressPct,
+  getBookProgressMetrics,
+  getBookReadingProgressPct,
+} from '../../lib/progress';
 import { getBookLastPlayedKey } from '../../lib/sort';
 import { useLongPress } from '../../lib/useLongPress';
 import type { BookSummary, LibrarySummary } from '../../types/api';
@@ -143,6 +147,11 @@ export function HomeHeroSection({
 
   const heroIsActive = activeBookId === heroBook.id;
   const heroIsPlaying = heroIsActive && isPlaying;
+  const heroIsEbookOnly = heroBook.hasAudio === false && Boolean(heroBook.hasEbook);
+  const heroAudioPct = getBookAudioProgressPct(heroBook);
+  const heroReadingPct = getBookReadingProgressPct(heroBook);
+  const heroIsReadingOnly = heroIsEbookOnly || (heroAudioPct === 0 && heroReadingPct > 0);
+  const heroHasBothProgress = heroAudioPct > 0 && heroReadingPct > 0;
   const heroSequence = getBookSeriesSequence(heroBook);
   const heroPrimarySeries = heroBook.seriesList[0] ?? null;
   const heroPrimaryAuthor = heroBook.authors[0] ?? null;
@@ -184,9 +193,17 @@ export function HomeHeroSection({
       {/* Top header row matching Listening Pulse */}
       <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Headphones className="h-4 w-4 shrink-0 text-amber-400" />
+          {heroIsReadingOnly ? (
+            <BookOpen className="h-4 w-4 shrink-0 text-amber-400" />
+          ) : (
+            <Headphones className="h-4 w-4 shrink-0 text-amber-400" />
+          )}
           <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-stone-300">
-            {heroIsPlaying ? 'Now Playing' : 'Continue Listening'}
+            {heroIsPlaying
+              ? 'Now Playing'
+              : heroIsReadingOnly
+                ? 'Continue Reading'
+                : 'Continue Listening'}
           </h3>
           {heroLastPlayed && (
             <span className="hidden truncate text-[11px] text-stone-500 sm:inline">
@@ -287,7 +304,7 @@ export function HomeHeroSection({
         <div className="min-w-0 space-y-1 self-center sm:col-start-2">
           {heroLastPlayed && (
             <p className="text-[11px] text-stone-500 sm:hidden">
-              Last played {formatRelativeTime(heroLastPlayed)}
+              {heroIsReadingOnly ? 'Last read' : 'Last played'} {formatRelativeTime(heroLastPlayed)}
             </p>
           )}
 
@@ -353,37 +370,78 @@ export function HomeHeroSection({
 
         {/* Inset metric tiles + sleek progress bar (Listening Pulse style) */}
         <div className="col-span-2 space-y-2 sm:col-span-1 sm:col-start-2">
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
-                Progress
-              </p>
-              <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
-                {heroMetrics.pct}%
-              </p>
+          {heroIsEbookOnly ? (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                  Progress
+                </p>
+                <p className="mt-0.5 inline-flex items-center gap-1 truncate text-sm font-bold tabular-nums text-stone-100">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>{heroReadingPct}%</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                  Format
+                </p>
+                <p className="mt-0.5 truncate text-sm font-bold text-sky-300">EPUB</p>
+              </div>
             </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                  Progress
+                </p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-bold tabular-nums text-stone-100">
+                  {heroHasBothProgress ? (
+                    <>
+                      <span className="inline-flex items-center gap-1" title="Audio progress">
+                        <Headphones className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        {heroAudioPct}%
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title="Ebook reading progress"
+                      >
+                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                        {heroReadingPct}%
+                      </span>
+                    </>
+                  ) : heroIsReadingOnly ? (
+                    <span className="inline-flex items-center gap-1">
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                      {heroReadingPct}%
+                    </span>
+                  ) : (
+                    <span>{heroMetrics.pct}%</span>
+                  )}
+                </div>
+              </div>
 
-            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
-                Listened
-              </p>
-              <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
-                {formatDuration(heroMetrics.posSec)}
-              </p>
-            </div>
+              <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                  Listened
+                </p>
+                <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-stone-100">
+                  {formatDuration(heroMetrics.posSec)}
+                </p>
+              </div>
 
-            <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
-                Remaining
-              </p>
-              <p className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-sm font-bold tabular-nums text-amber-300">
-                <Clock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span className="truncate">
-                  {heroMetrics.remainingSec > 0 ? formatDuration(heroMetrics.remainingSec) : '0m'}
-                </span>
-              </p>
+              <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                  Remaining
+                </p>
+                <p className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-sm font-bold tabular-nums text-amber-300">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span className="truncate">
+                    {heroMetrics.remainingSec > 0 ? formatDuration(heroMetrics.remainingSec) : '0m'}
+                  </span>
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800/80">
             <div
@@ -395,26 +453,51 @@ export function HomeHeroSection({
 
         {/* Primary CTA row */}
         <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-2">
-          <button
-            type="button"
-            disabled={heroSelectionLocked}
-            onClick={() => onQuickPlay(heroBook)}
-            className={`inline-flex h-10 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 ${
-              heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
-            }`}
-          >
-            {heroIsPlaying ? (
-              <>
-                <Pause className="h-4 w-4 fill-current" />
-                Pause
-              </>
-            ) : (
-              <>
-                <Play className="h-4 w-4 fill-current" />
-                Resume
-              </>
-            )}
-          </button>
+          {heroIsEbookOnly ? (
+            <Link
+              to={`/books/${heroBook.id}/read`}
+              className={`inline-flex h-10 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 ${
+                heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
+              }`}
+            >
+              <BookOpen className="h-4 w-4" />
+              Read
+            </Link>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={heroSelectionLocked}
+                onClick={() => onQuickPlay(heroBook)}
+                className={`inline-flex h-10 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 ${
+                  heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
+                }`}
+              >
+                {heroIsPlaying ? (
+                  <>
+                    <Pause className="h-4 w-4 fill-current" />
+                    Pause
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4 fill-current" />
+                    Resume
+                  </>
+                )}
+              </button>
+              {heroBook.hasEbook && (
+                <Link
+                  to={`/books/${heroBook.id}/read`}
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-950/60 px-4 text-sm font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 ${
+                    heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
+                  }`}
+                >
+                  <BookOpen className="h-4 w-4" />
+                  Read
+                </Link>
+              )}
+            </>
+          )}
 
           {unreadCount > 0 && (
             <button

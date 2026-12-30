@@ -2,6 +2,7 @@ const APP_SHELL_REVISION = '__APP_SHELL_REVISION__';
 const APP_SHELL_CACHE_PREFIX = 'audiobook-app-shell-';
 const APP_SHELL_CACHE = `${APP_SHELL_CACHE_PREFIX}${APP_SHELL_REVISION}`;
 const OFFLINE_AUDIO_CACHE = 'audiobook-offline-audio-v1';
+const OFFLINE_EBOOK_CACHE = 'audiobook-offline-ebooks-v1';
 const COVER_THUMB_CACHE = 'audiobook-cover-thumbs-v1';
 const MAX_COVER_THUMB_ENTRIES = 500;
 const COVER_THUMB_PATH_RE = /^\/api\/books\/[^/]+\/cover$/;
@@ -120,6 +121,7 @@ self.addEventListener('activate', (event) => {
               (k) =>
                 k !== APP_SHELL_CACHE &&
                 k !== OFFLINE_AUDIO_CACHE &&
+                k !== OFFLINE_EBOOK_CACHE &&
                 k !== COVER_THUMB_CACHE
             )
             .map((k) => caches.delete(k))
@@ -280,7 +282,7 @@ self.addEventListener('fetch', (event) => {
 
 // Background Sync (PWA SyncManager) for queued offline progress, sessions, and bookmarks
 const OFFLINE_DB_NAME = 'audiobook_offline_v1';
-const OFFLINE_DB_VERSION = 2;
+const OFFLINE_DB_VERSION = 4;
 const OFFLINE_BG_SYNC_TAG = 'audiobook-offline-sync';
 const PERMANENT_SYNC_STATUSES = new Set([400, 404, 410, 422]);
 
@@ -304,6 +306,15 @@ function openOfflineDbInSw() {
       }
       if (!db.objectStoreNames.contains('pendingBookmarks')) {
         db.createObjectStore('pendingBookmarks', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('ebooks')) {
+        db.createObjectStore('ebooks', { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains('pendingReadingProgress')) {
+        db.createObjectStore('pendingReadingProgress', { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains('ebookAlignments')) {
+        db.createObjectStore('ebookAlignments', { keyPath: 'key' });
       }
     };
     req.onsuccess = () => resolve(req.result);

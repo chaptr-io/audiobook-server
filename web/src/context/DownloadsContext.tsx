@@ -775,7 +775,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
             continue;
           }
           if (!entry.tracks || entry.tracks.length === 0) {
-            nextStatuses[entry.bookId] = 'unknown';
+            nextStatuses[entry.bookId] = entry.hasEbook ? 'current' : 'unknown';
             continue;
           }
           const trackStatus = compareTracksForUpdate(entry.tracks, remote.tracks);
@@ -835,11 +835,14 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       if (entry?.status !== 'downloaded') {
         return;
       }
-      if (detail.missingAt || detail.tracks.length === 0) {
+      if (detail.missingAt || (detail.tracks.length === 0 && !detail.ebook)) {
         setSyncStatusMap((prev) => ({ ...prev, [detail.id]: 'removed' }));
         return;
       }
       if (!entry.tracks || entry.tracks.length === 0) {
+        if (detail.ebook) {
+          setSyncStatusMap((prev) => ({ ...prev, [detail.id]: 'current' }));
+        }
         return;
       }
       const nextStatus = compareTracksForUpdate(entry.tracks, detail.tracks);

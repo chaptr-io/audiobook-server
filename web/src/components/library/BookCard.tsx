@@ -3,7 +3,12 @@ import { type MouseEvent, memo, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useIsBookDownloaded } from '../../context/DownloadsContext';
 import { prefetchBookDetail, scheduleBookDetailPrefetch } from '../../lib/book-prefetch';
-import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from '../../lib/progress';
+import {
+  getBookOverallPositionSec,
+  getBookProgressPct,
+  isBookFinished,
+  isBookInProgress,
+} from '../../lib/progress';
 import { useLongPress } from '../../lib/useLongPress';
 import type { BookSummary } from '../../types/api';
 import { RatingBadge } from '../shared/RatingBadge';
@@ -82,11 +87,14 @@ export const BookCard = memo(function BookCard({
   const isDownloaded = useIsBookDownloaded(book.id);
   const isFinished = isBookFinished(book);
   const hasStarted = isBookInProgress(book);
+  const isEbookOnly = Boolean(book.hasEbook && book.hasAudio === false);
   const rawPct = isFinished
     ? 100
     : hasStarted && book.durationSec > 0 && book.progress
       ? Math.min(100, Math.max(2, (getBookOverallPositionSec(book) / book.durationSec) * 100))
-      : 0;
+      : hasStarted
+        ? Math.max(2, getBookProgressPct(book))
+        : 0;
 
   const longPressHandlers = useLongPress({
     enabled: Boolean(onToggleSelect) && !selectionMode,
@@ -230,6 +238,21 @@ export const BookCard = memo(function BookCard({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {isEbookOnly && (
+          <div
+            title="Ebook (EPUB)"
+            className={`pointer-events-none absolute top-1.5 rounded-full bg-sky-950/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-sky-200 shadow ring-1 ring-sky-400/40 transition @[140px]:top-2 @[140px]:px-2 @[140px]:text-[10px] ${
+              onToggleSelect && (selectionMode || isSelected)
+                ? 'left-9'
+                : onToggleSelect
+                  ? 'left-1.5 group-hover:left-9 @[140px]:left-2'
+                  : 'left-1.5 @[140px]:left-2'
+            }`}
+          >
+            EPUB
           </div>
         )}
 

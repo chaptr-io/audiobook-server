@@ -1,17 +1,20 @@
 import { existsSync } from 'node:fs';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import {
+  bookEbooks,
   books,
   bookVersions,
   libraries,
   libraryFolders,
   recycledInboxItems,
+  tracks,
   users,
 } from '../../db/schema';
 import { getRecycleBinRetentionDays } from '../../lib/app-settings';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
 import { computeExpiresAt, normalizeRecycleBinFilter } from './helpers';
+import { detectRecycledInboxMediaKind } from './preview-inbox';
 import type { RecycleBinFilter, RecycledBookItem } from './types';
 
 export function listRecycledBooks(
@@ -50,14 +53,36 @@ export function listRecycledBooks(
       .orderBy(desc(books.trashedAt))
       .all();
 
+    const bookIds = rows.map(({ book }) => book.id);
+    const bookIdsWithTracks = new Set<string>();
+    const bookIdsWithEbooks = new Set<string>();
+    if (bookIds.length > 0) {
+      for (const row of deps.db
+        .select({ bookId: tracks.bookId })
+        .from(tracks)
+        .where(inArray(tracks.bookId, bookIds))
+        .all()) {
+        bookIdsWithTracks.add(row.bookId);
+      }
+      for (const row of deps.db
+        .select({ bookId: bookEbooks.bookId })
+        .from(bookEbooks)
+        .where(inArray(bookEbooks.bookId, bookIds))
+        .all()) {
+        bookIdsWithEbooks.add(row.bookId);
+      }
+    }
+
     for (const { book, libraryName, trashedByUsername } of rows) {
       const sizeBytes = book.trashedSizeBytes ?? null;
       if (sizeBytes !== null) totalSizeBytes += sizeBytes;
+      const isEbookOnly = bookIdsWithEbooks.has(book.id) && !bookIdsWithTracks.has(book.id);
 
       items.push({
         id: book.id,
         source: 'library',
         sourceKind: null,
+        mediaKind: isEbookOnly ? 'ebook' : 'audiobook',
         libraryId: book.libraryId,
         libraryName: libraryName ?? null,
         title: book.title,
@@ -99,6 +124,7 @@ export function listRecycledBooks(
         id: item.id,
         source: 'inbox',
         sourceKind: item.sourceKind === 'file' ? 'file' : 'folder',
+        mediaKind: detectRecycledInboxMediaKind(item),
         libraryId: null,
         libraryName: 'Inbox',
         title: item.title,
@@ -159,6 +185,7 @@ export function listRecycledBooks(
         id: version.id,
         source: 'version',
         sourceKind: null,
+        mediaKind: 'audiobook',
         libraryId: book.libraryId,
         libraryName: libraryName ?? null,
         bookId: book.id,

@@ -58,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookDetailDto
@@ -84,6 +85,7 @@ fun OfflineLibraryScreen(
     isPlayerExpanded: Boolean = false,
     onPlayerExpandedChange: (Boolean) -> Unit = {},
     onPlayBook: (String) -> Unit,
+    onReadBook: (String) -> Unit = {},
     playerControls: PlayerControlsCallbacks,
     onJumpToBookmark: (BookDetailDto?, BookmarkDto) -> Unit = { _, _ -> },
     bookmarks: List<BookmarkDto>? = null,
@@ -177,6 +179,7 @@ fun OfflineLibraryScreen(
                 isActivePlaying = isActivePlaying,
                 coverFileProvider = coverFileProvider,
                 onPlayBook = onPlayBook,
+                onReadBook = onReadBook,
                 onTogglePlay = playerControls.onTogglePlay,
                 onRequestDelete = { pendingDeleteBook = it },
                 topPadding = headerHeightDp + 16.dp,
@@ -460,6 +463,7 @@ private fun OfflineDownloadedBooksList(
     isActivePlaying: Boolean,
     coverFileProvider: (String) -> File?,
     onPlayBook: (String) -> Unit,
+    onReadBook: (String) -> Unit = {},
     onTogglePlay: () -> Unit,
     onRequestDelete: (BookDownloadStateDto) -> Unit,
     topPadding: Dp = 16.dp,
@@ -487,6 +491,7 @@ private fun OfflineDownloadedBooksList(
                 coverSizePx = coverSizePx,
                 coverFileProvider = coverFileProvider,
                 onPlayBook = onPlayBook,
+                onReadBook = onReadBook,
                 onTogglePlay = onTogglePlay,
                 onRequestDelete = onRequestDelete,
             )
@@ -502,10 +507,12 @@ private fun OfflineBookRow(
     coverSizePx: Int,
     coverFileProvider: (String) -> File?,
     onPlayBook: (String) -> Unit,
+    onReadBook: (String) -> Unit = {},
     onTogglePlay: () -> Unit,
     onRequestDelete: (BookDownloadStateDto) -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    val isEbookOnly = !item.hasAudio && item.hasEbook
     val coverImage = rememberOfflineCoverImage(
         bookId = item.bookId,
         maxSizePx = coverSizePx,
@@ -518,7 +525,13 @@ private fun OfflineBookRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                if (isCurrent) onTogglePlay() else onPlayBook(item.bookId)
+                if (isEbookOnly) {
+                    onReadBook(item.bookId)
+                } else if (isCurrent) {
+                    onTogglePlay()
+                } else {
+                    onPlayBook(item.bookId)
+                }
             },
     ) {
         Row(
@@ -596,21 +609,57 @@ private fun OfflineBookRow(
             Spacer(modifier = Modifier.width(8.dp))
 
             Column(horizontalAlignment = Alignment.End) {
-                IconButton(
-                    onClick = {
-                        if (isCurrent) onTogglePlay() else onPlayBook(item.bookId)
-                    },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(theme.accent),
-                ) {
-                    Icon(
-                        painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = theme.onAccent,
-                        modifier = Modifier.size(20.dp),
-                    )
+                if (isEbookOnly) {
+                    Surface(
+                        color = theme.accent,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.clickable { onReadBook(item.bookId) },
+                    ) {
+                        Text(
+                            text = "Read",
+                            color = theme.onAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (item.hasEbook) {
+                            Surface(
+                                color = theme.surfaceElevated,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.clickable { onReadBook(item.bookId) },
+                            ) {
+                                Text(
+                                    text = "Read",
+                                    color = theme.accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                if (isCurrent) onTogglePlay() else onPlayBook(item.bookId)
+                            },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(theme.accent),
+                        ) {
+                            Icon(
+                                painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = theme.onAccent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
                 TextButton(
                     onClick = { onRequestDelete(item) },

@@ -49,6 +49,38 @@ class OfflineSyncStore(
         return File(storagePath, "queue_${safeId}.json")
     }
 
+    fun queueReadingProgress(
+        bookId: String,
+        request: UpsertReadingProgressRequest,
+        serverId: String? = activeServerIdProvider?.invoke(),
+    ) {
+        synchronized(fileLock) {
+            val snap = readSnapshot(serverId)
+            val existing = snap.pendingReadingProgress[bookId]
+            val incomingTs = request.updatedAt.orEmpty()
+            val existingTs = existing?.updatedAt.orEmpty()
+            if (existing != null && existingTs.isNotBlank() && incomingTs.isNotBlank() && !isTimestampNewerOrEqual(incomingTs, existingTs)) {
+                return
+            }
+            val next = snap.copy(pendingReadingProgress = snap.pendingReadingProgress + (bookId to request))
+            writeSnapshot(next, serverId)
+        }
+    }
+
+    fun removePendingReadingProgressIfUnchanged(
+        bookId: String,
+        expectedUpdatedAt: String?,
+        serverId: String? = activeServerIdProvider?.invoke(),
+    ) {
+        synchronized(fileLock) {
+            val snap = readSnapshot(serverId)
+            val current = snap.pendingReadingProgress[bookId] ?: return
+            if (current.updatedAt != expectedUpdatedAt) return
+            val next = snap.copy(pendingReadingProgress = snap.pendingReadingProgress - bookId)
+            writeSnapshot(next, serverId, notifyQueueChanged = false)
+        }
+    }
+
     fun deleteForServer(serverId: String) {
         synchronized(fileLock) {
             val targetFile = queueFileFor(serverId)
@@ -80,6 +112,7 @@ class OfflineSyncStore(
                     json.decodeFromString<OfflineSyncQueueSnapshot>(file.readText())
                 }.getOrNull() ?: return@mapNotNull null
                 val hasItems = snap.pendingProgress.isNotEmpty() ||
+                    snap.pendingReadingProgress.isNotEmpty() ||
                     snap.pendingSessions.isNotEmpty() ||
                     snap.pendingPreferences != null ||
                     snap.pendingBookmarks.isNotEmpty()
@@ -91,6 +124,7 @@ class OfflineSyncStore(
 
     private fun countItems(snap: OfflineSyncQueueSnapshot): Int =
         snap.pendingProgress.size +
+            snap.pendingReadingProgress.size +
             snap.pendingSessions.size +
             (if (snap.pendingPreferences != null) 1 else 0) +
             snap.pendingBookmarks.size
@@ -502,6 +536,33 @@ class OfflineSyncStore(
                 throw e
             } catch (e: Throwable) {
                 Log.w("OfflineSyncStore", "Transient error flushing progress for $bookId", e)
+            }
+        }
+
+        for ((bookId, readingReq) in initial.pendingReadingProgress) {
+            if (serverChanged()) {
+                return@withLock FlushOutcome(computePendingCount(targetServerId))
+            }
+            try {
+                apiClient.putReadingProgress(bookId, readingReq)
+                if (serverChanged()) {
+                    return@withLock FlushOutcome(computePendingCount(targetServerId))
+                }
+                removePendingReadingProgressIfUnchanged(bookId, readingReq.updatedAt, targetServerId)
+            } catch (e: AuthExpiredException) {
+                Log.w("OfflineSyncStore", "Auth expired flushing reading progress for $bookId", e)
+                return@withLock finishWith(authExpired = true)
+            } catch (e: ApiHttpException) {
+                if (serverChanged()) {
+                    return@withLock FlushOutcome(computePendingCount(targetServerId))
+                }
+                if (isPermanentHttpStatus(e.statusCode)) {
+                    removePendingReadingProgressIfUnchanged(bookId, readingReq.updatedAt, targetServerId)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w("OfflineSyncStore", "Transient error flushing reading progress for $bookId", e)
             }
         }
 

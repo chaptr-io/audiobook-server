@@ -788,13 +788,30 @@ export async function executeSingleBookMove(deps: {
     });
     mkdirSync(dstAbs, { recursive: true });
 
-    const onlyTrack = item.tracks[0]!;
-    const curTrack = curTracksById.get(onlyTrack.trackId) ?? onlyTrack;
-    const dstTrackAbs = resolve(dstFolderRoot, onlyTrack.targetRelativePath);
+    const onlyTrack = item.tracks[0] ?? null;
+    const curTrack = onlyTrack ? (curTracksById.get(onlyTrack.trackId) ?? onlyTrack) : null;
+    const standaloneLibraryEbook = !onlyTrack
+      ? db
+          .select()
+          .from(bookEbooks)
+          .where(and(eq(bookEbooks.bookId, item.bookId), eq(bookEbooks.storageKind, 'library')))
+          .get()
+      : null;
+
+    if (!onlyTrack && !standaloneLibraryEbook) {
+      return {
+        status: 'failed',
+        message: 'Standalone book has no audio track or library EPUB to move',
+      };
+    }
+
+    const dstTrackAbs = onlyTrack
+      ? resolve(dstFolderRoot, onlyTrack.targetRelativePath)
+      : join(dstAbs, basename(srcAbs));
     if (srcAbs !== dstTrackAbs && existsSync(dstTrackAbs) && !isSameInode(srcAbs, dstTrackAbs)) {
       return {
         status: 'failed',
-        message: `Destination audio file already exists on disk: ${basename(dstTrackAbs)}`,
+        message: `Destination file already exists on disk: ${basename(dstTrackAbs)}`,
       };
     }
 
@@ -807,7 +824,7 @@ export async function executeSingleBookMove(deps: {
         if (srcAbs.toLowerCase() === dstTrackAbs.toLowerCase()) {
           const tmpTrackAbs = join(
             dirname(dstTrackAbs),
-            `${ORG_TRACK_TMP_PREFIX}${onlyTrack.trackId}${extname(srcAbs)}`
+            `${ORG_TRACK_TMP_PREFIX}${onlyTrack?.trackId ?? item.bookId}${extname(srcAbs)}`
           );
           await movePathSafe(srcAbs, tmpTrackAbs, audioMoveOptions);
           case1Moved.push({ from: srcAbs, to: tmpTrackAbs });
@@ -830,7 +847,7 @@ export async function executeSingleBookMove(deps: {
         }
       }
       const sidecarCue = resolveSidecarCuePath(srcFolderRoot, currentRel);
-      if (sidecarCue && existsSync(sidecarCue)) {
+      if (onlyTrack && curTrack && sidecarCue && existsSync(sidecarCue)) {
         const targetCueName = `${basename(onlyTrack.targetFilename, extname(onlyTrack.targetFilename))}.cue`;
         const dstCue = join(dstAbs, targetCueName);
         if (!existsSync(dstCue)) {
@@ -902,15 +919,17 @@ export async function executeSingleBookMove(deps: {
         sqlite,
         item.bookId,
         targetRel,
-        [
-          {
-            trackId: onlyTrack.trackId,
-            oldRelPath: curTrack.currentRelativePath,
-            newRelPath: onlyTrack.targetRelativePath,
-            newFilename: onlyTrack.targetFilename,
-            absPath: dstTrackAbs,
-          },
-        ],
+        onlyTrack && curTrack
+          ? [
+              {
+                trackId: onlyTrack.trackId,
+                oldRelPath: curTrack.currentRelativePath,
+                newRelPath: onlyTrack.targetRelativePath,
+                newFilename: onlyTrack.targetFilename,
+                absPath: dstTrackAbs,
+              },
+            ]
+          : [],
         targetLocation,
         {
           ...(case1AltMoves.length > 0 ? { explicitAlternateVersionMoves: case1AltMoves } : {}),

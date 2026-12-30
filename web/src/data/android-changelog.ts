@@ -9,6 +9,32 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.21.2',
+    date: '2026-12-30',
+    title: 'Add Read Action for Hybrid Books in Offline Library',
+    changes: [
+      'Show Read button alongside Play for downloaded hybrid books in OfflineLibraryScreen',
+    ],
+  },
+  {
+    version: '1.21.1',
+    date: '2026-12-30',
+    title: 'Fix Offline Ebook Cold-Open & Redownload',
+    changes: [
+      'Preserve BookEbookDto.downloadUrl for cold-offline reader loading and commit staged update_book.epub on redownload',
+      'Fix offline reader navigation lifecycle in MainActivity and pass hasAudio in offline Next-in-Series resolver',
+    ],
+  },
+  {
+    version: '1.21.0',
+    date: '2026-12-30',
+    title: 'Offline Ebook Downloads & Reader',
+    changes: [
+      'Download EPUBs and alignments for ebook-only and hybrid books in DownloadStore/BookDownloadManager with cold-offline WebView serving and queued reading progress sync',
+      'Add Read action in Offline Library for downloaded ebooks and filter ebook-only entries from Android Auto and Next-in-Series playback',
+    ],
+  },
+  {
     version: '1.20.3',
     date: '2026-12-29',
     title: 'Allow EPUB Reader Subframes in WebView',

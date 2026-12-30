@@ -1804,6 +1804,10 @@ export function createBookRoutes(deps: AppDependencies) {
         description: 'Conversion source info',
         content: { 'application/json': { schema: ConvertSourceInfoSchema } },
       },
+      400: {
+        description: 'Book has no audio tracks to convert',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       404: {
         description: 'Book not found',
         content: { 'application/json': { schema: ErrorSchema } },
@@ -1825,6 +1829,9 @@ export function createBookRoutes(deps: AppDependencies) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('Book not found')) {
         return c.json({ error: 'Book not found' }, 404);
+      }
+      if (msg.includes('no audio versions') || msg.includes('no audio tracks')) {
+        return c.json({ error: 'Book has no audio tracks to convert' }, 400);
       }
       return c.json(
         {
@@ -1917,6 +1924,9 @@ export function createBookRoutes(deps: AppDependencies) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('Book not found')) {
         return c.json({ error: 'Book not found' }, 404);
+      }
+      if (msg.includes('no audio versions') || msg.includes('no audio tracks')) {
+        return c.json({ error: 'Book has no audio tracks to convert' }, 400);
       }
       return c.json(
         {

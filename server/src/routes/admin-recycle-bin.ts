@@ -32,6 +32,7 @@ const RecycledBookItemSchema = z.object({
   id: RecycleItemIdSchema,
   source: z.enum(['library', 'inbox', 'version']),
   sourceKind: z.enum(['folder', 'file']).nullable(),
+  mediaKind: z.enum(['audiobook', 'ebook']).optional(),
   libraryId: z.string().uuid().nullable(),
   libraryName: z.string().nullable(),
   bookId: z.string().uuid().nullable().optional(),

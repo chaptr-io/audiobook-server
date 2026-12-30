@@ -178,40 +178,45 @@ export function BookHeroSection({
           {/* Playback, Read & Progress Actions (title lives in page header) */}
           <div className="order-2 min-w-0 space-y-3 @[640px]:order-none @[640px]:col-start-2 @[640px]:row-start-1">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={playDisabled}
-                title={
-                  playDisabled
-                    ? displayBook.missingAt
-                      ? 'Audio files are missing on disk'
-                      : 'No playable audio tracks'
-                    : undefined
-                }
-                onClick={() => {
-                  if (isCurrentBook) {
-                    void player.togglePlay();
-                  } else {
-                    void player.playBook(
-                      displayBook.id,
-                      selectedVersionId ? { versionId: selectedVersionId } : undefined
-                    );
+              {!(
+                Boolean(ebook || displayBook.hasEbook) &&
+                (detail ? detail.tracks.length === 0 : displayBook.hasAudio === false)
+              ) && (
+                <button
+                  type="button"
+                  disabled={playDisabled}
+                  title={
+                    playDisabled
+                      ? displayBook.missingAt
+                        ? 'Audio files are missing on disk'
+                        : 'No playable audio tracks'
+                      : undefined
                   }
-                }}
-                className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 disabled:cursor-not-allowed disabled:opacity-40 sm:h-12"
-              >
-                {isCurrentBook && player.isPlaying ? (
-                  <>
-                    <Pause className="h-[18px] w-[18px] shrink-0 fill-current" />
-                    <span>{t('actions.pause')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-[18px] w-[18px] shrink-0 fill-current" />
-                    <span>{isInProgress ? t('actions.resume') : t('actions.play')}</span>
-                  </>
-                )}
-              </button>
+                  onClick={() => {
+                    if (isCurrentBook) {
+                      void player.togglePlay();
+                    } else {
+                      void player.playBook(
+                        displayBook.id,
+                        selectedVersionId ? { versionId: selectedVersionId } : undefined
+                      );
+                    }
+                  }}
+                  className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 disabled:cursor-not-allowed disabled:opacity-40 sm:h-12"
+                >
+                  {isCurrentBook && player.isPlaying ? (
+                    <>
+                      <Pause className="h-[18px] w-[18px] shrink-0 fill-current" />
+                      <span>{t('actions.pause')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-[18px] w-[18px] shrink-0 fill-current" />
+                      <span>{isInProgress ? t('actions.resume') : t('actions.play')}</span>
+                    </>
+                  )}
+                </button>
+              )}
 
               {ebook && (
                 <button
@@ -222,7 +227,11 @@ export function BookHeroSection({
                       ? `Read ${ebook.filename} · Read-Along aligned (${Math.round(ebook.alignment.matchedRatio * 100)}% match)`
                       : `Read ${ebook.filename}`
                   }
-                  className="m3-btn-morph inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-4 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 sm:h-12"
+                  className={
+                    (detail ? detail.tracks.length === 0 : displayBook.hasAudio === false)
+                      ? 'inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 hover:bg-amber-400 sm:h-12'
+                      : 'm3-btn-morph inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-4 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 sm:h-12'
+                  }
                 >
                   <BookOpen className="h-4 w-4 shrink-0" />
                   <span>

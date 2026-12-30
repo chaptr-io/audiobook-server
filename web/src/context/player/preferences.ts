@@ -13,6 +13,7 @@ import { findActiveChapter } from '../../lib/format';
 import { HOME_ALL_LIBRARIES_SECTION_IDS } from '../../lib/home-layout';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
+import { normalizeReaderSettings, type ReaderSettingsValue } from '../../lib/reader-settings';
 import {
   clampSmartRewindMaxSec,
   DEFAULT_SMART_REWIND_ENABLED,
@@ -199,6 +200,7 @@ export interface StoredPlayerPreferences {
   narratorDiscoveryIncludeHardcover: boolean;
   homeLayout: HomeSectionItem[] | null;
   uiLocale: UiLocalePreference;
+  readerSettings: ReaderSettingsValue | null;
 }
 
 export const DEFAULT_PREFS: StoredPlayerPreferences = {
@@ -247,6 +249,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   narratorDiscoveryIncludeHardcover: false,
   homeLayout: null,
   uiLocale: 'auto',
+  readerSettings: null,
 };
 
 export function clampSkipSeconds(value: unknown, fallback: number): number {
@@ -426,6 +429,7 @@ export function normalizePreferences(
     narratorDiscoveryIncludeHardcover: Boolean(raw.narratorDiscoveryIncludeHardcover),
     uiLocale:
       raw.uiLocale !== undefined ? normalizeUiLocalePreference(raw.uiLocale) : readStoredUiLocale(),
+    readerSettings: normalizeReaderSettings(raw.readerSettings),
     homeLayout: Array.isArray(raw.homeLayout)
       ? raw.homeLayout
           .filter(
@@ -522,6 +526,7 @@ export function resolveServerPreferencesForClient(
   return normalizePreferences({
     ...serverPrefs,
     uiLocale: normalizeUiLocalePreference(serverPrefs.uiLocale),
+    readerSettings: normalizeReaderSettings(serverPrefs.readerSettings),
     theme: appearance.theme,
     themeStyle: appearance.themeStyle,
     sleepTimerKind: localPrefs.sleepTimerKind,

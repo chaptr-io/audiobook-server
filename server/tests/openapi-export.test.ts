@@ -15,6 +15,7 @@ const NON_JSON_API_OPERATIONS = new Set([
   'GET /api/authors/{id}/image',
   'POST /api/books/{id}/convert-preview',
   'GET /api/books/{id}/cover',
+  'GET /api/books/{id}/ebook/file',
   'GET /api/books/{id}/files/download',
   'GET /api/books/{id}/history/covers/{hash}',
   'GET /api/books/{id}/metadata-sources/cover',
@@ -32,6 +33,8 @@ const NON_JSON_API_OPERATIONS = new Set([
   'HEAD /api/tracks/{id}/stream',
   'GET /api/user-data/assets/author-image/{authorId}',
   'GET /api/user-data/assets/book-cover/{bookId}',
+  'GET /api/user-data/assets/book-ebook/{bookId}',
+  'GET /api/user-data/assets/book-ebook-alignment/{bookId}',
 ]);
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;

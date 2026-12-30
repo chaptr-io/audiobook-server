@@ -432,6 +432,9 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
   const pendingHistoryDir = join(pendingCoversDir, 'history');
   const hasPendingHistory = hasPendingCovers && existsSync(pendingHistoryDir);
   const stagedCoversDir = `${config.coversDir}.restore-tmp`;
+  const pendingEbooksDir = join(pendingDir, 'ebooks');
+  const hasPendingEbooks = Boolean(config.ebooksDir) && existsSync(pendingEbooksDir);
+  const stagedEbooksDir = config.ebooksDir ? `${config.ebooksDir}.restore-tmp` : '';
 
   try {
     copyFileSync(pendingDbPath, stagedDbPath);
@@ -469,11 +472,30 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
         }
       }
     }
+
+    // Stage managed ebooks & alignment JSONs onto config.ebooksDir's filesystem
+    if (hasPendingEbooks && stagedEbooksDir) {
+      rmSync(stagedEbooksDir, { recursive: true, force: true });
+      mkdirSync(stagedEbooksDir, { recursive: true });
+      for (const bookEntry of readdirSync(pendingEbooksDir, { withFileTypes: true })) {
+        if (!bookEntry.isDirectory() || bookEntry.name.startsWith('.')) continue;
+        const srcBookDir = join(pendingEbooksDir, bookEntry.name);
+        const dstBookDir = join(stagedEbooksDir, bookEntry.name);
+        mkdirSync(dstBookDir, { recursive: true });
+        for (const fileEntry of readdirSync(srcBookDir, { withFileTypes: true })) {
+          if (!fileEntry.isFile() || fileEntry.name.startsWith('.')) continue;
+          copyFileSync(join(srcBookDir, fileEntry.name), join(dstBookDir, fileEntry.name));
+        }
+      }
+    }
   } catch (err) {
     // Clean up partial staging files and quarantine .pending-restore so the server boots
     // cleanly on the untouched live database instead of entering an infinite crash loop.
     rmSync(stagedDbPath, { force: true });
     rmSync(stagedCoversDir, { recursive: true, force: true });
+    if (stagedEbooksDir) {
+      rmSync(stagedEbooksDir, { recursive: true, force: true });
+    }
     const failedDir = join(config.backupsDir, `${PENDING_RESTORE_DIR_NAME}-failed-${Date.now()}`);
     try {
       renameSync(pendingDir, failedDir);
@@ -511,6 +533,18 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
     // Even on DB-only restore, clear stale thumbnails so they regenerate on demand
     rmSync(config.coverThumbsDir, { recursive: true, force: true });
     mkdirSync(config.coverThumbsDir, { recursive: true });
+  }
+
+  // Commit managed ebooks & alignments swap when present in backup
+  if (hasPendingEbooks && config.ebooksDir && stagedEbooksDir) {
+    mkdirSync(config.ebooksDir, { recursive: true });
+    for (const entry of readdirSync(config.ebooksDir, { withFileTypes: true })) {
+      rmSync(join(config.ebooksDir, entry.name), { recursive: true, force: true });
+    }
+    for (const entry of readdirSync(stagedEbooksDir, { withFileTypes: true })) {
+      renameSync(join(stagedEbooksDir, entry.name), join(config.ebooksDir, entry.name));
+    }
+    rmSync(stagedEbooksDir, { recursive: true, force: true });
   }
 
   rmSync(pendingDir, { recursive: true, force: true });

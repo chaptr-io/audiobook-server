@@ -138,6 +138,10 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
     }
 
     const rels = loadBookRelations(deps, [book.id]);
+    const bookTracks = rels.tracksByBook.get(book.id) ?? [];
+    if (bookTracks.length === 0) {
+      return c.json({ error: 'Book has no playable audio tracks' }, 400);
+    }
     const prog = deps.db
       .select()
       .from(progress)
@@ -161,7 +165,6 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
       lastUpdatedAtMs: nowMs,
     });
 
-    const bookTracks = rels.tracksByBook.get(book.id) ?? [];
     return c.json(
       mapAbsPlaybackSession({
         sessionId,

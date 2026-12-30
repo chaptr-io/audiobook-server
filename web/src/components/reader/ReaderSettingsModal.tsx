@@ -1,29 +1,14 @@
+import { X } from 'lucide-react';
+import { DEFAULT_READER_SETTINGS, type ReaderSettingsValue } from '../../lib/reader-settings';
 import { LockableSlider } from '../settings/LockableSlider';
 import { Modal } from '../ui/Modal';
 
-export interface ReaderSettingsValue {
-  fontFamily: 'serif' | 'sans' | 'mono' | 'publisher';
-  fontSize: number;
-  lineHeight: number;
-  marginSize: 'narrow' | 'medium' | 'wide';
-  flow: 'paginated' | 'scrolled';
-  themeMode: 'app' | 'sepia' | 'light' | 'dark';
-  autoSync: 'off' | 'forward' | 'bidirectional';
-}
-
-export const DEFAULT_READER_SETTINGS: ReaderSettingsValue = {
-  fontFamily: 'serif',
-  fontSize: 100,
-  lineHeight: 1.6,
-  marginSize: 'medium',
-  flow: 'paginated',
-  themeMode: 'app',
-  autoSync: 'off',
-};
+export { DEFAULT_READER_SETTINGS, type ReaderSettingsValue };
 
 interface ReaderSettingsModalProps {
   isOpen: boolean;
   value: ReaderSettingsValue;
+  hasAudio?: boolean;
   onChange: (next: ReaderSettingsValue) => void;
   onClose: () => void;
 }
@@ -31,6 +16,7 @@ interface ReaderSettingsModalProps {
 export function ReaderSettingsModal({
   isOpen,
   value,
+  hasAudio = true,
   onChange,
   onClose,
 }: ReaderSettingsModalProps) {
@@ -48,8 +34,16 @@ export function ReaderSettingsModal({
       backdropClassName="animate-backdrop-in"
       panelClassName="animate-modal-in max-w-md rounded-t-2xl border border-stone-800 bg-stone-900 theme-sheet-shadow sm:rounded-2xl"
     >
-      <div className="shrink-0 border-b border-stone-800 px-4 py-3 text-sm font-semibold text-stone-100">
-        Reader Settings
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-4 py-3">
+        <span className="text-sm font-semibold text-stone-100">Reader Settings</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close reader settings"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 text-sm text-stone-200">
         {/* Theme Mode */}
@@ -132,7 +126,7 @@ export function ReaderSettingsModal({
             step={5}
             value={value.fontSize}
             onChange={(e) => update('fontSize', Number(e.target.value))}
-            lockLabel="Unlock font size slider"
+            lockLabel="font size"
             size="sm"
           />
         </div>
@@ -157,7 +151,7 @@ export function ReaderSettingsModal({
             step={0.1}
             value={value.lineHeight}
             onChange={(e) => update('lineHeight', Number(e.target.value))}
-            lockLabel="Unlock line spacing slider"
+            lockLabel="line spacing"
             size="sm"
           />
         </div>
@@ -221,40 +215,42 @@ export function ReaderSettingsModal({
         </div>
 
         {/* Audio Sync Mode */}
-        <div className="space-y-2 border-t border-stone-800 pt-4">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-            Audio Position Sync
-          </span>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                ['off', 'Prompt Only'],
-                ['forward', 'Forward Auto'],
-                ['bidirectional', 'Always Auto'],
-              ] as const
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => update('autoSync', mode)}
-                className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
-                  value.autoSync === mode
-                    ? 'border-amber-500 bg-amber-500/15 text-amber-300'
-                    : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+        {hasAudio && (
+          <div className="space-y-2 border-t border-stone-800 pt-4">
+            <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
+              Audio Position Sync
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ['off', 'Prompt Only'],
+                  ['forward', 'Forward Auto'],
+                  ['bidirectional', 'Always Auto'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => update('autoSync', mode)}
+                  className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
+                    value.autoSync === mode
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                      : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-stone-400">
+              {value.autoSync === 'off'
+                ? 'Keep reading and listening positions separate, with a one-tap banner to sync when they differ.'
+                : value.autoSync === 'forward'
+                  ? 'Automatically jump forward to match whichever position is further ahead.'
+                  : 'Automatically keep reading and paused audio positions synchronized.'}
+            </p>
           </div>
-          <p className="text-xs text-stone-400">
-            {value.autoSync === 'off'
-              ? 'Keep reading and listening positions separate, with a one-tap banner to sync when they differ.'
-              : value.autoSync === 'forward'
-                ? 'Automatically jump forward to match whichever position is further ahead.'
-                : 'Automatically keep reading and paused audio positions synchronized.'}
-          </p>
-        </div>
+        )}
       </div>
     </Modal>
   );

@@ -275,6 +275,44 @@ export async function createBackup(
     const manifestSizeBytes = Buffer.byteLength(manifestJson, 'utf8');
     writeFileSync(join(stageDir, 'manifest.json'), manifestJson, 'utf8');
 
+    // Stage managed ebooks & Whisper alignment JSONs when present
+    const ebookFileSizes: number[] = [];
+    let hasStagedEbooksDir = false;
+    if (config.ebooksDir && existsSync(config.ebooksDir)) {
+      const stageEbooksDir = join(stageDir, 'ebooks');
+      const bookDirs = (await readdir(config.ebooksDir, { withFileTypes: true })).filter(
+        (entry) => entry.isDirectory() && !entry.name.startsWith('.')
+      );
+      for (const bookDir of bookDirs) {
+        checkAborted();
+        const srcBookDir = join(config.ebooksDir, bookDir.name);
+        let files: Array<{ name: string; isFile(): boolean }> = [];
+        try {
+          files = (await readdir(srcBookDir, { withFileTypes: true })).filter(
+            (entry) => entry.isFile() && !entry.name.startsWith('.')
+          );
+        } catch {
+          continue;
+        }
+        if (files.length === 0) continue;
+        const dstBookDir = join(stageEbooksDir, bookDir.name);
+        mkdirSync(dstBookDir, { recursive: true });
+        for (const f of files) {
+          const srcPath = join(srcBookDir, f.name);
+          try {
+            const st = await stat(srcPath);
+            if (!st.isFile() || st.size <= 0) continue;
+            await copyFile(srcPath, join(dstBookDir, f.name));
+            ebookFileSizes.push(st.size);
+            hasStagedEbooksDir = true;
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
+            throw err;
+          }
+        }
+      }
+    }
+
     checkAborted();
     // Pack manifest.json first so `tar --occurrence=1` can read it without scanning the entire archive
     const tarEntries = ['manifest.json', 'audiobooks.sqlite'];
@@ -282,9 +320,12 @@ export async function createBackup(
     if (hasStagedCoversDir) {
       tarEntries.push('covers');
     }
+    if (hasStagedEbooksDir) {
+      tarEntries.push('ebooks');
+    }
     const expectedTarBytes = estimateTarStreamBytes(
-      [manifestSizeBytes, dbSizeBytes, ...coverFileSizes],
-      hasStagedCoversDir ? 1 : 0
+      [manifestSizeBytes, dbSizeBytes, ...coverFileSizes, ...ebookFileSizes],
+      (hasStagedCoversDir ? 1 : 0) + (hasStagedEbooksDir ? 1 : 0)
     );
     await createTarGzArchiveWithProgress({
       stageDir,

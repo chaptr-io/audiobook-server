@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import {
   authors,
+  bookEbooks,
   bookmarks,
   books,
   bookVersions,
@@ -139,6 +140,7 @@ interface TargetBookLite {
   durationSec: number;
   missingAt: string | null;
   trashedAt: string | null;
+  ebookSha256?: string | null;
 }
 
 interface TargetTrackLite {
@@ -219,6 +221,7 @@ export function matchPortableBooks(
   const lowerPathToBooks = new Map<string, TargetBookLite[]>();
   const asinToBooks = new Map<string, TargetBookLite[]>();
   const isbnToBooks = new Map<string, TargetBookLite[]>();
+  const ebookShaToBooks = new Map<string, TargetBookLite[]>();
   const titleAuthorToBooks = new Map<string, TargetBookLite[]>();
 
   const pushMap = <K, V>(map: Map<K, V[]>, key: K, val: V) => {
@@ -238,6 +241,7 @@ export function matchPortableBooks(
     if (asin) pushMap(asinToBooks, asin, book);
     const isbn = normalizeIsbn(book.isbn);
     if (isbn) pushMap(isbnToBooks, isbn, book);
+    if (book.ebookSha256) pushMap(ebookShaToBooks, book.ebookSha256.toLowerCase(), book);
     const normTitle = normalizeText(book.title);
     if (normTitle) {
       const key = `${normTitle}::${normalizeText(book.author)}`;
@@ -303,6 +307,15 @@ export function matchPortableBooks(
           }
         }
         matched = pickBestCandidate(topCandidates, ref.durationSec);
+        if (matched) method = 'fingerprint';
+      }
+    }
+
+    // 1b. Ebook SHA-256 match (for ebook-only or renamed books)
+    if (!matched && ref.ebookSha256) {
+      const candidates = ebookShaToBooks.get(ref.ebookSha256.toLowerCase());
+      if (candidates && candidates.length > 0) {
+        matched = pickBestCandidate(candidates, ref.durationSec);
         if (matched) method = 'fingerprint';
       }
     }
@@ -814,6 +827,18 @@ export async function exportUserData(
       else tracksByBook.set(t.bookId, [t]);
     }
 
+    const ebookShaByBook = new Map<string, string>();
+    const exportBookIds = bookRows.map((b) => b.id);
+    for (const eb of queryInChunks(exportBookIds, (chunk) =>
+      deps.db
+        .select({ bookId: bookEbooks.bookId, sha256: bookEbooks.sha256 })
+        .from(bookEbooks)
+        .where(inArray(bookEbooks.bookId, chunk))
+        .all()
+    )) {
+      ebookShaByBook.set(eb.bookId, eb.sha256);
+    }
+
     for (const b of bookRows) {
       const bTracks = tracksByBook.get(b.id) ?? [];
       const fpSet = new Set<string>();
@@ -829,6 +854,7 @@ export async function exportUserData(
           };
         }
       }
+      const ebookSha256 = ebookShaByBook.get(b.id) ?? null;
       exported.books[b.id] = {
         relativePath: normalizeRelPath(b.relativePath),
         asin: b.asin ?? null,
@@ -837,6 +863,7 @@ export async function exportUserData(
         author: b.author ?? null,
         durationSec: b.durationSec,
         trackFingerprints: Array.from(fpSet).sort(),
+        ...(ebookSha256 ? { ebookSha256 } : {}),
         ...(Object.keys(refTracks).length > 0 ? { tracks: refTracks } : {}),
       };
     }
@@ -1139,13 +1166,25 @@ export async function importUserData(
     };
   };
 
-  const targetBookTitleById = new Map(targetBooks.map((b) => [b.id, b.title]));
+  const targetEbookShaByBook = new Map<string, string>(
+    deps.db
+      .select({ bookId: bookEbooks.bookId, sha256: bookEbooks.sha256 })
+      .from(bookEbooks)
+      .all()
+      .map((eb) => [eb.bookId, eb.sha256])
+  );
+  const enrichedTargetBooks = targetBooks.map((b) => ({
+    ...b,
+    ebookSha256: targetEbookShaByBook.get(b.id) ?? null,
+  }));
+
+  const targetBookTitleById = new Map(enrichedTargetBooks.map((b) => [b.id, b.title]));
 
   const {
     bookMap,
     trackMap,
     summary: bookMatching,
-  } = matchPortableBooks(targetBooks, targetTracks, snapshot.books);
+  } = matchPortableBooks(enrichedTargetBooks, targetTracks, snapshot.books);
 
   const resolveTrackId = (
     bookKey: string | null | undefined,
@@ -1574,6 +1613,7 @@ export async function importUserData(
                 annualBooksGoal: nextRow.annualBooksGoal,
                 homeLayout: nextRow.homeLayout,
                 uiLocale: nextRow.uiLocale,
+                readerSettings: nextRow.readerSettings,
                 updatedAt: nextRow.updatedAt,
               })
               .where(eq(userPreferences.userId, userId))
@@ -2380,9 +2420,14 @@ export async function importUserData(
         const localBookId = matched.bookId;
         const bookLabel = snapshot.books[entry.bookKey]?.title ?? localBookId;
         const existing = existingByBookId.get(localBookId);
-        const srcMs = parseIsoMs(entry.clientUpdatedAt) || parseIsoMs(entry.serverUpdatedAt);
-        const dstMs =
-          parseIsoMs(existing?.clientUpdatedAt) || parseIsoMs(existing?.serverUpdatedAt);
+        const srcMs = Math.max(
+          parseIsoMs(entry.clientUpdatedAt),
+          parseIsoMs(entry.serverUpdatedAt)
+        );
+        const dstMs = Math.max(
+          parseIsoMs(existing?.clientUpdatedAt),
+          parseIsoMs(existing?.serverUpdatedAt)
+        );
 
         if (
           existing &&

@@ -1333,7 +1333,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               const offlineBooks = await listOfflineBooks();
               const targetSeriesName = primary.name?.trim().toLowerCase() ?? null;
               const candidates = offlineBooks
-                .filter((rec) => Boolean(rec.detail))
+                .filter((rec) => Boolean(rec.detail) && rec.detail.tracks.length > 0)
                 .map((rec) => {
                   const b = rec.detail;
                   const bPrimary = getBookPrimarySeries(b);
@@ -1975,6 +1975,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       narratorDiscoveryIncludeHardcover: prefs.narratorDiscoveryIncludeHardcover,
       homeLayout: prefs.homeLayout,
       uiLocale: prefs.uiLocale,
+      readerSettings: prefs.readerSettings,
       bookmarks,
       bookmarkReturnPosition,
       sleepTimer,
@@ -2090,6 +2091,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.searchAllLibraries,
       prefs.homeLayout,
       prefs.uiLocale,
+      prefs.readerSettings,
       prefs.rewindSec,
       prefs.smartRewindEnabled,
       prefs.smartRewindMaxSec,
@@ -2337,6 +2339,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       narratorDiscoveryIncludeHardcover: prefs.narratorDiscoveryIncludeHardcover,
       homeLayout: prefs.homeLayout,
       uiLocale: prefs.uiLocale,
+      readerSettings: prefs.readerSettings,
       setUseChapterTrack,
       setRewindSec,
       setForwardSec,

@@ -27,6 +27,7 @@ import { api } from '../lib/api';
 import { buildBookTimeline } from '../lib/chapters';
 import {
   computeHighlightTimeSec,
+  createHighlightTimeStabilizer,
   createReaderTapController,
   type EbookAlignmentCue,
   type EbookAlignmentMapV1,
@@ -54,13 +55,13 @@ import {
 import {
   audioPositionToEbookTarget,
   ebookPositionToAudioTarget,
-  type EpubChapterEntry,
   type EpubStructure,
   hasMeaningfulSyncDrift,
   matchEbookAndAudioChapters,
   type ReadingPositionSnapshot,
 } from '../lib/ebook-sync';
-import { hideNativeNavState, isNativeAndroid } from '../lib/native-bridge';
+import { buildEpubChapters, type FoliateBookLike } from '../lib/ebook-toc';
+import { getNativeBridge, hideNativeNavState, isNativeAndroid } from '../lib/native-bridge';
 import { queryKeys } from '../lib/query-keys';
 import {
   getOfflineEbook,
@@ -72,12 +73,6 @@ import {
 import { usePlayerShallow } from '../context/PlayerContext';
 import { usePlayerTimeStore } from '../stores/player-store';
 import type { BookDetail } from '../types/api';
-
-interface FoliateTocItem {
-  label?: string;
-  href?: string;
-  subitems?: FoliateTocItem[];
-}
 
 interface FoliateRelocateDetail {
   fraction?: number;
@@ -97,11 +92,7 @@ interface FoliateViewElement extends HTMLElement {
   prev: (distance?: number) => Promise<void>;
   next: (distance?: number) => Promise<void>;
   close: () => void;
-  book?: {
-    toc?: FoliateTocItem[];
-    sections?: Array<{ size?: number; id?: string }>;
-    resolveHref?: (href: string) => { index: number; anchor?: (doc: Document) => unknown } | null;
-  };
+  book?: FoliateBookLike;
   renderer?: HTMLElement &
     FoliateSwipeRenderer & {
       readonly page?: number;
@@ -180,22 +171,7 @@ function buildReaderCss(settings: ReaderSettingsValue): string {
   `;
 }
 
-function flattenToc(items: FoliateTocItem[] | undefined): Array<{ title: string; href: string }> {
-  const out: Array<{ title: string; href: string }> = [];
-  const visit = (list: FoliateTocItem[] | undefined) => {
-    if (!list) return;
-    for (const item of list) {
-      if (item.href && item.label) {
-        out.push({ title: item.label.trim(), href: item.href });
-      }
-      if (item.subitems?.length) {
-        visit(item.subitems);
-      }
-    }
-  };
-  visit(items);
-  return out;
-}
+const MODAL_DISMISS_TAP_GUARD_MS = 400;
 
 export function EbookReaderPage() {
   const { id: bookId } = useParams<{ id: string }>();
@@ -205,10 +181,12 @@ export function EbookReaderPage() {
   const player = usePlayerShallow((s) => ({
     book: s.book,
     isPlaying: s.isPlaying,
+    isBuffering: s.isBuffering,
     playbackRate: s.playbackRate,
     togglePlay: s.togglePlay,
     playBook: s.playBook,
     seekOverall: s.seekOverall,
+    readerSettings: s.readerSettings,
     updatePreferences: s.updatePreferences,
     remotePreferencesSnapshot: s.remotePreferencesSnapshot,
   }));
@@ -227,8 +205,10 @@ export function EbookReaderPage() {
   const [readingPos, setReadingPos] = useState<ReadingPositionSnapshot | null>(null);
   const [pageInfo, setPageInfo] = useState<ReaderPageInfo | null>(null);
   const [footerMode, setFooterMode] = useState<ReaderFooterMode>(() => loadReaderFooterMode());
-  const [readerSettings, setReaderSettings] =
-    useState<ReaderSettingsValue>(DEFAULT_READER_SETTINGS);
+  const [readerSettings, setReaderSettings] = useState<ReaderSettingsValue>(() => ({
+    ...DEFAULT_READER_SETTINGS,
+    ...player.readerSettings,
+  }));
   const [alignment, setAlignment] = useState<EbookAlignmentMapV1 | null>(null);
   const [followAudio, setFollowAudio] = useState(true);
   const lastTimeSyncRef = useRef<{ time: number; perfMs: number }>({
@@ -247,19 +227,42 @@ export function EbookReaderPage() {
   const lastHighlightedCueIdRef = useRef<number | null>(null);
   const turnedMidCueIdRef = useRef<number | null>(null);
   const midCueSplitRef = useRef<{ cueId: number; splitFraction: number } | null>(null);
+  const highlightStabilizerRef = useRef(createHighlightTimeStabilizer());
   const playerRef = useRef(player);
+  const readerSettingsRef = useRef(readerSettings);
+  const modalOpenRef = useRef(false);
+  const suppressTapUntilMsRef = useRef(0);
   alignmentRef.current = alignment;
   playerRef.current = player;
+  readerSettingsRef.current = readerSettings;
+  modalOpenRef.current = tocOpen || settingsOpen;
 
-  // Hydrate readerSettings from server preferences
+  const markModalClosed = useCallback(() => {
+    if (typeof performance !== 'undefined') {
+      suppressTapUntilMsRef.current = performance.now() + MODAL_DISMISS_TAP_GUARD_MS;
+    }
+  }, []);
+
+  const handleCloseToc = useCallback(() => {
+    markModalClosed();
+    setTocOpen(false);
+  }, [markModalClosed]);
+
+  const handleCloseSettings = useCallback(() => {
+    markModalClosed();
+    setSettingsOpen(false);
+  }, [markModalClosed]);
+
+  // Hydrate readerSettings from stored / server-synced preferences
   useEffect(() => {
-    const saved = (
-      player.remotePreferencesSnapshot as { readerSettings?: ReaderSettingsValue | null } | null
-    )?.readerSettings;
+    const saved =
+      player.readerSettings ??
+      (player.remotePreferencesSnapshot as { readerSettings?: ReaderSettingsValue | null } | null)
+        ?.readerSettings;
     if (saved) {
       setReaderSettings({ ...DEFAULT_READER_SETTINGS, ...saved });
     }
-  }, [player.remotePreferencesSnapshot]);
+  }, [player.readerSettings, player.remotePreferencesSnapshot]);
 
   // Hide native Android bottom navigation bar while reading
   useEffect(() => {
@@ -274,11 +277,36 @@ export function EbookReaderPage() {
     setLoading(true);
     setError(null);
     autoJumpedOnOpenRef.current = false;
+    highlightStabilizerRef.current.reset();
 
     void (async () => {
       try {
-        const detail = await api.getBook(bookId);
-        if (cancelled) return;
+        let detail: BookDetail | null = null;
+        try {
+          detail = await api.getBook(bookId);
+        } catch (fetchErr) {
+          // Offline fallback: check native Android DownloadStore first, then Web IndexedDB
+          const bridge = getNativeBridge();
+          // COMPAT(android < 1.21.0): older APKs lack getLocalBookDetailJson; fall back to IndexedDB
+          if (bridge && typeof bridge.getLocalBookDetailJson === 'function') {
+            try {
+              const raw = bridge.getLocalBookDetailJson(bookId);
+              if (raw) detail = JSON.parse(raw) as BookDetail;
+            } catch {
+              // fall through to IndexedDB
+            }
+          }
+          if (!detail) {
+            const { getOfflineBook } = await import('../lib/offline-db');
+            const cached = await getOfflineBook(bookId).catch(() => null);
+            if (cached?.detail) {
+              detail = cached.detail;
+            } else {
+              throw fetchErr;
+            }
+          }
+        }
+        if (cancelled || !detail) return;
         setBook(detail);
         if (!detail.ebook) {
           setError('This book does not have a companion EPUB attached.');
@@ -306,7 +334,11 @@ export function EbookReaderPage() {
     };
   }, [bookId]);
 
-  const audioTimeline = useMemo(() => (book ? buildBookTimeline(book) : null), [book]);
+  const hasAudioTracks = Boolean(book && book.tracks.length > 0);
+  const audioTimeline = useMemo(
+    () => (book && book.tracks.length > 0 ? buildBookTimeline(book) : null),
+    [book]
+  );
 
   const isCurrentAudioBook = Boolean(book && player.book?.id === book.id);
 
@@ -405,8 +437,7 @@ export function EbookReaderPage() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.books.detailPrefix(bookId) });
       })
       .catch(() => {
-        void queuePendingReadingProgress({
-          bookId,
+        const payload = {
           cfi: snap.cfi,
           fraction: snap.fraction,
           chapterIndex: snap.chapterIndex,
@@ -414,6 +445,20 @@ export function EbookReaderPage() {
           chapterFraction: snap.chapterFraction,
           ebookSha256: sha256,
           updatedAt,
+        };
+        const bridge = getNativeBridge();
+        // COMPAT(android < 1.21.0): older APKs lack saveOfflineReadingProgress; keep IndexedDB queue
+        if (bridge && typeof bridge.saveOfflineReadingProgress === 'function') {
+          try {
+            bridge.saveOfflineReadingProgress(bookId, JSON.stringify(payload));
+            return;
+          } catch {
+            // fall through to IndexedDB queue
+          }
+        }
+        void queuePendingReadingProgress({
+          bookId,
+          ...payload,
         });
       });
   }, [bookId, queryClient]);
@@ -449,7 +494,9 @@ export function EbookReaderPage() {
           epubBlob = cached.blob;
         }
         if (!epubBlob) {
-          const res = await fetch(ebookMeta.downloadUrl, { credentials: 'include' });
+          const epubUrl =
+            ebookMeta.downloadUrl || `/api/books/${encodeURIComponent(book.id)}/ebook/file`;
+          const res = await fetch(epubUrl, { credentials: 'include' });
           if (!res.ok) {
             throw new Error(`Failed to fetch EPUB (HTTP ${res.status})`);
           }
@@ -480,34 +527,11 @@ export function EbookReaderPage() {
           return;
         }
 
-        // Build EpubStructure from TOC & section sizes
-        const flatToc = flattenToc(view.book?.toc);
-        const sections = view.book?.sections ?? [];
-        const totalSize = sections.reduce((sum, s) => sum + Math.max(1, s.size ?? 1), 0) || 1;
-        const sectionStarts: number[] = [];
-        let acc = 0;
-        for (const s of sections) {
-          sectionStarts.push(acc / totalSize);
-          acc += Math.max(1, s.size ?? 1);
-        }
-
-        const chapters: EpubChapterEntry[] = flatToc.map((item, idx) => {
-          const resolved = view.book?.resolveHref?.(item.href);
-          const secIdx = resolved?.index ?? Math.min(idx, Math.max(0, sections.length - 1));
-          const startFraction = sectionStarts[secIdx] ?? idx / Math.max(1, flatToc.length);
-          return {
-            index: idx,
-            title: item.title,
-            href: item.href,
-            startFraction,
-            endFraction: 1,
-          };
-        });
-        for (let i = 0; i < chapters.length; i++) {
-          chapters[i]!.endFraction =
-            i + 1 < chapters.length
-              ? Math.max(chapters[i]!.startFraction, chapters[i + 1]!.startFraction)
-              : 1;
+        // Build EpubStructure from TOC (or synthesize from spine when TOC is missing/stub)
+        const { chapters, synthesizedFromSpine } = await buildEpubChapters(view.book);
+        if (cancelled) {
+          view.close();
+          return;
         }
         setEpubStructure({ chapters });
 
@@ -520,11 +544,23 @@ export function EbookReaderPage() {
               ? detail.fraction
               : 0;
           const fraction = Math.max(0, Math.min(1, rawFraction));
-          const tocLabel = detail.tocItem?.label?.trim() ?? null;
-          const tocHref = detail.tocItem?.href ?? null;
-          const matchedChIdx = tocHref
-            ? chapters.findIndex((c) => c.href === tocHref)
-            : chapters.findIndex((c) => fraction >= c.startFraction && fraction <= c.endFraction);
+          const tocLabel = synthesizedFromSpine ? null : (detail.tocItem?.label?.trim() ?? null);
+          const tocHref = synthesizedFromSpine ? null : (detail.tocItem?.href ?? null);
+          let matchedChIdx = tocHref ? chapters.findIndex((c) => c.href === tocHref) : -1;
+          const relocatedSectionIndex =
+            typeof detail.index === 'number'
+              ? detail.index
+              : typeof detail.section?.current === 'number'
+                ? detail.section.current
+                : null;
+          if (matchedChIdx < 0 && relocatedSectionIndex !== null) {
+            matchedChIdx = chapters.findIndex((c) => c.spineIndex === relocatedSectionIndex);
+          }
+          if (matchedChIdx < 0) {
+            matchedChIdx = chapters.findIndex(
+              (c) => fraction >= c.startFraction && fraction <= c.endFraction
+            );
+          }
           const chEntry = matchedChIdx >= 0 ? chapters[matchedChIdx] : null;
           const chSpan = chEntry
             ? Math.max(0.0001, chEntry.endFraction - chEntry.startFraction)
@@ -624,6 +660,7 @@ export function EbookReaderPage() {
               turnedMidCueIdRef.current = null;
               midCueSplitRef.current = null;
               lastTimeSyncRef.current = { time: cue.startSec, perfMs: performance.now() };
+              highlightStabilizerRef.current.reset(cue.startSec);
 
               const livePlayer = playerRef.current;
               if (book && livePlayer.book?.id === book.id) {
@@ -639,6 +676,13 @@ export function EbookReaderPage() {
           cleanupFns.push(() => tapController.dispose());
 
           doc.addEventListener('click', (clickEv: MouseEvent) => {
+            if (modalOpenRef.current) return;
+            if (
+              typeof performance !== 'undefined' &&
+              performance.now() < suppressTapUntilMsRef.current
+            ) {
+              return;
+            }
             if (swipeController?.wasRecentDrag()) return;
             const targetEl = clickEv.target as HTMLElement | null;
             if (targetEl?.closest('a, button, input')) return;
@@ -648,9 +692,10 @@ export function EbookReaderPage() {
         });
 
         // Apply initial styles, smooth page-turn animation, and flow
+        const initialSettings = readerSettingsRef.current;
         view.renderer?.setAttribute('animated', '');
-        view.renderer?.setAttribute('flow', readerSettings.flow);
-        view.renderer?.setStyles?.(buildReaderCss(readerSettings));
+        view.renderer?.setAttribute('flow', initialSettings.flow);
+        view.renderer?.setStyles?.(buildReaderCss(initialSettings));
 
         await view.init(
           book.readingProgress?.cfi
@@ -732,6 +777,7 @@ export function EbookReaderPage() {
       lastHighlightedCueIdRef.current = null;
       turnedMidCueIdRef.current = null;
       midCueSplitRef.current = null;
+      highlightStabilizerRef.current.reset();
     }
   }, [player.isPlaying]);
 
@@ -803,12 +849,18 @@ export function EbookReaderPage() {
       const view = viewRef.current;
       if (!view?.renderer?.getContents) return;
 
-      const elapsedWallSec = (performance.now() - lastTimeSyncRef.current.perfMs) / 1000;
-      const highlightTime = computeHighlightTimeSec({
+      const elapsedWallSec = playerRef.current.isBuffering
+        ? 0
+        : (performance.now() - lastTimeSyncRef.current.perfMs) / 1000;
+      const rawHighlightTime = computeHighlightTimeSec({
         baseTimeSec: lastTimeSyncRef.current.time,
         elapsedWallSec,
         playbackRate: player.playbackRate,
       });
+      const highlightTime = highlightStabilizerRef.current.update(
+        rawHighlightTime,
+        player.playbackRate
+      );
 
       const activeCue: EbookAlignmentCue | null = findCueAtTime(alignment.cues, highlightTime);
       if (!activeCue) return;
@@ -873,7 +925,9 @@ export function EbookReaderPage() {
   useEffect(() => {
     const view = viewRef.current;
     if (!view?.renderer) return;
-    view.renderer.setAttribute('flow', readerSettings.flow);
+    if (view.renderer.getAttribute('flow') !== readerSettings.flow) {
+      view.renderer.setAttribute('flow', readerSettings.flow);
+    }
     view.renderer.setStyles?.(buildReaderCss(readerSettings));
   }, [readerSettings]);
 
@@ -881,10 +935,31 @@ export function EbookReaderPage() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (tocOpen || settingsOpen) return;
-      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const v = viewRef.current as
+          | (FoliateViewElement & { goRight?: () => Promise<void> })
+          | null;
+        void (v?.goRight ? v.goRight() : v?.next());
+      } else if (e.key === 'PageDown') {
         e.preventDefault();
         void viewRef.current?.next();
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const v = viewRef.current as (FoliateViewElement & { goLeft?: () => Promise<void> }) | null;
+        void (v?.goLeft ? v.goLeft() : v?.prev());
+      } else if (e.key === 'PageUp') {
         e.preventDefault();
         void viewRef.current?.prev();
       } else if (e.key === 'Escape') {
@@ -913,7 +988,11 @@ export function EbookReaderPage() {
         return;
       }
       if (!audioTargetInEbook) return;
-      if (audioTargetInEbook.method === 'chapter' && audioTargetInEbook.epubHref) {
+      if (
+        audioTargetInEbook.method === 'chapter' &&
+        audioTargetInEbook.epubHref &&
+        (audioTargetInEbook.chapterFraction ?? 0) <= 0.05
+      ) {
         await viewRef.current.goTo(audioTargetInEbook.epubHref);
       } else {
         await viewRef.current.goToFraction(audioTargetInEbook.overallFraction);
@@ -931,6 +1010,31 @@ export function EbookReaderPage() {
       });
     }
   }, [alignment, currentAudioOverallSec, audioTargetInEbook]);
+
+  // Auto-sync on open when user enabled Forward Auto or Always Auto
+  useEffect(() => {
+    if (readerSettings.autoSync === 'off') return;
+    if (loading || !hasAudioTracks || !readingPos || !audioTargetInEbook) return;
+    if (autoJumpedOnOpenRef.current) return;
+    if (!showSyncBanner) return;
+
+    const audioAhead = audioTargetInEbook.overallFraction > readingPos.fraction + 0.005;
+    if (readerSettings.autoSync === 'forward' && !audioAhead) {
+      autoJumpedOnOpenRef.current = true;
+      return;
+    }
+
+    autoJumpedOnOpenRef.current = true;
+    void handleJumpToAudioPosition();
+  }, [
+    audioTargetInEbook,
+    handleJumpToAudioPosition,
+    hasAudioTracks,
+    loading,
+    readerSettings.autoSync,
+    readingPos,
+    showSyncBanner,
+  ]);
 
   const handleToggleFollowAudio = useCallback(() => {
     const next = !followAudio;
@@ -979,7 +1083,7 @@ export function EbookReaderPage() {
   const handleUpdateSettings = useCallback(
     (next: ReaderSettingsValue) => {
       setReaderSettings(next);
-      player.updatePreferences({ readerSettings: next } as never);
+      player.updatePreferences({ readerSettings: next });
     },
     [player]
   );
@@ -1029,6 +1133,7 @@ export function EbookReaderPage() {
 
   return (
     <div
+      data-ptr-ignore="true"
       className="fixed inset-0 z-50 flex flex-col bg-stone-950 text-stone-100"
       style={{
         backgroundColor: !error ? readerPalette.bg : undefined,
@@ -1042,7 +1147,7 @@ export function EbookReaderPage() {
         {/* Top Reader Chrome (overlay) */}
         <header
           aria-hidden={!chromeVisible}
-          className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/95 px-3 py-2.5 shadow-lg backdrop-blur-md transition-all duration-150 ${
+          className={`theme-toolbar-shadow absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/95 px-3 py-2.5 backdrop-blur-md transition-all duration-150 ${
             chromeVisible
               ? 'visible translate-y-0 opacity-100'
               : 'pointer-events-none invisible -translate-y-2 opacity-0'
@@ -1090,7 +1195,7 @@ export function EbookReaderPage() {
                 <span className="hidden sm:inline">{followAudio ? 'Following' : 'Follow'}</span>
               </button>
             )}
-            {readingPos && audioTimeline && (
+            {hasAudioTracks && readingPos && audioTimeline && (
               <button
                 type="button"
                 disabled={syncingAudio}
@@ -1123,11 +1228,11 @@ export function EbookReaderPage() {
           </div>
         </header>
 
-        {/* Floating Coarse Audio Sync Banner (overlay) */}
+        {/* Non-overlapping Coarse Audio Sync Banner */}
         {showSyncBanner && audioTargetInEbook && (
           <div
-            className={`absolute inset-x-0 z-20 mx-auto flex w-[calc(100%-1.5rem)] max-w-xl items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-stone-900/95 px-3.5 py-2 text-xs shadow-lg backdrop-blur-md transition-[top] duration-150 ${
-              chromeVisible ? 'top-16' : 'top-2'
+            className={`theme-toolbar-shadow relative z-20 mx-auto flex w-[calc(100%-1.5rem)] max-w-xl shrink-0 items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-stone-900/95 px-3.5 py-2 text-xs backdrop-blur-md transition-[margin] duration-150 ${
+              chromeVisible ? 'mt-16 mb-1' : 'mt-2 mb-1'
             }`}
           >
             <div className="flex min-w-0 items-center gap-2 text-stone-200">
@@ -1246,47 +1351,49 @@ export function EbookReaderPage() {
               </button>
             </div>
 
-            {/* Quick Audio Controls */}
-            <div className="flex items-center gap-1">
-              {isCurrentAudioBook && (
-                <button
-                  type="button"
-                  onClick={() => player.seekOverall(Math.max(0, overallTime - 15))}
-                  aria-label="Rewind audio"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleToggleAudio}
-                aria-label={isCurrentAudioBook && player.isPlaying ? 'Pause audio' : 'Play audio'}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 hover:bg-amber-400"
-              >
-                {isCurrentAudioBook && player.isPlaying ? (
-                  <>
-                    <Pause className="h-3.5 w-3.5" />
-                    <span>Pause</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-3.5 w-3.5" />
-                    <span>Listen</span>
-                  </>
+            {/* Quick Audio Controls (only when book has audio tracks) */}
+            {hasAudioTracks && (
+              <div className="flex items-center gap-1">
+                {isCurrentAudioBook && (
+                  <button
+                    type="button"
+                    onClick={() => player.seekOverall(Math.max(0, overallTime - 15))}
+                    aria-label="Rewind audio"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                  </button>
                 )}
-              </button>
-              {isCurrentAudioBook && (
                 <button
                   type="button"
-                  onClick={() => player.seekOverall(overallTime + 15)}
-                  aria-label="Forward audio"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
+                  onClick={handleToggleAudio}
+                  aria-label={isCurrentAudioBook && player.isPlaying ? 'Pause audio' : 'Play audio'}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 hover:bg-amber-400"
                 >
-                  <RotateCw className="h-4 w-4" />
+                  {isCurrentAudioBook && player.isPlaying ? (
+                    <>
+                      <Pause className="h-3.5 w-3.5" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5" />
+                      <span>Listen</span>
+                    </>
+                  )}
                 </button>
-              )}
-            </div>
+                {isCurrentAudioBook && (
+                  <button
+                    type="button"
+                    onClick={() => player.seekOverall(overallTime + 15)}
+                    aria-label="Forward audio"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
+                  >
+                    <RotateCw className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            )}
           </footer>
         )}
       </div>
@@ -1297,16 +1404,20 @@ export function EbookReaderPage() {
         activeChapterIndex={readingPos?.chapterIndex ?? null}
         matchedAudioChapterIndexes={matchedAudioChapterIndexes}
         onSelectChapter={(ch) => {
-          void viewRef.current?.goTo(ch.href);
+          const target = ch.href || ch.spineIndex;
+          if (target !== undefined) {
+            void viewRef.current?.goTo(target);
+          }
         }}
-        onClose={() => setTocOpen(false)}
+        onClose={handleCloseToc}
       />
 
       <ReaderSettingsModal
         isOpen={settingsOpen}
         value={readerSettings}
+        hasAudio={hasAudioTracks}
         onChange={handleUpdateSettings}
-        onClose={() => setSettingsOpen(false)}
+        onClose={handleCloseSettings}
       />
     </div>
   );

@@ -671,9 +671,21 @@ export function BookDetailPage({
         creditDuration: nextFinished,
         updatedAt: nowIso,
       });
+      const clearReading = !nextFinished && Boolean(detail.readingProgress);
+      if (clearReading) {
+        await api.deleteReadingProgress(targetId).catch(() => {});
+      }
       player.dismissBooksWithoutSync([targetId]);
       if (activeBookIdRef.current === targetId) {
-        setDetail((prev) => (prev?.id === targetId ? { ...prev, progress: res.progress } : prev));
+        setDetail((prev) =>
+          prev?.id === targetId
+            ? {
+                ...prev,
+                progress: res.progress,
+                ...(clearReading ? { readingProgress: null } : {}),
+              }
+            : prev
+        );
       }
       invalidateProgressQueries([targetId]);
       onProgressChanged(res.progress);
@@ -1379,24 +1391,26 @@ export function BookDetailPage({
               </div>
             ))}
 
-          <BookChaptersAccordion
-            detail={detail}
-            chapterCount={displayBook.chapterCount}
-            open={chaptersOpen}
-            onToggle={() => setChaptersOpen((v) => !v)}
-            isCurrentBook={isViewingLoadedVersion}
-            chapterBookStartById={chapterBookStartById}
-            canEdit={isAdmin}
-            onEditChapters={() => setChapterEditorOpen(true)}
-            onPlayChapter={(targetBookId, trackId, startSec) => {
-              void player.playBook(targetBookId, {
-                ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
-                trackId: trackId ?? undefined,
-                positionSec: startSec,
-                autoplay: true,
-              });
-            }}
-          />
+          {(!detail || detail.tracks.length > 0) && (
+            <BookChaptersAccordion
+              detail={detail}
+              chapterCount={displayBook.chapterCount}
+              open={chaptersOpen}
+              onToggle={() => setChaptersOpen((v) => !v)}
+              isCurrentBook={isViewingLoadedVersion}
+              chapterBookStartById={chapterBookStartById}
+              canEdit={isAdmin}
+              onEditChapters={() => setChapterEditorOpen(true)}
+              onPlayChapter={(targetBookId, trackId, startSec) => {
+                void player.playBook(targetBookId, {
+                  ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
+                  trackId: trackId ?? undefined,
+                  positionSec: startSec,
+                  autoplay: true,
+                });
+              }}
+            />
+          )}
 
           {isAdmin && detail && chapterEditorOpen && (
             <Suspense fallback={null}>
@@ -1512,31 +1526,33 @@ export function BookDetailPage({
             currentTrack={isViewingLoadedVersion ? player.currentTrack : null}
           />
 
-          <BookAudioTracksAccordion
-            detail={detail}
-            open={tracksOpen}
-            onToggle={() => setTracksOpen((v) => !v)}
-            audioTrackRows={audioTrackRows}
-            isCurrentBook={isViewingLoadedVersion}
-            activeTrackId={player.currentTrack?.id ?? null}
-            canDownload={canDownload}
-            openMenuKey={openMenuKey}
-            onSetOpenMenuKey={setOpenMenuKey}
-            onToggleTrackDir={toggleTrackDir}
-            onPlayTrackFromStart={(trackId, idx) => {
-              if (!detail) return;
-              if (isViewingLoadedVersion) {
-                void player.selectTrack(idx, 0, true);
-              } else {
-                void player.playBook(detail.id, {
-                  ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
-                  trackId,
-                  positionSec: 0,
-                  autoplay: true,
-                });
-              }
-            }}
-          />
+          {(!detail || detail.tracks.length > 0) && (
+            <BookAudioTracksAccordion
+              detail={detail}
+              open={tracksOpen}
+              onToggle={() => setTracksOpen((v) => !v)}
+              audioTrackRows={audioTrackRows}
+              isCurrentBook={isViewingLoadedVersion}
+              activeTrackId={player.currentTrack?.id ?? null}
+              canDownload={canDownload}
+              openMenuKey={openMenuKey}
+              onSetOpenMenuKey={setOpenMenuKey}
+              onToggleTrackDir={toggleTrackDir}
+              onPlayTrackFromStart={(trackId, idx) => {
+                if (!detail) return;
+                if (isViewingLoadedVersion) {
+                  void player.selectTrack(idx, 0, true);
+                } else {
+                  void player.playBook(detail.id, {
+                    ...(selectedVersionId ? { versionId: selectedVersionId } : {}),
+                    trackId,
+                    positionSec: 0,
+                    autoplay: true,
+                  });
+                }
+              }}
+            />
+          )}
 
           <BookLibraryFilesAccordion
             detail={detail}

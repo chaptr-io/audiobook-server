@@ -377,20 +377,29 @@ export function parseOpfMetadataXml(opfXml: string, opfPath: string): EpubParsed
     manifestById.set(item.id, item);
   }
 
+  const ALLOWED_COVER_MIMES = new Set([
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+  ]);
+  const isSafeCoverMime = (mime: string) => ALLOWED_COVER_MIMES.has(mime.toLowerCase());
+
   let coverItem: ManifestItem | null =
     manifestItems.find(
-      (item) => item.properties.includes('cover-image') && item.mediaType.startsWith('image/')
+      (item) => item.properties.includes('cover-image') && isSafeCoverMime(item.mediaType)
     ) ?? null;
 
   if (!coverItem && epub2CoverId) {
     const byId = manifestById.get(epub2CoverId);
-    if (byId && byId.mediaType.startsWith('image/')) {
+    if (byId && isSafeCoverMime(byId.mediaType)) {
       coverItem = byId;
     } else {
       // Some older EPUBs put an href directly in <meta name="cover" content="images/cover.jpg">
       const byHref = manifestItems.find(
         (item) =>
-          item.mediaType.startsWith('image/') &&
+          isSafeCoverMime(item.mediaType) &&
           (item.href === epub2CoverId ||
             item.href.toLowerCase().endsWith(`/${epub2CoverId.toLowerCase()}`))
       );
@@ -402,7 +411,7 @@ export function parseOpfMetadataXml(opfXml: string, opfPath: string): EpubParsed
     coverItem =
       manifestItems.find(
         (item) =>
-          item.mediaType.startsWith('image/') &&
+          isSafeCoverMime(item.mediaType) &&
           (/\bcover\b/i.test(item.id) || /(?:^|\/)cover\.[a-z0-9]+$/i.test(item.href))
       ) ?? null;
   }
@@ -442,19 +451,32 @@ export function extractEpubMetadataFromBuffer(
   const valid = validateEpubBuffer(epubBytes);
   if (!valid.ok) return null;
 
+  const MAX_META_ENTRY_BYTES = 4 * 1024 * 1024; // 4 MiB
+  const MAX_COVER_INFLATED_BYTES = 25 * 1024 * 1024; // 25 MiB
+
   try {
-    // Pass 1: inflate only container.xml and *.opf files
+    // Pass 1: inflate only container.xml and *.opf files with size caps
+    let metaTotal = 0;
+    let metaCount = 0;
     const metaFiles = unzipSync(epubBytes, {
       filter: (file) => {
         const lower = file.name.toLowerCase();
-        return lower === 'meta-inf/container.xml' || lower.endsWith('.opf');
+        if (lower !== 'meta-inf/container.xml' && !lower.endsWith('.opf')) return false;
+        if (metaCount >= 20) return false;
+        const orig = file.originalSize ?? 0;
+        if (orig > MAX_META_ENTRY_BYTES || metaTotal + orig > MAX_META_ENTRY_BYTES * 2) {
+          throw new Error('EPUB metadata entry exceeds safe decompression limit');
+        }
+        metaTotal += orig;
+        metaCount++;
+        return true;
       },
     });
 
     const containerBytes = resolveZipEntry(metaFiles, 'META-INF/container.xml');
     if (!containerBytes) return null;
     const containerXml = strFromU8(containerBytes);
-    const rootfileMatch = containerXml.match(/<rootfile\b[^>]*>/i);
+    const rootfileMatch = containerXml.match(/<(?:[a-zA-Z0-9_-]+:)?rootfile\b[^>]*>/i);
     if (!rootfileMatch) return null;
     const rootAttrs = parseXmlAttributes(rootfileMatch[0]);
     const opfPath = rootAttrs['full-path'];
@@ -465,7 +487,13 @@ export function extractEpubMetadataFromBuffer(
       // Fallback if OPF file does not end with .opf
       const opfLower = opfPath.replace(/^\/+/, '').toLowerCase();
       const single = unzipSync(epubBytes, {
-        filter: (file) => file.name.replace(/^\/+/, '').toLowerCase() === opfLower,
+        filter: (file) => {
+          if (file.name.replace(/^\/+/, '').toLowerCase() !== opfLower) return false;
+          if ((file.originalSize ?? 0) > MAX_META_ENTRY_BYTES) {
+            throw new Error('EPUB OPF entry exceeds safe decompression limit');
+          }
+          return true;
+        },
       });
       opfBytes = resolveZipEntry(single, opfPath);
     }
@@ -485,7 +513,11 @@ export function extractEpubMetadataFromBuffer(
       const coverFiles = unzipSync(epubBytes, {
         filter: (file) => {
           const n = file.name.replace(/^\/+/, '').toLowerCase();
-          return n === targetLower || n === decodedLower;
+          if (n !== targetLower && n !== decodedLower) return false;
+          if ((file.originalSize ?? 0) > MAX_COVER_INFLATED_BYTES) {
+            throw new Error('EPUB cover entry exceeds safe decompression limit');
+          }
+          return true;
         },
       });
       const coverBytes = resolveZipEntry(coverFiles, parsed.coverZipPath);

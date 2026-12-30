@@ -330,6 +330,7 @@ describe('Bookmarks & Player Preferences API', () => {
       headsetRewindToneLoudness: null,
       headsetRewindToneDuckPercent: 0,
       pageTransitionMs: 0,
+      readerSettings: null,
       theme: 'warm-stone',
       customThemes: [],
       favoriteThemes: [],

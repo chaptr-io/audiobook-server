@@ -12,6 +12,49 @@ export type LibraryStatusFilter = 'all' | 'in_progress' | 'up_next' | 'finished'
 
 export type LibraryTypeFilter = 'all' | 'series' | 'standalone';
 
+export type LibraryFormatFilter =
+  | 'all'
+  | 'audio'
+  | 'ebook'
+  | 'audio_only'
+  | 'ebook_only'
+  | 'hybrid';
+
+export const LIBRARY_FORMAT_LABELS: Record<Exclude<LibraryFormatFilter, 'all'>, string> = {
+  audio: 'Audiobooks',
+  ebook: 'Ebooks',
+  hybrid: 'Audio + Ebook',
+  ebook_only: 'Ebook Only',
+  audio_only: 'Audio Only',
+};
+
+export function isValidLibraryFormatFilter(
+  val: string | null | undefined
+): val is Exclude<LibraryFormatFilter, 'all'> {
+  return (
+    val === 'audio' ||
+    val === 'ebook' ||
+    val === 'audio_only' ||
+    val === 'ebook_only' ||
+    val === 'hybrid'
+  );
+}
+
+export function matchesBookFormatFilter(
+  book: { hasAudio?: boolean; hasEbook?: boolean; durationSec?: number },
+  filter: LibraryFormatFilter
+): boolean {
+  if (filter === 'all') return true;
+  const hasAudio = book.hasAudio ?? (book.durationSec ?? 0) > 0;
+  const hasEbook = Boolean(book.hasEbook);
+  if (filter === 'audio') return hasAudio;
+  if (filter === 'ebook') return hasEbook;
+  if (filter === 'audio_only') return hasAudio && !hasEbook;
+  if (filter === 'ebook_only') return !hasAudio && hasEbook;
+  if (filter === 'hybrid') return hasAudio && hasEbook;
+  return true;
+}
+
 export type LibraryRatingFilter =
   | ''
   | '4.5_plus'
@@ -243,6 +286,7 @@ export function matchesBookCodecFilter(
 
 export const LIBRARY_FILTER_QUERY_KEYS = [
   'type',
+  'format',
   'rating',
   'myRating',
   'author',
@@ -264,6 +308,7 @@ const LIBRARY_FILTERS_STORAGE_PREFIX = 'audiobook_library_filters:';
 
 export interface PersistedLibraryFilters {
   type?: Exclude<LibraryTypeFilter, 'all'>;
+  format?: Exclude<LibraryFormatFilter, 'all'>;
   rating?: Exclude<LibraryRatingFilter, ''>;
   myRating?: Exclude<LibraryMyRatingFilter, ''>;
   author?: string;
@@ -306,6 +351,9 @@ export function sanitizePersistedLibraryFilters(
 
   if (typeof obj.type === 'string' && isValidLibraryTypeFilter(obj.type)) {
     out.type = obj.type;
+  }
+  if (typeof obj.format === 'string' && isValidLibraryFormatFilter(obj.format)) {
+    out.format = obj.format;
   }
   if (typeof obj.rating === 'string' && isValidLibraryRatingFilter(obj.rating)) {
     out.rating = obj.rating;
@@ -369,6 +417,7 @@ export function extractLibraryFiltersFromSearchParams(
   return sanitizePersistedLibraryFilters(
     {
       type: searchParams.get('type') ?? undefined,
+      format: searchParams.get('format') ?? undefined,
       rating: searchParams.get('rating') ?? undefined,
       myRating: searchParams.get('myRating') ?? undefined,
       author: searchParams.get('author') ?? undefined,

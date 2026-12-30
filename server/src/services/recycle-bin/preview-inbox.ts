@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { recycledInboxItems } from '../../db/schema';
+import { findEpubsInBookDir } from '../../lib/ebook-files';
+import { extractEpubMetadataFromFile } from '../../lib/epub-metadata';
 import { probeAudioFileFast } from '../../lib/fast-probe';
 import {
   extractEmbeddedCoverBytes,
@@ -11,7 +13,72 @@ import {
 import { naturalCompare } from '../../lib/natural-sort';
 import { isStrictlyInsideRoot } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
-import { RECYCLED_INBOX_AUDIO_MIME_TYPES, type RecycledInboxAudioFile } from './types';
+import {
+  RECYCLED_INBOX_AUDIO_MIME_TYPES,
+  type RecycleBinMediaKind,
+  type RecycledInboxAudioFile,
+} from './types';
+
+function dirHasAudioFileRecursive(dirPath: string): boolean {
+  let entries;
+  try {
+    entries = readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+
+  const subdirs: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    const child = join(dirPath, entry.name);
+    if (entry.isFile()) {
+      if (RECYCLED_INBOX_AUDIO_MIME_TYPES[extname(entry.name).toLowerCase()]) {
+        return true;
+      }
+    } else if (entry.isDirectory()) {
+      subdirs.push(child);
+    }
+  }
+
+  for (const subdir of subdirs) {
+    if (dirHasAudioFileRecursive(subdir)) return true;
+  }
+  return false;
+}
+
+export function detectRecycledInboxMediaKind(item: {
+  sourceKind: string;
+  originalRelativePath: string;
+  binRelativePath: string;
+  inboxRootPath: string;
+  filesMoved: boolean;
+}): RecycleBinMediaKind {
+  if (item.sourceKind === 'file') {
+    const ext = extname(item.originalRelativePath || item.binRelativePath).toLowerCase();
+    return ext === '.epub' ? 'ebook' : 'audiobook';
+  }
+
+  if (!item.filesMoved) return 'audiobook';
+
+  const storedInboxRoot = resolve(item.inboxRootPath);
+  const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
+  if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs) || !existsSync(currentAbs)) {
+    return 'audiobook';
+  }
+
+  try {
+    const st = statSync(currentAbs);
+    if (!st.isDirectory()) {
+      return extname(currentAbs).toLowerCase() === '.epub' ? 'ebook' : 'audiobook';
+    }
+    if (dirHasAudioFileRecursive(currentAbs)) {
+      return 'audiobook';
+    }
+    return findEpubsInBookDir(currentAbs).length > 0 ? 'ebook' : 'audiobook';
+  } catch {
+    return 'audiobook';
+  }
+}
 
 function collectAudioFilesRecursive(dirPath: string, out: RecycledInboxAudioFile[]): void {
   let entries;
@@ -307,6 +374,26 @@ export async function resolveRecycledInboxCover(
       } catch {
         bytes = null;
       }
+    }
+  }
+
+  // 3. Fall back to embedded cover art in an EPUB file (single file or inside folder)
+  if (!bytes || bytes.byteLength === 0) {
+    try {
+      const epubPath =
+        item.sourceKind === 'file'
+          ? extname(currentAbs).toLowerCase() === '.epub'
+            ? currentAbs
+            : null
+          : (findEpubsInBookDir(currentAbs)[0] ?? null);
+      if (epubPath) {
+        const parsed = extractEpubMetadataFromFile(epubPath, { includeCover: true });
+        if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
+          bytes = parsed.cover.bytes;
+        }
+      }
+    } catch {
+      bytes = null;
     }
   }
 

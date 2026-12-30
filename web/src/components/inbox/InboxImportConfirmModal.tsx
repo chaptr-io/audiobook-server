@@ -22,6 +22,21 @@ export function InboxImportConfirmModal({
   onClose,
 }: InboxImportConfirmModalProps) {
   const duplicateCount = items.filter((it) => Boolean(it.duplicate)).length;
+  const hasAudioImport = items.some(
+    (it) => it.mediaKind !== 'ebook' && it.importAction !== 'attach_ebook'
+  );
+  const hasEbookOnly = items.some(
+    (it) => it.mediaKind === 'ebook' || it.importAction === 'attach_ebook'
+  );
+  const allAttachEbook =
+    items.length > 0 && items.every((it) => it.importAction === 'attach_ebook');
+  const subtitleText = allAttachEbook
+    ? 'Selected ebooks will be attached to their target books.'
+    : !hasAudioImport
+      ? 'Selected ebooks will be moved and organized into their target libraries.'
+      : hasEbookOnly
+        ? 'Selected books will be moved and organized into their target libraries.'
+        : 'Selected audiobooks will be moved and organized into their target libraries.';
 
   return (
     <Modal
@@ -39,9 +54,7 @@ export function InboxImportConfirmModal({
             <h3 id="inbox-import-modal-title" className="text-base font-semibold text-stone-100">
               Import {items.length} {items.length === 1 ? 'Book' : 'Books'}?
             </h3>
-            <p className="text-xs text-stone-400">
-              Selected audiobooks will be moved and organized into their target libraries.
-            </p>
+            <p className="text-xs text-stone-400">{subtitleText}</p>
           </div>
         </div>
         <button
@@ -116,11 +129,13 @@ export function InboxImportConfirmModal({
           </p>
         )}
 
-        <div className="flex flex-wrap gap-1.5 text-[11px] text-stone-400">
-          <span className="rounded-full border border-stone-800 bg-stone-950/70 px-2.5 py-0.5">
-            Loudness analysis: {analyzeLoudness ? 'On' : 'Off'}
-          </span>
-        </div>
+        {hasAudioImport && (
+          <div className="flex flex-wrap gap-1.5 text-[11px] text-stone-400">
+            <span className="rounded-full border border-stone-800 bg-stone-950/70 px-2.5 py-0.5">
+              Loudness analysis: {analyzeLoudness ? 'On' : 'Off'}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-stone-800 px-5 py-3.5">

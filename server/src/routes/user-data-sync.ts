@@ -15,10 +15,16 @@ import {
 } from '../services/user-data-sync';
 import {
   readSyncAuthorImageBytes,
+  readSyncBookAlignmentBytes,
   readSyncBookCoverBytes,
+  readSyncBookEbookBytes,
+  SYNC_MAX_ALIGNMENT_BYTES,
+  SYNC_MAX_EBOOK_BYTES,
   SYNC_MAX_IMAGE_BYTES,
   writeSyncAuthorImageBytes,
+  writeSyncBookAlignmentBytes,
   writeSyncBookCoverBytes,
+  writeSyncBookEbookBytes,
 } from '../services/user-data-sync-assets';
 import {
   createPinnedRemoteSyncFetch,
@@ -682,6 +688,100 @@ const uploadSyncBookCoverAssetRoute = createRoute({
     },
     404: {
       description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getSyncBookEbookAssetRoute = createRoute({
+  method: 'get',
+  path: '/assets/book-ebook/{bookId}',
+  tags: ['User Data Sync'],
+  summary: 'Download raw companion EPUB bytes for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  responses: {
+    200: { description: 'Raw EPUB bytes' },
+    404: {
+      description: 'Book ebook not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const uploadSyncBookEbookAssetRoute = createRoute({
+  method: 'post',
+  path: '/assets/book-ebook/{bookId}',
+  tags: ['User Data Sync'],
+  summary: 'Upload raw companion EPUB bytes for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  responses: {
+    200: {
+      description: 'Book ebook asset saved',
+      content: {
+        'application/json': {
+          schema: z.object({
+            ok: z.boolean(),
+            sha256: z.string(),
+            filename: z.string(),
+          }),
+        },
+      },
+    },
+    400: {
+      description: 'Invalid EPUB payload',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getSyncBookEbookAlignmentAssetRoute = createRoute({
+  method: 'get',
+  path: '/assets/book-ebook-alignment/{bookId}',
+  tags: ['User Data Sync'],
+  summary: 'Download Whisper alignment JSON for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  responses: {
+    200: { description: 'Raw alignment JSON bytes' },
+    404: {
+      description: 'Book ebook alignment not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const uploadSyncBookEbookAlignmentAssetRoute = createRoute({
+  method: 'post',
+  path: '/assets/book-ebook-alignment/{bookId}',
+  tags: ['User Data Sync'],
+  summary: 'Upload Whisper alignment JSON for server-to-server sync',
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  responses: {
+    200: {
+      description: 'Book ebook alignment asset saved',
+      content: {
+        'application/json': {
+          schema: z.object({
+            ok: z.boolean(),
+            cueCount: z.number().int().nonnegative(),
+            matchedRatio: z.number(),
+          }),
+        },
+      },
+    },
+    400: {
+      description: 'Invalid alignment payload',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book or ebook not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -1382,6 +1482,85 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     });
     if (!written) {
       return c.json({ error: 'Book not found or invalid cover image' }, 404);
+    }
+    return c.json({ ok: true, ...written }, 200);
+  });
+
+  router.openapi(getSyncBookEbookAssetRoute, (c) => {
+    const { bookId } = c.req.valid('param');
+    const asset = readSyncBookEbookBytes(deps, bookId);
+    if (!asset) {
+      return c.json({ error: 'Book ebook not found' }, 404);
+    }
+    return new Response(new Uint8Array(asset.bytes), {
+      status: 200,
+      headers: {
+        'Content-Type': asset.mime,
+        'X-Asset-Hash': asset.sha256,
+        'X-Asset-Filename': encodeURIComponent(asset.filename),
+        'X-Asset-Updated-At': asset.updatedAt,
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
+
+  router.openapi(uploadSyncBookEbookAssetRoute, async (c) => {
+    const { bookId } = c.req.valid('param');
+    const rawFilename = c.req.header('x-asset-filename');
+    let filename: string | null = null;
+    if (rawFilename) {
+      try {
+        filename = decodeURIComponent(rawFilename);
+      } catch {
+        filename = rawFilename;
+      }
+    }
+    const buf = new Uint8Array(await c.req.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_EBOOK_BYTES) {
+      return c.json({ error: 'Invalid EPUB payload size' }, 400);
+    }
+    const written = writeSyncBookEbookBytes(deps, bookId, buf, { filename });
+    if (!written) {
+      return c.json({ error: 'Book not found or invalid EPUB' }, 404);
+    }
+    return c.json({ ok: true, ...written }, 200);
+  });
+
+  router.openapi(getSyncBookEbookAlignmentAssetRoute, (c) => {
+    const { bookId } = c.req.valid('param');
+    const asset = readSyncBookAlignmentBytes(deps, bookId);
+    if (!asset) {
+      return c.json({ error: 'Book ebook alignment not found' }, 404);
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Asset-Ebook-Sha256': asset.ebookSha256,
+      'X-Asset-Version-Id': asset.versionId,
+      'X-Asset-Updated-At': asset.updatedAt,
+      'Cache-Control': 'no-store',
+    };
+    if (asset.whisperModel) headers['X-Asset-Whisper-Model'] = asset.whisperModel;
+    if (asset.durationMs != null) headers['X-Asset-Duration-Ms'] = String(asset.durationMs);
+    return new Response(new Uint8Array(asset.bytes), { status: 200, headers });
+  });
+
+  router.openapi(uploadSyncBookEbookAlignmentAssetRoute, async (c) => {
+    const { bookId } = c.req.valid('param');
+    const buf = new Uint8Array(await c.req.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_ALIGNMENT_BYTES) {
+      return c.json({ error: 'Invalid alignment payload size' }, 400);
+    }
+    const rawDur = c.req.header('x-asset-duration-ms');
+    const durationMs = rawDur ? Number(rawDur) : null;
+    const written = writeSyncBookAlignmentBytes(deps, bookId, buf, {
+      ebookSha256: c.req.header('x-asset-ebook-sha256') ?? null,
+      versionId: c.req.header('x-asset-version-id') ?? null,
+      whisperModel: c.req.header('x-asset-whisper-model') ?? null,
+      durationMs: Number.isFinite(durationMs) ? durationMs : null,
+      updatedAt: c.req.header('x-asset-updated-at') ?? null,
+    });
+    if (!written) {
+      return c.json({ error: 'Book/ebook not found or invalid alignment JSON' }, 404);
     }
     return c.json({ ok: true, ...written }, 200);
   });

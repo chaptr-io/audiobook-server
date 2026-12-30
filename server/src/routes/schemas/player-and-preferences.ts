@@ -613,7 +613,7 @@ export const PlayerPreferencesSchema = z
     annualBooksGoal: z.number().int().min(0).max(500),
     homeLayout: z.array(HomeSectionItemSchema).max(60).nullable(),
     uiLocale: z.string().min(1).max(32),
-    readerSettings: ReaderSettingsSchema.nullable().optional(),
+    readerSettings: nullableRef(ReaderSettingsSchema).optional(),
     updatedAt: z.string().datetime().nullable(),
   })
   .openapi('PlayerPreferences');

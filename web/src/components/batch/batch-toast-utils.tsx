@@ -75,7 +75,8 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'match_authors' ||
     kind === 'check_series_audible' ||
     kind === 'check_authors_audible' ||
-    kind === 'refresh_ratings'
+    kind === 'refresh_ratings' ||
+    kind === 'align_ebook'
   ) {
     return <Sparkles className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }

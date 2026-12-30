@@ -38,6 +38,8 @@ export interface ProviderSearchOptions {
   hardcoverToken?: string;
   /** When true, Hardcover searches only return books that have at least one audiobook edition. */
   hardcoverAudioOnly?: boolean;
+  /** When true, prefer ebook/print editions over audiobook editions (and omit audiobook narrators). */
+  preferEbookEdition?: boolean;
   /** Optional callback invoked after each upstream provider request with exact sanitized request details. */
   onRequest?: (trace: ProviderSearchRequestTrace) => void;
 }

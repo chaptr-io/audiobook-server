@@ -96,6 +96,7 @@ export function matchesRecycleBinQuery(item: RecycledBookItem, normalizedQuery: 
     item.libraryName,
     item.versionLabel,
     item.versionFormat,
+    item.mediaKind === 'ebook' ? 'epub ebook' : null,
     item.trashedByUsername,
     item.trashedBatchLabel,
   ];

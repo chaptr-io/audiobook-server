@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nullableRef } from '../routes/schemas/helpers';
 import { SmartCollectionRulesSchema } from './smart-collections';
 import { UpdatePreferencesBodySchema } from '../routes/preferences';
 
@@ -60,6 +61,7 @@ export const PortableBookRefSchema = z.object({
   author: z.string().nullable().optional().default(null),
   durationSec: z.number().finite().min(0).default(0),
   trackFingerprints: z.array(z.string()).default([]),
+  ebookSha256: z.string().nullable().optional(),
   tracks: z.record(z.string(), PortableTrackRefSchema).optional(),
 });
 export type PortableBookRef = z.infer<typeof PortableBookRefSchema>;
@@ -169,7 +171,7 @@ export const PortableCollectionSchema = z.object({
   description: z.string().nullable().optional().default(null),
   isShared: z.boolean().default(false),
   isSmart: z.boolean().optional().default(false),
-  smartRules: SmartCollectionRulesSchema.nullable().optional().default(null),
+  smartRules: nullableRef(SmartCollectionRulesSchema).optional().default(null),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   books: z.array(PortableCollectionBookSchema).default([]),

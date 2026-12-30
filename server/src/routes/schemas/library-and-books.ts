@@ -75,6 +75,11 @@ export const LibraryOrganizationConfigSchema = z
     bookNumberPadding: BookNumberPaddingSchema,
     groupMultiAuthorSeries: z.boolean(),
     cleanEmptyFolders: z.boolean(),
+    useCustomEbookSchema: z.boolean().optional(),
+    ebookSeriesFolderTemplate: z.string().trim().min(1).max(500).optional(),
+    ebookStandaloneFolderTemplate: z.string().trim().min(1).max(500).optional(),
+    renameEbookFiles: z.boolean().optional(),
+    ebookFileTemplate: z.string().trim().min(1).max(300).optional(),
   })
   .openapi('LibraryOrganizationConfig');
 

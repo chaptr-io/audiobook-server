@@ -132,7 +132,8 @@ export function buildLibraryStats(
   }
 
   const totalBooks = accessibleBooks.length;
-  const avgBookDurationSec = totalBooks > 0 ? Math.round(totalDurationSec / totalBooks) : 0;
+  const audioBookCount = accessibleBooks.filter((b) => (b.durationSec ?? 0) > 0).length;
+  const avgBookDurationSec = audioBookCount > 0 ? Math.round(totalDurationSec / audioBookCount) : 0;
   const lengthDistribution = bucketBookLengths(accessibleBooks.map((b) => b.durationSec ?? 0));
   const topGenres = Array.from(genreMap.values())
     .sort((a, b) => b.bookCount - a.bookCount)

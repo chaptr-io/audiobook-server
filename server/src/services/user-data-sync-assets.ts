@@ -11,20 +11,30 @@ import {
 } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { eq } from 'drizzle-orm';
-import { authors, books } from '../db/schema';
+import { and, desc, eq } from 'drizzle-orm';
+import { authors, bookEbookAlignments, bookEbooks, books } from '../db/schema';
 import { getBookHistoryEnabled, getWriteSidecarCover } from '../lib/app-settings';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
+import {
+  EBOOK_MIME_TYPE,
+  MAX_EBOOK_BYTES,
+  resolveBookEbookAbsPath,
+  saveBookEbookBytes,
+  validateEpubBuffer,
+} from '../lib/ebook-files';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
 import { resolveCoverPath } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
 import { writeSidecarCover } from '../lib/sidecar';
+import { resolveAlignmentAbsPath } from './ebook-aligner';
 import type { AppDependencies } from '../types';
 import { getBookRootDir } from './libraries';
 
 export const SYNC_MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
+export const SYNC_MAX_EBOOK_BYTES = MAX_EBOOK_BYTES;
+export const SYNC_MAX_ALIGNMENT_BYTES = 50 * 1024 * 1024; // 50 MiB
 
 export interface SyncAssetFileInfo {
   fullPath: string;
@@ -489,4 +499,193 @@ export function writeSyncAuthorImageBytes(
   invalidateCoverThumbnail(deps.config.coversDir, `author-${authorId}`);
   deps.events.emitLibraryUpdated('book_updated');
   return { imageHash };
+}
+
+export function readSyncBookEbookBytes(
+  deps: AppDependencies,
+  bookId: string
+): { bytes: Buffer; sha256: string; filename: string; mime: string; updatedAt: string } | null {
+  const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
+  if (!book || book.trashedAt) return null;
+  const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
+  if (!ebook) return null;
+  const absPath = resolveBookEbookAbsPath(deps.db, deps.config, book, ebook);
+  if (!absPath || !existsSync(absPath)) return null;
+  try {
+    const st = statSync(absPath);
+    if (!st.isFile() || st.size <= 0 || st.size > SYNC_MAX_EBOOK_BYTES) return null;
+    const bytes = readFileSync(absPath);
+    return {
+      bytes,
+      sha256: ebook.sha256,
+      filename: ebook.filename,
+      mime: ebook.mimeType || EBOOK_MIME_TYPE,
+      updatedAt: ebook.updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeSyncBookEbookBytes(
+  deps: AppDependencies,
+  bookId: string,
+  bytes: Uint8Array,
+  options?: { filename?: string | null }
+): { sha256: string; filename: string } | null {
+  if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_EBOOK_BYTES) return null;
+  const valid = validateEpubBuffer(bytes);
+  if (!valid.ok) return null;
+  const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
+  if (!book || book.trashedAt) return null;
+  const saved = saveBookEbookBytes(
+    deps.db,
+    deps.config,
+    book,
+    bytes,
+    options?.filename ?? `${book.title || 'book'}.epub`,
+    'sync'
+  );
+  deps.events.emitLibraryUpdated('book_updated');
+  return { sha256: saved.ebook.sha256, filename: saved.ebook.filename };
+}
+
+export function readSyncBookAlignmentBytes(
+  deps: AppDependencies,
+  bookId: string
+): {
+  bytes: Buffer;
+  ebookSha256: string;
+  versionId: string;
+  cueCount: number;
+  matchedRatio: number;
+  whisperModel: string | null;
+  durationMs: number | null;
+  updatedAt: string;
+} | null {
+  const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
+  if (!ebook) return null;
+  const row = deps.db
+    .select()
+    .from(bookEbookAlignments)
+    .where(
+      and(
+        eq(bookEbookAlignments.bookId, bookId),
+        eq(bookEbookAlignments.ebookSha256, ebook.sha256),
+        eq(bookEbookAlignments.status, 'ready')
+      )
+    )
+    .orderBy(desc(bookEbookAlignments.updatedAt))
+    .limit(1)
+    .get();
+  if (!row) return null;
+  const absPath = resolveAlignmentAbsPath(deps.config, row.alignmentPath);
+  if (!absPath || !existsSync(absPath)) return null;
+  try {
+    const st = statSync(absPath);
+    if (!st.isFile() || st.size <= 0 || st.size > SYNC_MAX_ALIGNMENT_BYTES) return null;
+    const bytes = readFileSync(absPath);
+    return {
+      bytes,
+      ebookSha256: row.ebookSha256,
+      versionId: row.versionId,
+      cueCount: row.cueCount,
+      matchedRatio: row.matchedRatio,
+      whisperModel: row.whisperModel,
+      durationMs: row.durationMs,
+      updatedAt: row.updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeSyncBookAlignmentBytes(
+  deps: AppDependencies,
+  bookId: string,
+  bytes: Uint8Array,
+  meta: {
+    ebookSha256?: string | null;
+    versionId?: string | null;
+    whisperModel?: string | null;
+    durationMs?: number | null;
+    updatedAt?: string | null;
+  } = {}
+): { cueCount: number; matchedRatio: number } | null {
+  if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_ALIGNMENT_BYTES) return null;
+  const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
+  if (!book || book.trashedAt) return null;
+  const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
+  if (!ebook) return null;
+  if (meta.ebookSha256 && meta.ebookSha256 !== ebook.sha256) return null;
+
+  let parsed: { cues?: unknown[]; matchedRatio?: number; whisperModel?: string };
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes)) as typeof parsed;
+  } catch {
+    return null;
+  }
+  if (!parsed || !Array.isArray(parsed.cues)) return null;
+
+  const versionId = meta.versionId?.trim() || 'primary';
+  const relPath = `${bookId}/alignment-${versionId}.json`;
+  const absPath = resolveAlignmentAbsPath(deps.config, relPath);
+  if (!absPath) return null;
+
+  mkdirSync(dirname(absPath), { recursive: true });
+  const tmpPath = `${absPath}.sync-tmp-${process.pid}-${Date.now()}-${randomUUID()}`;
+  try {
+    writeFileSync(tmpPath, bytes);
+    renameSync(tmpPath, absPath);
+  } catch (err) {
+    rmSync(tmpPath, { force: true });
+    throw err;
+  }
+
+  const nowIso = meta.updatedAt || new Date().toISOString();
+  const cueCount = parsed.cues.length;
+  const matchedRatio =
+    typeof parsed.matchedRatio === 'number' && Number.isFinite(parsed.matchedRatio)
+      ? Math.max(0, Math.min(1, parsed.matchedRatio))
+      : 0;
+  const whisperModel = meta.whisperModel ?? parsed.whisperModel ?? null;
+  const durationMs =
+    typeof meta.durationMs === 'number' && Number.isFinite(meta.durationMs)
+      ? Math.max(0, Math.round(meta.durationMs))
+      : null;
+
+  deps.db
+    .insert(bookEbookAlignments)
+    .values({
+      bookId,
+      versionId,
+      ebookSha256: ebook.sha256,
+      alignmentPath: relPath,
+      cueCount,
+      matchedRatio,
+      whisperModel,
+      durationMs,
+      status: 'ready',
+      error: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: [bookEbookAlignments.bookId, bookEbookAlignments.versionId],
+      set: {
+        ebookSha256: ebook.sha256,
+        alignmentPath: relPath,
+        cueCount,
+        matchedRatio,
+        whisperModel,
+        durationMs,
+        status: 'ready',
+        error: null,
+        updatedAt: nowIso,
+      },
+    })
+    .run();
+
+  deps.events.emitLibraryUpdated('book_updated');
+  return { cueCount, matchedRatio };
 }

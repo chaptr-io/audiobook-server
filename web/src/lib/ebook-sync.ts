@@ -2,6 +2,7 @@ import type { BookTimeline } from './chapters';
 
 export interface EpubChapterEntry {
   index: number;
+  spineIndex?: number;
   title: string;
   href: string;
   /** Cumulative start fraction (0..1) of this chapter in the book */

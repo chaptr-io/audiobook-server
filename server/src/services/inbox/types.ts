@@ -16,6 +16,7 @@ export const ALLOWED_INBOX_UPLOAD_EXTENSIONS = new Set([
   '.mp4',
   '.ogg',
   '.opus',
+  '.epub',
   '.jpg',
   '.jpeg',
   '.png',
@@ -123,10 +124,37 @@ export interface InboxEmbeddedMetadataSnapshot {
   hasSidecar: boolean;
 }
 
+export type InboxMediaKind = 'audiobook' | 'ebook';
+export type InboxImportAction = 'create' | 'attach_ebook' | 'merge_audio';
+
+export interface InboxTargetBookSummary {
+  id: string;
+  libraryId: string | null;
+  libraryName: string | null;
+  title: string;
+  author: string | null;
+  relativePath: string;
+  hasAudio: boolean;
+  hasEbook: boolean;
+}
+
+export interface InboxEbookInfo {
+  filename: string;
+  sourceRelativePath: string;
+  targetFilename: string;
+  sizeBytes: number;
+}
+
 export interface InboxStagedItem {
   id: string;
   sourceRelativePath: string;
   sourceKind: 'folder' | 'file';
+  mediaKind?: InboxMediaKind;
+  importAction?: InboxImportAction;
+  targetBookId?: string | null;
+  targetBookSummary?: InboxTargetBookSummary | null;
+  replaceExistingEbook?: boolean;
+  ebook?: InboxEbookInfo | null;
   selected: boolean;
   title: string;
   subtitle: string | null;
@@ -183,6 +211,16 @@ export interface InboxPreviewInput {
   id: string;
   sourceRelativePath: string;
   sourceKind: 'folder' | 'file';
+  mediaKind?: InboxMediaKind;
+  importAction?: InboxImportAction;
+  targetBookId?: string | null;
+  replaceExistingEbook?: boolean;
+  ebook?: {
+    filename: string;
+    sourceRelativePath: string;
+    targetFilename?: string;
+    sizeBytes: number;
+  } | null;
   selected?: boolean;
   title: string;
   subtitle?: string | null;

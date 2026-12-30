@@ -7,6 +7,7 @@ import {
   archivedBookBookmarks,
   archivedBookCollections,
   archivedBookProgress,
+  archivedReadingProgress,
   archivedUserBookRatings,
   archivedUserHardcoverBooks,
   bookmarks,
@@ -15,6 +16,7 @@ import {
   collectionBooks,
   collections,
   progress,
+  readingProgress,
   tracks,
   userBookRatings,
   userHardcoverBooks,
@@ -121,6 +123,7 @@ export function archiveBooksUserData(
     addedAt: string;
   }> = [];
   const hardcoverRows: Array<typeof userHardcoverBooks.$inferSelect> = [];
+  const readingRows: Array<typeof readingProgress.$inferSelect> = [];
   const trackIndexById = new Map<string, number>();
   const trackStartOffsetById = new Map<string, number>();
 
@@ -173,6 +176,9 @@ export function archiveBooksUserData(
     hardcoverRows.push(
       ...db.select().from(userHardcoverBooks).where(inArray(userHardcoverBooks.bookId, chunk)).all()
     );
+    readingRows.push(
+      ...db.select().from(readingProgress).where(inArray(readingProgress.bookId, chunk)).all()
+    );
   }
 
   if (
@@ -180,7 +186,8 @@ export function archiveBooksUserData(
     bookmarkRows.length === 0 &&
     ratingRows.length === 0 &&
     collectionRows.length === 0 &&
-    hardcoverRows.length === 0
+    hardcoverRows.length === 0 &&
+    readingRows.length === 0
   ) {
     return {
       archivedProgress: 0,
@@ -284,6 +291,35 @@ export function archiveBooksUserData(
       })
       .run();
     archivedProgress++;
+  }
+
+  for (const rp of readingRows) {
+    const book = bookById.get(rp.bookId);
+    if (!book) continue;
+    const titleNorm = normalizeIdentityText(book.title) ?? book.relativePath.toLowerCase();
+    const authorNorm = normalizeIdentityText(book.author);
+    const asin = normalizeIdentifier(book.asin);
+    const isbn = normalizeIdentifier(book.isbn);
+    db.insert(archivedReadingProgress)
+      .values({
+        id: randomUUID(),
+        userId: rp.userId,
+        asin,
+        isbn,
+        ebookSha256: rp.ebookSha256,
+        titleNorm,
+        authorNorm,
+        relativePathNorm: book.relativePath.toLowerCase(),
+        cfi: rp.cfi,
+        fraction: rp.fraction,
+        chapterIndex: rp.chapterIndex,
+        chapterTitle: rp.chapterTitle,
+        chapterFraction: rp.chapterFraction,
+        clientUpdatedAt: rp.clientUpdatedAt,
+        serverUpdatedAt: rp.serverUpdatedAt,
+        archivedAt: nowIso,
+      })
+      .run();
   }
 
   for (const b of bookmarkRows) {
@@ -949,6 +985,66 @@ export function restoreArchivedUserDataForBook(
       db.delete(archivedUserHardcoverBooks)
         .where(inArray(archivedUserHardcoverBooks.id, chunk))
         .run();
+    }
+  }
+
+  // Restore archived reading_progress
+  {
+    const rpConditions: SQL[] = [
+      eq(archivedReadingProgress.relativePathNorm, target.relativePath.toLowerCase()),
+    ];
+    if (target.asin) rpConditions.push(eq(archivedReadingProgress.asin, target.asin));
+    if (target.isbn) rpConditions.push(eq(archivedReadingProgress.isbn, target.isbn));
+    rpConditions.push(
+      target.normalizedAuthor
+        ? and(
+            eq(archivedReadingProgress.titleNorm, target.normalizedTitle),
+            eq(archivedReadingProgress.authorNorm, target.normalizedAuthor)
+          )!
+        : eq(archivedReadingProgress.titleNorm, target.normalizedTitle)
+    );
+    const rpCandidates = db
+      .select()
+      .from(archivedReadingProgress)
+      .where(or(...rpConditions))
+      .all();
+
+    const bestRpByUser = new Map<
+      string,
+      { best: typeof archivedReadingProgress.$inferSelect; allIds: string[] }
+    >();
+    for (const row of rpCandidates) {
+      const existing = bestRpByUser.get(row.userId);
+      if (!existing) {
+        bestRpByUser.set(row.userId, { best: row, allIds: [row.id] });
+      } else {
+        existing.allIds.push(row.id);
+        if (row.serverUpdatedAt > existing.best.serverUpdatedAt) {
+          existing.best = row;
+        }
+      }
+    }
+    const consumedRpIds: string[] = [];
+    for (const { best, allIds } of bestRpByUser.values()) {
+      db.insert(readingProgress)
+        .values({
+          userId: best.userId,
+          bookId: book.id,
+          cfi: best.cfi,
+          fraction: best.fraction,
+          chapterIndex: best.chapterIndex,
+          chapterTitle: best.chapterTitle,
+          chapterFraction: best.chapterFraction,
+          ebookSha256: best.ebookSha256,
+          clientUpdatedAt: best.clientUpdatedAt,
+          serverUpdatedAt: best.serverUpdatedAt,
+        })
+        .onConflictDoNothing()
+        .run();
+      consumedRpIds.push(...allIds);
+    }
+    for (const chunk of chunkArray(consumedRpIds, SQLITE_CHUNK_SIZE)) {
+      db.delete(archivedReadingProgress).where(inArray(archivedReadingProgress.id, chunk)).run();
     }
   }
 

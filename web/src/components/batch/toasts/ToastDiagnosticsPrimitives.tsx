@@ -171,7 +171,7 @@ export function DiagnosticsMetricCard({ label, value, detail }: DiagnosticsMetri
           {label}
         </span>
         <span
-          className="truncate font-mono text-[11px] leading-tight tabular-nums text-stone-200"
+          className="break-words font-mono text-[11px] leading-tight tabular-nums text-stone-200"
           title={value}
         >
           {value}

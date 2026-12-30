@@ -265,6 +265,10 @@ export function startInboxImportJob(
                   host.applyBookTelemetry(active, update);
                 },
                 onAfterMove: async (movedInfo) => {
+                  if (movedInfo.existingBookId) {
+                    importedBookId = movedInfo.existingBookId;
+                    return;
+                  }
                   const active = host.getJobRef(jobId);
                   if (active && active.currentBookId === item.id) {
                     host.applyBookTelemetry(active, {
@@ -323,7 +327,9 @@ export function startInboxImportJob(
                 recordIfEmpty: true,
               });
 
-              if (options.analyzeLoudness !== false && !signal.aborted) {
+              const itemHasImportedAudio =
+                item.mediaKind !== 'ebook' && item.importAction !== 'attach_ebook';
+              if (options.analyzeLoudness !== false && itemHasImportedAudio && !signal.aborted) {
                 try {
                   const activeTracks = host.db
                     .select()

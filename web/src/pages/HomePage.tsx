@@ -72,7 +72,11 @@ import {
 import { parseCollectionSectionId, resolveHomeLayout } from '../lib/home-layout';
 import { createRandomSeed } from '../lib/home-series';
 import { libraryPaths } from '../lib/library-routes';
-import { getBookProgressMetrics } from '../lib/progress';
+import {
+  getBookAudioProgressPct,
+  getBookProgressMetrics,
+  getBookReadingProgressPct,
+} from '../lib/progress';
 import {
   buildAllLibrariesReleaseInputs,
   buildReleaseWindowEntries,
@@ -200,6 +204,14 @@ export function resetHomeInitialRenderFlagForTest(): void {
 
 function formatInProgressMeta(book: BookSummary): string {
   const { durationSec, posSec, pct, remainingSec } = getBookProgressMetrics(book);
+  const audioPct = getBookAudioProgressPct(book);
+  const readingPct = getBookReadingProgressPct(book);
+  if (audioPct > 0 && readingPct > 0) {
+    return `🎧 ${audioPct}% · 📖 ${readingPct}%`;
+  }
+  if (audioPct === 0 && readingPct > 0) {
+    return `${readingPct}% read`;
+  }
   if (durationSec > 0 && posSec > 0 && remainingSec > 0) {
     return `${formatDuration(remainingSec)} left · ${pct}%`;
   }
@@ -213,6 +225,7 @@ function formatRecentlyAddedMeta(book: BookSummary): string | null {
   const rel = formatRelativeTime(book.createdAt);
   if (rel) parts.push(`Added ${rel}`);
   if (book.durationSec > 0) parts.push(formatDuration(book.durationSec));
+  else if (book.hasEbook) parts.push('EPUB');
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 

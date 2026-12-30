@@ -26,6 +26,12 @@ export interface EbookAlignmentMapV1 {
  */
 export const DEFAULT_HIGHLIGHT_LEAD_SEC = 0.25;
 
+/**
+ * Maximum backward dip (in wall-clock seconds, scaled by playback rate) treated as
+ * player-tick / bridge jitter during continuous playback rather than an intentional seek.
+ */
+export const DEFAULT_BACKWARD_JITTER_TOLERANCE_SEC = 1.25;
+
 export interface ComputeHighlightTimeOptions {
   baseTimeSec: number;
   elapsedWallSec: number;
@@ -51,6 +57,46 @@ export function computeHighlightTimeSec({
   const safeLead = Number.isFinite(leadWallSec) ? leadWallSec : DEFAULT_HIGHLIGHT_LEAD_SEC;
   const safeOffset = Number.isFinite(offsetSec) ? offsetSec : 0;
   return baseTimeSec + (clampedElapsed + safeLead) * rate + safeOffset;
+}
+
+export interface HighlightTimeStabilizer {
+  /**
+   * Filters small backward dips caused by player tick / native bridge latency jitter
+   * so highlights never bounce back to the previous sentence across a cue boundary,
+   * while still allowing intentional backward seeks immediately.
+   */
+  update: (rawTimeSec: number, playbackRate?: number) => number;
+  /** Resets monotonic tracking (call on pause, book change, or explicit tap-to-seek). */
+  reset: (seedTimeSec?: number | null) => void;
+}
+
+export function createHighlightTimeStabilizer(
+  backwardJitterWallSec = DEFAULT_BACKWARD_JITTER_TOLERANCE_SEC
+): HighlightTimeStabilizer {
+  let lastTimeSec: number | null = null;
+
+  return {
+    update(rawTimeSec, playbackRate = 1) {
+      if (!Number.isFinite(rawTimeSec)) {
+        return lastTimeSec ?? 0;
+      }
+      const rate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+      const maxBackwardDip = Math.max(0, backwardJitterWallSec) * rate;
+      if (
+        lastTimeSec !== null &&
+        rawTimeSec < lastTimeSec &&
+        lastTimeSec - rawTimeSec <= maxBackwardDip
+      ) {
+        return lastTimeSec;
+      }
+      lastTimeSec = rawTimeSec;
+      return rawTimeSec;
+    },
+    reset(seedTimeSec = null) {
+      lastTimeSec =
+        typeof seedTimeSec === 'number' && Number.isFinite(seedTimeSec) ? seedTimeSec : null;
+    },
+  };
 }
 
 /**

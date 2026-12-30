@@ -9,6 +9,7 @@ data class SeriesBookCandidate(
     val sequence: String?,
     val isFinished: Boolean = false,
     val dramatized: Boolean = false,
+    val hasAudio: Boolean = true,
 )
 
 object NextInSeriesResolver {
@@ -36,7 +37,7 @@ object NextInSeriesResolver {
 
         val eligible = mutableListOf<Pair<SeriesBookCandidate, Double>>()
         for (candidate in candidates) {
-            if (candidate.id == currentBookId) continue
+            if (candidate.id == currentBookId || !candidate.hasAudio) continue
             val num = parseSeriesSequenceNumber(candidate.sequence) ?: continue
             if (includeDecimals) {
                 if (num > currentNum + FLOAT_EPSILON && num <= nextInteger + FLOAT_EPSILON) {

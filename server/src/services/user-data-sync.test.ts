@@ -373,6 +373,15 @@ describe('user-data-sync service & routes', () => {
           { id: `collection:${devColId}`, visible: true },
         ]),
         uiLocale: 'es',
+        readerSettings: JSON.stringify({
+          fontFamily: 'sans',
+          fontSize: 130,
+          lineHeight: 1.8,
+          marginSize: 'wide',
+          flow: 'scrolled',
+          themeMode: 'sepia',
+          autoSync: 'forward',
+        }),
         updatedAt: '2026-02-01T12:00:00.000Z',
       })
       .run();
@@ -561,6 +570,15 @@ describe('user-data-sync service & routes', () => {
     expect(prodPrefs?.rewindSec).toBe(20);
     expect(prodPrefs?.narratorDiscoveryIncludeHardcover).toBe(true);
     expect(prodPrefs?.uiLocale).toBe('es');
+    expect(JSON.parse(prodPrefs?.readerSettings ?? 'null')).toEqual({
+      fontFamily: 'sans',
+      fontSize: 130,
+      lineHeight: 1.8,
+      marginSize: 'wide',
+      flow: 'scrolled',
+      themeMode: 'sepia',
+      autoSync: 'forward',
+    });
     expect(prodPrefs?.homeLayout).toContain(`collection:${prodCol!.id}`);
     expect(JSON.parse(prodPrefs?.searchLinksLayout ?? 'null')).toEqual([
       { id: 'custom:cat', enabled: true },
@@ -581,6 +599,15 @@ describe('user-data-sync service & routes', () => {
       .get();
     expect(prodPrefsAfterOverwrite?.narratorDiscoveryIncludeHardcover).toBe(true);
     expect(prodPrefsAfterOverwrite?.uiLocale).toBe('es');
+    expect(JSON.parse(prodPrefsAfterOverwrite?.readerSettings ?? 'null')).toEqual({
+      fontFamily: 'sans',
+      fontSize: 130,
+      lineHeight: 1.8,
+      marginSize: 'wide',
+      flow: 'scrolled',
+      themeMode: 'sepia',
+      autoSync: 'forward',
+    });
     expect(JSON.parse(prodPrefsAfterOverwrite?.searchLinksLayout ?? 'null')).toEqual([
       { id: 'custom:cat', enabled: true },
       { id: 'audible', enabled: true },

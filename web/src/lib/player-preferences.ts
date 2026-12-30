@@ -8,6 +8,7 @@ import type {
   SleepTimerKind,
   TonePreset,
 } from '../types/api';
+import type { ReaderSettingsValue } from './reader-settings';
 import type { ThemeStyleOverride } from './theme-style';
 import type { SavedCustomVisualTheme, VisualThemeId } from './themes';
 
@@ -88,4 +89,5 @@ export interface PlayerPreferencesPatch {
   narratorDiscoveryIncludeHardcover?: boolean;
   homeLayout?: HomeSectionItem[] | null;
   uiLocale?: UiLocalePreference;
+  readerSettings?: ReaderSettingsValue | null;
 }

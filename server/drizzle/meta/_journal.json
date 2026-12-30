@@ -750,6 +750,13 @@
       "when": 1798420000000,
       "tag": "0107_ebook_alignment",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "6",
+      "when": 1798430000000,
+      "tag": "0108_archived_reading_progress",
+      "breakpoints": true
     }
   ]
 }

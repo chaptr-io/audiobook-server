@@ -151,15 +151,17 @@ export function useMediaSessionAndHotkeys({
         return;
       }
 
+      const isEbookReaderRoute = /^\/books\/[^/]+\/read\/?$/.test(window.location.pathname);
+
       if (e.code === 'Space') {
         e.preventDefault();
         pendingPlayReasonRef.current = 'resume_keyboard';
         pendingPauseReasonRef.current = 'pause_keyboard';
         void togglePlay();
-      } else if (e.code === 'ArrowLeft') {
+      } else if (e.code === 'ArrowLeft' && !isEbookReaderRoute) {
         e.preventDefault();
         skip(-prefsRef.current.rewindSec);
-      } else if (e.code === 'ArrowRight') {
+      } else if (e.code === 'ArrowRight' && !isEbookReaderRoute) {
         e.preventDefault();
         skip(prefsRef.current.forwardSec);
       }

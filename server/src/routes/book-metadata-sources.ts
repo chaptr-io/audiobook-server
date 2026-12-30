@@ -411,10 +411,13 @@ export function registerBookMetadataSourceRoutes(
         return c.json({ error: 'No embedded cover found in EPUB file' }, 404);
       }
       const meta = inspectImageBytes(epubBytes);
+      if (!meta.mimeType) {
+        return c.json({ error: 'Unsupported embedded cover image format in EPUB file' }, 404);
+      }
       return new Response(Buffer.from(epubBytes), {
         status: 200,
         headers: {
-          'Content-Type': meta.mimeType ?? parsed?.cover?.mimeType ?? 'image/jpeg',
+          'Content-Type': meta.mimeType,
           'Content-Length': String(epubBytes.byteLength),
           'Cache-Control': 'no-store',
         },

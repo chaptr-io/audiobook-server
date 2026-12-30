@@ -5,6 +5,7 @@ import {
   books,
   listeningSessions,
   progress,
+  readingProgress,
   type UserHardcoverBookRow,
   type UserHardcoverSettingsRow,
   userBookRatings,
@@ -1201,21 +1202,40 @@ export class HardcoverSyncService {
         .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
         .get();
 
-      if (!prog) {
+      const readingProg =
+        !prog || (book.durationSec ?? 0) <= 0
+          ? this.db
+              .select()
+              .from(readingProgress)
+              .where(and(eq(readingProgress.userId, userId), eq(readingProgress.bookId, bookId)))
+              .get()
+          : undefined;
+
+      if (!prog && (!readingProg || readingProg.fraction <= 0)) {
         return {
           status: 'skipped',
-          message: 'No listening progress yet',
+          message: 'No listening or reading progress yet',
           mapping: this.getBookMapping(userId, bookId),
         };
       }
 
-      const offsetSec =
-        opts?.trackOffsetSec !== undefined
+      const rawDurationSec = Math.max(0, book.durationSec || 0);
+      const useReadingFallback =
+        rawDurationSec <= 0 && Boolean(readingProg && readingProg.fraction > 0);
+      const offsetSec = prog
+        ? opts?.trackOffsetSec !== undefined
           ? opts.trackOffsetSec
-          : computeSingleProgressTrackOffset(this.db, prog);
-      const overallPositionSec = Math.max(0, offsetSec + prog.positionSec);
-      const durationSec = Math.max(0, book.durationSec || 0);
-      const percent = prog.isFinished
+          : computeSingleProgressTrackOffset(this.db, prog)
+        : 0;
+      const overallPositionSec = useReadingFallback
+        ? Math.round(Math.min(1, Math.max(0, readingProg!.fraction)) * 10_000)
+        : prog
+          ? Math.max(0, offsetSec + prog.positionSec)
+          : 0;
+      const durationSec = useReadingFallback ? 10_000 : rawDurationSec;
+      const isFinished = Boolean(prog?.isFinished);
+      const finishedAt = prog?.finishedAt ?? null;
+      const percent = isFinished
         ? 100
         : durationSec > 0
           ? (overallPositionSec / durationSec) * 100
@@ -1223,7 +1243,7 @@ export class HardcoverSyncService {
 
       if (
         !opts?.force &&
-        !prog.isFinished &&
+        !isFinished &&
         (durationSec > 0 ? percent < settings.minProgressPercent : overallPositionSec < 60)
       ) {
         return {
@@ -1249,7 +1269,7 @@ export class HardcoverSyncService {
           if (
             isHardcoverSyncUpToDate(existingRow, {
               overallPositionSec,
-              isFinished: prog.isFinished,
+              isFinished,
               rating: ratingRow?.rating ?? null,
               review: ratingRow?.review ?? null,
               syncReviews: resolved.settings.syncReviews,
@@ -1302,7 +1322,7 @@ export class HardcoverSyncService {
           const isRereadOfCompletedBook = (
             remoteBook: NonNullable<typeof remote> | null | undefined
           ): boolean => {
-            if (!remoteBook || prog.isFinished) return false;
+            if (!remoteBook || isFinished) return false;
             const completed =
               remoteBook.latestRead?.finishedAt != null ||
               remoteBook.statusId === HARDCOVER_STATUS.READ;
@@ -1341,7 +1361,7 @@ export class HardcoverSyncService {
               remoteReadId = null;
             } else if (
               !opts?.force &&
-              !prog.isFinished &&
+              !isFinished &&
               remote.latestRead &&
               !remote.latestRead.finishedAt
             ) {
@@ -1376,8 +1396,8 @@ export class HardcoverSyncService {
           const payload = computeHardcoverProgressPayload({
             overallPositionSec,
             durationSec,
-            isFinished: prog.isFinished,
-            finishedAt: prog.finishedAt,
+            isFinished,
+            finishedAt,
             editionAudioSeconds: activeMapping.editionAudioSeconds,
             editionPages: activeMapping.editionPages,
           });
@@ -1667,7 +1687,7 @@ export class HardcoverSyncService {
                 hardcoverUserBookId: userBookId,
                 hardcoverReadId: readId,
                 lastSyncedPositionSec: overallPositionSec,
-                lastSyncedFinished: prog.isFinished,
+                lastSyncedFinished: isFinished,
                 ...(ratingToPush !== undefined || shouldPullRemoteRating
                   ? { lastSyncedRating: effectiveLocalRating }
                   : {}),
@@ -1695,7 +1715,7 @@ export class HardcoverSyncService {
           });
 
           const updated = this.getBookMapping(userId, bookId);
-          const label = prog.isFinished
+          const label = isFinished
             ? 'Marked as Read on Hardcover'
             : `Synced ${Math.round(percent)}% to Hardcover`;
           return { status: 'succeeded', message: label, mapping: updated };

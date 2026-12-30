@@ -34,11 +34,15 @@ export function decodeHtmlEntities(input: string): string {
   return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (match, entity: string) => {
     if (entity.startsWith('#x') || entity.startsWith('#X')) {
       const code = Number.parseInt(entity.slice(2), 16);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : match;
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
     }
     if (entity.startsWith('#')) {
       const code = Number.parseInt(entity.slice(1), 10);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : match;
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
     }
     return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
   });
@@ -111,7 +115,12 @@ function parseXmlAttributes(tag: string): Record<string, string> {
 function resolveZipEntry(files: Record<string, Uint8Array>, targetPath: string): Uint8Array | null {
   const normalized = targetPath.replace(/^\/+/, '');
   if (files[normalized]) return files[normalized]!;
-  const decoded = decodeURIComponent(normalized);
+  let decoded = normalized;
+  try {
+    decoded = decodeURIComponent(normalized);
+  } catch {
+    // Keep raw path when percent-encoding is malformed
+  }
   if (files[decoded]) return files[decoded]!;
   const lower = decoded.toLowerCase();
   for (const key of Object.keys(files)) {
@@ -122,19 +131,39 @@ function resolveZipEntry(files: Record<string, Uint8Array>, targetPath: string):
   return null;
 }
 
+const MAX_OPF_INFLATED_BYTES = 4 * 1024 * 1024; // 4 MiB
+const MAX_SPINE_ENTRY_BYTES = 10 * 1024 * 1024; // 10 MiB per XHTML chapter
+const MAX_TOTAL_SPINE_BYTES = 50 * 1024 * 1024; // 50 MiB total extracted text
+const MAX_ZIP_ENTRIES_EXTRACTED = 2000;
+
 /**
- * Unzips an EPUB buffer and extracts all linear spine sentences with their
- * spine index, OPF-relative href, and normalized character offsets.
+ * Unzips an EPUB buffer (2-pass filtered + bounded) and extracts all linear spine
+ * sentences with their spine index, OPF-relative href, and normalized character offsets.
  */
 export function extractEpubSentences(epubBytes: Uint8Array): EpubExtractedBook {
-  const files = unzipSync(epubBytes);
+  let metaTotal = 0;
+  let metaCount = 0;
+  const metaFiles = unzipSync(epubBytes, {
+    filter: (file) => {
+      const lower = file.name.toLowerCase();
+      if (lower !== 'meta-inf/container.xml' && !lower.endsWith('.opf')) return false;
+      if (metaCount >= 20) return false;
+      const orig = file.originalSize ?? 0;
+      if (orig > MAX_OPF_INFLATED_BYTES || metaTotal + orig > MAX_OPF_INFLATED_BYTES * 2) {
+        throw new Error('EPUB metadata entry exceeds safe decompression limit');
+      }
+      metaTotal += orig;
+      metaCount++;
+      return true;
+    },
+  });
 
-  const containerBytes = resolveZipEntry(files, 'META-INF/container.xml');
+  const containerBytes = resolveZipEntry(metaFiles, 'META-INF/container.xml');
   if (!containerBytes) {
     throw new Error('EPUB is missing META-INF/container.xml');
   }
   const containerXml = strFromU8(containerBytes);
-  const rootfileMatch = containerXml.match(/<rootfile\b[^>]*>/i);
+  const rootfileMatch = containerXml.match(/<(?:[a-zA-Z0-9_-]+:)?rootfile\b[^>]*>/i);
   if (!rootfileMatch) {
     throw new Error('EPUB container.xml has no rootfile entry');
   }
@@ -144,7 +173,7 @@ export function extractEpubSentences(epubBytes: Uint8Array): EpubExtractedBook {
     throw new Error('EPUB rootfile is missing full-path attribute');
   }
 
-  const opfBytes = resolveZipEntry(files, opfPath);
+  const opfBytes = resolveZipEntry(metaFiles, opfPath);
   if (!opfBytes) {
     throw new Error(`EPUB OPF package not found: ${opfPath}`);
   }
@@ -153,7 +182,7 @@ export function extractEpubSentences(epubBytes: Uint8Array): EpubExtractedBook {
 
   // Build manifest id -> href map
   const manifestById = new Map<string, { href: string; mediaType: string }>();
-  const itemRe = /<item\b[^>]*>/gi;
+  const itemRe = /<(?:[a-zA-Z0-9_-]+:)?item\b[^>]*>/gi;
   let itemMatch: RegExpExecArray | null;
   while ((itemMatch = itemRe.exec(opfXml)) !== null) {
     const attrs = parseXmlAttributes(itemMatch[0]);
@@ -166,10 +195,13 @@ export function extractEpubSentences(epubBytes: Uint8Array): EpubExtractedBook {
   }
 
   // Walk spine itemrefs in reading order
-  const spineMatch = opfXml.match(/<spine\b[^>]*>([\s\S]*?)<\/spine>/i);
+  const spineMatch = opfXml.match(
+    /<(?:[a-zA-Z0-9_-]+:)?spine\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?spine>/i
+  );
   const spineXml = spineMatch?.[1] ?? '';
-  const itemrefRe = /<itemref\b[^>]*>/gi;
+  const itemrefRe = /<(?:[a-zA-Z0-9_-]+:)?itemref\b[^>]*>/gi;
   const spineItems: Array<{ spineIndex: number; href: string; zipPath: string }> = [];
+  const neededPathsLower = new Set<string>();
   let spineIdx = 0;
   let refMatch: RegExpExecArray | null;
   while ((refMatch = itemrefRe.exec(spineXml)) !== null) {
@@ -179,13 +211,45 @@ export function extractEpubSentences(epubBytes: Uint8Array): EpubExtractedBook {
     if (idref && isLinear) {
       const entry = manifestById.get(idref);
       if (entry) {
-        const cleanHref = entry.href.split('#')[0]!;
-        const zipPath = opfDir ? posix.normalize(posix.join(opfDir, cleanHref)) : cleanHref;
+        const cleanHref = entry.href.split('#')[0]!.split('?')[0]!;
+        const zipPath = opfDir
+          ? posix.normalize(posix.join(opfDir, cleanHref))
+          : posix.normalize(cleanHref);
         spineItems.push({ spineIndex: spineIdx, href: cleanHref, zipPath });
+        const normLower = zipPath.replace(/^\/+/, '').toLowerCase();
+        neededPathsLower.add(normLower);
+        try {
+          neededPathsLower.add(decodeURIComponent(normLower));
+        } catch {
+          // ignore malformed percent encoding
+        }
       }
     }
     spineIdx++;
   }
+
+  // Pass 2: inflate only the linear spine XHTML documents with strict byte/entry caps
+  let spineTotal = 0;
+  let spineCount = 0;
+  const files =
+    neededPathsLower.size > 0
+      ? unzipSync(epubBytes, {
+          filter: (file) => {
+            const lower = file.name.replace(/^\/+/, '').toLowerCase();
+            if (!neededPathsLower.has(lower)) return false;
+            if (spineCount >= MAX_ZIP_ENTRIES_EXTRACTED) {
+              throw new Error('EPUB exceeds maximum extractable spine entry count');
+            }
+            const orig = file.originalSize ?? 0;
+            if (orig > MAX_SPINE_ENTRY_BYTES || spineTotal + orig > MAX_TOTAL_SPINE_BYTES) {
+              throw new Error('EPUB spine content exceeds safe decompression limit');
+            }
+            spineTotal += orig;
+            spineCount++;
+            return true;
+          },
+        })
+      : {};
 
   const sentences: EpubExtractedSentence[] = [];
   for (const item of spineItems) {
