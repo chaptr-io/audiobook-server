@@ -2,11 +2,13 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { books, progress, tracks } from '../db/schema';
+import { bookEbooks, books, progress, tracks } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
+import { resolveBookEbookAbsPath } from '../lib/ebook-files';
+import { extractEpubMetadataFromFile } from '../lib/epub-metadata';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshot,
@@ -251,6 +253,25 @@ export function registerBookMetadataSourceRoutes(
       ? getTrackRootDir(deps.db, deps.config, selectedTrack)
       : bookRootDir;
 
+    let ebookSource: { filename: string; relativePath: string; absPath: string } | null = null;
+    if (!selectedTrack) {
+      const ebookRow = deps.db
+        .select()
+        .from(bookEbooks)
+        .where(eq(bookEbooks.bookId, book.id))
+        .get();
+      if (ebookRow) {
+        const absPath = resolveBookEbookAbsPath(deps.db, deps.config, book, ebookRow);
+        if (absPath) {
+          ebookSource = {
+            filename: ebookRow.filename,
+            relativePath: ebookRow.relativePath,
+            absPath,
+          };
+        }
+      }
+    }
+
     const sources = await inspectBookMetadataSources({
       audiobooksDir: bookRootDir,
       trackRootDir,
@@ -258,6 +279,7 @@ export function registerBookMetadataSourceRoutes(
       book,
       relations: relMap.get(book.id),
       track: selectedTrack,
+      ebook: ebookSource,
     });
 
     if (persistCache) {
@@ -371,7 +393,32 @@ export function registerBookMetadataSourceRoutes(
     const selectedTrack =
       (trackId ? allBookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
     if (!selectedTrack) {
-      return c.json({ error: 'Audio track not found' }, 404);
+      const ebookRow = deps.db
+        .select()
+        .from(bookEbooks)
+        .where(eq(bookEbooks.bookId, book.id))
+        .get();
+      if (!ebookRow) {
+        return c.json({ error: 'Audio track or EPUB not found' }, 404);
+      }
+      const absEpubPath = resolveBookEbookAbsPath(deps.db, deps.config, book, ebookRow);
+      if (!absEpubPath || !existsSync(absEpubPath)) {
+        return c.json({ error: 'EPUB file not found' }, 404);
+      }
+      const parsed = extractEpubMetadataFromFile(absEpubPath, { includeCover: true });
+      const epubBytes = parsed?.cover?.bytes;
+      if (!epubBytes || epubBytes.byteLength === 0) {
+        return c.json({ error: 'No embedded cover found in EPUB file' }, 404);
+      }
+      const meta = inspectImageBytes(epubBytes);
+      return new Response(Buffer.from(epubBytes), {
+        status: 200,
+        headers: {
+          'Content-Type': meta.mimeType ?? parsed?.cover?.mimeType ?? 'image/jpeg',
+          'Content-Length': String(epubBytes.byteLength),
+          'Cache-Control': 'no-store',
+        },
+      });
     }
 
     const absTrackPath = resolvePathInsideRoot(

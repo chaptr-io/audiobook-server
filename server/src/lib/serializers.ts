@@ -92,10 +92,19 @@ export function serializeBookSummary(
     omitDescription?: boolean;
     trackOffsetSec?: number;
     userRating?: { rating: number | null; review: string | null; updatedAt: string } | null;
+    readingProgressSummary?: {
+      fraction: number;
+      chapterIndex: number | null;
+      chapterTitle: string | null;
+      serverUpdatedAt: string;
+    } | null;
   }
 ) {
   const hasCover = b.coverPath !== null;
   const resolvedFileMeta = fileMetadataStatus ?? evaluateBookFileMetadataStatus(b, rel);
+  const trackCount = rel?.trackCount ?? 0;
+  const hasAudio = rel?.trackCount !== undefined ? rel.trackCount > 0 : b.durationSec > 0;
+  const hasEbook = rel?.hasEbook ?? false;
   return {
     id: b.id,
     libraryId: b.libraryId,
@@ -123,6 +132,9 @@ export function serializeBookSummary(
     dramatized: b.dramatized,
     durationSec: b.durationSec,
     sizeBytes: rel?.sizeBytes ?? 0,
+    trackCount,
+    hasAudio,
+    hasEbook,
     chapterCount: rel?.chapterCount ?? 0,
     audioCodec: rel?.audioCodec ?? null,
     isSingleFile: b.isSingleFile,
@@ -168,6 +180,7 @@ export function serializeBookSummary(
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
     progress: serializeProgress(userProgress, options?.trackOffsetSec ?? 0),
+    readingProgressSummary: options?.readingProgressSummary ?? null,
     userRating:
       typeof options?.userRating?.rating === 'number' &&
       Number.isFinite(options.userRating.rating) &&

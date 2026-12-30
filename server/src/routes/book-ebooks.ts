@@ -1,14 +1,16 @@
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import {
   bookEbookAlignments,
   type BookEbookAlignmentRow,
   bookEbooks,
   type BookEbookRow,
   books,
+  tracks,
 } from '../db/schema';
+import { getEbookAlignEstimates } from '../lib/ebook-align-benchmarks';
 import {
   ALIGNMENT_SIDECAR_FILENAME,
   deleteBookEbook,
@@ -25,6 +27,7 @@ import { readStreamWithLimit } from '../lib/read-body';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
 import { resolveAlignmentAbsPath } from '../services/ebook-aligner';
+import { listBookVersions, pickBookVersion } from '../services/book-versions';
 import { getBookRootDir } from '../services/libraries';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
@@ -109,6 +112,10 @@ const getBookEbookRoute = createRoute({
       description: 'Companion EPUB metadata',
       content: { 'application/json': { schema: BookEbookSummarySchema } },
     },
+    400: {
+      description: 'Cannot remove sole EPUB from an ebook-only book',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     404: {
       description: 'Book or companion EPUB not found',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -131,6 +138,10 @@ const getBookEbookFileRoute = createRoute({
       content: { 'application/epub+zip': { schema: z.any() } },
     },
     304: { description: 'Not Modified' },
+    400: {
+      description: 'Cannot remove sole EPUB from an ebook-only book',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     404: {
       description: 'Book or companion EPUB not found',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -194,12 +205,61 @@ const deleteBookEbookRoute = createRoute({
         },
       },
     },
+    400: {
+      description: 'Cannot remove sole EPUB from an ebook-only book',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     404: {
       description: 'Book or companion EPUB not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     409: {
       description: 'Conflicting mutation in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const EbookAlignBucketEstimateSchema = z.object({
+  estimatedSec: z.number().int().min(1),
+  speedX: z.number().positive(),
+  sampleCount: z.number().int().min(1),
+});
+
+const getBookEbookAlignEstimatesRoute = createRoute({
+  method: 'get',
+  path: '/{id}/ebook/align-estimates',
+  tags: ['Books'],
+  summary: 'Get hardware-adaptive Whisper alignment time estimates for a book (admin only)',
+  request: {
+    params: BookIdParamSchema,
+    query: z.object({
+      versionId: z.string().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Per-(mode, model) alignment duration estimates learned from past jobs',
+      content: {
+        'application/json': {
+          schema: z.object({
+            totalAudioSec: z.number().min(0),
+            estimates: z.object({
+              fast: z.object({
+                tiny: EbookAlignBucketEstimateSchema.nullable(),
+                base: EbookAlignBucketEstimateSchema.nullable(),
+              }),
+              full: z.object({
+                tiny: EbookAlignBucketEstimateSchema.nullable(),
+                base: EbookAlignBucketEstimateSchema.nullable(),
+              }),
+            }),
+          }),
+        },
+      },
+    },
+    404: {
+      description: 'Book not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -462,6 +522,21 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.json({ error: 'Companion EPUB not found' }, 404);
     }
 
+    const activeTrack = deps.db
+      .select({ id: tracks.id })
+      .from(tracks)
+      .where(and(eq(tracks.bookId, id), isNull(tracks.missingAt)))
+      .get();
+    if (!activeTrack) {
+      return c.json(
+        {
+          error:
+            'Cannot remove the EPUB from an ebook-only book. Delete or move the book to the Recycle Bin instead.',
+        },
+        400
+      );
+    }
+
     const lock = deps.batchJobs.tryAcquireSyncMutation({
       kind: 'ebook_delete',
       bookId: book.id,
@@ -501,11 +576,33 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
   });
 
   router.use('/:id/ebook/align', requireAdmin);
+  router.use('/:id/ebook/align-estimates', requireAdmin);
   router.use('/:id/ebook/alignment', async (c, next) => {
     if (c.req.method === 'DELETE') {
       return requireAdmin(c, next);
     }
     return next();
+  });
+
+  router.openapi(getBookEbookAlignEstimatesRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const { versionId } = c.req.valid('query');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || book.trashedAt) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    let totalAudioSec = book.durationSec ?? 0;
+    const allVersions = listBookVersions(deps.db, book.id, { includeTrashed: false });
+    const activeVersion = pickBookVersion(allVersions, {
+      requestedVersionId: versionId ?? null,
+      userPreferredVersionId: null,
+    });
+    if (activeVersion && activeVersion.durationSec > 0) {
+      totalAudioSec = activeVersion.durationSec;
+    }
+
+    return c.json(getEbookAlignEstimates(deps.db, deps.config, totalAudioSec), 200);
   });
 
   router.openapi(alignBookEbookRoute, async (c) => {
@@ -517,6 +614,14 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, id)).get();
     if (!ebook) {
       return c.json({ error: 'Attach a companion EPUB before aligning.' }, 400);
+    }
+    const activeTrack = deps.db
+      .select({ id: tracks.id })
+      .from(tracks)
+      .where(and(eq(tracks.bookId, id), isNull(tracks.missingAt)))
+      .get();
+    if (!activeTrack) {
+      return c.json({ error: 'Book has no active audio tracks to align with the EPUB.' }, 400);
     }
     const body = (await c.req.json().catch(() => ({}))) as {
       versionId?: string | null;

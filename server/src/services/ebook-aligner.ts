@@ -26,6 +26,10 @@ import {
   type TranscriptSegment,
 } from '../lib/ebook-align-algorithm';
 import {
+  recordEbookAlignBenchmark,
+  resolveEbookAlignModelBucket,
+} from '../lib/ebook-align-benchmarks';
+import {
   ALIGNMENT_SIDECAR_FILENAME,
   resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
@@ -642,6 +646,18 @@ export async function alignBookEbook(params: {
       },
     })
     .run();
+
+  try {
+    recordEbookAlignBenchmark(db, {
+      whisperBaseUrl: rawBaseUrl,
+      mode,
+      model: resolveEbookAlignModelBucket(params.model ?? null, whisperModel),
+      totalAudioSec: totalBookDurationSec,
+      durationMs,
+    });
+  } catch {
+    // Non-fatal: benchmark persistence must never fail a completed alignment
+  }
 
   onProgress?.({
     percent: 100,

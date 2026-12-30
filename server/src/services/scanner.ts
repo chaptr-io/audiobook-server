@@ -583,8 +583,9 @@ export class LibraryScanner {
         }
         if (finalRun.status === 'completed' && finalRun.booksAdded > 0 && this.onNewBooksScanned) {
           const unanalyzed = this.db
-            .select({ id: books.id })
+            .selectDistinct({ id: books.id })
             .from(books)
+            .innerJoin(tracks, and(eq(tracks.bookId, books.id), isNull(tracks.missingAt)))
             .where(
               finalRun.libraryId
                 ? and(

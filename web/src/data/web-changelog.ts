@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.94.12',
+    date: '2026-12-30',
+    title: 'Adaptive Whisper alignment estimates',
+    changes: [
+      "Replace hardcoded Whisper ebook alignment time estimates with hardware-adaptive estimates learned from past completed jobs per (mode, model) and scaled to each book's audio duration",
+      'Hide alignment time estimates until at least one job completes for that mode/model and automatically reset benchmarks if the Whisper backend URL changes',
+    ],
+  },
+  {
     version: '1.94.11',
     date: '2026-12-30',
     title: 'Fix Manage Menu Initial Scroll Position',

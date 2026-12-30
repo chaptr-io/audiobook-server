@@ -10,6 +10,7 @@ import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { syncScannedBookEbook } from '../../lib/ebook-files';
+import { extractEpubMetadataFromFile } from '../../lib/epub-metadata';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { extractAndResizeCover, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
@@ -117,19 +118,21 @@ export async function indexBookFolderEntry(
     };
   }
 
-  const { audioFiles, imagesByDir, cueFilesByDir, sidecarPathByLower } = await walkAudioFiles(
-    rootDir,
-    folder.id,
-    absBookPath,
-    params.signal,
-    ctx.config.SCAN_CONCURRENCY
-  );
-  if (audioFiles.length === 0) {
+  const { audioFiles, imagesByDir, cueFilesByDir, epubsByDir, sidecarPathByLower } =
+    await walkAudioFiles(
+      rootDir,
+      folder.id,
+      absBookPath,
+      params.signal,
+      ctx.config.SCAN_CONCURRENCY
+    );
+  const folderEpubs = epubsByDir.get(bookRelPath) ?? [];
+  if (audioFiles.length === 0 && folderEpubs.length === 0) {
     return {
       ok: false,
       bookId: null,
       tracksScanned: 0,
-      error: 'No audio files found in imported folder',
+      error: 'No audio or EPUB files found in imported folder',
     };
   }
 
@@ -137,11 +140,13 @@ export async function indexBookFolderEntry(
     folderId: folder.id,
     folderFullPath: rootDir,
     bookRelPath,
-    isSingleFile: audioFiles.length === 1,
+    isSingleFile: audioFiles.length <= 1,
     coverSearchDirs: Array.from(new Set([bookRelPath, ...audioFiles.map((f) => f.dirRelPath)])),
     files: audioFiles,
     imagesByDir,
     cueFilesByDir,
+    epubsByDir,
+    epubFiles: folderEpubs.length > 0 ? folderEpubs : undefined,
     sidecarPathByLower,
   };
 
@@ -201,18 +206,32 @@ export async function indexBookFolderEntry(
   const bookId = generateId();
   const usePathFallback = getScanUsePathFallback(ctx.db, ctx.config);
 
+  const primaryEpubPath = folderEpubs[0] ?? null;
+  const epubMeta =
+    audioFiles.length === 0 && primaryEpubPath
+      ? extractEpubMetadataFromFile(primaryEpubPath, { includeCover: true })
+      : null;
+
   let coverPath: string | null = null;
   let coverMime: string | null = null;
   let coverHash: string | null = null;
   let coverPaletteJson: string | null = null;
   const externalCover = findExternalCover(group, group.imagesByDir);
   const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
-  const coverSource = externalCover ?? embeddedTrack?.prep.file.absPath ?? null;
+  const coverSource =
+    externalCover ?? embeddedTrack?.prep.file.absPath ?? (epubMeta?.cover ? primaryEpubPath : null);
+  const preExtractedCoverBytes =
+    !externalCover && !embeddedTrack && epubMeta?.cover ? epubMeta.cover.bytes : null;
 
   if (coverSource) {
     const coverFilename = `${bookId}.jpg`;
     const destPath = join(ctx.config.coversDir, coverFilename);
-    const ok = await extractAndResizeCover(coverSource, destPath, params.signal);
+    const ok = await extractAndResizeCover(
+      coverSource,
+      destPath,
+      params.signal,
+      preExtractedCoverBytes
+    );
     if (ok) {
       if (externalCover && coverSource === externalCover) {
         syncCachedCoverMtime(destPath, externalCover);
@@ -278,6 +297,7 @@ export async function indexBookFolderEntry(
   const resolvedMeta = resolveBookMetadata({
     group,
     probes: probesInOrder,
+    epubMeta,
     sidecar,
     targetBook: null,
     existingRel: undefined,

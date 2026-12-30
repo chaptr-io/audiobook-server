@@ -5,6 +5,7 @@ import type { AppDatabase } from '../db';
 import {
   authors,
   bookAuthors,
+  bookEbooks,
   bookNarrators,
   bookSeries,
   books,
@@ -45,6 +46,9 @@ export interface BookRelationsDTO {
   narrators: Array<{ id: string; name: string }>;
   seriesList: Array<{ id: string; name: string; sequence: string | null }>;
   sizeBytes?: number;
+  trackCount?: number;
+  hasEbook?: boolean;
+  ebookSizeBytes?: number;
   chapterCount?: number;
   audioCodec?: string | null;
 }
@@ -1003,6 +1007,9 @@ export function loadBookRelationsMap(
         narrators: [],
         seriesList: [],
         sizeBytes: 0,
+        trackCount: 0,
+        hasEbook: false,
+        ebookSizeBytes: 0,
         chapterCount: 0,
         audioCodec: null,
       };
@@ -1120,6 +1127,7 @@ export function loadBookRelationsMap(
           .select({
             bookId: tracks.bookId,
             totalSize: sql<number>`coalesce(sum(${tracks.sizeBytes}), 0)`,
+            trackCount: sql<number>`count(*)`,
           })
           .from(tracks)
           .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
@@ -1131,6 +1139,7 @@ export function loadBookRelationsMap(
         .select({
           bookId: tracks.bookId,
           totalSize: sql<number>`coalesce(sum(${tracks.sizeBytes}), 0)`,
+          trackCount: sql<number>`count(*)`,
         })
         .from(tracks)
         .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
@@ -1139,7 +1148,36 @@ export function loadBookRelationsMap(
         .all();
 
   for (const r of sizeRows) {
-    ensure(r.bookId).sizeBytes = Math.max(0, Math.round(Number(r.totalSize) || 0));
+    const entry = ensure(r.bookId);
+    entry.sizeBytes = Math.max(0, Math.round(Number(r.totalSize) || 0));
+    entry.trackCount = Math.max(0, Math.round(Number(r.trackCount) || 0));
+  }
+
+  const ebookRows = idChunks
+    ? idChunks.flatMap((chunk) =>
+        db
+          .select({
+            bookId: bookEbooks.bookId,
+            sizeBytes: bookEbooks.sizeBytes,
+          })
+          .from(bookEbooks)
+          .where(inArray(bookEbooks.bookId, chunk))
+          .all()
+      )
+    : db
+        .select({
+          bookId: bookEbooks.bookId,
+          sizeBytes: bookEbooks.sizeBytes,
+        })
+        .from(bookEbooks)
+        .all();
+
+  for (const r of ebookRows) {
+    const entry = ensure(r.bookId);
+    const ebSize = Math.max(0, Math.round(Number(r.sizeBytes) || 0));
+    entry.hasEbook = true;
+    entry.ebookSizeBytes = ebSize;
+    entry.sizeBytes = (entry.sizeBytes ?? 0) + ebSize;
   }
 
   const chapterRows = idChunks

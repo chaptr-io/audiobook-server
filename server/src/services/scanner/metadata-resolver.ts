@@ -1,10 +1,11 @@
-import { basename, extname, resolve } from 'node:path';
+import { basename, dirname, extname, resolve } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { type Book, chapters } from '../../db/schema';
 import { mapBookChaptersToTracks } from '../../lib/chapters';
 import { resolveCueChaptersForTracks } from '../../lib/cue';
 import { detectDramatizedMetadata } from '../../lib/dramatized';
+import type { EpubParsedMetadata } from '../../lib/epub-metadata';
 import type { ProbedChapter, ProbeResult } from '../../lib/ffprobe';
 import { parseStringListJson, serializeStringListJson } from '../../lib/metadata-utils';
 import {
@@ -278,17 +279,35 @@ export async function resolveEffectiveChaptersForBook(params: {
   return { chaptersToWriteByTrackId, chaptersChangedFromCue, chaptersChangedFromSidecar };
 }
 
+export function getGroupEpubPaths(group: BookGroup): string[] {
+  if (group.epubFiles && group.epubFiles.length > 0) {
+    return group.epubFiles;
+  }
+  return group.epubsByDir?.get(group.bookRelPath) ?? [];
+}
+
 export function findExternalCover(
   group: BookGroup,
   imagesByDir: Map<string, string[]>
 ): string | null {
-  // Standalone file book (e.g. "Dune.m4b" or "Author/Dune.m4b"): match "<stem>.jpg/.png/.webp"
-  if (group.coverSearchDirs.length === 0 && group.files.length === 1) {
-    const file = group.files[0]!;
-    const imgs = imagesByDir.get(file.dirRelPath) ?? [];
-    const expectedStem = basename(file.filename, file.ext).toLowerCase();
-    const match = imgs.find((p) => basename(p, extname(p)).toLowerCase() === expectedStem);
-    return match ?? null;
+  // Standalone file book (e.g. "Dune.m4b", "Author/Dune.epub"): match "<stem>.jpg/.png/.webp"
+  if (group.coverSearchDirs.length === 0) {
+    if (group.files.length === 1) {
+      const file = group.files[0]!;
+      const imgs = imagesByDir.get(file.dirRelPath) ?? [];
+      const expectedStem = basename(file.filename, file.ext).toLowerCase();
+      const match = imgs.find((p) => basename(p, extname(p)).toLowerCase() === expectedStem);
+      return match ?? null;
+    }
+    const epubs = getGroupEpubPaths(group);
+    if (epubs.length === 1) {
+      const epubBase = basename(epubs[0]!);
+      const epubDirRel = dirname(group.bookRelPath) === '.' ? '' : dirname(group.bookRelPath);
+      const imgs = imagesByDir.get(epubDirRel) ?? [];
+      const expectedStem = basename(epubBase, extname(epubBase)).toLowerCase();
+      const match = imgs.find((p) => basename(p, extname(p)).toLowerCase() === expectedStem);
+      return match ?? null;
+    }
   }
 
   const candidates: string[] = [];
@@ -309,7 +328,7 @@ export function findExternalCover(
 export function getRawFallbackTitle(bookRelPath: string): string {
   const base = basename(bookRelPath);
   const ext = extname(base).toLowerCase();
-  if (AUDIO_EXTENSIONS.has(ext) && base.length > ext.length) {
+  if ((AUDIO_EXTENSIONS.has(ext) || ext === '.epub') && base.length > ext.length) {
     return base.slice(0, -ext.length);
   }
   return base || 'Untitled';
@@ -320,19 +339,59 @@ export function inferFolderFallback(
   knownAuthors?: string[],
   knownNarrators?: string[]
 ): ResolvedPathFallback {
+  const filenames =
+    group.files.length > 0
+      ? group.files.map((f) => f.filename)
+      : getGroupEpubPaths(group).map((p) => basename(p));
   return resolvePathFallbackMetadata({
     relativePath: group.bookRelPath,
-    trackFilenames: group.files.map((f) => f.filename),
+    trackFilenames: filenames,
     isSingleFile: group.isSingleFile,
     knownAuthors,
     knownNarrators,
   });
 }
 
+function buildProbeFromEpubMetadata(epub: EpubParsedMetadata): ProbeResult {
+  return {
+    durationSec: 0,
+    codec: null,
+    bitrate: null,
+    sampleRate: null,
+    channels: null,
+    title: epub.title,
+    album: epub.title,
+    subtitle: epub.subtitle,
+    artist: epub.authors.length > 0 ? epub.authors.join(', ') : null,
+    albumArtist: epub.authors.length > 0 ? epub.authors.join(', ') : null,
+    narrator: null,
+    series: epub.series,
+    seriesIndex: epub.seriesIndex,
+    seriesList: epub.series ? [{ name: epub.series, sequence: epub.seriesIndex }] : [],
+    publisher: epub.publisher,
+    description: epub.description,
+    publishedYear: epub.publishedYear,
+    publishedDate: epub.publishedDate,
+    genres: epub.genres,
+    tags: [],
+    language: epub.language,
+    asin: epub.asin,
+    isbn: epub.isbn,
+    explicit: false,
+    abridged: false,
+    discNumber: null,
+    trackNumber: null,
+    hasEmbeddedCover: Boolean(epub.coverZipPath),
+    chapters: [],
+    rawTags: {},
+  };
+}
+
 export function inferBookMetadata(
   group: BookGroup,
   probes: ProbeResult[],
-  usePathFallback = true
+  usePathFallback = true,
+  epubMeta: EpubParsedMetadata | null = null
 ): {
   title: string;
   subtitle: string | null;
@@ -354,7 +413,7 @@ export function inferBookMetadata(
   abridged: boolean;
   dramatized: boolean;
 } {
-  const firstProbe = probes[0];
+  const firstProbe = probes[0] ?? (epubMeta ? buildProbeFromEpubMetadata(epubMeta) : undefined);
   const knownTaggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
     (name) => !isPlaceholderAuthorTag(name) && !isStudioOrPublisherAuthorTag(name)
   );
@@ -444,13 +503,23 @@ interface ResolvedBookMetadata {
 export function resolveBookMetadata(params: {
   group: BookGroup;
   probes: ProbeResult[];
+  epubMeta?: EpubParsedMetadata | null;
   sidecar: SidecarMetadata | null;
   targetBook: Book | null;
   existingRel: BookRelationsDTO | undefined;
   isNewBook: boolean;
   usePathFallback: boolean;
 }): ResolvedBookMetadata {
-  const { group, probes, sidecar, targetBook, existingRel, isNewBook, usePathFallback } = params;
+  const {
+    group,
+    probes,
+    epubMeta = null,
+    sidecar,
+    targetBook,
+    existingRel,
+    isNewBook,
+    usePathFallback,
+  } = params;
 
   const hasSidecarMatch = Boolean(
     sidecar && (sidecar.matchedSource !== undefined || sidecar.matchedAt !== undefined)
@@ -524,9 +593,11 @@ export function resolveBookMetadata(params: {
           finalLoudnessAnalyzedAt: targetBook?.loudnessAnalyzedAt ?? null,
         };
 
-  // Sidecar metadata.json -> embedded audio tags / folder fallback -> existing DB
+  // Sidecar metadata.json -> embedded audio tags / EPUB OPF / folder fallback -> existing DB
   const inferred =
-    probes.length > 0 || isNewBook ? inferBookMetadata(group, probes, usePathFallback) : null;
+    probes.length > 0 || Boolean(epubMeta) || isNewBook
+      ? inferBookMetadata(group, probes, usePathFallback, epubMeta)
+      : null;
 
   const baseTitle = inferred?.title ?? targetBook?.title ?? getRawFallbackTitle(group.bookRelPath);
   const baseSubtitle = inferred ? inferred.subtitle : (targetBook?.subtitle ?? null);

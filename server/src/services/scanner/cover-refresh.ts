@@ -24,6 +24,8 @@ export interface RefreshBookCoverParams {
   group: BookGroup;
   existingCover: BookCoverState;
   embeddedCoverTrackAbsPath: string | null;
+  /** Optional fallback EPUB file path when no external or audio embedded cover exists. */
+  embeddedCoverEpubAbsPath?: string | null;
   anyProbed: boolean;
   mergedIntoFolderBook?: boolean;
   forceCheck?: boolean;
@@ -87,7 +89,8 @@ export async function refreshBookCover(
   };
 
   if (shouldRefreshCover) {
-    const coverSource = externalCover ?? params.embeddedCoverTrackAbsPath ?? null;
+    const coverSource =
+      externalCover ?? params.embeddedCoverTrackAbsPath ?? params.embeddedCoverEpubAbsPath ?? null;
 
     if (coverSource) {
       if (signal?.aborted) {

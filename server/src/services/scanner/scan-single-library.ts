@@ -1,13 +1,15 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { basename, dirname, extname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import {
   type Book,
+  bookEbooks,
+  type BookEbookRow,
   bookmarks,
   books,
   collectionBooks,
@@ -16,6 +18,7 @@ import {
   listeningSessions,
   playbackPositionHistory,
   progress,
+  readingProgress,
   scanRunItems,
   type Track,
   tracks,
@@ -25,6 +28,8 @@ import {
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
+import { computeFileSha256, syncScannedBookEbook } from '../../lib/ebook-files';
+import { extractEpubMetadataFromFile } from '../../lib/epub-metadata';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
@@ -37,6 +42,7 @@ import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { serializeStringListJson } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import { resolveCoverPath } from '../../lib/path-safety';
+import { isStandaloneBookFileRelativePath } from '../../lib/series-folder';
 import { getScanUsePathFallback, getWriteSidecarCover } from '../../lib/app-settings';
 import { type SerializedBookSummary, serializeBookSummary } from '../../lib/serializers';
 import {
@@ -73,7 +79,11 @@ import {
   syncBookRelations,
 } from '../relations';
 import { refreshBookCover } from './cover-refresh';
-import { resolveBookMetadata, resolveEffectiveChaptersForBook } from './metadata-resolver';
+import {
+  getGroupEpubPaths,
+  resolveBookMetadata,
+  resolveEffectiveChaptersForBook,
+} from './metadata-resolver';
 import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
 import { upsertBookTracksAndChapters } from './track-chapter-upsert';
 import {
@@ -91,7 +101,6 @@ import {
   type ScanOptions,
 } from './types';
 import {
-  AUDIO_EXTENSIONS,
   type BookGroup,
   type DiscoveredFile,
   getMimeTypeForExt,
@@ -283,18 +292,35 @@ export async function runScanSingleLibrary(
       deps.db.select().from(tracks).where(inArray(tracks.bookId, chunk)).all()
     );
     const activeExistingBooks = existingBooks.filter((b) => b.missingAt === null);
-    const booksWithProgress = new Set(
-      queryInChunks(existingBookIds, (chunk) =>
+    const booksWithProgress = new Set<string>([
+      ...queryInChunks(existingBookIds, (chunk) =>
         deps.db
           .select({ bookId: progress.bookId })
           .from(progress)
           .where(inArray(progress.bookId, chunk))
           .all()
           .map((r) => r.bookId)
-      )
+      ),
+      ...queryInChunks(existingBookIds, (chunk) =>
+        deps.db
+          .select({ bookId: readingProgress.bookId })
+          .from(readingProgress)
+          .where(inArray(readingProgress.bookId, chunk))
+          .all()
+          .map((r) => r.bookId)
+      ),
+    ]);
+
+    const existingEbooks = queryInChunks(existingBookIds, (chunk) =>
+      deps.db.select().from(bookEbooks).where(inArray(bookEbooks.bookId, chunk)).all()
     );
+    const existingEbooksByBookId = new Map<string, BookEbookRow>();
+    for (const eb of existingEbooks) {
+      existingEbooksByBookId.set(eb.bookId, eb);
+    }
 
     const allAudioFiles: DiscoveredFile[] = [];
+    let totalDiscoveredEpubs = 0;
     const bookGroups: BookGroup[] = [];
     const dirMtimeByPathKey = new Map<string, number>();
     const skippedInaccessibleDirsByFolder = new Map<string, string[]>();
@@ -358,8 +384,19 @@ export async function runScanSingleLibrary(
         dirMtimeByPathKey.set(pathKey(folder.id, relDir), mtimeMs);
       }
 
+      let folderEpubCount = 0;
+      for (const list of epubsByDir.values()) {
+        folderEpubCount += list.length;
+      }
+      totalDiscoveredEpubs += folderEpubCount;
+
       // 2a. Per-folder empty-mount guardrail
-      if (audioFiles.length === 0 && activeInFolder.length > 0 && !options.force) {
+      if (
+        audioFiles.length === 0 &&
+        folderEpubCount === 0 &&
+        activeInFolder.length > 0 &&
+        !options.force
+      ) {
         return {
           ok: false,
           status: 'aborted',
@@ -389,7 +426,12 @@ export async function runScanSingleLibrary(
     }
 
     // 2b. Whole-library empty-mount guardrail
-    if (allAudioFiles.length === 0 && activeExistingBooks.length > 0 && !options.force) {
+    if (
+      allAudioFiles.length === 0 &&
+      totalDiscoveredEpubs === 0 &&
+      activeExistingBooks.length > 0 &&
+      !options.force
+    ) {
       return {
         ok: false,
         status: 'aborted',
@@ -427,6 +469,17 @@ export async function runScanSingleLibrary(
     }
 
     const discoveredBookPaths = new Set(bookGroups.map((g) => pathKey(g.folderId, g.bookRelPath)));
+
+    // Candidate pool for moved/renamed ebook-only books via book_ebooks.sha256
+    const unmatchedEbooksBySha256 = new Map<string, Book[]>();
+    for (const eb of existingEbooks) {
+      if (eb.storageKind !== 'library' || !eb.sha256) continue;
+      const b = existingBooksById.get(eb.bookId);
+      if (!b || discoveredBookPaths.has(pathKey(b.folderId, b.relativePath))) continue;
+      const list = unmatchedEbooksBySha256.get(eb.sha256) ?? [];
+      list.push(b);
+      unmatchedEbooksBySha256.set(eb.sha256, list);
+    }
 
     const otherLibraryFingerprints = new Set<string>(
       deps.db
@@ -814,10 +867,38 @@ export async function runScanSingleLibrary(
       }
 
       if (!targetBook && candidateBooks.length > 0) {
-        // Prefer preserving a book that already has listening progress
+        // Prefer preserving a book that already has listening/reading progress
         const withProg = candidateBooks.find((c) => booksWithProgress.has(c.id));
         targetBook = withProg ?? candidateBooks[0]!;
         bookWasRenamed = true;
+      }
+
+      // Ebook-only move/rename recovery via book_ebooks.sha256
+      const groupEpubs = getGroupEpubPaths(group);
+      const primaryEpubPath = groupEpubs[0] ?? null;
+      if (
+        !targetBook &&
+        group.files.length === 0 &&
+        primaryEpubPath &&
+        unmatchedEbooksBySha256.size > 0
+      ) {
+        try {
+          const epubSha = await computeFileSha256(primaryEpubPath);
+          const shaCandidates = (unmatchedEbooksBySha256.get(epubSha) ?? []).filter(
+            (c) =>
+              !seenBookIds.has(c.id) &&
+              !claimedBookIds.has(c.id) &&
+              !absorbedBookIds.has(c.id) &&
+              !discoveredBookPaths.has(pathKey(c.folderId, c.relativePath))
+          );
+          if (shaCandidates.length > 0) {
+            targetBook =
+              shaCandidates.find((c) => booksWithProgress.has(c.id)) ?? shaCandidates[0]!;
+            bookWasRenamed = true;
+          }
+        } catch {
+          // ignore sha256 failure on unreadable epub
+        }
       }
 
       if (targetBook) {
@@ -827,15 +908,15 @@ export async function runScanSingleLibrary(
       const isNewBook = targetBook === null;
       const bookId = targetBook?.id ?? generateId();
 
-      const groupIsFolderBook = !AUDIO_EXTENSIONS.has(extname(group.bookRelPath).toLowerCase());
+      const groupIsFolderBook = !isStandaloneBookFileRelativePath(group.bookRelPath);
       const targetWasFileBook =
-        targetBook !== null && AUDIO_EXTENSIONS.has(extname(targetBook.relativePath).toLowerCase());
+        targetBook !== null && isStandaloneBookFileRelativePath(targetBook.relativePath);
       const mergedIntoFolderBook = targetWasFileBook && groupIsFolderBook;
       const mergedStandaloneCandidates = groupIsFolderBook
         ? candidateBooks.filter(
             (c) =>
               c.id !== bookId &&
-              AUDIO_EXTENSIONS.has(extname(c.relativePath).toLowerCase()) &&
+              isStandaloneBookFileRelativePath(c.relativePath) &&
               !booksWithProgress.has(c.id)
           )
         : [];
@@ -993,9 +1074,43 @@ export async function runScanSingleLibrary(
         return sharedPrimaryEmbeddedCoverPromise;
       };
 
+      // Check if an ebook-only or companion EPUB changed on disk
+      const existingEbookRow = targetBook
+        ? (existingEbooksByBookId.get(targetBook.id) ?? null)
+        : null;
+      let epubChanged = false;
+      if (primaryEpubPath) {
+        if (!existingEbookRow || existingEbookRow.storageKind === 'library') {
+          try {
+            const epubSt = statSync(primaryEpubPath);
+            if (
+              !existingEbookRow ||
+              existingEbookRow.sizeBytes !== epubSt.size ||
+              existingEbookRow.mtimeMs !== Math.trunc(epubSt.mtimeMs)
+            ) {
+              epubChanged = true;
+            }
+          } catch {
+            // ignore stat error
+          }
+        }
+      } else if (existingEbookRow && existingEbookRow.storageKind === 'library') {
+        epubChanged = true;
+      }
+
+      const epubMeta =
+        trackPayloads.length === 0 &&
+        primaryEpubPath &&
+        (isNewBook || options.force || epubChanged || !coverPath)
+          ? extractEpubMetadataFromFile(primaryEpubPath, {
+              includeCover: !coverPath || Boolean(options.force) || epubChanged,
+            })
+          : null;
+
       const coverTask = async (): Promise<void> => {
         const embeddedCoverTrackAbsPath =
           trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover)?.prep.file.absPath ?? null;
+        const embeddedCoverEpubAbsPath = epubMeta?.cover ? primaryEpubPath : null;
         const result = await refreshBookCover({
           coversDir: deps.config.coversDir,
           bookId,
@@ -1007,12 +1122,17 @@ export async function runScanSingleLibrary(
             coverPaletteJson,
           },
           embeddedCoverTrackAbsPath,
-          anyProbed,
+          embeddedCoverEpubAbsPath,
+          anyProbed: anyProbed || (trackPayloads.length === 0 && epubChanged),
           mergedIntoFolderBook,
-          getPreExtractedBytes: (coverSource) =>
-            primaryTrackPayload && coverSource === primaryTrackPayload.prep.file.absPath
+          getPreExtractedBytes: (coverSource) => {
+            if (embeddedCoverEpubAbsPath && coverSource === embeddedCoverEpubAbsPath) {
+              return Promise.resolve(epubMeta?.cover?.bytes ?? null);
+            }
+            return primaryTrackPayload && coverSource === primaryTrackPayload.prep.file.absPath
               ? getPrimaryEmbeddedCoverBytes()
-              : Promise.resolve(null),
+              : Promise.resolve(null);
+          },
           runExtract: (fn) => probeLimiter.run(fn, workerSignal, bookIdx),
           signal: workerSignal,
           abortMessage: 'Library scan cancelled',
@@ -1089,6 +1209,7 @@ export async function runScanSingleLibrary(
       const resolvedMeta = resolveBookMetadata({
         group,
         probes: probesInOrder,
+        epubMeta,
         sidecar,
         targetBook,
         existingRel,
@@ -1299,6 +1420,7 @@ export async function runScanSingleLibrary(
       const canSkipUnchangedDbWrite =
         !isNewBook &&
         !anyChanged &&
+        !epubChanged &&
         !relationsMissing &&
         !anyProbed &&
         !mergedIntoFolderBook &&
@@ -1720,6 +1842,23 @@ export async function runScanSingleLibrary(
       }
       if (movedFromOtherLibrary && sourceLibraryId) {
         movedFromLibraryIds.add(sourceLibraryId);
+      }
+
+      // Sync companion or standalone EPUB into book_ebooks (fixing full-scan gap)
+      if (
+        groupEpubs.length > 0 ||
+        (existingEbookRow && existingEbookRow.storageKind === 'library')
+      ) {
+        await syncScannedBookEbook(
+          deps.db,
+          bookId,
+          group.folderId,
+          group.folderFullPath,
+          finalTitle,
+          group.bookRelPath,
+          groupEpubs,
+          deps.config
+        );
       }
 
       // Remove cached cover files of any absorbed standalone book rows

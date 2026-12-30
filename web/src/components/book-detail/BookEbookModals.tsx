@@ -4,6 +4,19 @@ import { deleteOfflineEbook } from '../../lib/offline-db';
 import type { BookDetail } from '../../types/api';
 
 type BookEbook = NonNullable<BookDetail['ebook']>;
+export type BookEbookAlignEstimates = Awaited<
+  ReturnType<typeof api.getBookEbookAlignEstimates>
+>['estimates'];
+
+export function formatAlignEstimate(estimatedSec: number): string {
+  if (!Number.isFinite(estimatedSec) || estimatedSec <= 0) return '< 1 min';
+  if (estimatedSec < 45) return '< 1 min';
+  const totalMins = Math.round(estimatedSec / 60);
+  if (totalMins < 60) return `~${Math.max(1, totalMins)} min`;
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return mins > 0 ? `~${hours}h ${mins}m` : `~${hours}h`;
+}
 import { showFeedbackSonnerToast } from '../ui/AppToaster';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
@@ -25,6 +38,7 @@ export function useBookEbookActions({
   const [alignModalOpen, setAlignModalOpen] = useState(false);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [alignModel, setAlignModel] = useState<'tiny' | 'base'>('tiny');
+  const [alignEstimates, setAlignEstimates] = useState<BookEbookAlignEstimates | null>(null);
 
   useEffect(() => {
     setEbook(initialEbook);
@@ -33,7 +47,26 @@ export function useBookEbookActions({
   useEffect(() => {
     setAlignModalOpen(false);
     setConfirmRemoveOpen(false);
+    setAlignEstimates(null);
   }, [bookId]);
+
+  useEffect(() => {
+    if (!alignModalOpen || !bookId) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    void api
+      .getBookEbookAlignEstimates(bookId, selectedVersionId, controller.signal)
+      .then((res) => {
+        if (!cancelled) setAlignEstimates(res.estimates);
+      })
+      .catch(() => {
+        if (!cancelled) setAlignEstimates(null);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [alignModalOpen, bookId, selectedVersionId]);
 
   const triggerUploadEbook = useCallback(() => {
     epubInputRef.current?.click();
@@ -119,6 +152,7 @@ export function useBookEbookActions({
     setConfirmRemoveOpen,
     alignModel,
     setAlignModel,
+    alignEstimates,
     triggerUploadEbook,
     handleUploadEbook,
     handleConfirmRemoveEbook,
@@ -135,6 +169,7 @@ interface BookEbookModalsProps {
   onCloseAlignModal: () => void;
   alignModel: 'tiny' | 'base';
   onChangeAlignModel: (model: 'tiny' | 'base') => void;
+  alignEstimates?: BookEbookAlignEstimates | null;
   onAlign: (mode: 'fast' | 'full') => Promise<void>;
   confirmRemoveOpen: boolean;
   onCloseConfirmRemove: () => void;
@@ -151,6 +186,7 @@ export function BookEbookModals({
   onCloseAlignModal,
   alignModel,
   onChangeAlignModel,
+  alignEstimates = null,
   onAlign,
   confirmRemoveOpen,
   onCloseConfirmRemove,
@@ -220,9 +256,11 @@ export function BookEbookModals({
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-stone-100">Fast Anchor Mode</span>
-                <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                  {alignModel === 'tiny' ? '~1 min' : '~2 min'}
-                </span>
+                {alignEstimates?.fast[alignModel] && (
+                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                    {formatAlignEstimate(alignEstimates.fast[alignModel].estimatedSec)}
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-xs text-stone-400">
                 Samples a 15-second clip every 2 minutes and interpolates sentences in between.
@@ -238,7 +276,9 @@ export function BookEbookModals({
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-stone-100">Full Book Mode</span>
                 <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                  {alignModel === 'tiny' ? 'Exact · ~2–3 min' : 'Exact · ~5–6 min'}
+                  {alignEstimates?.full[alignModel]
+                    ? `Exact · ${formatAlignEstimate(alignEstimates.full[alignModel].estimatedSec)}`
+                    : 'Exact'}
                 </span>
               </div>
               <p className="mt-1 text-xs text-stone-400">

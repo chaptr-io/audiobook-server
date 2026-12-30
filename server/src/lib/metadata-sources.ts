@@ -3,6 +3,7 @@ import { basename, relative, resolve, sep } from 'node:path';
 import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
+import { extractEpubMetadataFromFile } from './epub-metadata';
 import { probeTrackWithId3FastPath } from './fast-probe';
 import {
   buildDatabaseMetadataSnapshot,
@@ -67,8 +68,13 @@ export async function inspectBookMetadataSources(params: {
   book: Book;
   relations: BookRelationsDTO | undefined;
   track: Track | null;
+  ebook?: {
+    filename: string;
+    relativePath: string;
+    absPath: string;
+  } | null;
 }): Promise<MetadataSourcesResult> {
-  const { audiobooksDir, coversDir, book, relations, track } = params;
+  const { audiobooksDir, coversDir, book, relations, track, ebook = null } = params;
   const effectiveTrackRootDir = params.trackRootDir ?? audiobooksDir;
   const baseDir = audiobooksDir.replace(/\/+$/, '');
   const trackBaseDir = effectiveTrackRootDir.replace(/\/+$/, '');
@@ -278,6 +284,62 @@ export async function inspectBookMetadataSources(params: {
       }
     } else {
       file.error = 'Audio file not found on disk.';
+    }
+  } else if (ebook) {
+    file.filename = ebook.filename;
+    file.relativePath = ebook.relativePath;
+    file.fullPath = ebook.absPath;
+    if (existsSync(ebook.absPath)) {
+      file.exists = true;
+      const parsed = extractEpubMetadataFromFile(ebook.absPath, { includeCover: true });
+      if (parsed) {
+        let fileCover: CoverImageInfo | null = null;
+        if (parsed.cover && parsed.cover.bytes.byteLength > 0) {
+          const meta = inspectImageBytes(parsed.cover.bytes);
+          fileCover = {
+            exists: true,
+            width: meta.width,
+            height: meta.height,
+            sizeBytes: meta.sizeBytes,
+            format: meta.format,
+            mimeType: meta.mimeType ?? parsed.cover.mimeType,
+            sha256: meta.sha256,
+            filename: ebook.filename,
+            url: `/api/books/${book.id}/metadata-sources/cover?source=file&v=${cacheBust}`,
+          };
+        }
+        const seriesArr = parsed.series
+          ? [formatSeriesEntry(parsed.series, parsed.seriesIndex)]
+          : [];
+        file = {
+          ...file,
+          codec: 'epub',
+          cover: fileCover,
+          metadata: {
+            title: parsed.title,
+            subtitle: parsed.subtitle,
+            authors: parsed.authors,
+            narrators: [],
+            series: seriesArr,
+            publisher: parsed.publisher,
+            publishedYear: parsed.publishedYear,
+            publishedDate: parsed.publishedDate,
+            genres: parsed.genres,
+            tags: [],
+            language: parsed.language,
+            asin: parsed.asin,
+            isbn: parsed.isbn,
+            explicit: null,
+            abridged: null,
+            description: parsed.description,
+            hasCover: fileCover !== null,
+          },
+        };
+      } else {
+        file.error = 'EPUB file exists but OPF metadata could not be parsed.';
+      }
+    } else {
+      file.error = 'EPUB file not found on disk.';
     }
   }
 

@@ -179,6 +179,12 @@ export const booksApi = {
       params: { id },
       query: { deleteLibraryFile: deleteLibraryFile ? 'true' : 'false' },
     }),
+  getBookEbookAlignEstimates: (id: string, versionId?: string | null, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/ebook/align-estimates', {
+      params: { id },
+      ...(versionId ? { query: { versionId } } : {}),
+      ...(signal ? { signal } : {}),
+    }),
   alignBookEbook: (
     id: string,
     versionId?: string | null,

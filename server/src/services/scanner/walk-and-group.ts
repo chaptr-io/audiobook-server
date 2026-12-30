@@ -47,6 +47,8 @@ export interface BookGroup {
   imagesByDir: Map<string, string[]>;
   cueFilesByDir?: Map<string, string[]>;
   epubsByDir?: Map<string, string[]>;
+  /** Absolute paths of `.epub` files owned by this book group (for both hybrid and ebook-only books). */
+  epubFiles?: string[];
   sidecarPathByLower?: Map<string, string>;
 }
 
@@ -519,7 +521,7 @@ export async function walkAudioFiles(
     }
 
     if (
-      pendingAudio.length > 0 &&
+      (pendingAudio.length > 0 || (epubsByDir.get(currentDirRelPath)?.length ?? 0) > 0) &&
       currentDirRelPath !== '' &&
       !dirMtimeByRelPath.has(currentDirRelPath)
     ) {
@@ -600,11 +602,25 @@ export function groupFilesIntoBooks(
   // Merge CD1/Disc 2 subdirectories into their parent book folder
   const mergedByBookDir = new Map<string, { files: DiscoveredFile[]; dirs: Set<string> }>();
   const standaloneGroups: BookGroup[] = [];
+  const claimedEpubs = new Set<string>();
+
+  const claimMatchingStemEpub = (file: DiscoveredFile): string[] | undefined => {
+    const dirEpubs = epubsByDir?.get(file.dirRelPath);
+    if (!dirEpubs || dirEpubs.length === 0) return undefined;
+    const stemLower = basename(file.filename, file.ext).toLowerCase();
+    const matched = dirEpubs.find(
+      (p) => !claimedEpubs.has(p) && basename(p, extname(p)).toLowerCase() === stemLower
+    );
+    if (!matched) return undefined;
+    claimedEpubs.add(matched);
+    return [matched];
+  };
 
   for (const [dirRelPath, files] of byDir.entries()) {
     // Root-level files are always standalone single-file books
     if (dirRelPath === '') {
       for (const f of files) {
+        const matchedEpubs = claimMatchingStemEpub(f);
         standaloneGroups.push({
           folderId,
           folderFullPath,
@@ -614,6 +630,8 @@ export function groupFilesIntoBooks(
           files: [f],
           imagesByDir,
           cueFilesByDir,
+          epubsByDir,
+          epubFiles: matchedEpubs,
           sidecarPathByLower,
         });
       }
@@ -650,6 +668,7 @@ export function groupFilesIntoBooks(
       (allStandalone || areDistinctYearPrefixedBooks(filenames))
     ) {
       for (const f of files) {
+        const matchedEpubs = claimMatchingStemEpub(f);
         standaloneGroups.push({
           folderId,
           folderFullPath,
@@ -659,6 +678,8 @@ export function groupFilesIntoBooks(
           files: [f],
           imagesByDir,
           cueFilesByDir,
+          epubsByDir,
+          epubFiles: matchedEpubs,
           sidecarPathByLower,
         });
       }
@@ -679,6 +700,17 @@ export function groupFilesIntoBooks(
 
   const folderGroups: BookGroup[] = [];
   for (const [bookRelPath, bucket] of mergedByBookDir.entries()) {
+    const ownedEpubs: string[] = [];
+    for (const dir of bucket.dirs) {
+      const list = epubsByDir?.get(dir);
+      if (!list) continue;
+      for (const epubAbs of list) {
+        if (!claimedEpubs.has(epubAbs)) {
+          claimedEpubs.add(epubAbs);
+          ownedEpubs.push(epubAbs);
+        }
+      }
+    }
     folderGroups.push({
       folderId,
       folderFullPath,
@@ -689,9 +721,60 @@ export function groupFilesIntoBooks(
       imagesByDir,
       cueFilesByDir,
       epubsByDir,
+      epubFiles: ownedEpubs.length > 0 ? ownedEpubs : undefined,
       sidecarPathByLower,
     });
   }
 
-  return [...standaloneGroups, ...folderGroups];
+  // Ebook-only groups: directories or standalone `.epub` files with no audio tracks
+  const ebookOnlyGroups: BookGroup[] = [];
+  if (epubsByDir) {
+    for (const [dirRelPath, epubList] of epubsByDir.entries()) {
+      const unclaimed = epubList.filter((p) => !claimedEpubs.has(p));
+      if (unclaimed.length === 0) continue;
+
+      const dirHasAudio = byDir.has(dirRelPath);
+      const isSingleFolderEbookBook =
+        dirRelPath !== '' &&
+        !dirHasAudio &&
+        (unclaimed.length === 1 ||
+          metadataDirs.has(dirRelPath) ||
+          hasGenericFolderCover(imagesByDir.get(dirRelPath)));
+
+      if (isSingleFolderEbookBook) {
+        ebookOnlyGroups.push({
+          folderId,
+          folderFullPath,
+          bookRelPath: dirRelPath,
+          isSingleFile: true,
+          coverSearchDirs: [dirRelPath],
+          files: [],
+          imagesByDir,
+          cueFilesByDir,
+          epubsByDir,
+          epubFiles: unclaimed,
+          sidecarPathByLower,
+        });
+      } else {
+        for (const epubAbs of unclaimed) {
+          const epubRelPath = toPosixRelative(folderFullPath, epubAbs);
+          ebookOnlyGroups.push({
+            folderId,
+            folderFullPath,
+            bookRelPath: epubRelPath,
+            isSingleFile: true,
+            coverSearchDirs: [],
+            files: [],
+            imagesByDir,
+            cueFilesByDir,
+            epubsByDir,
+            epubFiles: [epubAbs],
+            sidecarPathByLower,
+          });
+        }
+      }
+    }
+  }
+
+  return [...standaloneGroups, ...folderGroups, ...ebookOnlyGroups];
 }

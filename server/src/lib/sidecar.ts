@@ -119,9 +119,7 @@ export function resolveSidecarMetadataPath(
     return null;
   }
 
-  const ext = extname(bookRelativePath).toLowerCase();
-  const isFileBook =
-    AUDIO_EXTENSIONS.has(ext) && isStandaloneFileBook(bookRelativePath, { absBookPath });
+  const isFileBook = isStandaloneFileBook(bookRelativePath, { absBookPath });
 
   if (isFileBook) {
     const dir = dirname(absBookPath);
@@ -185,9 +183,7 @@ export function resolveSidecarCoverPath(
     return null;
   }
 
-  const ext = extname(bookRelativePath).toLowerCase();
-  const isFileBook =
-    AUDIO_EXTENSIONS.has(ext) && isStandaloneFileBook(bookRelativePath, { absBookPath });
+  const isFileBook = isStandaloneFileBook(bookRelativePath, { absBookPath });
 
   if (isFileBook) {
     const dir = dirname(absBookPath);

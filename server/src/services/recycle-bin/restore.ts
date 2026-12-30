@@ -1,11 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, rmdirSync } from 'node:fs';
-import { basename, dirname, extname, join, posix, resolve } from 'node:path';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { books, bookVersions, recycledInboxItems, tracks } from '../../db/schema';
+import { bookEbooks, books, bookVersions, recycledInboxItems, tracks } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
-import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
 import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../../lib/path-safety';
-import { isStandaloneFileBook } from '../../lib/series-folder';
+import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../lib/series-folder';
 import type { AppDependencies } from '../../types';
 import { type BookHistoryActor, recordBookDiff } from '../book-history';
 import { getAlternateVersionDir, restoreBookVersion } from '../book-versions';
@@ -137,8 +136,10 @@ export async function restoreRecycledBooks(
       )
       .map((t) => t.relativePath);
 
+    const bookEbook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
+
     const isStandaloneFile =
-      AUDIO_EXTENSIONS.has(extname(originalRel).toLowerCase()) &&
+      isStandaloneBookFileRelativePath(originalRel) &&
       isStandaloneFileBook(book.relativePath, {
         trackRelativePaths:
           primaryTrackPaths.length > 0 ? primaryTrackPaths : bookTracks.map((t) => t.relativePath),
@@ -224,6 +225,25 @@ export async function restoreRecycledBooks(
             break;
           }
           sharedTrackMoves.push({ srcTrack, destTrack });
+        }
+        if (!sharedConflict && bookEbook && bookEbook.storageKind === 'library') {
+          const epubRelPosix = toPosixRelative(bookEbook.relativePath);
+          const rawSubRel = binPrefixPosix
+            ? posix.relative(binPrefixPosix, epubRelPosix)
+            : basename(epubRelPosix);
+          const safeSubRel =
+            !rawSubRel || rawSubRel === '.' || rawSubRel.startsWith('..')
+              ? basename(epubRelPosix)
+              : rawSubRel;
+          const srcEpub = resolve(rootDir, bookEbook.relativePath);
+          const destEpub = resolve(destAbs, safeSubRel);
+          if (!isStrictlyInsideRoot(rootDir, destEpub)) {
+            sharedConflict = `Restore EPUB destination escapes library root: "${safeSubRel}"`;
+          } else if (existsSync(srcEpub) && existsSync(destEpub)) {
+            sharedConflict = `Destination EPUB already exists on disk at "${posix.join(originalRel, safeSubRel)}"`;
+          } else {
+            sharedTrackMoves.push({ srcTrack: srcEpub, destTrack: destEpub });
+          }
         }
         if (sharedConflict) {
           conflicts.push({
@@ -369,6 +389,38 @@ export async function restoreRecycledBooks(
             storageSubdir: vUpd.storageSubdir,
           })
           .where(eq(bookVersions.id, vUpd.id))
+          .run();
+      }
+
+      if (bookEbook && bookEbook.storageKind === 'library') {
+        let restoredEbookRel: string;
+        if (isStandaloneFile) {
+          if (
+            toPosixRelative(bookEbook.relativePath).toLowerCase() ===
+            toPosixRelative(book.relativePath).toLowerCase()
+          ) {
+            restoredEbookRel = originalRel;
+          } else {
+            const origDir = posix.dirname(origPosix);
+            restoredEbookRel =
+              origDir && origDir !== '.'
+                ? posix.join(origDir, basename(bookEbook.relativePath))
+                : basename(bookEbook.relativePath);
+          }
+        } else {
+          const ePosix = toPosixRelative(bookEbook.relativePath);
+          const subRel = ePosix.startsWith(curPrefix)
+            ? ePosix.slice(curPrefix.length)
+            : basename(bookEbook.relativePath);
+          restoredEbookRel = posix.join(origPosix, subRel);
+        }
+        deps.db
+          .update(bookEbooks)
+          .set({
+            relativePath: restoredEbookRel,
+            updatedAt: nowIso,
+          })
+          .where(eq(bookEbooks.bookId, book.id))
           .run();
       }
     });

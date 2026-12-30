@@ -1,15 +1,14 @@
 import { existsSync, statSync } from 'node:fs';
-import { basename, dirname, extname, join, posix, resolve } from 'node:path';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { books, bookVersions, tracks } from '../../db/schema';
-import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
+import { bookEbooks, books, bookVersions, tracks } from '../../db/schema';
 import {
   hasAnyPathInsideRoot,
   isStrictlyInsideRoot,
   resolvePathInsideRoot,
   sortResolvedPaths,
 } from '../../lib/path-safety';
-import { isStandaloneFileBook } from '../../lib/series-folder';
+import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../lib/series-folder';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -125,6 +124,9 @@ export function moveBooksToRecycleBin(
       cleanupEmptyParentDirs(binBookAbsDir, rootDir);
     };
 
+    const bookEbook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
+    let newEbookRelPath: string | null = null;
+
     let moveFailed = false;
     const isSafePath = isStrictlyInsideRoot(rootDir, absBookPath);
     if (!isSafePath) {
@@ -136,7 +138,7 @@ export function moveBooksToRecycleBin(
         )
         .map((t) => t.relativePath);
       const isStandaloneFile =
-        AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
+        isStandaloneBookFileRelativePath(book.relativePath) &&
         isStandaloneFileBook(book.relativePath, {
           trackRelativePaths:
             primaryTrackPaths.length > 0
@@ -191,6 +193,22 @@ export function moveBooksToRecycleBin(
             });
           }
           newBookRelPath = posix.join(binBookRelDir, fileName);
+          if (bookEbook && bookEbook.storageKind === 'library') {
+            if (
+              toPosixRelative(bookEbook.relativePath).toLowerCase() ===
+              toPosixRelative(book.relativePath).toLowerCase()
+            ) {
+              newEbookRelPath = newBookRelPath;
+            } else {
+              const epubAbs = resolvePathInsideRoot(rootDir, bookEbook.relativePath, {
+                strict: true,
+              });
+              if (epubAbs && existsSync(epubAbs)) {
+                moveTracked(epubAbs, join(binBookAbsDir, basename(bookEbook.relativePath)));
+              }
+              newEbookRelPath = posix.join(binBookRelDir, basename(bookEbook.relativePath));
+            }
+          }
           for (const t of bookTracks) {
             const altMapping = t.versionId ? movedAltSubdirByVersionId.get(t.versionId) : undefined;
             if (altMapping) {
@@ -251,6 +269,28 @@ export function moveBooksToRecycleBin(
                 relativePath: posix.join(binBookRelDir, safeSubRel),
               });
             }
+            if (bookEbook && bookEbook.storageKind === 'library') {
+              const epubRelPosix = toPosixRelative(bookEbook.relativePath);
+              const rawSubRel = bookRelPosix
+                ? posix.relative(bookRelPosix, epubRelPosix)
+                : basename(epubRelPosix);
+              const safeSubRel =
+                !rawSubRel || rawSubRel === '.' || rawSubRel.startsWith('..')
+                  ? basename(epubRelPosix)
+                  : rawSubRel;
+              const srcEpubAbs = resolve(rootDir, bookEbook.relativePath);
+              const destEpubAbs = resolve(binBookAbsDir, safeSubRel);
+              if (
+                isStrictlyInsideRoot(rootDir, srcEpubAbs) &&
+                isStrictlyInsideRoot(binBookAbsDir, destEpubAbs) &&
+                existsSync(srcEpubAbs) &&
+                statSync(srcEpubAbs).isFile()
+              ) {
+                moveTracked(srcEpubAbs, destEpubAbs);
+                movedAny = true;
+              }
+              newEbookRelPath = posix.join(binBookRelDir, safeSubRel);
+            }
             if (movedAny) {
               filesMoved = true;
               filesMovedCount++;
@@ -299,6 +339,13 @@ export function moveBooksToRecycleBin(
                 relativePath: posix.join(newBookRelPath, subRel),
               });
             }
+            if (bookEbook && bookEbook.storageKind === 'library') {
+              const ePosix = toPosixRelative(bookEbook.relativePath);
+              const subRel = ePosix.startsWith(origPrefix)
+                ? ePosix.slice(origPrefix.length)
+                : basename(bookEbook.relativePath);
+              newEbookRelPath = posix.join(newBookRelPath, subRel);
+            }
           }
         }
       } catch (err) {
@@ -316,7 +363,8 @@ export function moveBooksToRecycleBin(
 
     const sizeBytes = filesMoved
       ? computePathSizeBytes(binBookAbsDir)
-      : bookTracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0);
+      : bookTracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0) +
+        (bookEbook?.storageKind === 'library' ? bookEbook.sizeBytes : 0);
 
     const tx = deps.sqlite.transaction(() => {
       deps.db
@@ -355,6 +403,17 @@ export function moveBooksToRecycleBin(
             storageSubdir: vUpd.storageSubdir,
           })
           .where(eq(bookVersions.id, vUpd.id))
+          .run();
+      }
+
+      if (bookEbook && bookEbook.storageKind === 'library' && newEbookRelPath) {
+        deps.db
+          .update(bookEbooks)
+          .set({
+            relativePath: newEbookRelPath,
+            updatedAt: nowIso,
+          })
+          .where(eq(bookEbooks.bookId, book.id))
           .run();
       }
     });

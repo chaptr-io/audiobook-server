@@ -3,6 +3,7 @@ import { basename, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import {
+  bookEbooks,
   books,
   bookmarks,
   bookVersions,
@@ -483,6 +484,13 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
               )
               .get() !== undefined;
 
+          const hasEbook =
+            tx
+              .select({ bookId: bookEbooks.bookId })
+              .from(bookEbooks)
+              .where(eq(bookEbooks.bookId, book.id))
+              .get() !== undefined;
+
           const cachedMeta = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
           const shouldClearFileMeta =
             cachedMeta !== null &&
@@ -492,7 +500,7 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
             .set({
               durationSec: totalDuration,
               isSingleFile: nextTracks.length <= 1,
-              missingAt: !anyActiveTrackRemaining ? now : book.missingAt,
+              missingAt: !anyActiveTrackRemaining && !hasEbook ? now : book.missingAt,
               ...(shouldClearFileMeta ? { fileMetadataJson: null } : {}),
               updatedAt: now,
             })
@@ -548,6 +556,37 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
               endSec: ch.endSec,
             }))
           );
+        }
+      }
+
+      const now = new Date().toISOString();
+      if (!matchingTrack) {
+        // If the deleted file was the book's library-stored EPUB, clean up book_ebooks
+        // and mark the book missing if it has no remaining active audio tracks.
+        const libraryEbook = deps.db
+          .select()
+          .from(bookEbooks)
+          .where(and(eq(bookEbooks.bookId, book.id), eq(bookEbooks.storageKind, 'library')))
+          .get();
+        if (
+          libraryEbook &&
+          libraryEbook.relativePath.toLowerCase() === resolved.item.relativePath.toLowerCase()
+        ) {
+          deps.db.transaction((tx) => {
+            tx.delete(bookEbooks).where(eq(bookEbooks.bookId, book.id)).run();
+            const hasAnyTrack =
+              tx
+                .select({ id: tracks.id })
+                .from(tracks)
+                .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+                .get() !== undefined;
+            if (!hasAnyTrack) {
+              tx.update(books)
+                .set({ missingAt: now, updatedAt: now })
+                .where(eq(books.id, book.id))
+                .run();
+            }
+          });
         }
       }
 

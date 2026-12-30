@@ -3328,6 +3328,7 @@ export interface paths {
           authorId?: string;
           compact?: "true" | "false";
           fileMetadataSync?: "synced" | "out_of_sync" | "unchecked";
+          format?: "all" | "audio" | "ebook" | "audio_only" | "ebook_only" | "hybrid";
           genre?: string;
           includeMissing?: "true" | "false";
           includeOrgStatus?: "true" | "false";
@@ -4196,6 +4197,11 @@ export interface paths {
             };
           };
         };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
         "404": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -4274,6 +4280,11 @@ export interface paths {
             };
           };
         };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
         "404": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -4315,6 +4326,58 @@ export interface paths {
         "400": {
           content: {
             "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/{id}/ebook/align-estimates": {
+    get: {
+      parameters: {
+        path: {
+          id: string;
+        };
+        query?: {
+          versionId?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              estimates: {
+                fast: {
+                  base: {
+                    estimatedSec: number;
+                    sampleCount: number;
+                    speedX: number;
+                  } | null;
+                  tiny: {
+                    estimatedSec: number;
+                    sampleCount: number;
+                    speedX: number;
+                  } | null;
+                };
+                full: {
+                  base: {
+                    estimatedSec: number;
+                    sampleCount: number;
+                    speedX: number;
+                  } | null;
+                  tiny: {
+                    estimatedSec: number;
+                    sampleCount: number;
+                    speedX: number;
+                  } | null;
+                };
+              };
+              totalAudioSec: number;
+            };
           };
         };
         "404": {
@@ -4391,6 +4454,11 @@ export interface paths {
         };
         "304": {
           content?: never;
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
         };
         "404": {
           content: {
@@ -5322,6 +5390,27 @@ export interface paths {
                 fraction: number;
                 serverUpdatedAt: string;
               };
+            };
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    delete: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              deleted: boolean;
             };
           };
         };
@@ -11305,8 +11394,10 @@ export interface components {
         minProgressPercent?: number;
         syncReviews?: boolean;
       };
+      hasAudio?: boolean;
       hasCover: boolean;
       hasDescription?: boolean;
+      hasEbook?: boolean;
       id: string;
       isbn: string | null;
       isMatched: boolean;
@@ -11330,6 +11421,12 @@ export interface components {
       rating: number | null;
       ratingCount: number | null;
       ratingSource: string | null;
+      readingProgressSummary?: {
+        chapterIndex: number | null;
+        chapterTitle: string | null;
+        fraction: number;
+        serverUpdatedAt: string;
+      } | null;
       series: string | null;
       seriesIndex: string | null;
       seriesList: components['schemas']['BookSeriesRef'][];
@@ -11337,6 +11434,7 @@ export interface components {
       subtitle: string | null;
       tags: string[];
       title: string;
+      trackCount?: number;
       updatedAt: string;
       userRating?: number | null;
       userRatingUpdatedAt?: string | null;

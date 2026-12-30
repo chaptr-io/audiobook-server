@@ -123,6 +123,7 @@ const listBooksRoute = createRoute({
       matched: z.enum(['true', 'false']).optional(),
       organized: z.enum(['true', 'false']).optional(),
       inProgress: z.enum(['true', 'false']).optional(),
+      format: z.enum(['all', 'audio', 'ebook', 'audio_only', 'ebook_only', 'hybrid']).optional(),
       fileMetadataSync: z.enum(['synced', 'out_of_sync', 'unchecked']).optional(),
       sort: z
         .enum(['title', 'author', 'series', 'recent', 'duration', 'duration_asc', 'relevance'])
@@ -406,8 +407,25 @@ export function createBookRoutes(deps: AppDependencies) {
       .where(eq(userBookRatings.userId, auth.userId))
       .get();
 
+    const ebookStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${bookEbooks.updatedAt}), '')`,
+      })
+      .from(bookEbooks)
+      .get();
+
+    const readingProgressStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${readingProgress.serverUpdatedAt}), '')`,
+      })
+      .from(readingProgress)
+      .where(eq(readingProgress.userId, auth.userId))
+      .get();
+
     const etag = computeWeakEtag([
-      'books-v5',
+      'books-v6',
       auth.userId,
       getAccessScopeEtagKey(auth),
       query.libraryId,
@@ -421,6 +439,7 @@ export function createBookRoutes(deps: AppDependencies) {
       query.matched,
       query.organized,
       query.inProgress,
+      query.format,
       query.fileMetadataSync,
       query.sort,
       includeMissing,
@@ -436,6 +455,10 @@ export function createBookRoutes(deps: AppDependencies) {
       versionStamp?.maxUpdatedAt ?? '',
       progressStamp?.count ?? 0,
       progressStamp?.maxUpdatedAt ?? '',
+      ebookStamp?.count ?? 0,
+      ebookStamp?.maxUpdatedAt ?? '',
+      readingProgressStamp?.count ?? 0,
+      readingProgressStamp?.maxUpdatedAt ?? '',
       libStamp?.count ?? 0,
       libStamp?.maxUpdatedAt ?? '',
       hardcoverEnabled,
@@ -494,14 +517,17 @@ export function createBookRoutes(deps: AppDependencies) {
       intersectIds(rows.map((r) => r.bookId));
     }
     const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
+    const hasFormatFilter = Boolean(query.format && query.format !== 'all');
     const canPaginateInSql =
       effectiveSort !== 'relevance' &&
       effectiveSort !== 'series' &&
       !query.tag &&
       !query.genre &&
+      !hasFormatFilter &&
+      query.inProgress !== 'true' &&
       query.organized === undefined &&
       query.fileMetadataSync === undefined;
-    const useSqlInProgressJoin = query.inProgress === 'true' && canPaginateInSql;
+    const useSqlInProgressJoin = false;
     const inProgressCondition = and(
       eq(progress.userId, auth.userId),
       eq(progress.isFinished, false),
@@ -509,15 +535,39 @@ export function createBookRoutes(deps: AppDependencies) {
     );
 
     let inProgressRankMap: Map<string, number> | null = null;
-    if (query.inProgress === 'true' && !useSqlInProgressJoin) {
-      const rows = deps.db
-        .select({ bookId: progress.bookId })
+    if (query.inProgress === 'true') {
+      const audioRows = deps.db
+        .select({ bookId: progress.bookId, updatedAt: progress.serverUpdatedAt })
         .from(progress)
         .where(inProgressCondition)
-        .orderBy(desc(progress.serverUpdatedAt))
         .all();
-      inProgressRankMap = new Map(rows.map((r, idx) => [r.bookId, idx]));
-      intersectIds(rows.map((r) => r.bookId));
+      const finishedBookIds = new Set(
+        deps.db
+          .select({ bookId: progress.bookId })
+          .from(progress)
+          .where(and(eq(progress.userId, auth.userId), eq(progress.isFinished, true)))
+          .all()
+          .map((r) => r.bookId)
+      );
+      const readingRows = deps.db
+        .select({ bookId: readingProgress.bookId, updatedAt: readingProgress.serverUpdatedAt })
+        .from(readingProgress)
+        .where(and(eq(readingProgress.userId, auth.userId), gt(readingProgress.fraction, 0)))
+        .all()
+        .filter((r) => !finishedBookIds.has(r.bookId));
+
+      const mergedByBook = new Map<string, string>();
+      for (const r of [...audioRows, ...readingRows]) {
+        const prev = mergedByBook.get(r.bookId);
+        if (!prev || r.updatedAt > prev) {
+          mergedByBook.set(r.bookId, r.updatedAt);
+        }
+      }
+      const sortedIds = Array.from(mergedByBook.entries())
+        .sort((a, b) => b[1].localeCompare(a[1]))
+        .map(([bookId]) => bookId);
+      inProgressRankMap = new Map(sortedIds.map((bookId, idx) => [bookId, idx]));
+      intersectIds(sortedIds);
     }
 
     if (allowedBookIds !== null && (allowedBookIds as Set<string>).size === 0) {
@@ -765,11 +815,33 @@ export function createBookRoutes(deps: AppDependencies) {
         allMatched = allMatched.filter((b) => (orgStatusMap!.get(b.id) ?? false) === wantOrganized);
       }
 
+      if (hasFormatFilter) {
+        preloadedRelMap =
+          preloadedRelMap ??
+          loadBookRelationsMap(
+            deps.db,
+            allMatched.map((b) => b.id)
+          );
+        allMatched = allMatched.filter((b) => {
+          const rel = preloadedRelMap!.get(b.id);
+          const hasAudio = (rel?.trackCount ?? 0) > 0;
+          const hasEbook = rel?.hasEbook ?? false;
+          if (query.format === 'audio') return hasAudio;
+          if (query.format === 'ebook') return hasEbook;
+          if (query.format === 'audio_only') return hasAudio && !hasEbook;
+          if (query.format === 'ebook_only') return !hasAudio && hasEbook;
+          if (query.format === 'hybrid') return hasAudio && hasEbook;
+          return true;
+        });
+      }
+
       if (query.fileMetadataSync !== undefined) {
-        preloadedRelMap = loadBookRelationsMap(
-          deps.db,
-          allMatched.map((b) => b.id)
-        );
+        preloadedRelMap =
+          preloadedRelMap ??
+          loadBookRelationsMap(
+            deps.db,
+            allMatched.map((b) => b.id)
+          );
         allMatched = allMatched.filter((b) => {
           const status = evaluateBookFileMetadataStatus(b, preloadedRelMap!.get(b.id));
           if (query.fileMetadataSync === 'synced') return status.synced === true;
@@ -799,6 +871,36 @@ export function createBookRoutes(deps: AppDependencies) {
     const progressByBook = new Map<string, Progress>();
     for (const p of userProgressRows) {
       progressByBook.set(p.bookId, p);
+    }
+    const userReadingRows = deps.db
+      .select({
+        bookId: readingProgress.bookId,
+        fraction: readingProgress.fraction,
+        chapterIndex: readingProgress.chapterIndex,
+        chapterTitle: readingProgress.chapterTitle,
+        serverUpdatedAt: readingProgress.serverUpdatedAt,
+      })
+      .from(readingProgress)
+      .where(
+        and(eq(readingProgress.userId, auth.userId), inArray(readingProgress.bookId, pagedIds))
+      )
+      .all();
+    const readingProgressByBook = new Map<
+      string,
+      {
+        fraction: number;
+        chapterIndex: number | null;
+        chapterTitle: string | null;
+        serverUpdatedAt: string;
+      }
+    >();
+    for (const r of userReadingRows) {
+      readingProgressByBook.set(r.bookId, {
+        fraction: Math.max(0, Math.min(1, Number.isFinite(r.fraction) ? r.fraction : 0)),
+        chapterIndex: r.chapterIndex ?? null,
+        chapterTitle: r.chapterTitle ?? null,
+        serverUpdatedAt: r.serverUpdatedAt,
+      });
     }
     const userRatingRows = deps.db
       .select()
@@ -842,6 +944,7 @@ export function createBookRoutes(deps: AppDependencies) {
               ...(omitDescription ? { omitDescription: true } : {}),
               trackOffsetSec: trackOffsets.get(b.id) ?? 0,
               userRating: userRatingByBook.get(b.id) ?? null,
+              readingProgressSummary: readingProgressByBook.get(b.id) ?? null,
             }
           ),
           hardcover: {
@@ -1016,6 +1119,15 @@ export function createBookRoutes(deps: AppDependencies) {
       tracksByBookId.set(t.bookId, list);
     }
 
+    const ebookByBookId = new Map(
+      deps.db
+        .select({ bookId: bookEbooks.bookId, sha256: bookEbooks.sha256 })
+        .from(bookEbooks)
+        .where(inArray(bookEbooks.bookId, uniqueIds))
+        .all()
+        .map((e) => [e.bookId, e])
+    );
+
     const items: Record<
       string,
       {
@@ -1037,11 +1149,12 @@ export function createBookRoutes(deps: AppDependencies) {
     for (const id of uniqueIds) {
       const book = bookById.get(id);
       const bookTracks = tracksByBookId.get(id) ?? [];
+      const hasEbook = ebookByBookId.has(id);
       if (
         !book ||
         book.missingAt !== null ||
         !canAccessBook(auth, book) ||
-        bookTracks.length === 0
+        (bookTracks.length === 0 && !hasEbook)
       ) {
         items[id] = {
           status: 'missing',
@@ -1178,6 +1291,22 @@ export function createBookRoutes(deps: AppDependencies) {
           dramatized: b.dramatized,
         }));
     }
+
+    // Only consider audio-playable books for next-in-series continuous playback
+    const candidateIds = candidates.map((cand) => cand.id);
+    const playableCandidateIds = new Set(
+      candidateIds.length > 0
+        ? deps.db
+            .selectDistinct({ bookId: tracks.bookId })
+            .from(tracks)
+            .where(and(inArray(tracks.bookId, candidateIds), isNull(tracks.missingAt)))
+            .all()
+            .map((r) => r.bookId)
+        : []
+    );
+    candidates = candidates.filter(
+      (cand) => cand.id === book.id || playableCandidateIds.has(cand.id)
+    );
 
     const nextBook = findNextConsecutiveSeriesBook(book.id, currentSequence, candidates, {
       includeDecimals,

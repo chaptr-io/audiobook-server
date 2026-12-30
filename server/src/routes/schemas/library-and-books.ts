@@ -207,6 +207,9 @@ export const BookSummarySchema = z
     dramatized: z.boolean().optional(),
     durationSec: z.number().nonnegative(),
     sizeBytes: z.number().int().nonnegative(),
+    trackCount: z.number().int().nonnegative().optional(),
+    hasAudio: z.boolean().optional(),
+    hasEbook: z.boolean().optional(),
     chapterCount: z.number().int().nonnegative(),
     audioCodec: z.string().nullable().optional(),
     isSingleFile: z.boolean(),
@@ -234,6 +237,15 @@ export const BookSummarySchema = z
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
     progress: ProgressSchema.nullable(),
+    readingProgressSummary: z
+      .object({
+        fraction: z.number().min(0).max(1),
+        chapterIndex: z.number().int().min(0).nullable(),
+        chapterTitle: z.string().nullable(),
+        serverUpdatedAt: z.string().datetime(),
+      })
+      .nullable()
+      .optional(),
     hardcover: z
       .object({
         enabled: z.boolean(),

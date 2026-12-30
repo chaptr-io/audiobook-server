@@ -1778,6 +1778,7 @@ export function BookDetailPage({
           onCloseAlignModal={() => ebookActions.setAlignModalOpen(false)}
           alignModel={ebookActions.alignModel}
           onChangeAlignModel={ebookActions.setAlignModel}
+          alignEstimates={ebookActions.alignEstimates}
           onAlign={ebookActions.handleAlignEbook}
           confirmRemoveOpen={ebookActions.confirmRemoveOpen}
           onCloseConfirmRemove={() => ebookActions.setConfirmRemoveOpen(false)}

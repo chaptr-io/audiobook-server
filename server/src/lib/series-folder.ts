@@ -15,6 +15,8 @@ const STANDALONE_AUDIO_EXTS = new Set([
   '.wma',
 ]);
 
+export const STANDALONE_EBOOK_EXTS = new Set(['.epub']);
+
 export interface FolderLocationDTO {
   folderId: string | null;
   folderFullPath: string;
@@ -42,6 +44,16 @@ export function isStandaloneAudioRelativePath(relativePath: string): boolean {
   return STANDALONE_AUDIO_EXTS.has(extname(cleaned).toLowerCase());
 }
 
+export function isStandaloneEbookRelativePath(relativePath: string): boolean {
+  const cleaned = relativePath.trim();
+  if (!cleaned) return false;
+  return STANDALONE_EBOOK_EXTS.has(extname(cleaned).toLowerCase());
+}
+
+export function isStandaloneBookFileRelativePath(relativePath: string): boolean {
+  return isStandaloneAudioRelativePath(relativePath) || isStandaloneEbookRelativePath(relativePath);
+}
+
 function normalizeBookRelForKindCheck(relativePath: string): string {
   return relativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 }
@@ -66,7 +78,7 @@ export function isStandaloneFileBook(
     absBookPath?: string;
   }
 ): boolean {
-  if (!isStandaloneAudioRelativePath(bookRelativePath)) return false;
+  if (!isStandaloneBookFileRelativePath(bookRelativePath)) return false;
 
   const normBook = normalizeBookRelForKindCheck(bookRelativePath).toLowerCase();
   const trackPaths = options?.trackRelativePaths;
@@ -142,7 +154,7 @@ function parseEntry(input: SeriesBookFolderInput): ParsedEntry {
   const normalizedRoot =
     input.folderFullPath === '/' ? '/' : input.folderFullPath.replace(/\/+$/, '');
   const segments = splitCleanRelativePath(input.relativePath);
-  const isFile = isStandaloneAudioRelativePath(input.relativePath);
+  const isFile = isStandaloneBookFileRelativePath(input.relativePath);
   const dirSegments = isFile ? segments.slice(0, -1) : segments;
   const parentSegments = isFile ? dirSegments : segments.slice(0, -1);
 

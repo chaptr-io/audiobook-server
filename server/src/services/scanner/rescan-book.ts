@@ -18,7 +18,7 @@ import {
 import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { compareTracks } from '../../lib/natural-sort';
 import { isInsideRoot } from '../../lib/path-safety';
-import { isStandaloneFileBook } from '../../lib/series-folder';
+import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../lib/series-folder';
 import {
   readSidecarMetadataAsync,
   resolveSidecarMetadataPath,
@@ -26,6 +26,7 @@ import {
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
 import { findEpubsInBookDir, syncScannedBookEbook } from '../../lib/ebook-files';
+import { extractEpubMetadataFromFile } from '../../lib/epub-metadata';
 import {
   type BookChapterSnapshot,
   type BookHistoryChange,
@@ -46,7 +47,6 @@ import { reconcileUnseenTracks } from './reconcile-unseen-tracks';
 import { upsertBookTracksAndChapters } from './track-chapter-upsert';
 import type { RescanBookProgressUpdate, RescanBookResult } from './types';
 import {
-  AUDIO_EXTENSIONS,
   type BookGroup,
   COVER_EXTENSIONS,
   getMimeTypeForExt,
@@ -129,11 +129,13 @@ export async function rescanSingleBook(
   const existingTracks = ctx.db.select().from(tracks).where(eq(tracks.bookId, book.id)).all();
 
   const isStandaloneFile =
-    AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
+    isStandaloneBookFileRelativePath(book.relativePath) &&
     isStandaloneFileBook(book.relativePath, {
       trackRelativePaths: existingTracks.map((t) => t.relativePath),
       absBookPath,
     });
+  const isStandaloneEpubFile =
+    isStandaloneFile && extname(book.relativePath).toLowerCase() === '.epub';
 
   const markBookMissing = (): RescanBookResult => {
     const tx = ctx.sqlite.transaction(() => {
@@ -228,21 +230,24 @@ export async function rescanSingleBook(
         bookRelPath: relPath,
         isSingleFile: true,
         coverSearchDirs: [],
-        files: [
-          {
-            folderId,
-            folderFullPath: rootDir,
-            absPath: absBookPath,
-            relPath,
-            dirRelPath,
-            filename,
-            ext,
-            sizeBytes: stat.size,
-            mtimeMs: Math.trunc(stat.mtimeMs),
-          },
-        ],
+        files: isStandaloneEpubFile
+          ? []
+          : [
+              {
+                folderId,
+                folderFullPath: rootDir,
+                absPath: absBookPath,
+                relPath,
+                dirRelPath,
+                filename,
+                ext,
+                sizeBytes: stat.size,
+                mtimeMs: Math.trunc(stat.mtimeMs),
+              },
+            ],
         imagesByDir,
         cueFilesByDir,
+        epubFiles: isStandaloneEpubFile ? [absBookPath] : undefined,
       };
     } else {
       let dirStat: ReturnType<typeof statSync>;
@@ -258,13 +263,8 @@ export async function rescanSingleBook(
       if (!dirStat.isDirectory()) {
         return markBookMissing();
       }
-      const { audioFiles, imagesByDir, cueFilesByDir, sidecarPathByLower } = await walkAudioFiles(
-        rootDir,
-        folderId,
-        absBookPath,
-        signal,
-        ctx.config.SCAN_CONCURRENCY
-      );
+      const { audioFiles, imagesByDir, cueFilesByDir, epubsByDir, sidecarPathByLower } =
+        await walkAudioFiles(rootDir, folderId, absBookPath, signal, ctx.config.SCAN_CONCURRENCY);
       const otherBookTrackPaths = new Set(
         ctx.db
           .select({ folderId: tracks.folderId, relativePath: tracks.relativePath })
@@ -276,7 +276,8 @@ export async function rescanSingleBook(
       const ownedAudioFiles = audioFiles.filter(
         (f) => !otherBookTrackPaths.has(pathKey(f.folderId, f.relPath))
       );
-      if (ownedAudioFiles.length === 0) {
+      const folderEpubs = epubsByDir.get(book.relativePath) ?? [];
+      if (ownedAudioFiles.length === 0 && folderEpubs.length === 0) {
         return markBookMissing();
       }
       const searchDirs = new Set<string>([book.relativePath]);
@@ -287,11 +288,13 @@ export async function rescanSingleBook(
         folderId,
         folderFullPath: rootDir,
         bookRelPath: book.relativePath,
-        isSingleFile: ownedAudioFiles.length === 1,
+        isSingleFile: ownedAudioFiles.length <= 1,
         coverSearchDirs: Array.from(searchDirs),
         files: ownedAudioFiles,
         imagesByDir,
         cueFilesByDir,
+        epubsByDir,
+        epubFiles: folderEpubs.length > 0 ? folderEpubs : undefined,
         sidecarPathByLower,
       };
     }
@@ -472,9 +475,17 @@ export async function rescanSingleBook(
   // Look up global path fallback setting
   const usePathFallback = getScanUsePathFallback(ctx.db, ctx.config);
 
+  // Extract OPF metadata & cover for ebook-only books when rescanning metadata or cover is missing
+  const primaryEpubPath = group.epubFiles?.[0] ?? null;
+  const epubMeta =
+    trackPayloads.length === 0 && primaryEpubPath && (rescanMetadata || !book.coverPath)
+      ? extractEpubMetadataFromFile(primaryEpubPath, { includeCover: true })
+      : null;
+
   // Refresh cover art
   const embeddedCoverTrackAbsPath =
     trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover)?.prep.file.absPath ?? null;
+  const embeddedCoverEpubAbsPath = epubMeta?.cover ? primaryEpubPath : null;
   const { coverPath, coverMime, coverHash, coverPaletteJson, coverRefreshed } =
     await refreshBookCover({
       coversDir: ctx.config.coversDir,
@@ -487,8 +498,13 @@ export async function rescanSingleBook(
         coverPaletteJson: book.coverPaletteJson,
       },
       embeddedCoverTrackAbsPath,
+      embeddedCoverEpubAbsPath,
       anyProbed,
       forceCheck: rescanMetadata,
+      getPreExtractedBytes: (coverSource) =>
+        embeddedCoverEpubAbsPath && coverSource === embeddedCoverEpubAbsPath
+          ? Promise.resolve(epubMeta?.cover?.bytes ?? null)
+          : Promise.resolve(null),
       writeSidecarCover: getWriteSidecarCover(ctx.db),
       signal,
       abortMessage: 'Re-scan cancelled',
@@ -558,6 +574,7 @@ export async function rescanSingleBook(
   const resolvedMeta = resolveBookMetadata({
     group,
     probes: probesInOrder,
+    epubMeta: rescanMetadata ? epubMeta : null,
     sidecar,
     targetBook: book,
     existingRel,
@@ -768,8 +785,12 @@ export async function rescanSingleBook(
     });
   }
 
-  if (!isStandaloneFileBook(book.relativePath)) {
-    const epubs = findEpubsInBookDir(absBookPath);
+  const epubsToSync = isStandaloneEpubFile
+    ? [absBookPath]
+    : !isStandaloneFile
+      ? findEpubsInBookDir(absBookPath)
+      : [];
+  if (isStandaloneEpubFile || !isStandaloneFile) {
     await syncScannedBookEbook(
       ctx.db,
       book.id,
@@ -777,7 +798,7 @@ export async function rescanSingleBook(
       rootDir,
       afterBook?.title ?? book.title,
       book.relativePath,
-      epubs,
+      epubsToSync,
       ctx.config
     );
   }

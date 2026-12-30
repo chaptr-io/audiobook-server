@@ -102,6 +102,28 @@ const putBookReadingProgressRoute = createRoute({
   },
 });
 
+const deleteBookReadingProgressRoute = createRoute({
+  method: 'delete',
+  path: '/books/{id}/reading-progress',
+  tags: ['Progress'],
+  summary: 'Reset/delete reading progress for a book',
+  request: { params: z.object({ id: z.string().min(1) }) },
+  responses: {
+    200: {
+      description: 'Reading progress cleared',
+      content: {
+        'application/json': {
+          schema: z.object({ deleted: z.boolean() }),
+        },
+      },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 const listReadingProgressRoute = createRoute({
   method: 'get',
   path: '/reading-progress',
@@ -238,6 +260,27 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
       },
       200
     );
+  });
+
+  router.openapi(deleteBookReadingProgressRoute, (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || book.trashedAt || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    const existing = deps.db
+      .select({ bookId: readingProgress.bookId })
+      .from(readingProgress)
+      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+      .get();
+    if (existing) {
+      deps.db
+        .delete(readingProgress)
+        .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+        .run();
+    }
+    return c.json({ deleted: Boolean(existing) }, 200);
   });
 
   router.openapi(listReadingProgressRoute, (c) => {

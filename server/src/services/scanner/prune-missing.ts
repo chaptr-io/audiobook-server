@@ -5,6 +5,7 @@ import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, tracks } from '../../db/schema';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
+import { removeManagedEbookDir } from '../../lib/ebook-files';
 import { resolveCoverPath } from '../../lib/path-safety';
 import { chunkArray, queryInChunks } from '../../lib/sql-chunks';
 import { getNonPrimaryVersionIds } from '../book-versions';
@@ -82,6 +83,7 @@ export function pruneMissingEntries(
       }
     }
     invalidateCoverThumbnail(ctx.config.coversDir, b.id);
+    removeManagedEbookDir(ctx.config, b.id);
   }
 
   // Recompute duration only for active books that actually had missing tracks pruned
