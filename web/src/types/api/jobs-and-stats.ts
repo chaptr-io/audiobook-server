@@ -72,7 +72,6 @@ export type QuickMatchProvider = components['schemas']['QuickMatchProvider'];
 export type AudibleBookMatch = components['schemas']['AudibleBookMatch'];
 export type AudibleRegion = AudibleBookMatch['region'];
 export type AudibleMatchConfidence = components['schemas']['AudibleMatchConfidence'];
-export type SuggestedAudibleQuery = components['schemas']['SuggestedAudibleQuery'];
 export type ProviderSearchRequest = components['schemas']['ProviderSearchRequest'];
 export type AudibleSearchInfo = components['schemas']['AudibleSearchInfo'];
 export type ApplyAudibleMatchInput = ApiRequestBody<'/api/books/{id}/audible/apply', 'post'>;

@@ -15,7 +15,6 @@ export {
   METADATA_PROVIDERS,
   type MetadataProvider,
   type ProviderSearchOptions,
-  type ProviderSearchRequestMode,
   type ProviderSearchRequestTrace,
 } from './types';
 

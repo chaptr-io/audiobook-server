@@ -10360,7 +10360,7 @@ export interface components {
       enabled: boolean;
       geminiModel: string;
       hasApiKey: boolean;
-      hostGpu?: components['schemas']['HostGpuMemory'];
+      hostGpu?: components['schemas']['HostGpuMemory'] | null;
       introSeconds: number;
       openaiBaseUrl: string;
       openaiModel: string;
@@ -11303,7 +11303,7 @@ export interface components {
       vramFreeBytes: number;
       vramTotalBytes: number;
       vramUsedBytes: number;
-    } | null;
+    };
     ImportMetadataSourceRequest: {
       importCover?: boolean;
       source: "sidecar" | "file";

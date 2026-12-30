@@ -243,11 +243,14 @@ export class ModalHistoryManager {
 }
 
 let defaultManager: ModalHistoryManager | null = null;
+let defaultManagerWindow: Window | null = null;
 
 export function getModalHistoryManager(): ModalHistoryManager | null {
   if (typeof window === 'undefined') return null;
-  if (!defaultManager) {
+  if (!defaultManager || defaultManagerWindow !== window) {
+    defaultManager?.dispose();
     defaultManager = new ModalHistoryManager(window.history, window);
+    defaultManagerWindow = window;
   }
   return defaultManager;
 }
