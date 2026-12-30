@@ -1338,6 +1338,32 @@ export const bookEbooks = sqliteTable(
   ]
 );
 
+export const bookEbookAlignments = sqliteTable(
+  'book_ebook_alignments',
+  {
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    versionId: text('version_id').notNull(),
+    ebookSha256: text('ebook_sha256').notNull(),
+    status: text('status', { enum: ['ready', 'failed'] })
+      .notNull()
+      .default('ready'),
+    alignmentPath: text('alignment_path').notNull(),
+    cueCount: integer('cue_count').notNull().default(0),
+    matchedRatio: real('matched_ratio').notNull().default(0),
+    whisperModel: text('whisper_model'),
+    durationMs: integer('duration_ms'),
+    error: text('error'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bookId, table.versionId] }),
+    index('idx_book_ebook_alignments_book_id').on(table.bookId),
+  ]
+);
+
 export const readingProgress = sqliteTable(
   'reading_progress',
   {
@@ -1429,5 +1455,7 @@ export type TrackedBookRow = typeof trackedBooks.$inferSelect;
 export type NewTrackedBookRow = typeof trackedBooks.$inferInsert;
 export type BookEbookRow = typeof bookEbooks.$inferSelect;
 export type NewBookEbookRow = typeof bookEbooks.$inferInsert;
+export type BookEbookAlignmentRow = typeof bookEbookAlignments.$inferSelect;
+export type NewBookEbookAlignmentRow = typeof bookEbookAlignments.$inferInsert;
 export type ReadingProgressRow = typeof readingProgress.$inferSelect;
 export type NewReadingProgressRow = typeof readingProgress.$inferInsert;

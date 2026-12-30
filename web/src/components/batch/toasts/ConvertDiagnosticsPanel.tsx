@@ -129,7 +129,7 @@ export function ConvertDiagnosticsGrid({
           : null;
 
     return (
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="space-y-1">
         <DiagnosticsMetricCard
           label="Size"
           value={t.outputBytes != null ? formatBytes(t.outputBytes) : '—'}
@@ -274,7 +274,7 @@ export function ConvertDiagnosticsGrid({
             };
 
   return (
-    <div className="grid grid-cols-2 gap-1.5">
+    <div className="space-y-1">
       <DiagnosticsMetricCard
         label={audioCard.label}
         value={audioCard.value}

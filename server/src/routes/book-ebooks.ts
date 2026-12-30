@@ -1,21 +1,46 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq } from 'drizzle-orm';
-import { bookEbooks, type BookEbookRow, books } from '../db/schema';
+import { and, desc, eq } from 'drizzle-orm';
 import {
+  bookEbookAlignments,
+  type BookEbookAlignmentRow,
+  bookEbooks,
+  type BookEbookRow,
+  books,
+} from '../db/schema';
+import {
+  ALIGNMENT_SIDECAR_FILENAME,
   deleteBookEbook,
   EBOOK_MIME_TYPE,
   MAX_EBOOK_BYTES,
   resolveBookEbookAbsPath,
+  resolveBookFolderDirForSidecar,
   saveBookEbookBytes,
   validateEpubBuffer,
 } from '../lib/ebook-files';
+import { isRealPathInsideAnyRoot } from '../lib/path-safety';
 import { canAccessBook } from '../lib/permissions';
 import { readStreamWithLimit } from '../lib/read-body';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
+import { resolveAlignmentAbsPath } from '../services/ebook-aligner';
+import { getBookRootDir } from '../services/libraries';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
+
+export const BookEbookAlignmentSummarySchema = z.object({
+  versionId: z.string(),
+  ebookSha256: z.string(),
+  status: z.enum(['ready', 'failed']),
+  cueCount: z.number().int().min(0),
+  matchedRatio: z.number().min(0).max(1),
+  whisperModel: z.string().nullable(),
+  durationMs: z.number().int().nullable(),
+  updatedAt: z.string(),
+});
+
+export type SerializedBookEbookAlignmentSummary = z.infer<typeof BookEbookAlignmentSummarySchema>;
 
 export const BookEbookSummarySchema = z.object({
   bookId: z.string(),
@@ -26,13 +51,32 @@ export const BookEbookSummarySchema = z.object({
   storageKind: z.enum(['library', 'managed']),
   source: z.enum(['scan', 'upload', 'sync']),
   downloadUrl: z.string(),
+  alignment: BookEbookAlignmentSummarySchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 
 export type SerializedBookEbook = z.infer<typeof BookEbookSummarySchema>;
 
-export function serializeBookEbook(row: BookEbookRow): SerializedBookEbook {
+export function serializeBookEbookAlignment(
+  row: BookEbookAlignmentRow
+): SerializedBookEbookAlignmentSummary {
+  return {
+    versionId: row.versionId,
+    ebookSha256: row.ebookSha256,
+    status: row.status,
+    cueCount: row.cueCount,
+    matchedRatio: row.matchedRatio,
+    whisperModel: row.whisperModel ?? null,
+    durationMs: row.durationMs ?? null,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function serializeBookEbook(
+  row: BookEbookRow,
+  alignment?: BookEbookAlignmentRow | null
+): SerializedBookEbook {
   const versionToken = row.sha256.slice(0, 12);
   return {
     bookId: row.bookId,
@@ -43,6 +87,10 @@ export function serializeBookEbook(row: BookEbookRow): SerializedBookEbook {
     storageKind: row.storageKind,
     source: row.source,
     downloadUrl: `/api/books/${row.bookId}/ebook/file?v=${versionToken}`,
+    alignment:
+      alignment && alignment.ebookSha256 === row.sha256
+        ? serializeBookEbookAlignment(alignment)
+        : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -152,6 +200,88 @@ const deleteBookEbookRoute = createRoute({
     },
     409: {
       description: 'Conflicting mutation in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const alignBookEbookRoute = createRoute({
+  method: 'post',
+  path: '/{id}/ebook/align',
+  tags: ['Books'],
+  summary: 'Start background Whisper forced alignment for a book companion EPUB (admin only)',
+  request: {
+    params: BookIdParamSchema,
+    body: {
+      required: false,
+      content: {
+        'application/json': {
+          schema: z.object({
+            versionId: z.string().nullable().optional(),
+            mode: z.enum(['fast', 'full']).optional(),
+            model: z.enum(['tiny', 'base']).optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Alignment batch job started',
+      content: {
+        'application/json': {
+          schema: z.object({ jobId: z.string(), status: z.string() }),
+        },
+      },
+    },
+    400: {
+      description: 'Missing companion EPUB or Whisper configuration',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getBookEbookAlignmentRoute = createRoute({
+  method: 'get',
+  path: '/{id}/ebook/alignment',
+  tags: ['Books'],
+  summary: 'Fetch sentence-level alignment map JSON for a book companion EPUB',
+  request: {
+    params: BookIdParamSchema,
+    query: z.object({
+      versionId: z.string().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Alignment map JSON',
+      content: { 'application/json': { schema: z.any() } },
+    },
+    304: { description: 'Not Modified' },
+    404: {
+      description: 'Alignment not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const deleteBookEbookAlignmentRoute = createRoute({
+  method: 'delete',
+  path: '/{id}/ebook/alignment',
+  tags: ['Books'],
+  summary: 'Delete cached alignment data for a book (admin only)',
+  request: { params: BookIdParamSchema },
+  responses: {
+    200: {
+      description: 'Alignment deleted',
+      content: { 'application/json': { schema: z.object({ deleted: z.boolean() }) } },
+    },
+    404: {
+      description: 'Book not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -368,5 +498,133 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     } finally {
       lock.release();
     }
+  });
+
+  router.use('/:id/ebook/align', requireAdmin);
+  router.use('/:id/ebook/alignment', async (c, next) => {
+    if (c.req.method === 'DELETE') {
+      return requireAdmin(c, next);
+    }
+    return next();
+  });
+
+  router.openapi(alignBookEbookRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || book.trashedAt) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, id)).get();
+    if (!ebook) {
+      return c.json({ error: 'Attach a companion EPUB before aligning.' }, 400);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as {
+      versionId?: string | null;
+      mode?: 'fast' | 'full';
+      model?: 'tiny' | 'base';
+    };
+    const job = deps.batchJobs.startBatchAlignEbooks([id], {
+      versionId: body?.versionId ?? null,
+      mode: body?.mode ?? 'fast',
+      model: body?.model ?? null,
+    });
+    return c.json({ jobId: job.jobId, status: job.status }, 202);
+  });
+
+  router.openapi(getBookEbookAlignmentRoute, (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { versionId } = c.req.valid('query');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || book.trashedAt || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, id)).get();
+    if (!ebook) {
+      return c.json({ error: 'Companion EPUB not found' }, 404);
+    }
+
+    const row = versionId
+      ? deps.db
+          .select()
+          .from(bookEbookAlignments)
+          .where(
+            and(
+              eq(bookEbookAlignments.bookId, id),
+              eq(bookEbookAlignments.versionId, versionId),
+              eq(bookEbookAlignments.status, 'ready')
+            )
+          )
+          .get()
+      : deps.db
+          .select()
+          .from(bookEbookAlignments)
+          .where(and(eq(bookEbookAlignments.bookId, id), eq(bookEbookAlignments.status, 'ready')))
+          .orderBy(desc(bookEbookAlignments.updatedAt))
+          .limit(1)
+          .get();
+
+    if (!row || row.ebookSha256 !== ebook.sha256) {
+      return c.json({ error: 'Alignment not found for current EPUB' }, 404);
+    }
+
+    const absPath = resolveAlignmentAbsPath(deps.config, row.alignmentPath);
+    if (!absPath || !existsSync(absPath)) {
+      return c.json({ error: 'Alignment file not found on disk' }, 404);
+    }
+
+    const etag = `"${row.ebookSha256.slice(0, 12)}-${row.updatedAt}"`;
+    const ifNoneMatch = c.req.header('if-none-match');
+    if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === `W/${etag}`)) {
+      return c.body(null, 304, { ETag: etag });
+    }
+
+    const raw = readFileSync(absPath, 'utf8');
+    return new Response(raw, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        ETag: etag,
+        'Cache-Control': 'private, no-cache',
+      },
+    });
+  });
+
+  router.openapi(deleteBookEbookAlignmentRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || book.trashedAt) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    const rows = deps.db
+      .select()
+      .from(bookEbookAlignments)
+      .where(eq(bookEbookAlignments.bookId, id))
+      .all();
+    for (const r of rows) {
+      const absPath = resolveAlignmentAbsPath(deps.config, r.alignmentPath);
+      if (absPath && existsSync(absPath)) {
+        try {
+          unlinkSync(absPath);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
+    const bookDirAbs = resolveBookFolderDirForSidecar(rootDir, book.relativePath);
+    if (bookDirAbs) {
+      const sidecarAbs = resolve(bookDirAbs, ALIGNMENT_SIDECAR_FILENAME);
+      if (existsSync(sidecarAbs) && isRealPathInsideAnyRoot([rootDir], sidecarAbs)) {
+        try {
+          unlinkSync(sidecarAbs);
+        } catch {
+          // ignore read-only mount
+        }
+      }
+    }
+    deps.db.delete(bookEbookAlignments).where(eq(bookEbookAlignments.bookId, id)).run();
+    deps.events.emitLibraryUpdated('book_updated');
+    return c.json({ deleted: rows.length > 0 }, 200);
   });
 }

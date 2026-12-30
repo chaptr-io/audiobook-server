@@ -30,6 +30,10 @@ import {
   type StageRestoreOptions,
   type StageRestoreResult,
 } from './backup';
+import {
+  type BatchAlignEbooksOptions,
+  startBatchAlignEbooks,
+} from './batch/runners/ebook-align-jobs';
 import { createThrottledLibraryNotifier } from './batch/throttled-library-notify';
 
 function isMissingTableError(err: unknown): boolean {
@@ -268,6 +272,7 @@ const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
   analyze_loudness: 'Analyze Loudness',
   detect_silence: 'Detect Silence Chapters',
   identify_audio: 'Identify from Audio',
+  align_ebook: 'Align Ebook & Audio',
   organize: 'Organize Files',
   move_library: 'Move to Library',
   import: 'Import from Inbox',
@@ -1349,6 +1354,10 @@ export class BatchJobManager {
       bookIds: Array.from(new Set(bookIds)),
       options: { ...options },
     });
+  }
+
+  startBatchAlignEbooks(bookIds: string[], options: BatchAlignEbooksOptions = {}): BatchJobState {
+    return startBatchAlignEbooks(this.host, bookIds, options);
   }
 
   startBatchConvert(bookIds: string[], options: BatchConvertJobOptions): BatchJobState {

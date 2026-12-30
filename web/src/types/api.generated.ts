@@ -4173,6 +4173,16 @@ export interface paths {
         "200": {
           content: {
             "application/json": {
+              alignment?: {
+                cueCount: number;
+                durationMs: number | null;
+                ebookSha256: string;
+                matchedRatio: number;
+                status: "ready" | "failed";
+                updatedAt: string;
+                versionId: string;
+                whisperModel: string | null;
+              } | null;
               bookId: string;
               createdAt: string;
               downloadUrl: string;
@@ -4204,6 +4214,16 @@ export interface paths {
           content: {
             "application/json": {
               ebook: {
+                alignment?: {
+                  cueCount: number;
+                  durationMs: number | null;
+                  ebookSha256: string;
+                  matchedRatio: number;
+                  status: "ready" | "failed";
+                  updatedAt: string;
+                  versionId: string;
+                  whisperModel: string | null;
+                } | null;
                 bookId: string;
                 createdAt: string;
                 downloadUrl: string;
@@ -4260,6 +4280,92 @@ export interface paths {
           };
         };
         "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/{id}/ebook/align": {
+    post: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": {
+            mode?: "fast" | "full";
+            model?: "tiny" | "base";
+            versionId?: string | null;
+          };
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": {
+              jobId: string;
+              status: string;
+            };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/{id}/ebook/alignment": {
+    get: {
+      parameters: {
+        path: {
+          id: string;
+        };
+        query?: {
+          versionId?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "304": {
+          content?: never;
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    delete: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              deleted: boolean;
+            };
+          };
+        };
+        "404": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -10876,7 +10982,7 @@ export interface components {
       failedCount: number;
       finishedAt: string | null;
       jobId: string;
-      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "organize" | "move_library" | "import" | "inbox_scan" | "analyze_loudness" | "detect_silence" | "identify_audio" | "backup" | "backup_restore" | "hardcover_sync" | "server_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
+      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "organize" | "move_library" | "import" | "inbox_scan" | "analyze_loudness" | "detect_silence" | "identify_audio" | "align_ebook" | "backup" | "backup_restore" | "hardcover_sync" | "server_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
       ownerUserId?: string | null;
       percent: number;
       queuePosition?: number | null;
@@ -10997,6 +11103,16 @@ export interface components {
       bookmarks: components['schemas']['Bookmark'][];
       chapters: components['schemas']['Chapter'][];
       ebook?: {
+        alignment?: {
+          cueCount: number;
+          durationMs: number | null;
+          ebookSha256: string;
+          matchedRatio: number;
+          status: "ready" | "failed";
+          updatedAt: string;
+          versionId: string;
+          whisperModel: string | null;
+        } | null;
         bookId: string;
         createdAt: string;
         downloadUrl: string;

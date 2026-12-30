@@ -43,9 +43,41 @@ export function ScrollableMenuArea({
       setCanScrollDown((prev) => (prev === nextDown ? prev : nextDown));
     };
 
+    const resetContainerFocusScroll = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement) || !scrollEl.contains(target)) return;
+      if (scrollEl.scrollTop <= 0) return;
+
+      // Floating menu primitives (e.g. Base UI Menu.List) focus the overflowing list container
+      // on open without preventScroll, causing the browser to scroll past ScrollableMenuArea's
+      // top padding to align the list's top edge with the scrollport.
+      const isOverflowingContainer =
+        target.scrollHeight > scrollEl.clientHeight || target.offsetHeight > scrollEl.clientHeight;
+      if (!isOverflowingContainer) return;
+
+      const scrollPaddingTop = Number.parseFloat(window.getComputedStyle(scrollEl).paddingTop) || 0;
+      const contentPaddingTop = contentRef.current
+        ? Number.parseFloat(window.getComputedStyle(contentRef.current).paddingTop) || 0
+        : 0;
+      const topPadding = scrollPaddingTop + contentPaddingTop;
+
+      if (topPadding > 0 && scrollEl.scrollTop <= topPadding + 1) {
+        scrollEl.scrollTop = 0;
+      }
+    };
+
+    const handleFocusIn = (event: FocusEvent) => {
+      resetContainerFocusScroll(event.target);
+      update();
+    };
+
+    resetContainerFocusScroll(document.activeElement);
     update();
-    const rafId = window.requestAnimationFrame(update);
+    const rafId = window.requestAnimationFrame(() => {
+      resetContainerFocusScroll(document.activeElement);
+      update();
+    });
     scrollEl.addEventListener('scroll', update, { passive: true });
+    scrollEl.addEventListener('focusin', handleFocusIn);
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
@@ -59,6 +91,7 @@ export function ScrollableMenuArea({
     return () => {
       window.cancelAnimationFrame(rafId);
       scrollEl.removeEventListener('scroll', update);
+      scrollEl.removeEventListener('focusin', handleFocusIn);
       observer?.disconnect();
     };
   }, []);

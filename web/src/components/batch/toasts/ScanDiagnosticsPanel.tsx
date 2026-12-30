@@ -96,7 +96,7 @@ export function ScanDiagnosticsPanel({ scan, nowMs }: ScanDiagnosticsPanelProps)
 
       {/* Summary counters */}
       {scan.phase !== 'discovering' && (
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="space-y-1">
           <DiagnosticsMetricCard
             label="Books"
             value={`${scan.processedBooks.toLocaleString()}${scan.totalBooks > 0 ? ` / ${scan.totalBooks.toLocaleString()}` : ''}`}

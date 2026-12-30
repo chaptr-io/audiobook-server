@@ -179,6 +179,24 @@ export const booksApi = {
       params: { id },
       query: { deleteLibraryFile: deleteLibraryFile ? 'true' : 'false' },
     }),
+  alignBookEbook: (
+    id: string,
+    versionId?: string | null,
+    mode?: 'fast' | 'full',
+    model?: 'tiny' | 'base'
+  ) =>
+    typedRequest('post', '/api/books/{id}/ebook/align', {
+      params: { id },
+      body: {
+        ...(versionId ? { versionId } : {}),
+        ...(mode ? { mode } : {}),
+        ...(model ? { model } : {}),
+      },
+    }),
+  deleteBookEbookAlignment: (id: string) =>
+    typedRequest('delete', '/api/books/{id}/ebook/alignment', {
+      params: { id },
+    }),
   getReadingProgress: (id: string, signal?: AbortSignal) =>
     typedRequest('get', '/api/books/{id}/reading-progress', {
       params: { id },

@@ -1,17 +1,23 @@
 import {
   ArrowRightLeft,
   AudioLines,
+  BookOpen,
   ChevronDown,
+  Download,
   FileAudio,
   FolderOpen,
+  Folders,
   FolderSync,
   Loader2,
   Pencil,
+  RefreshCw,
   Settings2,
   Sparkles,
   Square,
   Star,
   Trash2,
+  Upload,
+  X,
   Zap,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -22,23 +28,26 @@ import {
   handleMenuItemsKeyDown,
   mapHorizontalAlign,
 } from '../../lib/floating-viewport';
-import type { BookSummary } from '../../types/api';
+import type { DownloadStatus } from '../../context/DownloadsContext';
+import type { BookDetail, BookSummary } from '../../types/api';
 import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 
 export interface BookManageMenuProps {
   book: Pick<BookSummary, 'id' | 'title' | 'missingAt'> &
     Partial<Pick<BookSummary, 'isMatched' | 'matchedSource' | 'loudness'>>;
-  editing: boolean;
-  onToggleEdit: () => void;
+  /** When false, only listener sections (Downloads & Library) are shown. Defaults to true. */
+  isAdmin?: boolean;
+  editing?: boolean;
+  onToggleEdit?: () => void;
   onDelete?: () => void;
-  isQuickMatching: boolean;
-  canCancelQuickMatch: boolean;
-  isCancellingQuickMatch: boolean;
+  isQuickMatching?: boolean;
+  canCancelQuickMatch?: boolean;
+  isCancellingQuickMatch?: boolean;
   align?: 'left' | 'right';
   onQuickMatch?: () => void;
   onCancelQuickMatch?: () => void;
-  onOpenMatchMetadata: () => void;
+  onOpenMatchMetadata?: () => void;
   isEmbedding?: boolean;
   embedPercent?: number;
   trackCount?: number;
@@ -48,6 +57,23 @@ export interface BookManageMenuProps {
   onRefreshRating?: () => void;
   onOrganize?: () => void;
   onConvert?: () => void;
+  // Listener actions (Downloads & Collections)
+  canDownload?: boolean;
+  downloadStatus?: DownloadStatus | null;
+  downloadPercent?: number;
+  downloadUpdateAvailable?: boolean;
+  isOnline?: boolean;
+  onDownloadBook?: () => void;
+  onCancelDownload?: () => void;
+  onRemoveDownload?: () => void;
+  onUpdateDownload?: () => void;
+  onAddToCollection?: () => void;
+  // Admin Companion Ebook actions
+  ebook?: BookDetail['ebook'] | null;
+  ebookBusy?: boolean;
+  onUploadEbook?: () => void;
+  onAlignEbook?: () => void;
+  onRemoveEbook?: () => void;
   clientTarget?: {
     clientPath: string;
     protocolUri: string;
@@ -63,12 +89,13 @@ export interface BookManageMenuProps {
 
 export function BookManageMenu({
   book,
-  editing,
+  isAdmin = true,
+  editing = false,
   onToggleEdit,
   onDelete,
-  isQuickMatching,
-  canCancelQuickMatch,
-  isCancellingQuickMatch,
+  isQuickMatching = false,
+  canCancelQuickMatch = false,
+  isCancellingQuickMatch = false,
   align = 'left',
   onQuickMatch,
   onCancelQuickMatch,
@@ -82,6 +109,21 @@ export function BookManageMenu({
   onRefreshRating,
   onOrganize,
   onConvert,
+  canDownload = false,
+  downloadStatus = null,
+  downloadPercent = 0,
+  downloadUpdateAvailable = false,
+  isOnline = true,
+  onDownloadBook,
+  onCancelDownload,
+  onRemoveDownload,
+  onUpdateDownload,
+  onAddToCollection,
+  ebook = null,
+  ebookBusy = false,
+  onUploadEbook,
+  onAlignEbook,
+  onRemoveEbook,
   clientTarget,
   onOpenClientFolder,
   size = 'md',
@@ -92,23 +134,55 @@ export function BookManageMenu({
   const popupRef = useRef<HTMLDivElement | null>(null);
 
   const isCancellableQuickMatch = Boolean(
-    onQuickMatch && canCancelQuickMatch && onCancelQuickMatch
+    isAdmin && onQuickMatch && canCancelQuickMatch && onCancelQuickMatch
   );
-  const hasClientAction = Boolean(clientTarget && onOpenClientFolder);
+  const isActiveDownload =
+    downloadStatus === 'queued' || downloadStatus === 'downloading' || downloadStatus === 'saving';
+  const isDownloaded = downloadStatus === 'downloaded';
+  const hasDownloadAction = Boolean(
+    (isActiveDownload && onCancelDownload) ||
+    (isDownloaded &&
+      (onRemoveDownload || (canDownload && downloadUpdateAvailable && onUpdateDownload))) ||
+    (!isActiveDownload && !isDownloaded && canDownload && onDownloadBook)
+  );
+  const hasLibrarySection = Boolean(hasDownloadAction || onAddToCollection);
+  const hasEbookSection = Boolean(isAdmin && onUploadEbook);
+  const hasMetadataSection = Boolean(
+    isAdmin && (onToggleEdit || onQuickMatch || onOpenMatchMetadata)
+  );
+  const hasClientAction = Boolean(isAdmin && clientTarget && onOpenClientFolder);
   const hasFileSection = Boolean(
-    onEmbedMetadata || onAnalyzeLoudness || onRefreshRating || onOrganize || hasClientAction
+    isAdmin &&
+    (onEmbedMetadata ||
+      onAnalyzeLoudness ||
+      onRefreshRating ||
+      onConvert ||
+      onOrganize ||
+      hasClientAction)
   );
+  const hasDangerSection = Boolean(isAdmin && onDelete);
 
   // Close popover when switching to a different book
   useEffect(() => {
     setOpen(false);
   }, [book.id]);
 
-  const isHighlighted = open || editing || isQuickMatching || isEmbedding || isAnalyzingLoudness;
+  const isHighlighted =
+    open || editing || isQuickMatching || isEmbedding || isAnalyzingLoudness || ebookBusy;
   const quickMatchDisabled = isQuickMatching || Boolean(book.missingAt);
   const embedDisabled = isEmbedding || Boolean(book.missingAt) || trackCount === 0;
   const analyzeLoudnessDisabled =
     isAnalyzingLoudness || Boolean(book.missingAt) || trackCount === 0;
+  const downloadDisabled = Boolean(book.missingAt) || trackCount === 0;
+
+  let hasRenderedSection = false;
+  const nextSectionIsFirst = () => {
+    if (!hasRenderedSection) {
+      hasRenderedSection = true;
+      return true;
+    }
+    return false;
+  };
 
   return (
     <div className="flex items-center gap-2">
@@ -149,8 +223,12 @@ export function BookManageMenu({
         >
           <Menu.Trigger
             disabled={disabled}
-            aria-label="Manage book"
-            title="Manage book (Edit, Match, Embed, Loudness, Organize, Folder)"
+            aria-label={isAdmin ? 'Manage book' : 'Book actions'}
+            title={
+              isAdmin
+                ? 'Manage book (Download, Collections, Ebook, Edit, Match, Files)'
+                : 'Book actions (Download, Collections)'
+            }
             className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
               size === 'sm'
                 ? iconOnlyOnMobile
@@ -163,7 +241,7 @@ export function BookManageMenu({
                 : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100'
             }`}
           >
-            {isQuickMatching || isEmbedding || isAnalyzingLoudness ? (
+            {isQuickMatching || isEmbedding || isAnalyzingLoudness || ebookBusy ? (
               <Loader2
                 className={`${size === 'sm' ? 'h-4 w-4 sm:h-3.5 sm:w-3.5' : 'h-4 w-4'} shrink-0 animate-spin text-amber-400`}
               />
@@ -179,7 +257,9 @@ export function BookManageMenu({
                   ? 'Embedding…'
                   : isAnalyzingLoudness
                     ? 'Analyzing…'
-                    : 'Manage'}
+                    : isAdmin
+                      ? 'Manage'
+                      : 'Actions'}
             </span>
             <ChevronDown
               className={`h-3.5 w-3.5 shrink-0 transition-transform ${
@@ -209,55 +289,326 @@ export function BookManageMenu({
                   className="animate-popover-in flex max-h-[var(--available-height)] w-64 flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none"
                 >
                   <ScrollableMenuArea className="py-1.5">
-                    <Menu.List aria-label={`Manage ${book.title}`} className="outline-none">
-                      <ToolbarMenuSection label="Metadata & Matching" first />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpen(false);
-                          onToggleEdit();
-                        }}
-                        className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
-                          editing
-                            ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
-                            : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                    <Menu.List
+                      aria-label={isAdmin ? `Manage ${book.title}` : `Actions for ${book.title}`}
+                      className="outline-none"
+                    >
+                      {hasLibrarySection && (
+                        <>
+                          <ToolbarMenuSection
+                            label="Downloads & Library"
+                            first={nextSectionIsFirst()}
+                          />
+
+                          {isActiveDownload && onCancelDownload && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpen(false);
+                                onCancelDownload();
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                  Cancel Download
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  {downloadStatus === 'queued'
+                                    ? 'Queued for offline download'
+                                    : downloadStatus === 'saving'
+                                      ? 'Saving audio to this device'
+                                      : `Downloading (${downloadPercent}%)`}
+                                </span>
+                              </span>
+                            </button>
+                          )}
+
+                          {isDownloaded &&
+                            canDownload &&
+                            downloadUpdateAvailable &&
+                            onUpdateDownload && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={!isOnline}
+                                onClick={() => {
+                                  setOpen(false);
+                                  onUpdateDownload();
+                                }}
+                                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                    Update Offline Download
+                                  </span>
+                                  <span className="block truncate text-[11px] text-stone-400">
+                                    {isOnline
+                                      ? 'Server audio files changed — review and update'
+                                      : 'Connect to the server to update'}
+                                  </span>
+                                </span>
+                              </button>
+                            )}
+
+                          {isDownloaded && onRemoveDownload && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpen(false);
+                                onRemoveDownload();
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-rose-200">
+                                  Remove Offline Download
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  Downloaded on this device — switch to streaming
+                                </span>
+                              </span>
+                            </button>
+                          )}
+
+                          {!isActiveDownload && !isDownloaded && canDownload && onDownloadBook && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={downloadDisabled}
+                              onClick={() => {
+                                setOpen(false);
+                                onDownloadBook();
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                                  Download for Offline
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  {book.missingAt
+                                    ? 'Audio files are missing on disk'
+                                    : trackCount === 0
+                                      ? 'No audio files available'
+                                      : 'Save audio to this device for offline listening'}
+                                </span>
+                              </span>
+                            </button>
+                          )}
+
+                          {onAddToCollection && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpen(false);
+                                onAddToCollection();
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800 text-stone-300 ring-1 ring-stone-700/80"
+                              >
+                                <Folders className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                  Add to Collection
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  Add or remove from collections &amp; shelves
+                                </span>
+                              </span>
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      {hasEbookSection && (
+                        <>
+                          <ToolbarMenuSection
+                            label="Companion Ebook"
+                            first={nextSectionIsFirst()}
+                          />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={ebookBusy}
+                            onClick={() => {
+                              setOpen(false);
+                              onUploadEbook?.();
+                            }}
+                            className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                            >
+                              {ebookBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                {ebook ? 'Replace Companion EPUB' : 'Attach Companion EPUB'}
+                              </span>
+                              <span className="block truncate text-[11px] text-stone-400">
+                                {ebook
+                                  ? ebook.filename
+                                  : 'Upload an .epub for reading & Read-Along'}
+                              </span>
+                            </span>
+                          </button>
+
+                          {ebook && onAlignEbook && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={ebookBusy}
+                              onClick={() => {
+                                setOpen(false);
+                                onAlignEbook();
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                                  ebook.alignment?.status === 'ready'
+                                    ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
+                                    : 'bg-amber-500/15 text-amber-400 ring-amber-500/25'
+                                }`}
+                              >
+                                <Sparkles className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                  Align Audio &amp; EPUB
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  {ebook.alignment?.status === 'ready'
+                                    ? `Re-align · ${Math.round(ebook.alignment.matchedRatio * 100)}% matched`
+                                    : 'Sync timestamps with Whisper for Read-Along'}
+                                </span>
+                              </span>
+                            </button>
+                          )}
+
+                          {ebook && onRemoveEbook && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={ebookBusy}
+                              onClick={() => {
+                                setOpen(false);
+                                onRemoveEbook();
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 ring-1 ring-rose-500/25"
+                              >
+                                <BookOpen className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
+                                  Remove Companion EPUB
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  Remove attached ebook from this book
+                                </span>
+                              </span>
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      {hasMetadataSection && (
+                        <ToolbarMenuSection
+                          label="Metadata & Matching"
+                          first={nextSectionIsFirst()}
+                        />
+                      )}
+                      {isAdmin && onToggleEdit && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpen(false);
+                            onToggleEdit();
+                          }}
+                          className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
                             editing
-                              ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                              : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+                              ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                              : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
                           }`}
                         >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1">
                           <span
-                            className={`block truncate text-xs font-medium transition ${
+                            aria-hidden="true"
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
                               editing
-                                ? 'text-amber-200'
-                                : 'text-stone-100 group-hover:text-amber-200'
+                                ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                                : 'bg-stone-800 text-stone-300 ring-stone-700/80'
                             }`}
                           >
-                            {editing ? 'Close Editor' : 'Edit Metadata'}
+                            <Pencil className="h-3.5 w-3.5" />
                           </span>
-                          <span className="block truncate text-[11px] text-stone-400">
-                            {editing
-                              ? 'Close the inline metadata editor'
-                              : 'Edit title, authors, tags, and more'}
+                          <span className="min-w-0 flex-1">
+                            <span
+                              className={`block truncate text-xs font-medium transition ${
+                                editing
+                                  ? 'text-amber-200'
+                                  : 'text-stone-100 group-hover:text-amber-200'
+                              }`}
+                            >
+                              {editing ? 'Close Editor' : 'Edit Metadata'}
+                            </span>
+                            <span className="block truncate text-[11px] text-stone-400">
+                              {editing
+                                ? 'Close the inline metadata editor'
+                                : 'Edit title, authors, tags, and more'}
+                            </span>
                           </span>
-                        </span>
-                        {editing && (
-                          <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                            Open
-                          </span>
-                        )}
-                      </button>
+                          {editing && (
+                            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                              Open
+                            </span>
+                          )}
+                        </button>
+                      )}
 
-                      {onQuickMatch && (
+                      {isAdmin && onQuickMatch && (
                         <button
                           type="button"
                           role="menuitem"
@@ -295,34 +646,38 @@ export function BookManageMenu({
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpen(false);
-                          onOpenMatchMetadata();
-                        }}
-                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                      {isAdmin && onOpenMatchMetadata && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpen(false);
+                            onOpenMatchMetadata();
+                          }}
+                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                            Match Metadata
+                          <span
+                            aria-hidden="true"
+                            className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
                           </span>
-                          <span className="block truncate text-[11px] text-stone-400">
-                            Search &amp; pick metadata manually
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                              Match Metadata
+                            </span>
+                            <span className="block truncate text-[11px] text-stone-400">
+                              Search &amp; pick metadata manually
+                            </span>
                           </span>
-                        </span>
-                      </button>
+                        </button>
+                      )}
 
-                      {hasFileSection && <ToolbarMenuSection label="Files & Audio" />}
+                      {hasFileSection && (
+                        <ToolbarMenuSection label="Files & Audio" first={nextSectionIsFirst()} />
+                      )}
 
-                      {onEmbedMetadata && (
+                      {isAdmin && onEmbedMetadata && (
                         <button
                           type="button"
                           role="menuitem"
@@ -362,7 +717,7 @@ export function BookManageMenu({
                         </button>
                       )}
 
-                      {onRefreshRating && (
+                      {isAdmin && onRefreshRating && (
                         <button
                           type="button"
                           role="menuitem"
@@ -389,7 +744,7 @@ export function BookManageMenu({
                         </button>
                       )}
 
-                      {onAnalyzeLoudness && (
+                      {isAdmin && onAnalyzeLoudness && (
                         <button
                           type="button"
                           role="menuitem"
@@ -429,7 +784,7 @@ export function BookManageMenu({
                         </button>
                       )}
 
-                      {onConvert && (
+                      {isAdmin && onConvert && (
                         <button
                           type="button"
                           role="menuitem"
@@ -459,7 +814,7 @@ export function BookManageMenu({
                         </button>
                       )}
 
-                      {onOrganize && (
+                      {isAdmin && onOrganize && (
                         <button
                           type="button"
                           role="menuitem"
@@ -486,7 +841,7 @@ export function BookManageMenu({
                         </button>
                       )}
 
-                      {clientTarget && onOpenClientFolder && (
+                      {isAdmin && clientTarget && onOpenClientFolder && (
                         <button
                           type="button"
                           role="menuitem"
@@ -514,9 +869,13 @@ export function BookManageMenu({
                         </button>
                       )}
 
-                      {onDelete && (
+                      {hasDangerSection && onDelete && (
                         <>
-                          <ToolbarMenuSection label="Danger Zone" danger />
+                          <ToolbarMenuSection
+                            label="Danger Zone"
+                            danger
+                            first={nextSectionIsFirst()}
+                          />
                           <button
                             type="button"
                             role="menuitem"

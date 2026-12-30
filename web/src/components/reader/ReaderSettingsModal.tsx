@@ -41,7 +41,13 @@ export function ReaderSettingsModal({
   if (!isOpen) return null;
 
   return (
-    <Modal onClose={onClose} ariaLabel="Reader Settings" variant="sheet">
+    <Modal
+      onClose={onClose}
+      ariaLabel="Reader Settings"
+      variant="sheet"
+      backdropClassName="animate-backdrop-in"
+      panelClassName="animate-modal-in max-w-md rounded-t-2xl border border-stone-800 bg-stone-900 theme-sheet-shadow sm:rounded-2xl"
+    >
       <div className="shrink-0 border-b border-stone-800 px-4 py-3 text-sm font-semibold text-stone-100">
         Reader Settings
       </div>

@@ -391,7 +391,8 @@ export async function indexBookFolderEntry(
       group.folderFullPath,
       resolvedMeta.finalTitle,
       group.bookRelPath,
-      epubCandidates
+      epubCandidates,
+      ctx.config
     );
   }
 

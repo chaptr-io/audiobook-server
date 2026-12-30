@@ -1,7 +1,7 @@
 import type { BookDetail, Bookmark, EqPreset, Progress } from '../types/api';
 
 const DB_NAME = 'audiobook_offline_v1';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORE_BOOKS = 'books';
 const STORE_TRACK_BLOBS = 'trackBlobs';
 const STORE_PENDING_PROGRESS = 'pendingProgress';
@@ -9,6 +9,7 @@ const STORE_PENDING_SESSIONS = 'pendingSessions';
 const STORE_PENDING_BOOKMARKS = 'pendingBookmarks';
 const STORE_EBOOKS = 'ebooks';
 const STORE_PENDING_READING_PROGRESS = 'pendingReadingProgress';
+const STORE_EBOOK_ALIGNMENTS = 'ebookAlignments';
 const AUDIO_CACHE_NAME = 'audiobook-offline-audio-v1';
 const EBOOK_CACHE_NAME = 'audiobook-offline-ebooks-v1';
 
@@ -120,6 +121,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_PENDING_READING_PROGRESS)) {
         db.createObjectStore(STORE_PENDING_READING_PROGRESS, { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_EBOOK_ALIGNMENTS)) {
+        db.createObjectStore(STORE_EBOOK_ALIGNMENTS, { keyPath: 'key' });
       }
     };
     req.onsuccess = () => {
@@ -942,6 +946,64 @@ export async function deletePendingReadingProgress(bookId: string): Promise<void
   }
 }
 
+export interface OfflineEbookAlignmentRecord {
+  key: string;
+  bookId: string;
+  versionId: string;
+  ebookSha256: string;
+  alignmentUpdatedAt?: string;
+  alignmentJson: string;
+  cachedAt: string;
+}
+
+export async function saveOfflineEbookAlignment(
+  bookId: string,
+  versionId: string,
+  ebookSha256: string,
+  alignmentJson: string,
+  alignmentUpdatedAt?: string
+): Promise<void> {
+  try {
+    const db = await openDb();
+    const record: OfflineEbookAlignmentRecord = {
+      key: `${bookId}:${versionId}`,
+      bookId,
+      versionId,
+      ebookSha256,
+      ...(alignmentUpdatedAt ? { alignmentUpdatedAt } : {}),
+      alignmentJson,
+      cachedAt: new Date().toISOString(),
+    };
+    const tx = db.transaction([STORE_EBOOK_ALIGNMENTS], 'readwrite');
+    tx.objectStore(STORE_EBOOK_ALIGNMENTS).put(record);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch {
+    // ignore cache failure
+  }
+}
+
+export async function getOfflineEbookAlignment(
+  bookId: string,
+  versionId: string
+): Promise<OfflineEbookAlignmentRecord | null> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction([STORE_EBOOK_ALIGNMENTS], 'readonly');
+    const result = await new Promise<OfflineEbookAlignmentRecord | undefined>((resolve, reject) => {
+      const req = tx.objectStore(STORE_EBOOK_ALIGNMENTS).get(`${bookId}:${versionId}`);
+      req.onsuccess = () => resolve(req.result as OfflineEbookAlignmentRecord | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    return result ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function clearAllOfflineData(): Promise<void> {
   try {
     const db = await openDb();
@@ -954,6 +1016,7 @@ export async function clearAllOfflineData(): Promise<void> {
         STORE_PENDING_BOOKMARKS,
         STORE_EBOOKS,
         STORE_PENDING_READING_PROGRESS,
+        STORE_EBOOK_ALIGNMENTS,
       ],
       'readwrite'
     );
@@ -964,6 +1027,7 @@ export async function clearAllOfflineData(): Promise<void> {
     tx.objectStore(STORE_PENDING_BOOKMARKS).clear();
     tx.objectStore(STORE_EBOOKS).clear();
     tx.objectStore(STORE_PENDING_READING_PROGRESS).clear();
+    tx.objectStore(STORE_EBOOK_ALIGNMENTS).clear();
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

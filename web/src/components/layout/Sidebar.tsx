@@ -133,8 +133,14 @@ function MobileBottomNav({
     };
   }, [navigate, pathname, useNativeChrome]);
 
+  const isReaderRoute = /^\/books\/[^/]+\/read\/?$/.test(pathname);
+
   useEffect(() => {
     if (!useNativeChrome) return;
+    if (isReaderRoute) {
+      hideNativeNavState();
+      return;
+    }
     const primary = primaryItems.map((item) => ({
       key: item.key,
       label: item.label,
@@ -171,6 +177,7 @@ function MobileBottomNav({
     counts.downloads,
     counts.inbox,
     counts.issues,
+    isReaderRoute,
     overflowItems,
     primaryItems,
     useNativeChrome,

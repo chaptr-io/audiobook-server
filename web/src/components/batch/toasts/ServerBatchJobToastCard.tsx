@@ -1062,11 +1062,7 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                     />
                   ) : (
                     (showItemsMetric || showTransferMetric) && (
-                      <div
-                        className={`grid gap-1.5 ${
-                          showItemsMetric && showTransferMetric ? 'grid-cols-2' : 'grid-cols-1'
-                        }`}
-                      >
+                      <div className="space-y-1">
                         {showItemsMetric && (
                           <DiagnosticsMetricCard
                             label={itemUnitLabel}

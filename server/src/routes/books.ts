@@ -18,6 +18,7 @@ import {
 import { searchBookIdsFts } from '../db/fts';
 import {
   bookAuthors,
+  bookEbookAlignments,
   bookEbooks,
   bookmarks,
   bookNarrators,
@@ -1350,6 +1351,31 @@ export function createBookRoutes(deps: AppDependencies) {
       .where(eq(bookEbooks.bookId, book.id))
       .get();
 
+    const bookAlignmentRow = bookEbookRow
+      ? ((activeVersion
+          ? deps.db
+              .select()
+              .from(bookEbookAlignments)
+              .where(
+                and(
+                  eq(bookEbookAlignments.bookId, book.id),
+                  eq(bookEbookAlignments.versionId, activeVersion.id),
+                  eq(bookEbookAlignments.status, 'ready')
+                )
+              )
+              .get()
+          : null) ??
+        deps.db
+          .select()
+          .from(bookEbookAlignments)
+          .where(
+            and(eq(bookEbookAlignments.bookId, book.id), eq(bookEbookAlignments.status, 'ready'))
+          )
+          .orderBy(desc(bookEbookAlignments.updatedAt))
+          .limit(1)
+          .get())
+      : null;
+
     const userReadingProgressRow = deps.db
       .select()
       .from(readingProgress)
@@ -1382,7 +1408,7 @@ export function createBookRoutes(deps: AppDependencies) {
         relativePath: book.relativePath,
         fullPath: bookFullPath,
         pathKind,
-        ebook: bookEbookRow ? serializeBookEbook(bookEbookRow) : null,
+        ebook: bookEbookRow ? serializeBookEbook(bookEbookRow, bookAlignmentRow) : null,
         readingProgress: userReadingProgressRow
           ? serializeReadingProgress(userReadingProgressRow)
           : null,

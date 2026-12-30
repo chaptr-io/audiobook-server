@@ -84,4 +84,60 @@ describe('ScrollableMenuArea', () => {
       expect(bottomHint?.getAttribute('data-visible')).toBe('false');
     });
   });
+
+  it('resets focus-induced top-padding scroll when an overflowing menu container receives focus', async () => {
+    const { container } = render(
+      <ScrollableMenuArea className="py-1.5">
+        <div role="menu" tabIndex={-1}>
+          Long menu content
+        </div>
+      </ScrollableMenuArea>
+    );
+
+    const scrollEl = container.querySelector('.overflow-y-auto') as HTMLElement;
+    const menuEl = container.querySelector('[role="menu"]') as HTMLElement;
+    const topHint = container.querySelector('[data-scroll-hint="top"]');
+    const bottomHint = container.querySelector('[data-scroll-hint="bottom"]');
+
+    scrollEl.style.paddingTop = '6px';
+    setScrollMetrics(scrollEl, { clientHeight: 200, scrollHeight: 450, scrollTop: 6 });
+    Object.defineProperty(menuEl, 'scrollHeight', { value: 438, configurable: true });
+
+    fireEvent.focusIn(menuEl);
+
+    await waitFor(() => {
+      expect(scrollEl.scrollTop).toBe(0);
+      expect(topHint?.getAttribute('data-visible')).toBe('false');
+      expect(bottomHint?.getAttribute('data-visible')).toBe('true');
+    });
+  });
+
+  it('preserves scroll position when a menu item or scrolled container receives focus', async () => {
+    const { container } = render(
+      <ScrollableMenuArea className="py-1.5">
+        <div role="menu" tabIndex={-1}>
+          <button type="button" role="menuitem">
+            Action
+          </button>
+        </div>
+      </ScrollableMenuArea>
+    );
+
+    const scrollEl = container.querySelector('.overflow-y-auto') as HTMLElement;
+    const menuEl = container.querySelector('[role="menu"]') as HTMLElement;
+    const itemEl = container.querySelector('[role="menuitem"]') as HTMLElement;
+
+    scrollEl.style.paddingTop = '6px';
+    setScrollMetrics(scrollEl, { clientHeight: 200, scrollHeight: 450, scrollTop: 120 });
+    Object.defineProperty(menuEl, 'scrollHeight', { value: 438, configurable: true });
+    Object.defineProperty(itemEl, 'scrollHeight', { value: 40, configurable: true });
+    Object.defineProperty(itemEl, 'offsetHeight', { value: 40, configurable: true });
+
+    fireEvent.focusIn(menuEl);
+    expect(scrollEl.scrollTop).toBe(120);
+
+    scrollEl.scrollTop = 6;
+    fireEvent.focusIn(itemEl);
+    expect(scrollEl.scrollTop).toBe(6);
+  });
 });

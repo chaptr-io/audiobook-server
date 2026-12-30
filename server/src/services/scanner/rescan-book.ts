@@ -777,7 +777,8 @@ export async function rescanSingleBook(
       rootDir,
       afterBook?.title ?? book.title,
       book.relativePath,
-      epubs
+      epubs,
+      ctx.config
     );
   }
 

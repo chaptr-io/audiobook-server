@@ -35,6 +35,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   analyze_loudness: 'Analyze Loudness',
   detect_silence: 'Detect Silence Chapters',
   identify_audio: 'Identify from Audio',
+  align_ebook: 'Align Ebook & Audio',
   organize: 'Organize Files',
   move_library: 'Move to Library',
   import: 'Import from Inbox',

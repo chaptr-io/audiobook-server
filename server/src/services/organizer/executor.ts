@@ -13,6 +13,7 @@ import {
 } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
 import { cueReferencesAnyFilename, rewriteCueFileReferences } from '../../lib/cue';
+import { syncLibraryEbookFilename } from '../../lib/ebook-files';
 import { isAbortError } from '../../lib/ffprobe';
 import { findExistingSidecarCoverPath } from '../../lib/image-info';
 import {
@@ -188,6 +189,7 @@ function updateBookAndTracksInDb(
       oldSubdir: string;
       newSubdir: string;
     }>;
+    syncEbookFilenameRootDir?: string;
   }
 ): void {
   const nowIso = new Date().toISOString();
@@ -394,6 +396,13 @@ function updateBookAndTracksInDb(
     }
   });
   tx();
+
+  if (options?.syncEbookFilenameRootDir) {
+    const updatedBook = db.select().from(books).where(eq(books.id, bookId)).get();
+    if (updatedBook) {
+      syncLibraryEbookFilename(db, updatedBook, options.syncEbookFilenameRootDir);
+    }
+  }
 
   if (beforeBook) {
     const afterBook = db.select().from(books).where(eq(books.id, bookId)).get();
@@ -903,7 +912,10 @@ export async function executeSingleBookMove(deps: {
           },
         ],
         targetLocation,
-        case1AltMoves.length > 0 ? { explicitAlternateVersionMoves: case1AltMoves } : undefined
+        {
+          ...(case1AltMoves.length > 0 ? { explicitAlternateVersionMoves: case1AltMoves } : {}),
+          syncEbookFilenameRootDir: dstFolderRoot,
+        }
       );
     } catch (err) {
       for (let i = case1Moved.length - 1; i >= 0; i--) {
@@ -1073,8 +1085,12 @@ export async function executeSingleBookMove(deps: {
         }),
         targetLocation,
         case2AltMoves.length > 0
-          ? { rewriteNonPrimaryVersions: false, explicitAlternateVersionMoves: case2AltMoves }
-          : { rewriteNonPrimaryVersions: false }
+          ? {
+              rewriteNonPrimaryVersions: false,
+              explicitAlternateVersionMoves: case2AltMoves,
+              syncEbookFilenameRootDir: dstFolderRoot,
+            }
+          : { rewriteNonPrimaryVersions: false, syncEbookFilenameRootDir: dstFolderRoot }
       );
     } catch (err) {
       restoreCueFileSnapshots(case2CueSnapshots);
@@ -1309,7 +1325,8 @@ export async function executeSingleBookMove(deps: {
           absPath: resolve(dstFolderRoot, t.targetRelativePath),
         };
       }),
-      targetLocation
+      targetLocation,
+      { syncEbookFilenameRootDir: dstFolderRoot }
     );
   } catch (err) {
     const rollbackOpts = { ...moveOptions, signal: undefined };

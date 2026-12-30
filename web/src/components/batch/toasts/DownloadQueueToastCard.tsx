@@ -265,7 +265,7 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
             <div className="border-t border-stone-800 bg-stone-950/70">
               <div className="space-y-1.5 border-b border-stone-800/80 px-2.5 py-2 text-[11px]">
                 <DiagnosticsHeaderRow label={dlStageLabel} etaSec={dlEtaSec} />
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="space-y-1">
                   <DiagnosticsMetricCard
                     label="Books"
                     value={`${downloadSummary.completedCount} / ${downloadSummary.totalCount}`}

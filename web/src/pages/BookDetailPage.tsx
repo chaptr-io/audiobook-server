@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Database,
+  Download,
   History,
   Loader2,
   Trash2,
@@ -26,6 +27,7 @@ import {
 import { BookAudioTracksAccordion } from '../components/book-detail/BookAudioTracksAccordion';
 import { BookBookmarksAccordion } from '../components/book-detail/BookBookmarksAccordion';
 import { BookChaptersAccordion } from '../components/book-detail/BookChaptersAccordion';
+import { BookEbookModals, useBookEbookActions } from '../components/book-detail/BookEbookModals';
 import { BookExternalAiSection } from '../components/book-detail/BookExternalAiSection';
 import { BookFileInfoAccordion } from '../components/book-detail/BookFileInfoAccordion';
 import { BookHeroSection } from '../components/book-detail/BookHeroSection';
@@ -34,13 +36,20 @@ import { BookMetadataGrid } from '../components/book-detail/BookMetadataGrid';
 import { BookUserReviewSection } from '../components/book-detail/BookUserReviewSection';
 import { BookVersionsSection } from '../components/book-detail/BookVersionsSection';
 import { useBookDetailFiles } from '../components/book-detail/useBookDetailFiles';
+import { DownloadUpdateModal } from '../components/downloads/DownloadUpdateModal';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
+import { AddToCollectionModal } from '../components/library/AddToCollectionModal';
 import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
 import { BookManageMenu } from '../components/library/BookManageMenu';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { BookDescriptionAccordion } from '../components/book-detail/BookDescriptionAccordion';
 import { useAuth } from '../context/AuthContext';
-import { useDownloadsStore } from '../context/DownloadsContext';
+import {
+  useDownloadEntry,
+  useDownloadProgress,
+  useDownloadsStore,
+  useIsOnline,
+} from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerShallow, usePlayerTime } from '../context/PlayerContext';
@@ -225,6 +234,12 @@ export function BookDetailPage({
   const [actionError, setActionError] = useState<string | null>(null);
   const setError = setActionError;
   const [startingLoudness, setStartingLoudness] = useState(false);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
+  const [downloadUpdateModalOpen, setDownloadUpdateModalOpen] = useState(false);
+  const [confirmRemoveDownloadOpen, setConfirmRemoveDownloadOpen] = useState(false);
+  const dl = useDownloadEntry(bookId ?? '');
+  const dlProgress = useDownloadProgress(bookId ?? '');
+  const isOnline = useIsOnline();
 
   const bookQuery = useAppQuery<BookDetail>({
     queryKey: queryKeys.books.detail(bookId ?? '', selectedVersionId),
@@ -505,6 +520,9 @@ export function BookDetailPage({
       setShowEmbedModal(false);
       setShowPathHistoryModal(false);
       setConfirmPurgeOpen(false);
+      setCollectionModalOpen(false);
+      setDownloadUpdateModalOpen(false);
+      setConfirmRemoveDownloadOpen(false);
       setPendingProgressAction(null);
       setProgressBusy(null);
       setStatusMsg(null);
@@ -626,6 +644,17 @@ export function BookDetailPage({
   }, [displayBook?.libraryId, libraries]);
 
   const coverVersion = displayBook ? (coverVersions[displayBook.id] ?? 0) : 0;
+  const ebookActions = useBookEbookActions({
+    bookId: displayBook?.id,
+    initialEbook: detail?.ebook ?? null,
+    selectedVersionId,
+  });
+  const downloadPercent = (() => {
+    if (!dl) return 0;
+    const done = dlProgress?.bytesDownloaded ?? dl.bytesDownloaded;
+    const total = dlProgress?.totalBytes ?? dl.totalBytes;
+    return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  })();
 
   const handleSetProgress = async (nextFinished: boolean, action: 'toggle-finished' | 'reset') => {
     if (!detail || progressBusy !== null) return;
@@ -906,6 +935,15 @@ export function BookDetailPage({
                     {isFinished ? 'Finished' : `${progressPct}%`}
                   </span>
                 )}
+                {dl?.status === 'downloaded' && (
+                  <span
+                    title="Downloaded on this device"
+                    aria-label="Downloaded on this device"
+                    className="theme-accent-2-pill inline-flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md"
+                  >
+                    <Download className="h-3 w-3" />
+                  </span>
+                )}
                 {displayBook.explicit && (
                   <span
                     title="Explicit content"
@@ -950,99 +988,116 @@ export function BookDetailPage({
               iconOnlyOnMobile
             />
 
-            {isAdmin && (
-              <BookManageMenu
-                book={detail ?? displayBook}
-                disabled={!hasFullDetail}
-                editing={editing}
-                onToggleEdit={() => {
-                  if (!detail) return;
-                  setEditing((v) => !v);
-                }}
-                onDelete={onDeleteBook && detail ? () => onDeleteBook(detail) : undefined}
-                isQuickMatching={isQuickMatching}
-                canCancelQuickMatch={canCancelQuickMatch}
-                isCancellingQuickMatch={isCancellingQuickMatch}
-                align="right"
-                size="sm"
-                iconOnlyOnMobile
-                onQuickMatch={
-                  onQuickMatchBook && detail
-                    ? () => {
-                        setEditing(false);
-                        onQuickMatchBook(detail);
-                      }
-                    : undefined
+            <BookManageMenu
+              book={detail ?? displayBook}
+              isAdmin={isAdmin}
+              disabled={!hasFullDetail}
+              editing={editing}
+              onToggleEdit={() => {
+                if (!detail) return;
+                setEditing((v) => !v);
+              }}
+              onDelete={onDeleteBook && detail ? () => onDeleteBook(detail) : undefined}
+              isQuickMatching={isQuickMatching}
+              canCancelQuickMatch={canCancelQuickMatch}
+              isCancellingQuickMatch={isCancellingQuickMatch}
+              align="right"
+              size="sm"
+              iconOnlyOnMobile
+              canDownload={canDownload}
+              downloadStatus={dl?.status ?? null}
+              downloadPercent={downloadPercent}
+              downloadUpdateAvailable={dl?.syncStatus === 'update_available'}
+              isOnline={isOnline}
+              onDownloadBook={() => {
+                void useDownloadsStore.getState().downloadBook(displayBook.id);
+              }}
+              onCancelDownload={() => {
+                void useDownloadsStore.getState().cancelDownload(displayBook.id);
+              }}
+              onRemoveDownload={() => setConfirmRemoveDownloadOpen(true)}
+              onUpdateDownload={() => setDownloadUpdateModalOpen(true)}
+              onAddToCollection={() => setCollectionModalOpen(true)}
+              ebook={ebookActions.ebook}
+              ebookBusy={ebookActions.ebookBusy}
+              onUploadEbook={isAdmin ? ebookActions.triggerUploadEbook : undefined}
+              onAlignEbook={isAdmin ? () => ebookActions.setAlignModalOpen(true) : undefined}
+              onRemoveEbook={isAdmin ? () => ebookActions.setConfirmRemoveOpen(true) : undefined}
+              onQuickMatch={
+                onQuickMatchBook && detail
+                  ? () => {
+                      setEditing(false);
+                      onQuickMatchBook(detail);
+                    }
+                  : undefined
+              }
+              onCancelQuickMatch={
+                onCancelQuickMatchBook && detail
+                  ? () => onCancelQuickMatchBook(detail.id)
+                  : undefined
+              }
+              onOpenMatchMetadata={() => {
+                if (!detail) return;
+                setEditing(false);
+                void navigate(`/books/${detail.id}/match`);
+              }}
+              isEmbedding={isEmbedding}
+              embedPercent={embedJob?.percent ?? 0}
+              trackCount={detail?.tracks.length ?? 0}
+              onEmbedMetadata={() => {
+                if (detail) setShowEmbedModal(true);
+              }}
+              onConvert={
+                onConvertBook && detail && !detail.missingAt
+                  ? () => onConvertBook(detail)
+                  : undefined
+              }
+              isAnalyzingLoudness={
+                startingLoudness || Boolean(analyzingLoudnessBookIds?.has(displayBook.id))
+              }
+              onRefreshRating={async () => {
+                if (!detail) return;
+                setError(null);
+                try {
+                  const job = await api.batchRefreshRatings({
+                    bookIds: [detail.id],
+                    region: audibleRegion,
+                  });
+                  onBatchJobStarted?.(job);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Failed to start rating refresh');
                 }
-                onCancelQuickMatch={
-                  onCancelQuickMatchBook && detail
-                    ? () => onCancelQuickMatchBook(detail.id)
-                    : undefined
+              }}
+              onAnalyzeLoudness={async () => {
+                if (!detail || startingLoudness || analyzingLoudnessBookIds?.has(detail.id)) return;
+                setStartingLoudness(true);
+                setError(null);
+                try {
+                  const job = await api.batchAnalyzeLoudness({
+                    bookIds: [detail.id],
+                    force: true,
+                  });
+                  onBatchJobStarted?.(job);
+                } catch (err) {
+                  setError(
+                    err instanceof Error ? err.message : 'Failed to start loudness analysis'
+                  );
+                } finally {
+                  setStartingLoudness(false);
                 }
-                onOpenMatchMetadata={() => {
-                  if (!detail) return;
-                  setEditing(false);
-                  void navigate(`/books/${detail.id}/match`);
-                }}
-                isEmbedding={isEmbedding}
-                embedPercent={embedJob?.percent ?? 0}
-                trackCount={detail?.tracks.length ?? 0}
-                onEmbedMetadata={() => {
-                  if (detail) setShowEmbedModal(true);
-                }}
-                onConvert={
-                  onConvertBook && detail && !detail.missingAt
-                    ? () => onConvertBook(detail)
-                    : undefined
-                }
-                isAnalyzingLoudness={
-                  startingLoudness || Boolean(analyzingLoudnessBookIds?.has(displayBook.id))
-                }
-                onRefreshRating={async () => {
-                  if (!detail) return;
-                  setError(null);
-                  try {
-                    const job = await api.batchRefreshRatings({
-                      bookIds: [detail.id],
-                      region: audibleRegion,
-                    });
-                    onBatchJobStarted?.(job);
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Failed to start rating refresh');
-                  }
-                }}
-                onAnalyzeLoudness={async () => {
-                  if (!detail || startingLoudness || analyzingLoudnessBookIds?.has(detail.id))
-                    return;
-                  setStartingLoudness(true);
-                  setError(null);
-                  try {
-                    const job = await api.batchAnalyzeLoudness({
-                      bookIds: [detail.id],
-                      force: true,
-                    });
-                    onBatchJobStarted?.(job);
-                  } catch (err) {
-                    setError(
-                      err instanceof Error ? err.message : 'Failed to start loudness analysis'
-                    );
-                  } finally {
-                    setStartingLoudness(false);
-                  }
-                }}
-                onOrganize={
-                  onOrganizeBook && detail && !detail.missingAt
-                    ? () => onOrganizeBook(detail)
-                    : undefined
-                }
-                clientTarget={
-                  resolvedClientTarget && clientFolderPrefs.protocolHandlerEnabled
-                    ? resolvedClientTarget
-                    : null
-                }
-                onOpenClientFolder={triggerOpenClientFolder}
-              />
-            )}
+              }}
+              onOrganize={
+                onOrganizeBook && detail && !detail.missingAt
+                  ? () => onOrganizeBook(detail)
+                  : undefined
+              }
+              clientTarget={
+                resolvedClientTarget && clientFolderPrefs.protocolHandlerEnabled
+                  ? resolvedClientTarget
+                  : null
+              }
+              onOpenClientFolder={triggerOpenClientFolder}
+            />
           </div>
         </div>
       </div>
@@ -1094,8 +1149,10 @@ export function BookDetailPage({
           isInProgress={isInProgress}
           coverVersion={coverVersion}
           progressBusy={progressBusy}
+          ebook={ebookActions.ebook}
           onToggleFinished={handleToggleFinished}
           onResetProgress={handleResetProgress}
+          onOpenDownloadUpdate={() => setDownloadUpdateModalOpen(true)}
           onCoverUpdated={(updatedSummary, sidecarWritten, statusText) => {
             const targetId = updatedSummary.id;
             if (activeBookIdRef.current === targetId) {
@@ -1671,6 +1728,61 @@ export function BookDetailPage({
           busy={purgingBook}
           onConfirm={confirmPurgeMissingBook}
           onClose={() => setConfirmPurgeOpen(false)}
+        />
+      )}
+
+      <AddToCollectionModal
+        isOpen={collectionModalOpen}
+        bookIds={[displayBook.id]}
+        bookLabel={displayBook.title}
+        isAdmin={isAdmin}
+        onClose={() => setCollectionModalOpen(false)}
+      />
+
+      {downloadUpdateModalOpen && dl?.status === 'downloaded' && (
+        <DownloadUpdateModal
+          entry={dl}
+          serverDetail={detail}
+          onConfirm={() => useDownloadsStore.getState().redownloadBook(displayBook.id)}
+          onClose={() => setDownloadUpdateModalOpen(false)}
+        />
+      )}
+
+      {confirmRemoveDownloadOpen && (
+        <ConfirmModal
+          title="Remove Offline Download?"
+          message={
+            <>
+              Remove downloaded audio for{' '}
+              <span className="font-semibold text-stone-100">{displayBook.title}</span> from this
+              device and switch back to streaming?
+            </>
+          }
+          confirmLabel="Remove"
+          tone="danger"
+          onConfirm={() => {
+            setConfirmRemoveDownloadOpen(false);
+            void useDownloadsStore.getState().deleteDownload(displayBook.id);
+          }}
+          onClose={() => setConfirmRemoveDownloadOpen(false)}
+        />
+      )}
+
+      {isAdmin && (
+        <BookEbookModals
+          bookId={displayBook.id}
+          epubInputRef={ebookActions.epubInputRef}
+          ebook={ebookActions.ebook}
+          ebookBusy={ebookActions.ebookBusy}
+          alignModalOpen={ebookActions.alignModalOpen}
+          onCloseAlignModal={() => ebookActions.setAlignModalOpen(false)}
+          alignModel={ebookActions.alignModel}
+          onChangeAlignModel={ebookActions.setAlignModel}
+          onAlign={ebookActions.handleAlignEbook}
+          confirmRemoveOpen={ebookActions.confirmRemoveOpen}
+          onCloseConfirmRemove={() => ebookActions.setConfirmRemoveOpen(false)}
+          onConfirmRemove={ebookActions.handleConfirmRemoveEbook}
+          onUploadFile={ebookActions.handleUploadEbook}
         />
       )}
     </div>

@@ -241,7 +241,7 @@ export const EmbedToastCard = memo(function EmbedToastCard({
             }
           />
 
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="space-y-1">
             <DiagnosticsMetricCard
               label="Tracks"
               value={`${embed.currentTrack} / ${Math.max(1, embed.totalTracks)}`}

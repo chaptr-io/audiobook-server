@@ -165,20 +165,25 @@ interface DiagnosticsMetricCardProps {
 
 export function DiagnosticsMetricCard({ label, value, detail }: DiagnosticsMetricCardProps) {
   return (
-    <div className="min-w-0 rounded-md border border-stone-800/80 bg-stone-900/60 px-2 py-1.5">
-      <div className="text-[10px] uppercase leading-tight tracking-wider text-stone-500">
-        {label}
-      </div>
-      <div
-        className="mt-0.5 break-words font-mono text-[11px] leading-tight tabular-nums text-stone-200"
-        title={value}
-      >
-        {value}
+    <div className="flex min-w-0 items-baseline justify-between gap-2 rounded-md border border-stone-800/80 bg-stone-900/60 px-2 py-1">
+      <div className="flex min-w-0 items-baseline gap-1.5">
+        <span className="shrink-0 text-[10px] uppercase leading-tight tracking-wider text-stone-500">
+          {label}
+        </span>
+        <span
+          className="truncate font-mono text-[11px] leading-tight tabular-nums text-stone-200"
+          title={value}
+        >
+          {value}
+        </span>
       </div>
       {detail && (
-        <div className="mt-0.5 break-words text-[10px] leading-tight text-stone-400" title={detail}>
+        <span
+          className="min-w-0 truncate text-right text-[10px] leading-tight text-stone-400"
+          title={detail}
+        >
           {detail}
-        </div>
+        </span>
       )}
     </div>
   );

@@ -7,6 +7,108 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.94.11',
+    date: '2026-12-30',
+    title: 'Fix Manage Menu Initial Scroll Position',
+    changes: [
+      'Fixed scrollable dropdown menus (including the Manage menu) starting slightly scrolled down on first open when initial focus landed on the overflowing menu list.',
+    ],
+  },
+  {
+    version: '1.94.10',
+    date: '2026-12-30',
+    title: 'Ebook Follow Audio toast feedback',
+    changes: [
+      'Show an explanatory toast notification when toggling Follow Audio on or off in the ebook reader toolbar.',
+    ],
+  },
+  {
+    version: '1.94.9',
+    date: '2026-12-30',
+    title: 'EPUB Reader Top Header Spacing',
+    changes: ['Prevent the EPUB reader overlay header from overlapping the first line of text'],
+  },
+  {
+    version: '1.94.8',
+    date: '2026-12-30',
+    title: 'EPUB Reader Layout & Highlight Timing',
+    changes: [
+      'Overlay EPUB reader header, sync banner, and bottom toolbar over a fixed-height viewport so toggling fullscreen never reflows text or loses your reading place',
+      'Reduce EPUB read-along highlight lag using requestAnimationFrame sync, a rate-scaled visual lead, and cached section text indexing',
+    ],
+  },
+  {
+    version: '1.94.7',
+    date: '2026-12-30',
+    title: 'Declutter Book Detail Hero Controls',
+    changes: [
+      'Moved Download, Add to Collection, and admin Companion Ebook actions (Attach/Replace, Align, Remove) into the top-right book menu, making the menu available to all users with admin-only sections gated.',
+      'Kept the Book Detail hero focused on Play/Resume, Read (with Read-Along sparkle indicator), progress controls, and active download progress, with an offline-downloaded indicator in the page header.',
+    ],
+  },
+  {
+    version: '1.94.6',
+    date: '2026-12-29',
+    title: 'Canonical companion EPUB filenames',
+    changes: [
+      'Automatically name uploaded companion EPUBs to match the audiobook filename (single-file books) or book folder name (multi-track books)',
+      'Keep library-stored companion EPUB filenames synced when Library Organizer moves or renames a book',
+    ],
+  },
+  {
+    version: '1.94.5',
+    date: '2026-12-29',
+    title: 'Fix companion EPUB & alignment sidecar saving for single-M4B folder books',
+    changes: [
+      'Save uploaded companion EPUBs and generated alignment.json sidecars directly into the book folder for single-M4B folder books (instead of falling back to DATA_DIR/ebooks/)',
+      'Remove sidecar alignment.json alongside DATA_DIR cache when deleting an alignment',
+    ],
+  },
+  {
+    version: '1.94.4',
+    date: '2026-12-29',
+    title: 'Ebook Reader Page Numbers',
+    changes: [
+      'Added chapter and whole-book page numbers to the EPUB reader chrome',
+      'Added a theme-matched subtle reading footer that stays visible when chrome is hidden and cycles display modes on tap',
+    ],
+  },
+  {
+    version: '1.94.3',
+    date: '2026-12-29',
+    title: 'Ebook Reader Swipe Physics',
+    changes: [
+      'Added velocity-smoothed horizontal swipe physics with critically damped spring page-turn settling and axis locking in paginated EPUB mode',
+      'Enabled smooth animated page turns and added left/right edge tap zones for one-handed page turning',
+    ],
+  },
+  {
+    version: '1.94.2',
+    date: '2026-12-29',
+    title: 'Ebook Reader Double-Tap Audio Sync',
+    changes: [
+      'Require double-tap on sentences in the ebook reader to sync audio position, preventing accidental single-tap jumps while preserving single-tap chrome toggle and native text selection.',
+    ],
+  },
+  {
+    version: '1.94.1',
+    date: '2026-12-29',
+    title: 'Compact Task Toast Metrics',
+    changes: [
+      'Make expanded task toast metric cards (Items, Books, Tracks, Files, Transfer, Convert) render on a single compact line across all toast types',
+    ],
+  },
+  {
+    version: '1.94.0',
+    date: '2026-12-29',
+    title: 'Whisper Forced Alignment & Immersion Reading',
+    changes: [
+      'Add background Whisper forced-alignment job (align_ebook) with live chunk-by-chunk progress in Tasks',
+      'Add live sentence-level Read-Along highlighting, automatic page turns, and tap-any-sentence-to-seek in the EPUB reader',
+      'Cache alignment maps offline in Web PWA (IndexedDB v4) and add admin Align button on book detail pages',
+    ],
+  },
+  {
     version: '1.93.0',
     date: '2026-12-29',
     title: 'Companion EPUB Reader & Coarse Audio Sync',

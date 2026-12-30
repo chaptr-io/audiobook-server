@@ -227,6 +227,85 @@ describe('Manage menu item labels', () => {
     }
   });
 
+  it('shows only listener sections in BookManageMenu for non-admin users', () => {
+    const { getByRole } = render(
+      <BookManageMenu
+        book={{ id: 'book-1', title: 'Rogue World', missingAt: null }}
+        isAdmin={false}
+        canDownload
+        downloadStatus={null}
+        onDownloadBook={() => {}}
+        onAddToCollection={() => {}}
+        onUploadEbook={() => {}}
+        onToggleEdit={() => {}}
+        onDelete={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Book actions' }));
+    const titles = getMenuItemTitles(getByRole('menu'));
+
+    expect(titles).toEqual(['Download for Offline', 'Add to Collection']);
+    expect(titles).not.toContain('Edit Metadata');
+    expect(titles).not.toContain('Attach Companion EPUB');
+    expect(titles).not.toContain('Delete Audiobook');
+  });
+
+  it('renders Downloads, Collections, and Companion Ebook actions for admins in BookManageMenu', () => {
+    const { getByRole } = render(
+      <BookManageMenu
+        book={{ id: 'book-1', title: 'Rogue World', missingAt: null }}
+        isAdmin
+        canDownload
+        downloadStatus="downloaded"
+        onRemoveDownload={() => {}}
+        onAddToCollection={() => {}}
+        ebook={{
+          bookId: 'book-1',
+          createdAt: '2026-12-30T00:00:00Z',
+          updatedAt: '2026-12-30T00:00:00Z',
+          downloadUrl: '/api/books/book-1/ebook',
+          filename: 'rogue-world.epub',
+          mimeType: 'application/epub+zip',
+          sha256: 'abc123',
+          sizeBytes: 1024,
+          source: 'upload',
+          storageKind: 'library',
+          alignment: {
+            status: 'ready',
+            matchedRatio: 0.99,
+            updatedAt: '2026-12-30T00:00:00Z',
+            cueCount: 420,
+            durationMs: 3600000,
+            ebookSha256: 'abc123',
+            versionId: 'v1',
+            whisperModel: 'tiny',
+          },
+        }}
+        onUploadEbook={() => {}}
+        onAlignEbook={() => {}}
+        onRemoveEbook={() => {}}
+        onToggleEdit={() => {}}
+        onOpenMatchMetadata={() => {}}
+        onDelete={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Manage book' }));
+    const menu = getByRole('menu');
+    const titles = getMenuItemTitles(menu);
+
+    expect(titles).toContain('Remove Offline Download');
+    expect(titles).toContain('Add to Collection');
+    expect(titles).toContain('Replace Companion EPUB');
+    expect(titles).toContain('Align Audio & EPUB');
+    expect(titles).toContain('Remove Companion EPUB');
+    expect(menu.textContent).toContain('Re-align · 99% matched');
+    for (const title of titles) {
+      expect(title).not.toMatch(/(?:…|\.\.\.)$/);
+    }
+  });
+
   it('focuses the menu container rather than auto-focusing the first item on open', async () => {
     function ControlledToolbarMenu() {
       const [open, setOpen] = useState(false);

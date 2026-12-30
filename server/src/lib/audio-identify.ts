@@ -94,8 +94,11 @@ const SPEACHES_DOWNLOAD_TIMEOUT_MS = 300_000;
 const VULKAN_DOWNLOAD_TIMEOUT_MS = 600_000;
 const VULKAN_GGML_MODELS = new Set([
   'tiny',
+  'tiny.en',
   'base',
+  'base.en',
   'small',
+  'small.en',
   'medium',
   'large-v3',
   'large-v3-turbo',
@@ -112,7 +115,7 @@ export function resetVulkanWhisperCacheForTests(): void {
   inFlightVulkanDownloads.clear();
 }
 
-function isVulkanWhisperBaseUrl(baseUrl: string): boolean {
+export function isVulkanWhisperBaseUrl(baseUrl: string): boolean {
   try {
     return new URL(baseUrl).hostname.toLowerCase() === 'whisper-vulkan';
   } catch {
@@ -248,7 +251,7 @@ async function downloadVulkanGgmlModel(params: {
   return startedHere;
 }
 
-async function ensureVulkanWhisperModelLoaded(params: {
+export async function ensureVulkanWhisperModelLoaded(params: {
   baseUrl: string;
   model: string;
   headers: Record<string, string>;
