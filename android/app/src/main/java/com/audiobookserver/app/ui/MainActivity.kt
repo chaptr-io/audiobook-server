@@ -1705,13 +1705,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun isViewingLocalOfflineReader(): Boolean {
+        val url = lastWebUrl ?: return false
+        val path = runCatching { android.net.Uri.parse(url).path }.getOrNull() ?: return false
+        val m = Regex("^/books/([^/]+)/read/?$").matchEntire(path) ?: return false
+        val bookId = m.groupValues[1]
+        return runCatching { app.downloadStore.getLocalEbookFile(bookId)?.exists() == true }.getOrDefault(false)
+    }
+
     override fun onStart() {
         super.onStart()
         isActivityStopped = false
         hasStartedSessionWork = false
         clearDeferredStartup()
         connectionController.registerNetworkCallback()
-        if (!showOfflineLibrary && shouldStartInOfflineLibrary(showServerSetup, savedServerUrl, hasActiveNetwork())) {
+        if (
+            !showOfflineLibrary &&
+            !isViewingLocalOfflineReader() &&
+            shouldStartInOfflineLibrary(showServerSetup, savedServerUrl, hasActiveNetwork())
+        ) {
             clearResumeSnapshot()
             showOfflineLibrary = true
             webContentReady = true

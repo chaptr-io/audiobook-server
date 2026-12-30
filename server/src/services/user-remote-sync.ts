@@ -26,11 +26,21 @@ import {
 } from './user-data-sync';
 import {
   readSyncAuthorImageBytes,
+  readSyncBookAlignmentBytes,
   readSyncBookCoverBytes,
+  readSyncBookEbookBytes,
+  SYNC_MAX_ALIGNMENT_BYTES,
+  SYNC_MAX_EBOOK_BYTES,
   SYNC_MAX_IMAGE_BYTES,
   writeSyncAuthorImageBytes,
+  writeSyncBookAlignmentBytes,
   writeSyncBookCoverBytes,
+  writeSyncBookEbookBytes,
 } from './user-data-sync-assets';
+import type {
+  NeededBookEbookAlignmentTransfer,
+  NeededBookEbookTransfer,
+} from './user-data-sync-schemas';
 
 export type UserDataRemoteDirection = 'bidirectional' | 'push' | 'pull';
 export const UserDataRemoteDirectionSchema = z.enum(['bidirectional', 'push', 'pull']);
@@ -236,6 +246,10 @@ export interface AssetTransferOutcome {
   bookCoversFailed: number;
   authorImagesTransferred: number;
   authorImagesFailed: number;
+  bookEbooksTransferred?: number;
+  bookEbooksFailed?: number;
+  bookEbookAlignmentsTransferred?: number;
+  bookEbookAlignmentsFailed?: number;
 }
 
 export interface RemoteSyncPhaseProgressResult {
@@ -346,15 +360,25 @@ async function pullRemoteAssets(
     total: number;
     transferredBytes: number;
     transferBytesPerSec: number | null;
-  }) => void
+  }) => void,
+  neededBookEbooks: ReadonlyArray<NeededBookEbookTransfer> = [],
+  neededBookEbookAlignments: ReadonlyArray<NeededBookEbookAlignmentTransfer> = []
 ): Promise<AssetTransferOutcome> {
   const outcome: AssetTransferOutcome = {
     bookCoversTransferred: 0,
     bookCoversFailed: 0,
     authorImagesTransferred: 0,
     authorImagesFailed: 0,
+    bookEbooksTransferred: 0,
+    bookEbooksFailed: 0,
+    bookEbookAlignmentsTransferred: 0,
+    bookEbookAlignmentsFailed: 0,
   };
-  const totalAssets = neededBookCovers.length + neededAuthorImages.length;
+  const totalAssets =
+    neededBookCovers.length +
+    neededAuthorImages.length +
+    neededBookEbooks.length +
+    neededBookEbookAlignments.length;
   let completedAssets = 0;
   let transferredBytes = 0;
   const startedAtMs = Date.now();
@@ -486,6 +510,103 @@ async function pullRemoteAssets(
       );
     }
   });
+
+  if (!signal?.aborted && neededBookEbooks.length > 0) {
+    await runWithConcurrency(neededBookEbooks, 2, async (item) => {
+      if (signal?.aborted) {
+        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+        reportAssetProgress();
+        return;
+      }
+      try {
+        const assetSignal = combineAbortSignals(signal, 120_000);
+        const res = await fetchImpl(
+          `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.sourceBookKey)}`,
+          {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${accessToken}` },
+            redirect: 'error',
+            signal: assetSignal,
+          }
+        );
+        if (!res.ok) {
+          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+          reportAssetProgress();
+          return;
+        }
+        const bytes = await readBinarySafe(res, SYNC_MAX_EBOOK_BYTES, assetSignal);
+        if (!bytes || bytes.byteLength === 0) {
+          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+          reportAssetProgress();
+          return;
+        }
+        const written = writeSyncBookEbookBytes(deps, item.targetBookId, bytes, {
+          filename: item.expectedFilename,
+        });
+        if (written) {
+          outcome.bookEbooksTransferred = (outcome.bookEbooksTransferred ?? 0) + 1;
+          reportAssetProgress(bytes.byteLength);
+        } else {
+          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+          reportAssetProgress();
+        }
+      } catch {
+        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+        reportAssetProgress();
+      }
+    });
+  }
+
+  if (!signal?.aborted && neededBookEbookAlignments.length > 0) {
+    await runWithConcurrency(neededBookEbookAlignments, 2, async (item) => {
+      if (signal?.aborted) {
+        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+        reportAssetProgress();
+        return;
+      }
+      try {
+        const assetSignal = combineAbortSignals(signal, 60_000);
+        const res = await fetchImpl(
+          `${baseUrl}/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.sourceBookKey)}`,
+          {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${accessToken}` },
+            redirect: 'error',
+            signal: assetSignal,
+          }
+        );
+        if (!res.ok) {
+          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+          reportAssetProgress();
+          return;
+        }
+        const bytes = await readBinarySafe(res, SYNC_MAX_ALIGNMENT_BYTES, assetSignal);
+        if (!bytes || bytes.byteLength === 0) {
+          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+          reportAssetProgress();
+          return;
+        }
+        const written = writeSyncBookAlignmentBytes(deps, item.targetBookId, bytes, {
+          ebookSha256: item.expectedEbookSha256,
+          versionId: item.expectedVersionId,
+          whisperModel: item.expectedWhisperModel,
+          durationMs: item.expectedDurationMs,
+          updatedAt: item.expectedUpdatedAt,
+        });
+        if (written) {
+          outcome.bookEbookAlignmentsTransferred =
+            (outcome.bookEbookAlignmentsTransferred ?? 0) + 1;
+          reportAssetProgress(bytes.byteLength);
+        } else {
+          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+          reportAssetProgress();
+        }
+      } catch {
+        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+        reportAssetProgress();
+      }
+    });
+  }
   return outcome;
 }
 
@@ -502,15 +623,25 @@ async function pushLocalAssets(
     total: number;
     transferredBytes: number;
     transferBytesPerSec: number | null;
-  }) => void
+  }) => void,
+  neededBookEbooks: ReadonlyArray<NeededBookEbookTransfer> = [],
+  neededBookEbookAlignments: ReadonlyArray<NeededBookEbookAlignmentTransfer> = []
 ): Promise<AssetTransferOutcome> {
   const outcome: AssetTransferOutcome = {
     bookCoversTransferred: 0,
     bookCoversFailed: 0,
     authorImagesTransferred: 0,
     authorImagesFailed: 0,
+    bookEbooksTransferred: 0,
+    bookEbooksFailed: 0,
+    bookEbookAlignmentsTransferred: 0,
+    bookEbookAlignmentsFailed: 0,
   };
-  const totalAssets = neededBookCovers.length + neededAuthorImages.length;
+  const totalAssets =
+    neededBookCovers.length +
+    neededAuthorImages.length +
+    neededBookEbooks.length +
+    neededBookEbookAlignments.length;
   let completedAssets = 0;
   let transferredBytes = 0;
   const startedAtMs = Date.now();
@@ -628,6 +759,97 @@ async function pushLocalAssets(
       );
     }
   });
+
+  if (!signal?.aborted && neededBookEbooks.length > 0) {
+    await runWithConcurrency(neededBookEbooks, 2, async (item) => {
+      if (signal?.aborted) {
+        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+        reportAssetProgress();
+        return;
+      }
+      const asset = readSyncBookEbookBytes(deps, item.sourceBookKey);
+      if (!asset) {
+        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+        reportAssetProgress();
+        return;
+      }
+      try {
+        const pushRes = await fetchImpl(
+          `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.targetBookId)}`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': asset.mime,
+              'X-Asset-Filename': encodeURIComponent(asset.filename),
+              'X-Asset-Updated-At': asset.updatedAt,
+            },
+            body: new Uint8Array(asset.bytes),
+            redirect: 'error',
+            signal: combineAbortSignals(signal, 120_000),
+          }
+        );
+        if (pushRes.ok) {
+          outcome.bookEbooksTransferred = (outcome.bookEbooksTransferred ?? 0) + 1;
+          reportAssetProgress(asset.bytes.byteLength);
+        } else {
+          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+          reportAssetProgress();
+        }
+      } catch {
+        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+        reportAssetProgress();
+      }
+    });
+  }
+
+  if (!signal?.aborted && neededBookEbookAlignments.length > 0) {
+    await runWithConcurrency(neededBookEbookAlignments, 2, async (item) => {
+      if (signal?.aborted) {
+        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+        reportAssetProgress();
+        return;
+      }
+      const asset = readSyncBookAlignmentBytes(deps, item.sourceBookKey);
+      if (!asset) {
+        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+        reportAssetProgress();
+        return;
+      }
+      try {
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Asset-Ebook-Sha256': asset.ebookSha256,
+          'X-Asset-Version-Id': asset.versionId,
+          'X-Asset-Updated-At': asset.updatedAt,
+        };
+        if (asset.whisperModel) headers['X-Asset-Whisper-Model'] = asset.whisperModel;
+        if (asset.durationMs != null) headers['X-Asset-Duration-Ms'] = String(asset.durationMs);
+        const pushRes = await fetchImpl(
+          `${baseUrl}/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.targetBookId)}`,
+          {
+            method: 'POST',
+            headers,
+            body: new Uint8Array(asset.bytes),
+            redirect: 'error',
+            signal: combineAbortSignals(signal, 60_000),
+          }
+        );
+        if (pushRes.ok) {
+          outcome.bookEbookAlignmentsTransferred =
+            (outcome.bookEbookAlignmentsTransferred ?? 0) + 1;
+          reportAssetProgress(asset.bytes.byteLength);
+        } else {
+          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+          reportAssetProgress();
+        }
+      } catch {
+        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
+        reportAssetProgress();
+      }
+    });
+  }
   return outcome;
 }
 
@@ -727,7 +949,10 @@ export async function executeRemoteSyncWithToken(
 
     let pullAssetOutcome: AssetTransferOutcome | undefined;
     const neededPullAssets =
-      (pullResult.neededBookCovers?.length ?? 0) + (pullResult.neededAuthorImages?.length ?? 0);
+      (pullResult.neededBookCovers?.length ?? 0) +
+      (pullResult.neededAuthorImages?.length ?? 0) +
+      (pullResult.neededBookEbooks?.length ?? 0) +
+      (pullResult.neededBookEbookAlignments?.length ?? 0);
     if (!dryRun && neededPullAssets > 0) {
       const assetStartPct = isBidirectional ? 32 : 55;
       const assetEndPct = isBidirectional ? 49 : 94;
@@ -759,7 +984,9 @@ export async function executeRemoteSyncWithToken(
             totalBytes: null,
             transferBytesPerSec: assetProg.transferBytesPerSec,
           });
-        }
+        },
+        pullResult.neededBookEbooks ?? [],
+        pullResult.neededBookEbookAlignments ?? []
       );
       reconcileAssetStats(pullResult, pullAssetOutcome);
     }
@@ -889,7 +1116,10 @@ export async function executeRemoteSyncWithToken(
 
       let pushAssetOutcome: AssetTransferOutcome | undefined;
       const neededPushAssets =
-        (pushResult.neededBookCovers?.length ?? 0) + (pushResult.neededAuthorImages?.length ?? 0);
+        (pushResult.neededBookCovers?.length ?? 0) +
+        (pushResult.neededAuthorImages?.length ?? 0) +
+        (pushResult.neededBookEbooks?.length ?? 0) +
+        (pushResult.neededBookEbookAlignments?.length ?? 0);
       if (!dryRun && neededPushAssets > 0) {
         const assetStartPct = isBidirectional ? 76 : 60;
         const assetEndPct = 95;
@@ -921,7 +1151,9 @@ export async function executeRemoteSyncWithToken(
               totalBytes: null,
               transferBytesPerSec: assetProg.transferBytesPerSec,
             });
-          }
+          },
+          pushResult.neededBookEbooks ?? [],
+          pushResult.neededBookEbookAlignments ?? []
         );
         reconcileAssetStats(pushResult, pushAssetOutcome);
       }

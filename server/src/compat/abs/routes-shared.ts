@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   authors,
   bookAuthors,
+  bookEbooks,
   bookNarrators,
   bookSeries,
   books,
@@ -272,9 +273,20 @@ export function loadBookRelations(
   const authorsByBook = new Map<string, BookAuthorEntry[]>();
   const narratorsByBook = new Map<string, string[]>();
   const seriesByBook = new Map<string, BookSeriesEntry[]>();
+  const ebookByBook = new Map<
+    string,
+    { filename: string; relativePath: string; sizeBytes: number; mtimeMs: number }
+  >();
 
   if (bookIds.length === 0) {
-    return { tracksByBook, chaptersByBook, authorsByBook, narratorsByBook, seriesByBook };
+    return {
+      tracksByBook,
+      chaptersByBook,
+      authorsByBook,
+      narratorsByBook,
+      seriesByBook,
+      ebookByBook,
+    };
   }
 
   const bookIdChunks = chunkArray(bookIds);
@@ -402,7 +414,36 @@ export function loadBookRelations(
     seriesByBook.set(row.bookId, list);
   }
 
-  return { tracksByBook, chaptersByBook, authorsByBook, narratorsByBook, seriesByBook };
+  for (const chunk of bookIdChunks) {
+    const ebookRows = deps.db
+      .select({
+        bookId: bookEbooks.bookId,
+        filename: bookEbooks.filename,
+        relativePath: bookEbooks.relativePath,
+        sizeBytes: bookEbooks.sizeBytes,
+        mtimeMs: bookEbooks.mtimeMs,
+      })
+      .from(bookEbooks)
+      .where(inArray(bookEbooks.bookId, chunk))
+      .all();
+    for (const row of ebookRows) {
+      ebookByBook.set(row.bookId, {
+        filename: row.filename,
+        relativePath: row.relativePath,
+        sizeBytes: row.sizeBytes,
+        mtimeMs: row.mtimeMs,
+      });
+    }
+  }
+
+  return {
+    tracksByBook,
+    chaptersByBook,
+    authorsByBook,
+    narratorsByBook,
+    seriesByBook,
+    ebookByBook,
+  };
 }
 
 export function upsertBookProgress(

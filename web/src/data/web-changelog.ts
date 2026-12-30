@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.95.5',
+    date: '2026-12-30',
+    title: 'Ebook Sync, Reader & Format Polish',
+    changes: [
+      'Completed server-to-server sync for managed EPUBs and Whisper alignments, plus offline background reading-progress sync and PWA zip precaching.',
+      'Hardened EPUB reader navigation, 2-column spread highlighting, scrolled-mode auto-scroll, and ebook-only guards across library, batch, and detail screens.',
+    ],
+  },
+  {
     version: '1.95.4',
     date: '2026-12-30',
     title: 'Wire Library Format Filter, Ebook Backups & Asset Sync',

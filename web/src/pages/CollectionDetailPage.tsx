@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  BookOpen,
   Folders,
   Globe,
   Loader2,
@@ -650,15 +651,26 @@ export function CollectionDetailPage({ isAdmin = false, onPlayBookId }: Collecti
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onPlayBookId(book.id)}
-                            aria-label={`Play ${book.title}`}
-                            title="Play"
-                            className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
-                          >
-                            <Play className="h-4 w-4 fill-current" />
-                          </button>
+                          {book.trackCount > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => onPlayBookId(book.id)}
+                              aria-label={`Play ${book.title}`}
+                              title="Play"
+                              className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
+                            >
+                              <Play className="h-4 w-4 fill-current" />
+                            </button>
+                          ) : (
+                            <Link
+                              to={`/books/${book.id}/read`}
+                              aria-label={`Read ${book.title}`}
+                              title="Read"
+                              className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
+                            >
+                              <BookOpen className="h-4 w-4" />
+                            </Link>
+                          )}
                           {canManuallyEditBooks && (
                             <>
                               <button

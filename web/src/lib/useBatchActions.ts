@@ -136,11 +136,12 @@ export function useBatchActions({
   };
 
   const handleBatchQuickEmbed = async () => {
-    if (selectedBooks.length === 0) return;
+    const audioBooks = selectedBooks.filter((b) => b.hasAudio !== false);
+    if (audioBooks.length === 0) return;
     setBatchBusyAction('embed');
     setBatchError(null);
     try {
-      const targetBookIds = selectedBooks.map((b) => b.id);
+      const targetBookIds = audioBooks.map((b) => b.id);
       await releaseActivePlayerIfTargetingBooks(targetBookIds);
       const job = await batchApi.batchEmbed(targetBookIds, true);
       upsertBatchJob(job);

@@ -1139,57 +1139,59 @@ export function BookMatchPanel({
               </div>
             )}
 
-            <AudioIdentifyPanel
-              initialTranscript={detail.audioTranscript}
-              currentMetadata={{
-                title: detail.title,
-                authors:
-                  detail.authors.length > 0
-                    ? detail.authors.map((a) => a.name)
-                    : detail.author
-                      ? [detail.author]
-                      : [],
-                narrators:
-                  detail.narrators.length > 0
-                    ? detail.narrators.map((n) => n.name)
-                    : detail.narrator
-                      ? [detail.narrator]
-                      : [],
-                series: detail.seriesList[0]?.name ?? detail.series ?? null,
-                seriesIndex: detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? null,
-                publisher: detail.publisher ?? null,
-                publishedYear: detail.publishedYear ?? null,
-                dramatized: detail.dramatized ?? false,
-                abridged: detail.abridged ?? false,
-              }}
-              disabled={searching}
-              applyingSelected={applyingAudioCredits}
-              onApplySelected={handleApplySelectedAudio}
-              onStartIdentifyJob={() => api.startIdentifyBookAudio(detail.id)}
-              onBatchJobStarted={onBatchJobStarted}
-              onUseForSearch={(detected) => {
-                const params = buildAudioSearchParams(detected);
-                setSearchTitle(params.title);
-                setSearchAuthor(params.author);
-                setSearchNarrator(params.narrator);
-                setSearchPublisher(params.publisher);
-                setSearchSeries(params.series);
-                setSearchSeriesIndex(params.seriesIndex);
-                setSearchAsin('');
-                setSearchIsbn('');
-                void runSearch({
-                  mode: 'manual',
-                  title: params.title,
-                  author: params.author,
-                  narrator: params.narrator,
-                  publisher: params.publisher,
-                  series: params.series,
-                  seriesIndex: params.seriesIndex,
-                  region,
-                  provider,
-                });
-              }}
-            />
+            {detail.hasAudio !== false && (
+              <AudioIdentifyPanel
+                initialTranscript={detail.audioTranscript}
+                currentMetadata={{
+                  title: detail.title,
+                  authors:
+                    detail.authors.length > 0
+                      ? detail.authors.map((a) => a.name)
+                      : detail.author
+                        ? [detail.author]
+                        : [],
+                  narrators:
+                    detail.narrators.length > 0
+                      ? detail.narrators.map((n) => n.name)
+                      : detail.narrator
+                        ? [detail.narrator]
+                        : [],
+                  series: detail.seriesList[0]?.name ?? detail.series ?? null,
+                  seriesIndex: detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? null,
+                  publisher: detail.publisher ?? null,
+                  publishedYear: detail.publishedYear ?? null,
+                  dramatized: detail.dramatized ?? false,
+                  abridged: detail.abridged ?? false,
+                }}
+                disabled={searching}
+                applyingSelected={applyingAudioCredits}
+                onApplySelected={handleApplySelectedAudio}
+                onStartIdentifyJob={() => api.startIdentifyBookAudio(detail.id)}
+                onBatchJobStarted={onBatchJobStarted}
+                onUseForSearch={(detected) => {
+                  const params = buildAudioSearchParams(detected);
+                  setSearchTitle(params.title);
+                  setSearchAuthor(params.author);
+                  setSearchNarrator(params.narrator);
+                  setSearchPublisher(params.publisher);
+                  setSearchSeries(params.series);
+                  setSearchSeriesIndex(params.seriesIndex);
+                  setSearchAsin('');
+                  setSearchIsbn('');
+                  void runSearch({
+                    mode: 'manual',
+                    title: params.title,
+                    author: params.author,
+                    narrator: params.narrator,
+                    publisher: params.publisher,
+                    series: params.series,
+                    seriesIndex: params.seriesIndex,
+                    region,
+                    provider,
+                  });
+                }}
+              />
+            )}
 
             {searchError && (
               <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">

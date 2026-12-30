@@ -342,8 +342,29 @@ class DownloadStore(
             if (!DownloadSyncHelper.tracksMatch(existing.book.tracks, freshBook.tracks)) {
                 return false
             }
+            val existingRp = existing.book.readingProgress
+            val freshRp = freshBook.readingProgress
+            val mergedRp = when {
+                existingRp == null -> freshRp
+                freshRp == null -> existingRp
+                else -> {
+                    val existingTs = existingRp.clientUpdatedAt.ifBlank { existingRp.serverUpdatedAt }
+                    val freshTs = freshRp.clientUpdatedAt.ifBlank { freshRp.serverUpdatedAt }
+                    if (existingTs >= freshTs) existingRp else freshRp
+                }
+            }
+            val mergedEbook =
+                if (existing.ebookFile != null && existing.book.ebook != null &&
+                    freshBook.ebook?.sha256 != existing.book.ebook.sha256
+                ) {
+                    existing.book.ebook
+                } else {
+                    freshBook.ebook
+                }
             val merged = freshBook.copy(
                 progress = selectNewerProgress(existing.book.progress, freshBook.progress),
+                readingProgress = mergedRp,
+                ebook = mergedEbook,
                 bookmarks = if (preserveExistingBookmarks) existing.book.bookmarks else freshBook.bookmarks,
             )
             saveDownloadedBook(existing.copy(book = merged))

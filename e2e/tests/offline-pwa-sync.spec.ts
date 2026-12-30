@@ -45,15 +45,15 @@ test.describe('Offline PWA Download & Queued Progress Sync E2E', () => {
     });
     expect(swControlled).toBe(true);
 
-    // Download the book via the real Book Detail "Download for offline playback" button
-    const downloadBtn = page.getByRole('button', { name: /download for offline playback/i }).first();
-    const alreadyDownloadedBtn = page
-      .getByRole('button', { name: /downloaded on this device/i })
-      .first();
-    if (await downloadBtn.isVisible().catch(() => false)) {
-      await downloadBtn.click();
+    // Download the book via the real Book Detail Manage menu -> "Download for Offline"
+    const downloadedBadge = page.getByLabel(/downloaded on this device/i).first();
+    if (!(await downloadedBadge.isVisible().catch(() => false))) {
+      await page.getByRole('button', { name: /manage book/i }).first().click();
+      const downloadItem = page.getByRole('menuitem', { name: /download for offline/i }).first();
+      await expect(downloadItem).toBeVisible({ timeout: 10_000 });
+      await downloadItem.click();
     }
-    await expect(alreadyDownloadedBtn).toBeVisible({ timeout: 20_000 });
+    await expect(downloadedBadge).toBeVisible({ timeout: 20_000 });
 
     // Verify book reaches <main> on /downloads as Downloaded (not just in persistent PlayerBar)
     await page.goto('/downloads');
@@ -76,7 +76,7 @@ test.describe('Offline PWA Download & Queued Progress Sync E2E', () => {
       await page.evaluate(
         async ({ bookId, updatedAt, bmTitle }) => {
           const db = await new Promise<IDBDatabase>((resolve, reject) => {
-            const req = indexedDB.open('audiobook_offline_v1', 2);
+            const req = indexedDB.open('audiobook_offline_v1');
             req.onsuccess = () => resolve(req.result);
             req.onerror = () => reject(req.error);
           });

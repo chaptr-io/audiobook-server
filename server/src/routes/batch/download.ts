@@ -4,8 +4,9 @@ import { extname, resolve } from 'node:path';
 import type { Context } from 'hono';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
-import { books, bookVersions, tracks } from '../../db/schema';
+import { bookEbooks, books, bookVersions, tracks } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
+import { resolveBookEbookAbsPath } from '../../lib/ebook-files';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
 import { buildAttachmentDisposition } from '../../lib/range';
@@ -210,6 +211,11 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       tracksByBook.set(t.bookId, list);
     }
 
+    const activeEbooks = queryInChunks(foundIds, (chunk) =>
+      deps.db.select().from(bookEbooks).where(inArray(bookEbooks.bookId, chunk)).all()
+    );
+    const ebookByBook = new Map(activeEbooks.map((e) => [e.bookId, e]));
+
     const entries: ZipStreamEntry[] = [];
     const folderRootMap = loadLibraryFolderRootMap(deps.db);
     const bookFolderIdByBookId = new Map<string, string | null>(
@@ -225,6 +231,7 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     for (const book of orderedBooks) {
       const bookTracks = tracksByBook.get(book.id) ?? [];
+      const bookEbook = ebookByBook.get(book.id) ?? null;
       const baseFolder = sanitizeZipSegment(book.title, 'audiobook');
       const count = (usedFolderNames.get(baseFolder.toLowerCase()) ?? 0) + 1;
       usedFolderNames.set(baseFolder.toLowerCase(), count);
@@ -241,6 +248,17 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
           safeName: sanitizeZipSegment(track.filename, `track-${track.trackIndex + 1}`),
           absPath,
         });
+      }
+
+      if (bookEbook) {
+        const ebookAbsPath = resolveBookEbookAbsPath(deps.db, deps.config, book, bookEbook);
+        if (ebookAbsPath) {
+          candidates.push({
+            folderName,
+            safeName: sanitizeZipSegment(bookEbook.filename, `${baseFolder}.epub`),
+            absPath: ebookAbsPath,
+          });
+        }
       }
     }
 

@@ -177,10 +177,10 @@ internal fun MainActivity.createConfiguredWebView(
                     val currentServerUrl = activeServerUrl()
                     if (request.isForMainFrame && WebShellCache.isSpaNavigationUrl(reqUrl, currentServerUrl)) {
                         val isReload = WebShellCache.isReloadRequest(request.requestHeaders)
+                        val reqPathForMain = request.url?.path
                         val isOfflineReaderRoute = !hasActiveNetwork() &&
-                            reqUrl != null &&
-                            reqUrl.contains("/books/") &&
-                            reqUrl.endsWith("/read")
+                            reqPathForMain != null &&
+                            Regex("^/books/[^/]+/read/?$").matches(reqPathForMain)
                         if (bypassShellCacheOnce || isReload || (!hasActiveNetwork() && !isOfflineReaderRoute)) {
                             bypassShellCacheOnce = false
                             servedFromShellCacheThisLoad = false
@@ -227,10 +227,20 @@ internal fun MainActivity.createConfiguredWebView(
                         if (reqUrl != null && reqPath != null && isTrustedServerOrigin(reqUrl, currentServerUrl)) {
                             val ebookMatch = Regex("^/api/books/([^/]+)/ebook/file$").matchEntire(reqPath)
                             if (ebookMatch != null) {
-                                val ebookBookId = android.net.Uri.decode(ebookMatch.groupValues[1])
-                                val localEpub = runCatching {
-                                    app.downloadStore.getLocalEbookFile(ebookBookId)
+                                val ebookBookId = ebookMatch.groupValues[1]
+                                val requestedV = request.url?.getQueryParameter("v")
+                                val localRecord = runCatching {
+                                    app.downloadStore.getDownloadedBook(ebookBookId)
                                 }.getOrNull()
+                                val localSha = localRecord?.book?.ebook?.sha256
+                                val versionMatches = !hasActiveNetwork() ||
+                                    requestedV.isNullOrBlank() ||
+                                    (localSha != null && localSha.startsWith(requestedV))
+                                val localEpub = if (versionMatches) {
+                                    runCatching { app.downloadStore.getLocalEbookFile(ebookBookId) }.getOrNull()
+                                } else {
+                                    null
+                                }
                                 if (localEpub != null && localEpub.exists() && localEpub.length() > 0L) {
                                     return WebResourceResponse(
                                         "application/epub+zip",
@@ -247,7 +257,7 @@ internal fun MainActivity.createConfiguredWebView(
                             }
                             val alignMatch = Regex("^/api/books/([^/]+)/ebook/alignment$").matchEntire(reqPath)
                             if (alignMatch != null && !hasActiveNetwork()) {
-                                val alignBookId = android.net.Uri.decode(alignMatch.groupValues[1])
+                                val alignBookId = alignMatch.groupValues[1]
                                 val localAlign = runCatching {
                                     app.downloadStore.getLocalAlignmentFile(alignBookId)
                                 }.getOrNull()

@@ -92,7 +92,7 @@ class WebAssetCache(
     }
 
     companion object {
-        const val DEFAULT_MAX_FILES_PER_ORIGIN = 80
+        const val DEFAULT_MAX_FILES_PER_ORIGIN = 250
         private val ASSET_PATH_REGEX = Regex("^/assets/[A-Za-z0-9._-]+\\.(?:js|mjs|css|woff2)$")
         private val HTML_ASSET_REGEX = Regex("/assets/[A-Za-z0-9._-]+\\.(?:js|mjs|css)")
 

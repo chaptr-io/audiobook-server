@@ -302,6 +302,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
         chapterCount: cStats?.chapterCount ?? 0,
         sizeBytes: cStats?.sizeBytes ?? 0,
         durationSec: cStats?.durationSec ?? 0,
+        ebook: rels.ebookByBook.get(b.id) ?? null,
       });
     });
 
@@ -390,6 +391,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
         series: rels.seriesByBook.get(b.id),
         progress: progByBook.get(b.id) ?? null,
         overallPositionSec: shelfOverallPosByBook.get(b.id),
+        ebook: rels.ebookByBook.get(b.id) ?? null,
       });
 
     const shelves = [];
@@ -459,6 +461,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
           authors: rels.authorsByBook.get(b.id),
           narrators: rels.narratorsByBook.get(b.id),
           series: rels.seriesByBook.get(b.id),
+          ebook: rels.ebookByBook.get(b.id) ?? null,
         }),
         matchKey: 'title',
         matchText: b.title,

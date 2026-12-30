@@ -74,7 +74,9 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
   // Resolve target books from workspace book list, falling back to singleBookDetailQuery
   const targetBooks = useMemo<BookSummary[]>(() => {
     if (parsedScope.mode === 'series') {
-      const matched = books.filter((b) => b.seriesList?.some((s) => s.id === parsedScope.seriesId));
+      const matched = books.filter(
+        (b) => b.hasAudio !== false && b.seriesList?.some((s) => s.id === parsedScope.seriesId)
+      );
       return matched.sort((a, b) => {
         const seqA = a.seriesList?.find((s) => s.id === parsedScope.seriesId)?.sequence ?? null;
         const seqB = b.seriesList?.find((s) => s.id === parsedScope.seriesId)?.sequence ?? null;
@@ -93,13 +95,15 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
     }
     if (parsedScope.mode === 'book') {
       const found = books.find((b) => b.id === parsedScope.bookId);
-      if (found) return [found];
-      return singleBookDetailQuery.data ? [singleBookDetailQuery.data] : [];
+      if (found) return found.hasAudio !== false ? [found] : [];
+      return singleBookDetailQuery.data && singleBookDetailQuery.data.hasAudio !== false
+        ? [singleBookDetailQuery.data]
+        : [];
     }
     const byId = new Map(books.map((b) => [b.id, b]));
     return parsedScope.bookIds
       .map((id) => byId.get(id))
-      .filter((b): b is BookSummary => Boolean(b));
+      .filter((b): b is BookSummary => Boolean(b && b.hasAudio !== false));
   }, [books, parsedScope, singleBookDetailQuery.data]);
 
   const seriesName = useMemo(() => {

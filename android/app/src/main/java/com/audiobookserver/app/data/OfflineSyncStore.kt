@@ -544,11 +544,14 @@ class OfflineSyncStore(
                 return@withLock FlushOutcome(computePendingCount(targetServerId))
             }
             try {
-                apiClient.putReadingProgress(bookId, readingReq)
+                val res = apiClient.putReadingProgress(bookId, readingReq)
                 if (serverChanged()) {
                     return@withLock FlushOutcome(computePendingCount(targetServerId))
                 }
                 removePendingReadingProgressIfUnchanged(bookId, readingReq.updatedAt, targetServerId)
+                res.readingProgress?.let { winner ->
+                    downloadStore?.updateLocalReadingProgress(bookId, winner, targetServerId)
+                }
             } catch (e: AuthExpiredException) {
                 Log.w("OfflineSyncStore", "Auth expired flushing reading progress for $bookId", e)
                 return@withLock finishWith(authExpired = true)

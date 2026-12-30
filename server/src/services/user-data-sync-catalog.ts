@@ -11,6 +11,8 @@ import {
   archivedUserHardcoverBooks,
   authors,
   bookAuthors,
+  bookEbookAlignments,
+  bookEbooks,
   bookNarrators,
   bookSeries,
   books,
@@ -120,6 +122,8 @@ export interface ImportExtendedContext {
   pushChange: (item: UserDataSyncChangeItem) => void;
   neededBookCovers: NeededBookCoverTransfer[];
   neededAuthorImages: NeededAuthorImageTransfer[];
+  neededBookEbooks?: import('./user-data-sync-schemas').NeededBookEbookTransfer[];
+  neededBookEbookAlignments?: import('./user-data-sync-schemas').NeededBookEbookAlignmentTransfer[];
   preinspectedBookCovers?: ReadonlyMap<string, SyncAssetFileInfo | null>;
   preinspectedAuthorImages?: ReadonlyMap<string, SyncAssetFileInfo | null>;
   expectAssetTransfers?: boolean;
@@ -142,6 +146,8 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
     pushChange,
     neededBookCovers,
     neededAuthorImages,
+    neededBookEbooks,
+    neededBookEbookAlignments,
     preinspectedBookCovers,
     preinspectedAuthorImages,
     expectAssetTransfers = false,
@@ -1948,6 +1954,78 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
           detail: isCreated ? 'Cover image' : 'Updated cover image',
         });
       }
+    }
+  }
+
+  // 15b. Managed Companion EPUBs & Whisper Alignments (manifest diff)
+  if (
+    (categorySet.has('bookMetadata') || categorySet.has('bookCovers')) &&
+    snapshot.bookEbooks &&
+    neededBookEbooks
+  ) {
+    const localEbooks = new Map(
+      deps.db
+        .select()
+        .from(bookEbooks)
+        .all()
+        .map((e) => [e.bookId, e])
+    );
+    for (const entry of snapshot.bookEbooks) {
+      const matched = bookMap.get(entry.bookKey);
+      if (!matched) continue;
+      const target = targetBookRowById.get(matched.bookId);
+      if (!target) continue;
+      const local = localEbooks.get(target.id);
+      if (local && local.sha256 === entry.sha256) continue;
+      if (local && mode === 'merge' && parseIsoMs(entry.updatedAt) <= parseIsoMs(local.updatedAt)) {
+        continue;
+      }
+      neededBookEbooks.push({
+        sourceBookKey: entry.bookKey,
+        targetBookId: target.id,
+        expectedSha256: entry.sha256,
+        expectedFilename: entry.filename,
+        expectedUpdatedAt: entry.updatedAt,
+      });
+    }
+  }
+
+  if (
+    (categorySet.has('bookMetadata') || categorySet.has('bookCovers')) &&
+    snapshot.bookEbookAlignments &&
+    neededBookEbookAlignments
+  ) {
+    const localAlignments = new Map(
+      deps.db
+        .select()
+        .from(bookEbookAlignments)
+        .where(eq(bookEbookAlignments.status, 'ready'))
+        .all()
+        .map((a) => [a.bookId, a])
+    );
+    for (const entry of snapshot.bookEbookAlignments) {
+      const matched = bookMap.get(entry.bookKey);
+      if (!matched) continue;
+      const target = targetBookRowById.get(matched.bookId);
+      if (!target) continue;
+      const local = localAlignments.get(target.id);
+      if (
+        local &&
+        local.ebookSha256 === entry.ebookSha256 &&
+        mode === 'merge' &&
+        parseIsoMs(entry.updatedAt) <= parseIsoMs(local.updatedAt)
+      ) {
+        continue;
+      }
+      neededBookEbookAlignments.push({
+        sourceBookKey: entry.bookKey,
+        targetBookId: target.id,
+        expectedEbookSha256: entry.ebookSha256,
+        expectedVersionId: entry.versionId,
+        expectedWhisperModel: entry.whisperModel ?? null,
+        expectedDurationMs: entry.durationMs ?? null,
+        expectedUpdatedAt: entry.updatedAt,
+      });
     }
   }
 

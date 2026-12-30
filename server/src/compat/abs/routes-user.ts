@@ -67,6 +67,7 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
         series: rels.seriesByBook.get(r.book.id),
         progress: r.prog,
         overallPositionSec: overallPosByBook.get(r.book.id),
+        ebook: rels.ebookByBook.get(r.book.id) ?? null,
       })
     );
 

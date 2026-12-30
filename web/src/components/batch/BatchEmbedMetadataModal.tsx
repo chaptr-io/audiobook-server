@@ -47,7 +47,7 @@ export function BatchEmbedMetadataModal({
     uncheckedCount,
     unmatchedCount,
   } = useMemo(() => {
-    const available = currentBooks.filter((b) => !b.missingAt);
+    const available = currentBooks.filter((b) => !b.missingAt && b.hasAudio !== false);
     return {
       availableBooks: available,
       missingCount: currentBooks.length - available.length,

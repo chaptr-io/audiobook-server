@@ -486,6 +486,30 @@ export const PortableBookCoverManifestSchema = z.object({
 });
 export type PortableBookCoverManifest = z.infer<typeof PortableBookCoverManifestSchema>;
 
+export const PortableBookEbookManifestSchema = z.object({
+  bookKey: z.string().min(1),
+  sha256: z.string().min(1),
+  filename: z.string().min(1),
+  mimeType: z.string().nullable().optional().default(null),
+  sizeBytes: z.number().int().nonnegative(),
+  updatedAt: z.string().min(1),
+});
+export type PortableBookEbookManifest = z.infer<typeof PortableBookEbookManifestSchema>;
+
+export const PortableBookEbookAlignmentManifestSchema = z.object({
+  bookKey: z.string().min(1),
+  ebookSha256: z.string().min(1),
+  versionId: z.string().min(1).default('primary'),
+  cueCount: z.number().int().nonnegative(),
+  matchedRatio: z.number().min(0).max(1),
+  whisperModel: z.string().nullable().optional().default(null),
+  durationMs: z.number().int().nonnegative().nullable().optional().default(null),
+  updatedAt: z.string().min(1),
+});
+export type PortableBookEbookAlignmentManifest = z.infer<
+  typeof PortableBookEbookAlignmentManifestSchema
+>;
+
 export const PortableAuthorProfileSchema = z.object({
   sourceAuthorId: z.string().min(1),
   name: z.string().min(1),
@@ -603,6 +627,8 @@ export const UserDataExportV1Schema = z.object({
   bookMetadata: z.array(PortableBookMetadataSchema).optional(),
   chapters: z.array(PortableBookChaptersSchema).optional(),
   bookCovers: z.array(PortableBookCoverManifestSchema).optional(),
+  bookEbooks: z.array(PortableBookEbookManifestSchema).optional(),
+  bookEbookAlignments: z.array(PortableBookEbookAlignmentManifestSchema).optional(),
   authorSeriesProfiles: PortableAuthorSeriesProfilesSchema.optional(),
   serverConfig: PortableServerConfigSchema.optional(),
 });
@@ -652,6 +678,24 @@ export interface NeededAuthorImageTransfer {
   expectedMtimeMs: number;
 }
 
+export interface NeededBookEbookTransfer {
+  sourceBookKey: string;
+  targetBookId: string;
+  expectedSha256: string;
+  expectedFilename: string;
+  expectedUpdatedAt: string;
+}
+
+export interface NeededBookEbookAlignmentTransfer {
+  sourceBookKey: string;
+  targetBookId: string;
+  expectedEbookSha256: string;
+  expectedVersionId: string;
+  expectedWhisperModel: string | null;
+  expectedDurationMs: number | null;
+  expectedUpdatedAt: string;
+}
+
 export interface UserDataImportResult {
   dryRun: boolean;
   mode: UserDataSyncMode;
@@ -662,4 +706,6 @@ export interface UserDataImportResult {
   totalChangeItems?: number;
   neededBookCovers?: NeededBookCoverTransfer[];
   neededAuthorImages?: NeededAuthorImageTransfer[];
+  neededBookEbooks?: NeededBookEbookTransfer[];
+  neededBookEbookAlignments?: NeededBookEbookAlignmentTransfer[];
 }

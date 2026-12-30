@@ -1040,6 +1040,9 @@ export async function importUserData(
 
   const neededBookCovers: NeededBookCoverTransfer[] = [];
   const neededAuthorImages: NeededAuthorImageTransfer[] = [];
+  const neededBookEbooks: import('./user-data-sync-schemas').NeededBookEbookTransfer[] = [];
+  const neededBookEbookAlignments: import('./user-data-sync-schemas').NeededBookEbookAlignmentTransfer[] =
+    [];
 
   const changeItems: UserDataSyncChangeItem[] = [];
   let totalChangeItems = 0;
@@ -2665,6 +2668,8 @@ export async function importUserData(
       pushChange,
       neededBookCovers,
       neededAuthorImages,
+      neededBookEbooks,
+      neededBookEbookAlignments,
       preinspectedBookCovers,
       preinspectedAuthorImages,
       expectAssetTransfers: Boolean(options.expectAssetTransfers),
@@ -2760,5 +2765,7 @@ export async function importUserData(
     totalChangeItems,
     ...(neededBookCovers.length > 0 ? { neededBookCovers } : {}),
     ...(neededAuthorImages.length > 0 ? { neededAuthorImages } : {}),
+    ...(neededBookEbooks.length > 0 ? { neededBookEbooks } : {}),
+    ...(neededBookEbookAlignments.length > 0 ? { neededBookEbookAlignments } : {}),
   };
 }

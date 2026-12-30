@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.21.3',
+    date: '2026-12-30',
+    title: 'Offline Ebook Reader & Sync Hardening',
+    changes: [
+      'Preserved local offline EPUB reader sessions on reconnect, expanded WebView asset cache cap, and guarded local reading progress merges against stale metadata.',
+    ],
+  },
+  {
     version: '1.21.2',
     date: '2026-12-30',
     title: 'Add Read Action for Hybrid Books in Offline Library',

@@ -1445,33 +1445,35 @@ export function BookDetailPage({
             </Suspense>
           )}
 
-          <BookBookmarksAccordion
-            detail={detail}
-            open={bookmarksOpen}
-            onToggle={() => setBookmarksOpen((v) => !v)}
-            isCurrentBook={isCurrentBook}
-            currentPlaybackClock={<CurrentPlaybackClock />}
-            detailTimeline={detailTimeline}
-            newBookmarkTitle={newBookmarkTitle}
-            onNewBookmarkTitleChange={setNewBookmarkTitle}
-            creatingBookmark={creatingBookmark}
-            bookmarkError={bookmarkError}
-            editingBookmarkId={editingBookmarkId}
-            editingBookmarkTitle={editingBookmarkTitle}
-            savingBookmarkId={savingBookmarkId}
-            deletingBookmarkId={deletingBookmarkId}
-            onCreateBookmark={(e) => void handleCreateDetailBookmark(e)}
-            onStartEditBookmark={(bm) => {
-              setEditingBookmarkId(bm.id);
-              setEditingBookmarkTitle(bm.title);
-              setBookmarkError(null);
-            }}
-            onEditingBookmarkTitleChange={setEditingBookmarkTitle}
-            onCancelEditBookmark={() => setEditingBookmarkId(null)}
-            onSaveBookmark={(e, bookmarkId) => void handleSaveDetailBookmark(e, bookmarkId)}
-            onDeleteBookmark={(bookmarkId) => void handleDeleteDetailBookmark(bookmarkId)}
-            onJumpToBookmark={handleJumpToDetailBookmark}
-          />
+          {(!detail || detail.tracks.length > 0 || detail.bookmarks.length > 0) && (
+            <BookBookmarksAccordion
+              detail={detail}
+              open={bookmarksOpen}
+              onToggle={() => setBookmarksOpen((v) => !v)}
+              isCurrentBook={isCurrentBook}
+              currentPlaybackClock={<CurrentPlaybackClock />}
+              detailTimeline={detailTimeline}
+              newBookmarkTitle={newBookmarkTitle}
+              onNewBookmarkTitleChange={setNewBookmarkTitle}
+              creatingBookmark={creatingBookmark}
+              bookmarkError={bookmarkError}
+              editingBookmarkId={editingBookmarkId}
+              editingBookmarkTitle={editingBookmarkTitle}
+              savingBookmarkId={savingBookmarkId}
+              deletingBookmarkId={deletingBookmarkId}
+              onCreateBookmark={(e) => void handleCreateDetailBookmark(e)}
+              onStartEditBookmark={(bm) => {
+                setEditingBookmarkId(bm.id);
+                setEditingBookmarkTitle(bm.title);
+                setBookmarkError(null);
+              }}
+              onEditingBookmarkTitleChange={setEditingBookmarkTitle}
+              onCancelEditBookmark={() => setEditingBookmarkId(null)}
+              onSaveBookmark={(e, bookmarkId) => void handleSaveDetailBookmark(e, bookmarkId)}
+              onDeleteBookmark={(bookmarkId) => void handleDeleteDetailBookmark(bookmarkId)}
+              onJumpToBookmark={handleJumpToDetailBookmark}
+            />
+          )}
 
           {detail?.versions && detail.versions.length > 0 && (
             <BookVersionsSection

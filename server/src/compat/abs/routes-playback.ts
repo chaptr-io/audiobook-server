@@ -110,6 +110,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
         progress: prog ?? null,
         overallPositionSec: prog ? computeAbsSingleOverallPositionSec(deps, prog) : undefined,
         expanded,
+        ebook: rels.ebookByBook.get(book.id) ?? null,
       })
     );
   });

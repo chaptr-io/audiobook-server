@@ -47,7 +47,7 @@ export interface SelectionBatchActions {
   refreshRatingsTitle?: string;
   onOpenOrganize: () => void;
   onOpenConvert?: () => void;
-  onQuickEmbed: () => void;
+  onQuickEmbed?: () => void;
   onRescan: () => void;
   onDownload: () => void;
   onOpenOfflineDownload?: () => void;
@@ -389,16 +389,18 @@ export function SelectionManageMenu({
 
                         <ToolbarMenuSection label="Files & Audio" />
 
-                        <button
-                          type="button"
-                          role="menuitem"
-                          disabled={busy}
-                          onClick={() => runAction(onQuickEmbed)}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          <FileAudio className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                          <span>Quick Embed Metadata</span>
-                        </button>
+                        {onQuickEmbed && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={busy}
+                            onClick={() => runAction(onQuickEmbed)}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <FileAudio className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            <span>Quick Embed Metadata</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"

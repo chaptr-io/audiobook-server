@@ -261,13 +261,16 @@ function updateBookAndTracksInDb(
     ) {
       const existingEbook = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
       if (existingEbook && existingEbook.storageKind === 'library') {
-        const oldBookPrefix = `${beforeBook.relativePath}/`;
-        const suffix = existingEbook.relativePath.startsWith(oldBookPrefix)
-          ? existingEbook.relativePath.slice(oldBookPrefix.length)
-          : existingEbook.filename;
+        const nextEbookRelPath = targetBookRelPath.toLowerCase().endsWith('.epub')
+          ? targetBookRelPath
+          : `${targetBookRelPath}/${
+              existingEbook.relativePath.startsWith(`${beforeBook.relativePath}/`)
+                ? existingEbook.relativePath.slice(`${beforeBook.relativePath}/`.length)
+                : existingEbook.filename
+            }`;
         db.update(bookEbooks)
           .set({
-            relativePath: `${targetBookRelPath}/${suffix}`,
+            relativePath: nextEbookRelPath,
             ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
             updatedAt: nowIso,
           })

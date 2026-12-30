@@ -10413,6 +10413,24 @@ export interface paths {
                 coverMtimeMs: number;
                 coverUpdatedAt?: string | null;
               }[];
+              bookEbookAlignments?: {
+                bookKey: string;
+                cueCount: number;
+                durationMs?: number | null;
+                ebookSha256: string;
+                matchedRatio: number;
+                updatedAt: string;
+                versionId?: string;
+                whisperModel?: string | null;
+              }[];
+              bookEbooks?: {
+                bookKey: string;
+                filename: string;
+                mimeType?: string | null;
+                sha256: string;
+                sizeBytes: number;
+                updatedAt: string;
+              }[];
               bookmarks?: {
                 bookKey: string;
                 createdAt: string;
@@ -14182,6 +14200,24 @@ export interface components {
         coverMime?: string | null;
         coverMtimeMs: number;
         coverUpdatedAt?: string | null;
+      }[];
+      bookEbookAlignments?: {
+        bookKey: string;
+        cueCount: number;
+        durationMs?: number | null;
+        ebookSha256: string;
+        matchedRatio: number;
+        updatedAt: string;
+        versionId?: string;
+        whisperModel?: string | null;
+      }[];
+      bookEbooks?: {
+        bookKey: string;
+        filename: string;
+        mimeType?: string | null;
+        sha256: string;
+        sizeBytes: number;
+        updatedAt: string;
       }[];
       bookmarks?: {
         bookKey: string;

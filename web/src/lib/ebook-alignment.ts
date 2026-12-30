@@ -193,15 +193,24 @@ function indexDocumentTextNodes(doc: Document): {
     return { fullNormText: cached.fullNormText, spans: cached.spans };
   }
 
+  const BLOCK_SELECTOR =
+    'p, div, h1, h2, h3, h4, h5, h6, li, tr, blockquote, section, article, header, footer';
   const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const spans: TextNodeSpan[] = [];
   let fullNormText = '';
   let lastWasSpace = true;
+  let prevBlockEl: Element | null = null;
 
   let current = walker.nextNode();
   while (current) {
-    const parentTag = current.parentElement?.tagName.toLowerCase();
-    if (parentTag !== 'script' && parentTag !== 'style' && parentTag !== 'noscript') {
+    const parentEl = current.parentElement;
+    if (parentEl && !parentEl.closest('script, style, noscript, svg')) {
+      const blockEl = parentEl.closest(BLOCK_SELECTOR);
+      if (blockEl && prevBlockEl && blockEl !== prevBlockEl && !lastWasSpace) {
+        fullNormText += ' ';
+        lastWasSpace = true;
+      }
+      prevBlockEl = blockEl;
       const textNode = current as Text;
       const raw = textNode.data;
       const normStart = fullNormText.length;

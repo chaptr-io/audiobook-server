@@ -208,6 +208,7 @@ const PRECACHE_CORE_ROUTE_PATTERNS = [
   /^assets\/epub-/,
   /^assets\/paginator-/,
   /^assets\/fixed-layout-/,
+  /^assets\/zip-/,
   /^assets\/DownloadsPage-/,
   /^assets\/MobileNowPlayingSheet-/,
   /^assets\/cross-user-cache-cleanup-/,

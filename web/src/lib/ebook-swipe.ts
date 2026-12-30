@@ -319,9 +319,14 @@ export function attachFoliateSwipeController(
 
     const onTouchMove = (ev: Event) => {
       const e = ev as TouchEvent;
-      if (!active || renderer.scrolled) return;
+      if (renderer.scrolled) return;
+      if (!active) {
+        e.stopPropagation();
+        return;
+      }
       if (e.touches.length > 1 || isPinchZoomed() || hasActiveTextSelection(active.doc)) {
         active = null;
+        e.stopPropagation();
         return;
       }
 
@@ -343,6 +348,7 @@ export function attachFoliateSwipeController(
         } else {
           active.lockedAxis = 'vertical';
           active = null;
+          e.stopPropagation();
           return;
         }
       }
@@ -366,12 +372,11 @@ export function attachFoliateSwipeController(
 
     const finishGesture = (ev: Event, cancelled: boolean) => {
       const e = ev as TouchEvent;
+      if (renderer.scrolled) return;
+      e.stopPropagation();
       if (!active) return;
       const gesture = active;
       active = null;
-
-      if (renderer.scrolled) return;
-      e.stopPropagation();
 
       if (gesture.lockedAxis !== 'horizontal') return;
 

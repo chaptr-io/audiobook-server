@@ -183,7 +183,8 @@ internal class MainActivityConnectionController(
                             !hasActiveNetwork() &&
                             !activity.showServerSetup &&
                             !activity.savedServerUrl.isNullOrBlank() &&
-                            !activity.showOfflineLibrary
+                            !activity.showOfflineLibrary &&
+                            !activity.isViewingLocalOfflineReader()
                         ) {
                             activity.clearResumeSnapshot()
                             activity.showOfflineLibrary = true

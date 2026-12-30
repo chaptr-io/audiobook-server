@@ -871,8 +871,16 @@ function LibraryWorkspace() {
           .catch(() => {});
       },
       onOpenOrganize: () => openOrganize({ mode: 'selection', books: selectedBooks }),
-      onOpenConvert: () => openConvert({ mode: 'selection', books: selectedBooks }),
-      onQuickEmbed: () => void handleBatchQuickEmbed(),
+      onOpenConvert: selectedBooks.some((b) => b.hasAudio !== false)
+        ? () =>
+            openConvert({
+              mode: 'selection',
+              books: selectedBooks.filter((b) => b.hasAudio !== false),
+            })
+        : undefined,
+      onQuickEmbed: selectedBooks.some((b) => b.hasAudio !== false)
+        ? () => void handleBatchQuickEmbed()
+        : undefined,
       onRescan: () => void handleBatchRescan(),
       onDownload: () => void handleBatchDownload(),
       onOpenOfflineDownload: () => setShowSelectionDownloadModal(true),

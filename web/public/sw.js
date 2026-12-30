@@ -698,6 +698,54 @@ async function flushOfflineQueueInSwUnlocked() {
         hadTransientFailure = true;
       }
     }
+
+    // Flush queued offline reading progress (LWW timestamp-guarded)
+    if (db.objectStoreNames.contains('pendingReadingProgress')) {
+      const pendingReading = await getAllFrom('pendingReadingProgress');
+      for (const entry of pendingReading) {
+        try {
+          const res = await swFetchWithAuthRefresh(
+            `/api/books/${encodeURIComponent(entry.bookId)}/reading-progress`,
+            {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                cfi: entry.cfi ?? null,
+                fraction: entry.fraction ?? 0,
+                chapterIndex: entry.chapterIndex ?? null,
+                chapterTitle: entry.chapterTitle ?? null,
+                chapterFraction: entry.chapterFraction ?? null,
+                ebookSha256: entry.ebookSha256 ?? null,
+                updatedAt: entry.updatedAt,
+              }),
+            }
+          );
+          if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            if (res.ok) {
+              syncedBookIds.add(entry.bookId);
+            }
+            // Only delete if no newer reading progress arrived while request was in flight
+            const tx = db.transaction('pendingReadingProgress', 'readwrite');
+            const store = tx.objectStore('pendingReadingProgress');
+            const curReq = store.get(entry.bookId);
+            await new Promise((resolve, reject) => {
+              curReq.onsuccess = () => {
+                const current = curReq.result;
+                if (current && isUpdatedAtOlderOrEqual(current.updatedAt, entry.updatedAt)) {
+                  store.delete(entry.bookId);
+                }
+              };
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error);
+            });
+          } else {
+            hadTransientFailure = true;
+          }
+        } catch {
+          hadTransientFailure = true;
+        }
+      }
+    }
   } finally {
     db.close();
   }

@@ -7,6 +7,8 @@ import {
   archivedUserBookRatings,
   archivedUserHardcoverBooks,
   authors,
+  bookEbookAlignments,
+  bookEbooks,
   books,
   bookVersions,
   chapters,
@@ -32,6 +34,8 @@ import type {
   PortableAudioIdentifySettings,
   PortableAuthorMissing,
   PortableAuthorProfile,
+  PortableBookEbookAlignmentManifest,
+  PortableBookEbookManifest,
   PortableNarratorMissing,
   PortableBookChapters,
   PortableBookCoverManifest,
@@ -678,6 +682,59 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       });
     }
     exported.bookCovers = out;
+  }
+
+  // 8b. Managed Companion EPUBs & Whisper Alignments (manifest only — binaries transferred on demand)
+  if (categorySet.has('bookMetadata') || categorySet.has('bookCovers')) {
+    const activeBookIdSet = new Set(activeBooks.map((b) => b.id));
+    const managedEbooks = deps.db
+      .select()
+      .from(bookEbooks)
+      .where(eq(bookEbooks.storageKind, 'managed'))
+      .all()
+      .filter((e) => activeBookIdSet.has(e.bookId));
+    if (managedEbooks.length > 0) {
+      const ebookOut: PortableBookEbookManifest[] = [];
+      for (const e of managedEbooks) {
+        referencedBookIds.add(e.bookId);
+        ebookOut.push({
+          bookKey: e.bookId,
+          sha256: e.sha256,
+          filename: e.filename,
+          mimeType: e.mimeType,
+          sizeBytes: e.sizeBytes,
+          updatedAt: e.updatedAt,
+        });
+      }
+      exported.bookEbooks = ebookOut;
+    }
+
+    const readyAlignments = deps.db
+      .select()
+      .from(bookEbookAlignments)
+      .where(eq(bookEbookAlignments.status, 'ready'))
+      .all()
+      .filter((a) => activeBookIdSet.has(a.bookId));
+    if (readyAlignments.length > 0) {
+      const alignOut: PortableBookEbookAlignmentManifest[] = [];
+      const seenAlignBook = new Set<string>();
+      for (const a of readyAlignments) {
+        if (seenAlignBook.has(a.bookId)) continue;
+        seenAlignBook.add(a.bookId);
+        referencedBookIds.add(a.bookId);
+        alignOut.push({
+          bookKey: a.bookId,
+          ebookSha256: a.ebookSha256,
+          versionId: a.versionId,
+          cueCount: a.cueCount,
+          matchedRatio: a.matchedRatio,
+          whisperModel: a.whisperModel,
+          durationMs: a.durationMs,
+          updatedAt: a.updatedAt,
+        });
+      }
+      exported.bookEbookAlignments = alignOut;
+    }
   }
 
   // 9. Author & Series Profiles (bios, portraits manifest, series descriptions)

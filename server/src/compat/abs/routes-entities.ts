@@ -87,6 +87,7 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
             trackCount: counts?.trackCount ?? 0,
             chapterCount: counts?.chapterCount ?? 0,
             sizeBytes: counts?.sizeBytes ?? 0,
+            ebook: rels.ebookByBook.get(b.id) ?? null,
           });
         }),
       }));
@@ -144,6 +145,7 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
           authors: rels.authorsByBook.get(r.book.id),
           narrators: rels.narratorsByBook.get(r.book.id),
           series: rels.seriesByBook.get(r.book.id),
+          ebook: rels.ebookByBook.get(r.book.id) ?? null,
         })
       ),
     });
@@ -189,6 +191,7 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
           authors: rels.authorsByBook.get(r.book.id),
           narrators: rels.narratorsByBook.get(r.book.id),
           series: rels.seriesByBook.get(r.book.id),
+          ebook: rels.ebookByBook.get(r.book.id) ?? null,
         })
       ),
       series: [],
@@ -329,6 +332,7 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
           chapterCount: cStats?.chapterCount ?? 0,
           sizeBytes: cStats?.sizeBytes ?? 0,
           durationSec: cStats?.durationSec ?? 0,
+          ebook: rels.ebookByBook.get(book.id) ?? null,
         });
       });
       return {

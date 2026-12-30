@@ -697,11 +697,17 @@ export function EbookReaderPage() {
         view.renderer?.setAttribute('flow', initialSettings.flow);
         view.renderer?.setStyles?.(buildReaderCss(initialSettings));
 
+        const savedRp = book.readingProgress;
+        const canUseSavedCfi =
+          Boolean(savedRp?.cfi) &&
+          (!savedRp?.ebookSha256 || savedRp.ebookSha256 === ebookMeta.sha256);
         await view.init(
-          book.readingProgress?.cfi
-            ? { lastLocation: book.readingProgress.cfi }
-            : { showTextStart: true }
+          canUseSavedCfi && savedRp?.cfi ? { lastLocation: savedRp.cfi } : { showTextStart: true }
         );
+        if (!canUseSavedCfi && savedRp && savedRp.fraction > 0 && !cancelled) {
+          await view.goToFraction(savedRp.fraction).catch(() => {});
+        }
+        if (cancelled) return;
 
         setLoading(false);
       } catch (err) {
@@ -716,7 +722,9 @@ export function EbookReaderPage() {
       for (const cleanup of cleanupFns) cleanup();
       flushReadingProgress();
       try {
+        (viewRef.current as unknown as { book?: { destroy?: () => void } })?.book?.destroy?.();
         viewRef.current?.close();
+        viewRef.current?.remove();
       } catch {
         // ignore close errors
       }
@@ -816,10 +824,15 @@ export function EbookReaderPage() {
       const firstRect = rects[0];
       if (!firstRect) return { painted: true, isOffPage: false };
 
-      // Precompute mid-sentence page split fraction once per painted cue
-      if (rects.length >= 2) {
-        const firstLeft = firstRect.left;
-        const secondPageIdx = rects.findIndex((r) => r.left - firstLeft > 80);
+      const iframeRect = (win?.frameElement as HTMLElement | null)?.getBoundingClientRect();
+      const viewRect = view.getBoundingClientRect();
+      const isScrolled = readerSettings.flow === 'scrolled';
+
+      // Precompute mid-sentence page split fraction once per painted cue (paginated mode only)
+      if (!isScrolled && rects.length >= 2) {
+        const secondPageIdx = rects.findIndex(
+          (r) => (iframeRect?.left ?? 0) + r.left >= viewRect.right - 8
+        );
         if (secondPageIdx > 0) {
           const totalWidth = rects.reduce((s, r) => s + r.width, 0) || 1;
           const firstPageWidth = rects.slice(0, secondPageIdx).reduce((s, r) => s + r.width, 0);
@@ -834,11 +847,13 @@ export function EbookReaderPage() {
         midCueSplitRef.current = null;
       }
 
-      const iframeRect = (win?.frameElement as HTMLElement | null)?.getBoundingClientRect();
-      const viewRect = view.getBoundingClientRect();
       const absLeft = (iframeRect?.left ?? 0) + firstRect.left;
       const absRight = (iframeRect?.left ?? 0) + firstRect.right;
-      const isOffPage = absLeft < viewRect.left - 8 || absRight > viewRect.right + 8;
+      const absTop = (iframeRect?.top ?? 0) + firstRect.top;
+      const absBottom = (iframeRect?.top ?? 0) + firstRect.bottom;
+      const isOffPage = isScrolled
+        ? absTop < viewRect.top + 8 || absBottom > viewRect.bottom - 8
+        : absLeft < viewRect.left - 8 || absRight > viewRect.right + 8;
       return { painted: true, isOffPage };
     };
 
@@ -863,7 +878,20 @@ export function EbookReaderPage() {
       );
 
       const activeCue: EbookAlignmentCue | null = findCueAtTime(alignment.cues, highlightTime);
-      if (!activeCue) return;
+      if (!activeCue) {
+        if (lastHighlightedCueIdRef.current !== null) {
+          lastHighlightedCueIdRef.current = null;
+          midCueSplitRef.current = null;
+          const contents = view.renderer.getContents?.() ?? [];
+          for (const content of contents) {
+            const w = content.doc?.defaultView as
+              | (Window & { CSS?: { highlights?: Map<string, unknown> } })
+              | null;
+            w?.CSS?.highlights?.delete('audiobook-read-along');
+          }
+        }
+        return;
+      }
 
       // Same sentence: check cached mid-sentence page split threshold
       if (activeCue.id === lastHighlightedCueIdRef.current) {

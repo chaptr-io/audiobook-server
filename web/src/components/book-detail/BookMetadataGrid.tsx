@@ -222,8 +222,9 @@ export function BookMetadataGrid({
     }
   };
 
+  const hasAudio = detail ? detail.tracks.length > 0 : displayBook.hasAudio !== false;
   const totalSizeBytes = detail
-    ? detail.tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0)
+    ? detail.tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0) + (detail.ebook?.sizeBytes ?? 0)
     : displayBook.sizeBytes;
   const audioCodecLabel = (() => {
     if (!detail) return null;
@@ -527,21 +528,25 @@ export function BookMetadataGrid({
         </>
       )}
 
-      <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-        {t('fields.duration')}
-      </dt>
-      <dd className="min-w-0 text-stone-200">
-        <span>{formatDurationLong(displayBook.durationSec)}</span>
-        {progressPct > 0 && (
-          <span
-            className={`ml-2.5 text-xs font-medium ${
-              isFinished ? 'theme-accent-2-text' : 'text-amber-300'
-            }`}
-          >
-            • {isFinished ? 'Completed' : `${progressPct}% listened`}
-          </span>
-        )}
-      </dd>
+      {hasAudio && (
+        <>
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+            {t('fields.duration')}
+          </dt>
+          <dd className="min-w-0 text-stone-200">
+            <span>{formatDurationLong(displayBook.durationSec)}</span>
+            {progressPct > 0 && (
+              <span
+                className={`ml-2.5 text-xs font-medium ${
+                  isFinished ? 'theme-accent-2-text' : 'text-amber-300'
+                }`}
+              >
+                • {isFinished ? 'Completed' : `${progressPct}% listened`}
+              </span>
+            )}
+          </dd>
+        </>
+      )}
 
       {totalSizeBytes > 0 && (
         <>
@@ -741,98 +746,102 @@ export function BookMetadataGrid({
             </div>
           </dd>
 
-          <AdminStatusTerm scope="book" status="loudness" />
-          <dd className="min-w-0 text-stone-200">
-            {displayBook.loudness ? (
-              loudnessDateLabel ? (
-                <button
-                  type="button"
-                  onClick={() => toggleStatusDate('loudness')}
-                  aria-expanded={revealedStatusDates.loudness}
-                  title={[
-                    `True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`,
-                    displayBook.loudness.analyzedAt
-                      ? `${revealedStatusDates.loudness ? 'Hide' : 'Show'} analyzed date • ${new Date(displayBook.loudness.analyzedAt).toLocaleString()}`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')}
-                  className="theme-accent-2-text group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>Analyzed</span>
-                  <span className="text-xs text-stone-400">
-                    ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
-                  </span>
-                  {revealedStatusDates.loudness ? (
-                    <span className="text-xs text-stone-400">• {loudnessDateLabel}</span>
+          {hasAudio && (
+            <>
+              <AdminStatusTerm scope="book" status="loudness" />
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.loudness ? (
+                  loudnessDateLabel ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusDate('loudness')}
+                      aria-expanded={revealedStatusDates.loudness}
+                      title={[
+                        `True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`,
+                        displayBook.loudness.analyzedAt
+                          ? `${revealedStatusDates.loudness ? 'Hide' : 'Show'} analyzed date • ${new Date(displayBook.loudness.analyzedAt).toLocaleString()}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')}
+                      className="theme-accent-2-text group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Analyzed</span>
+                      <span className="text-xs text-stone-400">
+                        ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
+                      </span>
+                      {revealedStatusDates.loudness ? (
+                        <span className="text-xs text-stone-400">• {loudnessDateLabel}</span>
+                      ) : (
+                        <Clock
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300"
+                        />
+                      )}
+                    </button>
                   ) : (
-                    <Clock
-                      aria-hidden="true"
-                      className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300"
-                    />
-                  )}
-                </button>
-              ) : (
-                <span
-                  title={`True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`}
-                  className="theme-accent-2-text inline-flex flex-wrap items-center gap-1.5"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>Analyzed</span>
-                  <span className="text-xs text-stone-400">
-                    ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
-                  </span>
-                </span>
-              )
-            ) : (
-              <span className="text-stone-400">Not analyzed</span>
-            )}
-          </dd>
-
-          <AdminStatusTerm scope="book" status="fileMetadata" />
-          <dd className="min-w-0 text-stone-200">
-            {displayBook.fileMetadataSynced === true ? (
-              <span className="theme-accent-2-text inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span>Synced</span>
-              </span>
-            ) : displayBook.fileMetadataSynced === false ? (
-              <span className="inline-flex flex-wrap items-center gap-1.5 text-amber-300">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>Out of sync</span>
-                {typeof displayBook.fileMetadataDiffCount === 'number' &&
-                  displayBook.fileMetadataDiffCount > 0 && (
-                    <span className="text-xs text-stone-400">
-                      ({displayBook.fileMetadataDiffCount}{' '}
-                      {displayBook.fileMetadataDiffCount === 1 ? 'field' : 'fields'})
+                    <span
+                      title={`True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`}
+                      className="theme-accent-2-text inline-flex flex-wrap items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Analyzed</span>
+                      <span className="text-xs text-stone-400">
+                        ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
+                      </span>
                     </span>
-                  )}
-              </span>
-            ) : onCheckFileMetadata ? (
-              <div className="inline-flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={checkingFileMetadata}
-                  onClick={() => void handleCheckFileMetadata()}
-                  title="Check embedded audio file metadata against database"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200 disabled:opacity-60"
-                >
-                  {checkingFileMetadata ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5 text-stone-400" />
-                  )}
-                  <span>{checkingFileMetadata ? 'Checking…' : 'Not checked'}</span>
-                </button>
-                {fileMetadataCheckError && (
-                  <span className="text-xs text-red-400">{fileMetadataCheckError}</span>
+                  )
+                ) : (
+                  <span className="text-stone-400">Not analyzed</span>
                 )}
-              </div>
-            ) : (
-              <span className="text-stone-500">Not checked</span>
-            )}
-          </dd>
+              </dd>
+
+              <AdminStatusTerm scope="book" status="fileMetadata" />
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.fileMetadataSynced === true ? (
+                  <span className="theme-accent-2-text inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Synced</span>
+                  </span>
+                ) : displayBook.fileMetadataSynced === false ? (
+                  <span className="inline-flex flex-wrap items-center gap-1.5 text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span>Out of sync</span>
+                    {typeof displayBook.fileMetadataDiffCount === 'number' &&
+                      displayBook.fileMetadataDiffCount > 0 && (
+                        <span className="text-xs text-stone-400">
+                          ({displayBook.fileMetadataDiffCount}{' '}
+                          {displayBook.fileMetadataDiffCount === 1 ? 'field' : 'fields'})
+                        </span>
+                      )}
+                  </span>
+                ) : onCheckFileMetadata ? (
+                  <div className="inline-flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={checkingFileMetadata}
+                      onClick={() => void handleCheckFileMetadata()}
+                      title="Check embedded audio file metadata against database"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200 disabled:opacity-60"
+                    >
+                      {checkingFileMetadata ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5 text-stone-400" />
+                      )}
+                      <span>{checkingFileMetadata ? 'Checking…' : 'Not checked'}</span>
+                    </button>
+                    {fileMetadataCheckError && (
+                      <span className="text-xs text-red-400">{fileMetadataCheckError}</span>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-stone-500">Not checked</span>
+                )}
+              </dd>
+            </>
+          )}
         </>
       )}
 
