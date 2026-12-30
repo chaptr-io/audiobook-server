@@ -242,10 +242,7 @@ internal fun SecondsPresetWithCustomSection(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
             )
-            val hasCustomChanges =
-                secInput.trim().isNotEmpty() && secInput.trim().toIntOrNull() != valueSec
             OutlinedButton(
-                enabled = hasCustomChanges,
                 onClick = {
                     val parsed = secInput.trim().toIntOrNull()
                     if (parsed == null || parsed !in minSec..maxSec) {
@@ -540,16 +537,7 @@ internal fun DurationPresetWithCustomSection(
                     modifier = Modifier.weight(1f),
                     colors = fieldColors,
                 )
-                val (previewDurationSec, _) = parseSleepDurationMinutesSeconds(
-                    minutesRaw = minInput,
-                    secondsRaw = secInput,
-                    allowZero = allowZero,
-                )
-                val hasDurationChanges =
-                    (minInput.isNotBlank() || secInput.isNotBlank()) &&
-                        previewDurationSec != valueSec
                 Button(
-                    enabled = hasDurationChanges,
                     onClick = {
                         val (parsed, err) = parseSleepDurationMinutesSeconds(
                             minutesRaw = minInput,

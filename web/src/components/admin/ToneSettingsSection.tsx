@@ -282,10 +282,6 @@ function DurationPresetControl({
   }, [valueSec, presets]);
 
   const showCustom = customOpen || !isPresetValue;
-  const parsedPreview = parseCustom(minInput, secInput);
-  const hasCustomChanges =
-    (minInput.trim().length > 0 || secInput.trim().length > 0) &&
-    (!parsedPreview.ok || parsedPreview.seconds !== valueSec);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -399,8 +395,7 @@ function DurationPresetControl({
             </label>
             <button
               type="submit"
-              disabled={!hasCustomChanges}
-              className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
             >
               Apply
             </button>

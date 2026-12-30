@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.90.3',
+    date: '2026-12-29',
+    title: 'Allow Save on Cancel-less Forms',
+    changes: [
+      'Kept Save and Apply buttons enabled on forms without a Cancel button even when no data has changed.',
+    ],
+  },
+  {
     version: '1.90.2',
     date: '2026-12-29',
     title: 'Disable Unchanged Save Buttons',

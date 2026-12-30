@@ -143,7 +143,7 @@ describe('InboxConfigPanel dirty state', () => {
     );
   }
 
-  it('disables Save Settings when config is valid and unchanged, and enables on edit', () => {
+  it('keeps Save Settings enabled even when config is valid and unchanged (no Cancel button)', () => {
     const validConfig: InboxConfigResponse = {
       inboxPath: '/inbox',
       defaultLibraryId: 'lib-1',
@@ -160,14 +160,7 @@ describe('InboxConfigPanel dirty state', () => {
     const { container } = render(<Harness config={validConfig} />);
     const view = within(container);
     const saveButton = view.getByRole('button', { name: /Save Settings/i }) as HTMLButtonElement;
-    expect(saveButton.disabled).toBe(true);
-
-    const pathInput = view.getByLabelText(/Inbox Directory Path/i);
-    fireEvent.change(pathInput, { target: { value: '/new-inbox' } });
     expect(saveButton.disabled).toBe(false);
-
-    fireEvent.change(pathInput, { target: { value: '/inbox' } });
-    expect(saveButton.disabled).toBe(true);
   });
 
   it('keeps Save Settings enabled when config is invalid for first-time setup', () => {

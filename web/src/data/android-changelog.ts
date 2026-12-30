@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.20.2',
+    date: '2026-12-29',
+    title: 'Allow Save on Cancel-less Forms',
+    changes: [
+      'Kept Save and Apply buttons enabled in native bookmark rename and custom player duration controls (which have no Cancel button).',
+    ],
+  },
+  {
     version: '1.20.1',
     date: '2026-12-29',
     title: 'Disable Unchanged Save Buttons',

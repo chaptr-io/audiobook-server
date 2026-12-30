@@ -1,6 +1,5 @@
 import { AlertCircle, AlertTriangle, FolderOpen, Loader2, X } from 'lucide-react';
-import { type Dispatch, type FormEvent, type SetStateAction, useMemo } from 'react';
-import { areRoutingRulesEqual } from '../../lib/form-dirty';
+import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { AUDIBLE_REGION_LABELS } from '../../lib/inbox-helpers';
 import type {
   AudibleRegion,
@@ -59,37 +58,9 @@ export function InboxConfigPanel({
   onSaveConfig,
   onClose,
 }: InboxConfigPanelProps) {
-  const canSave = useMemo(() => {
-    if (!config || !config.valid) return true;
-    return (
-      inboxPathInput.trim() !== (config.inboxPath ?? '').trim() ||
-      defaultLibraryIdInput !== (config.defaultLibraryId ?? '') ||
-      regionInput !== config.audibleRegion ||
-      autoQuickMatchInput !== config.autoQuickMatch ||
-      excludeTranslatorsInput !== config.excludeTranslators ||
-      analyzeLoudnessInput !== config.analyzeLoudness ||
-      !areRoutingRulesEqual(routingRulesInput, config.routingRules ?? [])
-    );
-  }, [
-    analyzeLoudnessInput,
-    autoQuickMatchInput,
-    config,
-    defaultLibraryIdInput,
-    excludeTranslatorsInput,
-    inboxPathInput,
-    regionInput,
-    routingRulesInput,
-  ]);
-
   return (
     <form
-      onSubmit={(e) => {
-        if (!canSave) {
-          e.preventDefault();
-          return;
-        }
-        onSaveConfig(e);
-      }}
+      onSubmit={onSaveConfig}
       className="rounded-2xl border border-stone-800 bg-stone-900/70 p-5 shadow-lg"
     >
       <div className="mb-4 flex items-center justify-between gap-2">
@@ -244,8 +215,8 @@ export function InboxConfigPanel({
 
         <button
           type="submit"
-          disabled={savingConfig || !canSave}
-          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={savingConfig}
+          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
         >
           {savingConfig && <Loader2 className="h-4 w-4 animate-spin" />}
           Save Settings
