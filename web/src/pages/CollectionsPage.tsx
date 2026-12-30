@@ -77,10 +77,16 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
     setModalOpen(true);
   };
 
+  const isEditUnchanged =
+    editing !== null &&
+    name.trim() === editing.name.trim() &&
+    (description.trim() || null) === (editing.description?.trim() || null) &&
+    (!isAdmin || isShared === editing.isShared);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed || saving) return;
+    if (!trimmed || saving || isEditUnchanged) return;
     setSaving(true);
     setModalError(null);
     try {
@@ -386,8 +392,8 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
               </button>
               <button
                 type="submit"
-                disabled={!name.trim() || saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+                disabled={!name.trim() || saving || isEditUnchanged}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {editing ? 'Save Changes' : 'Create Collection'}

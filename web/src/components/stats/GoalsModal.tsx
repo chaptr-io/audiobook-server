@@ -23,14 +23,19 @@ export function GoalsModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const normalizedDaily = Math.max(0, Math.min(600, Math.round(daily)));
+  const normalizedAnnual = Math.max(0, Math.min(500, Math.round(annual)));
+  const hasChanges = normalizedDaily !== dailyGoalMinutes || normalizedAnnual !== annualBooksGoal;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
       await onSave({
-        dailyGoalMinutes: Math.max(0, Math.min(600, Math.round(daily))),
-        annualBooksGoal: Math.max(0, Math.min(500, Math.round(annual))),
+        dailyGoalMinutes: normalizedDaily,
+        annualBooksGoal: normalizedAnnual,
       });
       onClose();
     } catch (err) {
@@ -190,8 +195,8 @@ export function GoalsModal({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+              disabled={saving || !hasChanges}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>Save Goals</span>

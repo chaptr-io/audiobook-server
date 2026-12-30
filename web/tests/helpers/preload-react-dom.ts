@@ -1,3 +1,9 @@
+import { afterEach } from 'bun:test';
+import i18n, {
+  getActiveResolvedLocale,
+  getActiveUiLocalePreference,
+  setAppUiLocale,
+} from '../../src/i18n';
 import { clearAppQueryCache } from '../../src/lib/query-client';
 import { resetDownloadsStore } from '../../src/stores/downloads-store';
 import { resetPlayerStores } from '../../src/stores/player-store';
@@ -55,3 +61,22 @@ try {
 await import('@testing-library/react');
 await import('@base-ui/react');
 initialDom.cleanup();
+
+// Fail loudly in tests if a component or helper renders a missing translation key
+// (without an explicit defaultValue) instead of silently falling back to the raw key.
+i18n.options.parseMissingKeyHandler = (key: string, defaultValue?: string) => {
+  if (defaultValue !== undefined) return defaultValue;
+  throw new Error(`Missing i18n translation key in test: "${key}"`);
+};
+
+// Keep locale state deterministic across tests so switching locales in one test
+// cannot leak into subsequent tests.
+afterEach(async () => {
+  if (
+    getActiveUiLocalePreference() !== 'en' ||
+    getActiveResolvedLocale() !== 'en' ||
+    i18n.language !== 'en'
+  ) {
+    await setAppUiLocale('en');
+  }
+});

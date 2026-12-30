@@ -58,18 +58,43 @@ describe('AudioIdentifySettingsSection', () => {
         expect(getSpy).toHaveBeenCalledTimes(1);
       });
 
-      fireEvent.click(getByText('Audio Intro Identification'));
+      fireEvent.click(getByText('Audio Identification'));
+
+      // Regression: API key password input must opt out of browser saved-login autofill
+      // so Chrome does not pair it with the top GlobalSearchBar and autofill username/password.
+      const apiKeyInput = document.getElementById('audio-identify-api-key');
+      expect(apiKeyInput?.getAttribute('autocomplete')).toBe('new-password');
 
       const enableSwitch = getByRole('switch', { name: 'Enable Audio Intro Identification' });
+      const saveButton = getByRole('button', { name: 'Save Settings' });
       await waitFor(() => {
         expect(enableSwitch.hasAttribute('disabled')).toBe(false);
         expect(enableSwitch.getAttribute('aria-disabled')).not.toBe('true');
       });
+      // Save button starts disabled until a field is modified
+      expect(saveButton.hasAttribute('disabled')).toBe(true);
+
+      // Toggling the switch must not auto-save; it marks the form dirty until Save Settings is clicked
       fireEvent.click(enableSwitch);
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(saveButton.hasAttribute('disabled')).toBe(false);
+      expect(getByText('Unsaved changes')).toBeTruthy();
+
+      fireEvent.click(saveButton);
 
       await waitFor(() => {
-        expect(updateSpy).toHaveBeenCalledWith({ enabled: true });
+        expect(updateSpy).toHaveBeenCalledWith({
+          enabled: true,
+          provider: 'gemini',
+          geminiModel: 'gemini-2.5-flash',
+          openaiBaseUrl: 'https://api.openai.com/v1',
+          openaiModel: 'whisper-1',
+          introSeconds: 60,
+          outroSeconds: 45,
+          autoFallbackInInbox: false,
+        });
         expect(getByText('Audio identification settings saved.')).toBeTruthy();
+        expect(saveButton.hasAttribute('disabled')).toBe(true);
       });
 
       // Regression: subsequent saves must not unmount the status banner while in flight,
@@ -84,6 +109,9 @@ describe('AudioIdentifySettingsSection', () => {
           })
       ) as typeof api.updateAudioIdentifySettings;
 
+      fireEvent.click(
+        getByRole('switch', { name: 'Toggle automatic Inbox audio identification fallback' })
+      );
       fireEvent.click(getByRole('button', { name: 'Save Settings' }));
 
       expect(getByText('Audio identification settings saved.')).toBeTruthy();
@@ -97,7 +125,7 @@ describe('AudioIdentifySettingsSection', () => {
           openaiModel: 'whisper-1',
           introSeconds: 60,
           outroSeconds: 45,
-          autoFallbackInInbox: false,
+          autoFallbackInInbox: true,
           hasApiKey: false,
           configured: false,
         });
@@ -200,7 +228,7 @@ describe('AudioIdentifySettingsSection', () => {
         expect(getSpy).toHaveBeenCalledTimes(1);
       });
 
-      fireEvent.click(getByText('Audio Intro Identification'));
+      fireEvent.click(getByText('Audio Identification'));
 
       const computeTrigger = await waitFor(() => {
         const el = getByLabelText('Compute Device');
@@ -210,54 +238,62 @@ describe('AudioIdentifySettingsSection', () => {
       expect(queryByLabelText('Local Whisper Model')).toBeTruthy();
       expect(getByText('http://whisper:8000/v1')).toBeTruthy();
 
-      // Switch to AMD / Intel GPU (Vulkan)
+      // Switch to AMD / Intel GPU (Vulkan) — updates local state without auto-saving
       fireEvent.click(computeTrigger);
       fireEvent.click(
-        await waitFor(() =>
-          getByRole('option', { name: 'AMD / Intel GPU & iGPU — Vulkan (whisper.cpp)' })
-        )
+        await waitFor(() => getByRole('option', { name: 'AMD / Intel GPU & iGPU — Vulkan' }))
       );
 
-      await waitFor(() => {
-        expect(updateSpy).toHaveBeenCalledWith({
-          provider: 'openai_compatible',
-          openaiBaseUrl: 'http://whisper-vulkan:8000/v1',
-          openaiModel: 'small',
-        });
-      });
+      expect(updateSpy).not.toHaveBeenCalled();
       expect(queryByLabelText('Local Whisper Model')).toBeTruthy();
       expect(getByText('http://whisper-vulkan:8000/v1')).toBeTruthy();
 
-      // Pick a Vulkan GGML model from the dropdown
+      // Switching to Vulkan defaults to large-v3-turbo (Recommended); verify option label and save explicitly
       fireEvent.click(getByLabelText('Local Whisper Model'));
       fireEvent.click(
         await waitFor(() =>
           getByRole('option', {
-            name: 'whisper-large-v3-turbo (Best accuracy — faster than medium, ~1.6 GB VRAM)',
+            name: 'whisper-large-v3-turbo (Recommended — best accuracy, faster than medium, ~1.6 GB VRAM)',
           })
         )
       );
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(getByRole('button', { name: 'Save Settings' }));
       await waitFor(() => {
         expect(updateSpy).toHaveBeenCalledWith({
+          enabled: true,
+          provider: 'openai_compatible',
+          geminiModel: 'gemini-3.5-flash-lite',
+          openaiBaseUrl: 'http://whisper-vulkan:8000/v1',
           openaiModel: 'large-v3-turbo',
+          introSeconds: 60,
+          outroSeconds: 45,
+          autoFallbackInInbox: false,
         });
       });
 
-      // Switch to NVIDIA GPU (CUDA)
+      // Switch to NVIDIA GPU (CUDA) — defaults to faster-whisper-large-v3, then save explicitly
       fireEvent.click(getByLabelText('Compute Device'));
       fireEvent.click(
         await waitFor(() => getByRole('option', { name: 'NVIDIA GPU — CUDA (Speaches)' }))
       );
-
-      await waitFor(() => {
-        expect(updateSpy).toHaveBeenCalledWith({
-          provider: 'openai_compatible',
-          openaiBaseUrl: 'http://whisper-nvidia:8000/v1',
-          openaiModel: 'Systran/faster-whisper-small',
-        });
-      });
       expect(queryByLabelText('Local Whisper Model')).toBeTruthy();
       expect(getByText('http://whisper-nvidia:8000/v1')).toBeTruthy();
+
+      fireEvent.click(getByRole('button', { name: 'Save Settings' }));
+      await waitFor(() => {
+        expect(updateSpy).toHaveBeenCalledWith({
+          enabled: true,
+          provider: 'openai_compatible',
+          geminiModel: 'gemini-3.5-flash-lite',
+          openaiBaseUrl: 'http://whisper-nvidia:8000/v1',
+          openaiModel: 'Systran/faster-whisper-large-v3',
+          introSeconds: 60,
+          outroSeconds: 45,
+          autoFallbackInInbox: false,
+        });
+      });
     } finally {
       api.getAudioIdentifySettings = origGet;
       api.updateAudioIdentifySettings = origUpdate;
@@ -375,24 +411,23 @@ describe('AudioIdentifySettingsSection', () => {
         expect(getSpy).toHaveBeenCalledTimes(1);
       });
 
-      fireEvent.click(getByText('Audio Intro Identification'));
+      fireEvent.click(getByText('Audio Identification'));
 
       await waitFor(() => {
-        expect(getByText('Whisper Docker Containers')).toBeTruthy();
+        expect(getByText('Whisper Containers')).toBeTruthy();
         expect(getByText('1 running')).toBeTruthy();
       });
       // Collapsed by default
       expect(queryByText('CPU (Speaches)')).toBeNull();
 
-      fireEvent.click(getByText('Whisper Docker Containers'));
+      fireEvent.click(getByText('Whisper Containers'));
 
       await waitFor(() => {
         expect(getByText('CPU (Speaches)')).toBeTruthy();
-        expect(getByText('NVIDIA GPU (CUDA)')).toBeTruthy();
         expect(getByText('AMD / Intel GPU (Vulkan)')).toBeTruthy();
-        expect(getByText('Not created')).toBeTruthy();
-        expect(getByText('docker compose --profile whisper-nvidia up -d')).toBeTruthy();
       });
+      // Unconfigured & unselected containers (e.g. NVIDIA GPU) are hidden
+      expect(queryByText('NVIDIA GPU (CUDA)')).toBeNull();
 
       fireEvent.click(getByRole('button', { name: 'Start' }));
 
@@ -447,15 +482,15 @@ describe('AudioIdentifySettingsSection', () => {
     try {
       const { getByText, queryByRole } = render(<AudioIdentifySettingsSection />);
       await waitFor(() => {
-        expect(getByText('Audio Intro Identification')).toBeTruthy();
+        expect(getByText('Audio Identification')).toBeTruthy();
       });
-      fireEvent.click(getByText('Audio Intro Identification'));
+      fireEvent.click(getByText('Audio Identification'));
 
       await waitFor(() => {
-        expect(getByText('Whisper Docker Containers')).toBeTruthy();
+        expect(getByText('Whisper Containers')).toBeTruthy();
         expect(getByText('Unavailable')).toBeTruthy();
       });
-      fireEvent.click(getByText('Whisper Docker Containers'));
+      fireEvent.click(getByText('Whisper Containers'));
 
       await waitFor(() => {
         expect(
@@ -464,6 +499,52 @@ describe('AudioIdentifySettingsSection', () => {
       });
       expect(queryByRole('button', { name: 'Start' })).toBeNull();
       expect(queryByRole('button', { name: 'Stop' })).toBeNull();
+    } finally {
+      api.getAudioIdentifySettings = origGet;
+      api.getWhisperContainers = origGetContainers;
+    }
+  });
+
+  it('filters Compute Device options to backends supported by the host', async () => {
+    const origGet = api.getAudioIdentifySettings;
+    const origGetContainers = api.getWhisperContainers;
+    api.getAudioIdentifySettings = mock(async () => ({
+      enabled: true,
+      provider: 'openai_compatible' as const,
+      geminiModel: 'gemini-3.5-flash-lite',
+      openaiBaseUrl: 'http://whisper-vulkan:8000/v1',
+      openaiModel: 'small',
+      introSeconds: 60,
+      outroSeconds: 45,
+      autoFallbackInInbox: false,
+      hasApiKey: false,
+      configured: true,
+      supportedWhisperBackends: ['cpu', 'vulkan'] as Array<'cpu' | 'nvidia' | 'vulkan'>,
+    }));
+    api.getWhisperContainers = mock(async () => ({
+      available: true,
+      reason: null,
+      composeProject: 'audiobook-server',
+      containers: [],
+    }));
+
+    try {
+      const { getByLabelText, getByRole, getByText, queryByRole } = render(
+        <AudioIdentifySettingsSection />
+      );
+      await waitFor(() => {
+        expect(getByText('Audio Identification')).toBeTruthy();
+      });
+      fireEvent.click(getByText('Audio Identification'));
+
+      const computeTrigger = await waitFor(() => getByLabelText('Compute Device'));
+      fireEvent.click(computeTrigger);
+
+      await waitFor(() => {
+        expect(getByRole('option', { name: 'CPU' })).toBeTruthy();
+        expect(getByRole('option', { name: 'AMD / Intel GPU & iGPU — Vulkan' })).toBeTruthy();
+      });
+      expect(queryByRole('option', { name: 'NVIDIA GPU — CUDA (Speaches)' })).toBeNull();
     } finally {
       api.getAudioIdentifySettings = origGet;
       api.getWhisperContainers = origGetContainers;

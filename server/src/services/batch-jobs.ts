@@ -1494,7 +1494,6 @@ export class BatchJobManager {
     items: InboxStagedItem[],
     options: {
       inboxPath: string;
-      writeSidecar: boolean;
       analyzeLoudness?: boolean;
       triggeredByUserId?: string | null;
       triggeredByUsername?: string | null;

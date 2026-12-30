@@ -6,6 +6,7 @@ import { books, bookVersions, chapters, type Progress, progress, tracks } from '
 import { AUDIBLE_REGIONS, type AudibleRegion, buildAudibleProductUrl } from '../../lib/audible';
 import { parseStringListJson } from '../../lib/metadata-utils';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
+import { getWriteSidecarMetadata } from '../../lib/app-settings';
 import {
   resolveSidecarMetadataPath,
   type SidecarChapterEntry,
@@ -241,6 +242,7 @@ export function syncBookSidecars(
   bookIds: string[],
   options?: SyncBookSidecarsOptions
 ): number {
+  if (!getWriteSidecarMetadata(deps.db)) return 0;
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) return 0;
 

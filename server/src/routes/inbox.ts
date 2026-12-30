@@ -90,7 +90,6 @@ const InboxConfigResponseSchema = z
     audibleRegion: AudibleRegionSchema,
     autoQuickMatch: z.boolean(),
     excludeTranslators: z.boolean(),
-    writeSidecar: z.boolean(),
     analyzeLoudness: z.boolean(),
     routingRules: z.array(InboxRoutingRuleSchema),
     exists: z.boolean(),
@@ -114,7 +113,6 @@ const UpdateInboxConfigRequestSchema = z
     audibleRegion: AudibleRegionSchema.optional(),
     autoQuickMatch: z.boolean().optional(),
     excludeTranslators: z.boolean().optional(),
-    writeSidecar: z.boolean().optional(),
     analyzeLoudness: z.boolean().optional(),
     routingRules: z.array(InboxRoutingRuleSchema).max(100).optional(),
   })
@@ -409,7 +407,6 @@ const InboxSplitRequestSchema = z
 const InboxImportRequestSchema = z
   .object({
     items: z.array(InboxPreviewItemInputSchema).min(1).max(500),
-    writeSidecar: z.boolean().optional(),
     analyzeLoudness: z.boolean().optional(),
   })
   .openapi('InboxImportRequest');
@@ -1374,7 +1371,6 @@ export function createInboxRoutes(deps: AppDependencies) {
       const auth = c.get('auth');
       const job = deps.batchJobs.startInboxImportJob(previewed, {
         inboxPath: val.normalizedPath,
-        writeSidecar: body.writeSidecar ?? cfg.writeSidecar,
         analyzeLoudness: body.analyzeLoudness ?? cfg.analyzeLoudness,
         triggeredByUserId: auth.userId,
         triggeredByUsername: auth.username,

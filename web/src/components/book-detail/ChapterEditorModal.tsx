@@ -372,7 +372,18 @@ export function ChapterEditorModal({
   }, []);
 
   const [rows, setRows] = useState<EditableChapterRow[]>([]);
+  const [initialSnapshot, setInitialSnapshot] = useState('[]');
   const [dirty, setDirty] = useState(false);
+
+  const serializeChapterRows = useCallback(
+    (list: EditableChapterRow[]) =>
+      JSON.stringify(list.map((r) => [r.title.trim(), r.startText.trim()])),
+    []
+  );
+  const hasChanges = useMemo(
+    () => serializeChapterRows(rows) !== initialSnapshot,
+    [rows, initialSnapshot, serializeChapterRows]
+  );
   const [saving, setSaving] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [silenceJobId, setSilenceJobId] = useState<string | null>(null);
@@ -413,6 +424,7 @@ export function ChapterEditorModal({
       makeRow(ch.title, startMap.get(ch.id) ?? ch.startSec)
     );
     setRows(initial);
+    setInitialSnapshot(serializeChapterRows(initial));
     setDirty(false);
     setError(null);
     setInfo(null);
@@ -662,6 +674,7 @@ export function ChapterEditorModal({
   };
 
   const handleSave = async (embedAfterSave: boolean) => {
+    if (!embedAfterSave && !hasChanges) return;
     setError(null);
     setInfo(null);
     // Validate all start timestamps
@@ -687,6 +700,7 @@ export function ChapterEditorModal({
         .sort((a, b) => a.startSec - b.startSec);
 
       await api.updateBookChapters(detail.id, payload);
+      setInitialSnapshot(serializeChapterRows(rows));
       setDirty(false);
       await onSaved(embedAfterSave);
       onClose();
@@ -1139,7 +1153,7 @@ export function ChapterEditorModal({
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800 bg-stone-900/70 px-4 py-3 sm:px-5">
           <div className="text-xs text-stone-400">
-            {dirty ? (
+            {dirty && hasChanges ? (
               <span className="text-amber-300">Unsaved changes</span>
             ) : (
               <span>Saved to DB &amp; metadata.json</span>
@@ -1156,9 +1170,9 @@ export function ChapterEditorModal({
             </button>
             <button
               type="button"
-              disabled={isBusy}
+              disabled={isBusy || !hasChanges}
               onClick={() => void handleSave(false)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -852,9 +852,16 @@ export function BookMetadataGrid({
                 />
                 <button
                   type="button"
-                  disabled={savingFinishedDate || !finishedDateInput}
+                  disabled={
+                    savingFinishedDate ||
+                    !finishedDateInput ||
+                    finishedDateInput ===
+                      (displayBook.progress?.finishedAt
+                        ? toLocalDateInputValue(displayBook.progress.finishedAt)
+                        : '')
+                  }
                   onClick={() => void handleSaveFinishedDate()}
-                  className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-40"
+                  className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {savingFinishedDate ? 'Saving...' : 'Save'}
                 </button>

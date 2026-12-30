@@ -13,7 +13,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { authors, books } from '../db/schema';
-import { getBookHistoryEnabled } from '../lib/app-settings';
+import { getBookHistoryEnabled, getWriteSidecarCover } from '../lib/app-settings';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
@@ -376,7 +376,7 @@ export async function writeSyncBookCoverBytes(
   }
 
   const sidecarExt = imageExtFromMime(coverMime) ?? '.jpg';
-  if (existing.missingAt === null && existing.trashedAt === null) {
+  if (existing.missingAt === null && existing.trashedAt === null && getWriteSidecarCover(deps.db)) {
     const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
     const writtenSidecarCover = writeSidecarCover(
       bookRootDir,

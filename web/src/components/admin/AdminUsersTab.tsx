@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Loader2, Unlink, UserPlus } from 'lucide-react';
 import { type Dispatch, type SetStateAction, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { areStringSetsEqual } from '../../lib/form-dirty';
 import { isUserRestricted } from '../../lib/permissions';
 import type { LibrarySummary, User } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
@@ -76,7 +77,18 @@ export function AdminUsersTab({
     );
   };
 
+  const isUserEditorDirty = (target: User): boolean =>
+    draftEmail.trim() !== (target.email ?? '').trim() ||
+    draftRole !== target.role ||
+    draftIsActive !== (target.isActive ?? true) ||
+    draftCanAccessAllLibraries !== (target.permissions?.canAccessAllLibraries ?? true) ||
+    (!draftCanAccessAllLibraries &&
+      !areStringSetsEqual(draftAllowedLibraryIds, target.permissions?.allowedLibraryIds ?? [])) ||
+    draftCanDownload !== (target.permissions?.canDownload ?? true) ||
+    draftCanAccessExplicit !== (target.permissions?.canAccessExplicit ?? true);
+
   const handleSaveUserPermissions = async (target: User) => {
+    if (savingUser || !isUserEditorDirty(target)) return;
     setSavingUser(true);
     setUserEditError(null);
     onStatusError(null);
@@ -507,9 +519,9 @@ export function AdminUsersTab({
                           </button>
                           <button
                             type="button"
-                            disabled={savingUser}
+                            disabled={savingUser || !isUserEditorDirty(u)}
                             onClick={() => void handleSaveUserPermissions(u)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {savingUser && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                             Save permissions

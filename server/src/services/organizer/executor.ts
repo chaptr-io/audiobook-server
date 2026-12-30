@@ -43,6 +43,7 @@ async function moveTrashedBookVersionsAcrossFolders(
     movedList.push({ from: srcAbs, to: dstAbs });
   }
 }
+import { getWriteSidecarCover } from '../../lib/app-settings';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -1637,7 +1638,7 @@ export async function executeOrganizePlan(params: {
       });
       if (outcome.status === 'succeeded') {
         succeededCount++;
-        if (coversDir) {
+        if (coversDir && getWriteSidecarCover(db)) {
           const movedBook = db
             .select({ coverPath: books.coverPath, relativePath: books.relativePath })
             .from(books)

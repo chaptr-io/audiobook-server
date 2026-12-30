@@ -1,6 +1,7 @@
 import { Loader2, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { areStringListsEqual } from '../../lib/form-dirty';
 import { formatDelimitedList, parseDelimitedList } from '../../lib/format';
 import type { BookDetail, BookSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -70,8 +71,87 @@ export function BookMetadataEditor({
   const [savingMeta, setSavingMeta] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const initialSeriesList = useMemo(
+    () =>
+      detail.seriesList.length > 0
+        ? detail.seriesList
+            .map((s) => ({ name: s.name.trim(), sequence: (s.sequence ?? '').trim() || null }))
+            .filter((s) => s.name.length > 0)
+        : detail.series?.trim()
+          ? [{ name: detail.series.trim(), sequence: (detail.seriesIndex ?? '').trim() || null }]
+          : [],
+    [detail.series, detail.seriesIndex, detail.seriesList]
+  );
+
+  const hasChanges = useMemo(() => {
+    const nextTitle = formTitle.trim() || detail.title;
+    const nextSubtitle = formSubtitle.trim() || null;
+    const nextAuthor = formAuthor.trim() || null;
+    const nextNarrator = formNarrator.trim() || null;
+    const nextPublisher = formPublisher.trim() || null;
+    const parsedYear = formYear.trim() ? Number.parseInt(formYear.trim(), 10) : null;
+    const nextYear = parsedYear && Number.isFinite(parsedYear) ? parsedYear : null;
+    const nextPublishedDate = formPublishedDate.trim() || null;
+    const nextLanguage = formLanguage.trim() || null;
+    const nextAsin = formAsin.trim() || null;
+    const nextIsbn = formIsbn.trim() || null;
+    const nextDescription = formDescription.trim() || null;
+
+    if (nextTitle !== detail.title) return true;
+    if (nextSubtitle !== (detail.subtitle?.trim() || null)) return true;
+    if (nextAuthor !== (detail.author?.trim() || null)) return true;
+    if (nextNarrator !== (detail.narrator?.trim() || null)) return true;
+    if (nextPublisher !== (detail.publisher?.trim() || null)) return true;
+    if (nextYear !== (detail.publishedYear ?? null)) return true;
+    if (nextPublishedDate !== (detail.publishedDate?.trim() || null)) return true;
+    if (nextLanguage !== (detail.language?.trim() || null)) return true;
+    if (nextAsin !== (detail.asin?.trim() || null)) return true;
+    if (nextIsbn !== (detail.isbn?.trim() || null)) return true;
+    if (formExplicit !== detail.explicit) return true;
+    if (formAbridged !== detail.abridged) return true;
+    if (formDramatized !== Boolean(detail.dramatized)) return true;
+    if (nextDescription !== (detail.description?.trim() || null)) return true;
+    if (!areStringListsEqual(parseDelimitedList(formGenres), detail.genres)) return true;
+    if (!areStringListsEqual(parseDelimitedList(formTags), detail.tags)) return true;
+
+    const cleanedSeriesList = formSeriesRows
+      .map((row) => ({ name: row.name.trim(), sequence: row.sequence.trim() || null }))
+      .filter((row) => row.name.length > 0);
+    if (cleanedSeriesList.length !== initialSeriesList.length) return true;
+    for (let i = 0; i < cleanedSeriesList.length; i += 1) {
+      if (
+        cleanedSeriesList[i]?.name !== initialSeriesList[i]?.name ||
+        cleanedSeriesList[i]?.sequence !== initialSeriesList[i]?.sequence
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }, [
+    detail,
+    formAbridged,
+    formAsin,
+    formAuthor,
+    formDescription,
+    formDramatized,
+    formExplicit,
+    formGenres,
+    formIsbn,
+    formLanguage,
+    formNarrator,
+    formPublishedDate,
+    formPublisher,
+    formSeriesRows,
+    formSubtitle,
+    formTags,
+    formTitle,
+    formYear,
+    initialSeriesList,
+  ]);
+
   const handleSaveMetadata = async (e: FormEvent) => {
     e.preventDefault();
+    if (savingMeta || !hasChanges) return;
     setSavingMeta(true);
     setError(null);
     onStatusMsg?.(null);
@@ -540,8 +620,8 @@ export function BookMetadataEditor({
             </button>
             <button
               type="submit"
-              disabled={savingMeta}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+              disabled={savingMeta || !hasChanges}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {savingMeta ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

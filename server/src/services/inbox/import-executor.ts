@@ -15,6 +15,7 @@ import {
   normalizeRelPosix,
   pathsOverlapCaseInsensitive,
 } from '../../lib/path-safety';
+import { getWriteSidecarCover, getWriteSidecarMetadata } from '../../lib/app-settings';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -71,7 +72,6 @@ export async function executeInboxImportItem(
   options: {
     inboxPath: string;
     item: InboxStagedItem;
-    writeSidecar: boolean;
     signal?: AbortSignal;
     onProgress?: (update: InboxImportItemProgressUpdate) => void;
     /** Optional hook invoked after files & sidecars are moved, before deleting superseded inbox files.
@@ -86,7 +86,9 @@ export async function executeInboxImportItem(
 }> {
   const { db } = deps;
   const fetchFn = deps.fetchFn ?? fetch;
-  const { inboxPath, item, writeSidecar, signal, onProgress, onAfterMove } = options;
+  const { inboxPath, item, signal, onProgress, onAfterMove } = options;
+  const writeSidecarMeta = getWriteSidecarMetadata(db);
+  const writeSidecarImg = getWriteSidecarCover(db);
 
   if (signal?.aborted) {
     throw createAbortError('Inbox import cancelled');
@@ -354,7 +356,7 @@ export async function executeInboxImportItem(
       const srcFileRel = cleanSourceRel;
       const srcMeta = resolveSidecarMetadataPath(inboxRoot, srcFileRel);
       if (srcMeta && existsSync(srcMeta) && isRealPathInsideAnyRoot([inboxRoot], srcMeta)) {
-        if (writeSidecar) {
+        if (writeSidecarMeta) {
           deferredDeleteMetadataPaths.push(srcMeta);
         } else {
           const dstMeta = join(targetAbs, 'metadata.json');
@@ -392,7 +394,7 @@ export async function executeInboxImportItem(
       for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
         const srcCover = resolveSidecarCoverPath(inboxRoot, srcFileRel, imgExt);
         if (srcCover && existsSync(srcCover) && isRealPathInsideAnyRoot([inboxRoot], srcCover)) {
-          if (remoteCover) {
+          if (remoteCover && writeSidecarImg) {
             deferredDeleteCoverPaths.push(srcCover);
           } else {
             const dstCover = join(targetAbs, `cover${imgExt}`);
@@ -415,7 +417,7 @@ export async function executeInboxImportItem(
 
         for (const comp of companions) {
           const baseLower = basename(comp.absPath).toLowerCase();
-          if (baseLower === 'metadata.json' && writeSidecar) {
+          if (baseLower === 'metadata.json' && writeSidecarMeta) {
             deferredDeleteMetadataPaths.push(comp.absPath);
             continue;
           }
@@ -423,7 +425,7 @@ export async function executeInboxImportItem(
           const isPreferredCover =
             isTopLevelImage &&
             PREFERRED_COVER_NAMES.includes(basename(comp.absPath, comp.ext).toLowerCase());
-          if (remoteCover && isPreferredCover) {
+          if (remoteCover && writeSidecarImg && isPreferredCover) {
             deferredDeleteCoverPaths.push(comp.absPath);
             continue;
           }
@@ -450,7 +452,7 @@ export async function executeInboxImportItem(
     }
 
     let sidecarWritten = false;
-    if (writeSidecar) {
+    if (writeSidecarMeta) {
       const sidecarPath = join(targetAbs, 'metadata.json');
       sidecarWritten = writeSidecarMetadata(sidecarPath, {
         title: item.title,
@@ -484,7 +486,7 @@ export async function executeInboxImportItem(
     }
 
     let remoteCoverWritten = false;
-    if (remoteCover) {
+    if (remoteCover && writeSidecarImg) {
       const coverPath = writeSidecarCover(
         targetRoot,
         cleanTargetRel,

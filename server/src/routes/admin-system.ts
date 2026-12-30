@@ -15,6 +15,8 @@ import {
   getDisableLocalLogin,
   getGoogleBooksSettingsSummary,
   getScanUsePathFallback,
+  getWriteSidecarCover,
+  getWriteSidecarMetadata,
   setAllowRegistration,
   setAudioIdentifySettings,
   setAutoMatchSettings,
@@ -23,13 +25,15 @@ import {
   setDisableLocalLogin,
   setGoogleBooksApiKey,
   setScanUsePathFallback,
+  setWriteSidecarCover,
+  setWriteSidecarMetadata,
 } from '../lib/app-settings';
 import {
   listGeminiModels,
   testAudioIdentifyConnection,
   validateAudioIdentifyBaseUrlSyntax,
 } from '../lib/audio-identify';
-import { detectHostGpuMemory } from '../lib/host-gpu';
+import { detectHostGpuMemory, detectSupportedWhisperBackends } from '../lib/host-gpu';
 import {
   controlWhisperContainer,
   listWhisperContainers,
@@ -379,6 +383,8 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         bookHistoryEnabled: getBookHistoryEnabled(deps.db),
         bookHistoryStats: getBookHistoryStats(deps.db),
         scanUsePathFallback: getScanUsePathFallback(deps.db, deps.config),
+        writeSidecarMetadata: getWriteSidecarMetadata(deps.db),
+        writeSidecarCover: getWriteSidecarCover(deps.db),
       },
       200
     );
@@ -412,6 +418,12 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     if (body.scanUsePathFallback !== undefined && deps.config.NODE_ENV !== 'production') {
       setScanUsePathFallback(deps.db, body.scanUsePathFallback);
     }
+    if (body.writeSidecarMetadata !== undefined) {
+      setWriteSidecarMetadata(deps.db, body.writeSidecarMetadata);
+    }
+    if (body.writeSidecarCover !== undefined) {
+      setWriteSidecarCover(deps.db, body.writeSidecarCover);
+    }
     return c.json(
       {
         allowRegistration: getAllowRegistration(deps.db, deps.config),
@@ -419,6 +431,8 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         bookHistoryEnabled: getBookHistoryEnabled(deps.db),
         bookHistoryStats: getBookHistoryStats(deps.db),
         scanUsePathFallback: getScanUsePathFallback(deps.db, deps.config),
+        writeSidecarMetadata: getWriteSidecarMetadata(deps.db),
+        writeSidecarCover: getWriteSidecarCover(deps.db),
       },
       200
     );
@@ -744,6 +758,10 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       hasApiKey: z.boolean(),
       configured: z.boolean(),
       hostGpu: HostGpuMemorySchema.nullable().optional(),
+      supportedWhisperBackends: z
+        .array(z.enum(['cpu', 'nvidia', 'vulkan']))
+        .nullable()
+        .optional(),
     })
     .openapi('AudioIdentifySettings');
 
@@ -866,6 +884,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       {
         ...getAudioIdentifySettings(deps.db, deps.config),
         hostGpu: detectHostGpuMemory(),
+        supportedWhisperBackends: detectSupportedWhisperBackends(),
       },
       200
     );
@@ -888,6 +907,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       {
         ...updated,
         hostGpu: detectHostGpuMemory(),
+        supportedWhisperBackends: detectSupportedWhisperBackends(),
       },
       200
     );

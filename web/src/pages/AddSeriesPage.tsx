@@ -13,6 +13,7 @@ import {
   Loader2,
   Mic,
   Plus,
+  Route,
   Search,
   Sparkles,
   Trash2,
@@ -21,7 +22,9 @@ import {
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RatingBadge } from '../components/shared/RatingBadge';
+import { SmartRoutingRulesModal } from '../components/shared/SmartRoutingRulesModal';
 import { ClearableInput } from '../components/ui/ClearableInput';
+import { DateInput } from '../components/ui/DateInput';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select, type SelectOption } from '../components/ui/Select';
 import { useIsOnline } from '../context/DownloadsContext';
@@ -170,6 +173,7 @@ export function AddSeriesPage({
 
   // Manual series fallback state
   const [manualOpen, setManualOpen] = useState(false);
+  const [routingRulesOpen, setRoutingRulesOpen] = useState(false);
   const [manualSeriesName, setManualSeriesName] = useState('');
   const [manualSeriesAuthor, setManualSeriesAuthor] = useState('');
   const [manualSeriesSubmitting, setManualSeriesSubmitting] = useState(false);
@@ -679,22 +683,37 @@ export function AddSeriesPage({
         innerClassName="mx-auto max-w-6xl"
         left={<h1 className="truncate text-lg font-bold text-stone-100">Add New</h1>}
         controls={
-          <button
-            type="button"
-            onClick={() => {
-              setManualOpen((prev) => !prev);
-              if (!manualSeriesName && queryInput.trim()) {
-                setManualSeriesName(queryInput.trim());
-              }
-              if (!manualBookTitle && queryInput.trim()) {
-                setManualBookTitle(queryInput.trim());
-              }
-            }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-800 bg-stone-900 px-3 text-xs font-semibold text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{manualOpen ? 'Hide manual' : 'Add manually'}</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {hasMultipleLibraries && (
+              <button
+                type="button"
+                onClick={() => setRoutingRulesOpen(true)}
+                disabled={!isOnline}
+                title="Smart Routing Rules"
+                aria-label="Smart Routing Rules"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-800 bg-stone-900 px-3 text-xs font-semibold text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Route className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span className="hidden sm:inline">Routing Rules</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setManualOpen((prev) => !prev);
+                if (!manualSeriesName && queryInput.trim()) {
+                  setManualSeriesName(queryInput.trim());
+                }
+                if (!manualBookTitle && queryInput.trim()) {
+                  setManualBookTitle(queryInput.trim());
+                }
+              }}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-800 bg-stone-900 px-3 text-xs font-semibold text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{manualOpen ? 'Hide manual' : 'Add manually'}</span>
+            </button>
+          </div>
         }
       />
 
@@ -997,16 +1016,12 @@ export function AddSeriesPage({
                     </label>
                     <label htmlFor="manual-book-date" className="block space-y-1">
                       <span className="text-xs font-medium text-stone-300">Release Date</span>
-                      <ClearableInput
+                      <DateInput
                         id="manual-book-date"
                         name="manualBookPublishedDate"
-                        type="text"
                         value={manualBookPublishedDate}
                         onChange={(e) => setManualBookPublishedDate(e.target.value)}
-                        onClear={() => setManualBookPublishedDate('')}
-                        clearLabel="Clear release date"
-                        placeholder="YYYY-MM-DD"
-                        className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+                        className="min-h-[38px] w-full rounded-xl border border-stone-800 bg-stone-950/80 py-2 pl-3 text-sm text-stone-100 outline-none focus:border-amber-500/60"
                       />
                     </label>
                   </div>
@@ -1827,6 +1842,19 @@ export function AddSeriesPage({
           </section>
         )}
       </div>
+
+      {routingRulesOpen && (
+        <SmartRoutingRulesModal
+          libraries={libraries}
+          context="discovery"
+          onClose={() => setRoutingRulesOpen(false)}
+          onSaved={() => {
+            if (hasSearched && searchedQuery && selectedLibraryMode === AUTO_LIBRARY_VALUE) {
+              void runSearch(searchedQuery, region, enabledProviders);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

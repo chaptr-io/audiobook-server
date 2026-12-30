@@ -108,3 +108,28 @@ describe('i18n locale resolution & switching', () => {
     expect(localizeJobStage(undefined, undefined, 'Raw stage')).toBe('Raw stage');
   });
 });
+
+describe('i18n test preload guards', () => {
+  it('throws on missing translation keys without an explicit defaultValue', () => {
+    expect(() => i18n.t('common:__nonexistent_test_key__' as never)).toThrow(
+      'Missing i18n translation key in test'
+    );
+    const fallbackResult: unknown = i18n.t(
+      'common:__nonexistent_test_key__' as never,
+      { defaultValue: 'Explicit fallback' } as never
+    );
+    expect(fallbackResult).toBe('Explicit fallback');
+  });
+
+  it('switches locale without a local afterEach', async () => {
+    await setAppUiLocale('es');
+    expect(getActiveResolvedLocale()).toBe('es');
+  });
+
+  it('resets locale back to en automatically via preload afterEach', () => {
+    expect(getActiveUiLocalePreference()).toBe('en');
+    expect(getActiveResolvedLocale()).toBe('en');
+    expect(i18n.language).toBe('en');
+    expect(i18n.t('nav:items.settings')).toBe('Settings');
+  });
+});

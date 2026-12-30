@@ -114,6 +114,8 @@ export const AdminSettingsSchema = z
     bookHistoryEnabled: z.boolean(),
     bookHistoryStats: BookHistoryStatsSchema,
     scanUsePathFallback: z.boolean(),
+    writeSidecarMetadata: z.boolean(),
+    writeSidecarCover: z.boolean(),
   })
   .openapi('AdminSettings');
 
@@ -123,5 +125,7 @@ export const UpdateAdminSettingsSchema = z
     disableLocalLogin: z.boolean().optional(),
     bookHistoryEnabled: z.boolean().optional(),
     scanUsePathFallback: z.boolean().optional(),
+    writeSidecarMetadata: z.boolean().optional(),
+    writeSidecarCover: z.boolean().optional(),
   })
   .openapi('UpdateAdminSettingsRequest');

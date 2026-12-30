@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.20.1',
+    date: '2026-12-29',
+    title: 'Disable Unchanged Save Buttons',
+    changes: [
+      'Disabled Save and Apply buttons in native bookmark rename, server rename, and custom player duration controls until changes are made.',
+    ],
+  },
+  {
     version: '1.20.0',
     date: '2026-12-28',
     title: '17-Language Localization Pack (Tiers 1–3)',

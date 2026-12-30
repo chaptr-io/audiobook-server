@@ -826,6 +826,8 @@ const SAFE_BODY_VALUE_KEYS = new Set([
   'icon',
   'usePathFallback',
   'scanUsePathFallback',
+  'writeSidecarMetadata',
+  'writeSidecarCover',
 ]);
 
 function safeDecodePathParam(raw: string): string {

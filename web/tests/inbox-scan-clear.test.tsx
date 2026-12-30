@@ -52,7 +52,6 @@ const INBOX_CONFIG: InboxConfigResponse = {
   audibleRegion: 'us',
   autoQuickMatch: true,
   excludeTranslators: true,
-  writeSidecar: true,
   analyzeLoudness: true,
   routingRules: [],
 };
@@ -534,5 +533,34 @@ describe('InboxPage scan result clearing', () => {
 
     expect(checkboxA.checked).toBe(false);
     expect(checkboxB.checked).toBe(false);
+  });
+
+  it('omits the removed writeSidecar checkbox from Inbox settings', async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/count'))
+        return jsonResponse({ count: 0, configured: true, valid: true });
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      if (url.includes('/api/inbox/scan/result')) return new Response(null, { status: 204 });
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const { container, findByRole } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} batchJobs={[]} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    const settingsBtn = await findByRole('button', { name: /configure/i });
+    fireEvent.click(settingsBtn);
+
+    await waitFor(() => {
+      expect(container.querySelector('#inbox-path-input')).not.toBeNull();
+    });
+    expect(container.querySelector('input[name="writeSidecar"]')).toBeNull();
+    expect(container.querySelector('#inbox-analyze-loudness')).not.toBeNull();
   });
 });

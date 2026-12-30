@@ -28,6 +28,7 @@ import { copyFileWithProgress } from '../lib/file-transfer';
 import { extractEmbeddedCoverBytes } from '../lib/image-info';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { FFMPEG_SINGLE_THREAD_ARGS } from '../lib/spawn-utils';
+import { getWriteSidecarMetadata } from '../lib/app-settings';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -2174,7 +2175,7 @@ export async function copyAndFinalizeBookAudio(
       });
       stagedFinalized = true;
 
-      if (makePrimary && finalChapters.length > 0) {
+      if (makePrimary && finalChapters.length > 0 && getWriteSidecarMetadata(db)) {
         const finalBookRel = primaryDir.isStandalone ? outputRelativePath : book.relativePath;
         const sidecarPath = resolveSidecarMetadataPath(folder.fullPath, finalBookRel);
         if (sidecarPath) {

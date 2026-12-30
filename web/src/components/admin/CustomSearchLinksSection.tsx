@@ -449,7 +449,13 @@ export function CustomSearchLinksSection({
                         </button>
                         <button
                           type="submit"
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+                          disabled={
+                            !editLabel.trim() ||
+                            !editUrlTemplate.trim() ||
+                            (editLabel.trim() === item.label.trim() &&
+                              editUrlTemplate.trim() === item.urlTemplate.trim())
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Check className="h-3.5 w-3.5" aria-hidden="true" />
                           Save

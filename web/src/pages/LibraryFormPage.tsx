@@ -339,8 +339,45 @@ function LibraryFormContent({
     setFolders((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const isEditUnchanged = useMemo(() => {
+    if (!library) return false;
+    const initialIcon: LibraryIconName = isLibraryIconName(library.icon)
+      ? library.icon
+      : 'headphones';
+    const initialUseCustomOrg = Boolean(library.hasCustomOrganization);
+    const initialOrg: LibraryOrganizationConfig = library.organization
+      ? { ...DEFAULT_ORGANIZATION_CONFIG, ...library.organization }
+      : { ...DEFAULT_ORGANIZATION_CONFIG };
+
+    if (name.trim() !== library.name.trim()) return false;
+    if (icon !== initialIcon) return false;
+    if (useCustomOrganization !== initialUseCustomOrg) return false;
+    if (useCustomOrganization && JSON.stringify(organization) !== JSON.stringify(initialOrg)) {
+      return false;
+    }
+
+    const finalFolderPaths = folders.map((f) => f.fullPath);
+    const pendingPath = newFolderInput.trim();
+    if (pendingPath) {
+      const normalized = pendingPath.length > 1 ? pendingPath.replace(/\/+$/, '') : pendingPath;
+      if (!finalFolderPaths.includes(normalized)) {
+        finalFolderPaths.push(normalized);
+      }
+    }
+    const initialFolderPaths = library.folders.map((f) => f.fullPath);
+    if (
+      finalFolderPaths.length !== initialFolderPaths.length ||
+      finalFolderPaths.some((p, idx) => p !== initialFolderPaths[idx])
+    ) {
+      return false;
+    }
+
+    return true;
+  }, [folders, icon, library, name, newFolderInput, organization, useCustomOrganization]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving || isEditUnchanged) return;
     setError(null);
 
     const trimmedName = name.trim();
@@ -804,8 +841,8 @@ function LibraryFormContent({
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+                disabled={saving || isEditUnchanged}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {isEdit ? 'Save' : 'Create Library'}

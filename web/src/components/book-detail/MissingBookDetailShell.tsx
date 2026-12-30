@@ -141,15 +141,15 @@ export function MissingBookDetailShell({
           <button
             type="button"
             onClick={handleBack}
-            className="inline-flex items-center gap-1.5 text-sm text-stone-400 transition hover:text-amber-300"
+            className="inline-flex min-w-0 items-center gap-1.5 text-sm text-stone-400 transition hover:text-amber-300"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>{backLabel}</span>
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{backLabel}</span>
           </button>
         }
         controls={
           topActions ? (
-            <div className="flex flex-wrap items-center gap-2">{topActions}</div>
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">{topActions}</div>
           ) : undefined
         }
       />

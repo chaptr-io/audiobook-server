@@ -16,6 +16,10 @@ interface AdminLibrariesTabProps {
   clearingBookHistory: boolean;
   scanUsePathFallback: boolean;
   savingScanUsePathFallback: boolean;
+  writeSidecarMetadata: boolean;
+  savingWriteSidecarMetadata: boolean;
+  writeSidecarCover: boolean;
+  savingWriteSidecarCover: boolean;
   defaultOpenHelper?: boolean;
   onSelectLibrary: (libraryId: string) => void;
   onAddLibrary: () => void;
@@ -29,6 +33,8 @@ interface AdminLibrariesTabProps {
   onToggleBookHistory: () => void;
   onRequestClearBookHistory: () => void;
   onToggleScanUsePathFallback: () => void;
+  onToggleWriteSidecarMetadata: () => void;
+  onToggleWriteSidecarCover: () => void;
 }
 
 export function AdminLibrariesTab({
@@ -42,6 +48,10 @@ export function AdminLibrariesTab({
   clearingBookHistory,
   scanUsePathFallback,
   savingScanUsePathFallback,
+  writeSidecarMetadata,
+  savingWriteSidecarMetadata,
+  writeSidecarCover,
+  savingWriteSidecarCover,
   defaultOpenHelper = false,
   onSelectLibrary,
   onAddLibrary,
@@ -55,10 +65,20 @@ export function AdminLibrariesTab({
   onToggleBookHistory,
   onRequestClearBookHistory,
   onToggleScanUsePathFallback,
+  onToggleWriteSidecarMetadata,
+  onToggleWriteSidecarCover,
 }: AdminLibrariesTabProps) {
   const mappedHelperCount = libraries.filter((lib) =>
     lib.folders.some((f) => Boolean(f.clientPath?.trim()))
   ).length;
+  const sidecarSummary =
+    writeSidecarMetadata && writeSidecarCover
+      ? 'Metadata & covers'
+      : writeSidecarMetadata
+        ? 'Metadata only'
+        : writeSidecarCover
+          ? 'Covers only'
+          : 'Disabled';
 
   return (
     <div className="space-y-4">
@@ -81,6 +101,55 @@ export function AdminLibrariesTab({
       </SettingsPanel>
 
       <ServerOrganizationSettingsSection />
+
+      <SettingsPanel title="Sidecar Files" summary={sidecarSummary} bodyClassName="p-4">
+        <div className="divide-y divide-stone-800/80">
+          <div className="flex flex-col gap-3 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-stone-100">
+                Write <code className="text-stone-200">metadata.json</code> sidecars
+              </div>
+              <p className="mt-0.5 text-xs text-stone-400">
+                Automatically write and update <code className="text-stone-300">metadata.json</code>{' '}
+                in book folders on metadata edits, matches, chapter/loudness updates, sync, and
+                inbox imports. Disabling stops new writes without deleting existing files; scans
+                still read existing sidecars.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center">
+              <SettingSwitch
+                checked={writeSidecarMetadata}
+                label="Write metadata.json sidecars"
+                disabled={savingWriteSidecarMetadata}
+                onToggle={onToggleWriteSidecarMetadata}
+                className="mt-0"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-stone-100">
+                Write cover image sidecars (<code className="text-stone-200">cover.jpg</code>)
+              </div>
+              <p className="mt-0.5 text-xs text-stone-400">
+                Automatically write and update cover images alongside audiobooks on scans, uploads,
+                matches, organize moves, sync, and inbox imports. Cached covers in the server
+                database continue working normally when disabled.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center">
+              <SettingSwitch
+                checked={writeSidecarCover}
+                label="Write cover image sidecars"
+                disabled={savingWriteSidecarCover}
+                onToggle={onToggleWriteSidecarCover}
+                className="mt-0"
+              />
+            </div>
+          </div>
+        </div>
+      </SettingsPanel>
 
       {import.meta.env.DEV && (
         <SettingsPanel

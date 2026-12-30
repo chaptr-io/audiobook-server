@@ -144,6 +144,8 @@ export function AdminPage({
   const [savingDisableLocalLogin, setSavingDisableLocalLogin] = useState(false);
   const [savingBookHistory, setSavingBookHistory] = useState(false);
   const [savingScanUsePathFallback, setSavingScanUsePathFallback] = useState(false);
+  const [savingWriteSidecarMetadata, setSavingWriteSidecarMetadata] = useState(false);
+  const [savingWriteSidecarCover, setSavingWriteSidecarCover] = useState(false);
   const [clearingBookHistory, setClearingBookHistory] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -174,6 +176,8 @@ export function AdminPage({
   const disableLocalLogin = adminSettingsQuery.data?.disableLocalLogin ?? false;
   const bookHistoryEnabled = adminSettingsQuery.data?.bookHistoryEnabled ?? true;
   const scanUsePathFallback = adminSettingsQuery.data?.scanUsePathFallback ?? false;
+  const writeSidecarMetadata = adminSettingsQuery.data?.writeSidecarMetadata ?? true;
+  const writeSidecarCover = adminSettingsQuery.data?.writeSidecarCover ?? true;
   const bookHistoryStats = adminSettingsQuery.data?.bookHistoryStats ?? {
     totalEntries: 0,
     booksWithHistory: 0,
@@ -268,6 +272,46 @@ export function AdminPage({
       setError(err instanceof ApiError ? err.message : 'Failed to update scan metadata setting');
     } finally {
       setSavingScanUsePathFallback(false);
+    }
+  };
+
+  const handleToggleWriteSidecarMetadata = async () => {
+    const nextValue = !writeSidecarMetadata;
+    setSavingWriteSidecarMetadata(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await adminApi.updateAdminSettings({ writeSidecarMetadata: nextValue });
+      queryClient.setQueryData(queryKeys.admin.settings(), updated);
+      setMessage(
+        updated.writeSidecarMetadata
+          ? 'Writing metadata.json sidecars enabled.'
+          : 'Writing metadata.json sidecars disabled.'
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update metadata sidecar setting');
+    } finally {
+      setSavingWriteSidecarMetadata(false);
+    }
+  };
+
+  const handleToggleWriteSidecarCover = async () => {
+    const nextValue = !writeSidecarCover;
+    setSavingWriteSidecarCover(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await adminApi.updateAdminSettings({ writeSidecarCover: nextValue });
+      queryClient.setQueryData(queryKeys.admin.settings(), updated);
+      setMessage(
+        updated.writeSidecarCover
+          ? 'Writing cover image sidecars enabled.'
+          : 'Writing cover image sidecars disabled.'
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update cover sidecar setting');
+    } finally {
+      setSavingWriteSidecarCover(false);
     }
   };
 
@@ -393,6 +437,10 @@ export function AdminPage({
               clearingBookHistory={clearingBookHistory}
               scanUsePathFallback={scanUsePathFallback}
               savingScanUsePathFallback={savingScanUsePathFallback}
+              writeSidecarMetadata={writeSidecarMetadata}
+              savingWriteSidecarMetadata={savingWriteSidecarMetadata}
+              writeSidecarCover={writeSidecarCover}
+              savingWriteSidecarCover={savingWriteSidecarCover}
               defaultOpenHelper={defaultOpenHelper}
               onSelectLibrary={onSelectLibrary}
               onAddLibrary={onAddLibrary}
@@ -406,6 +454,8 @@ export function AdminPage({
               onToggleBookHistory={() => void handleToggleBookHistory()}
               onRequestClearBookHistory={() => setConfirmClearBookHistoryOpen(true)}
               onToggleScanUsePathFallback={() => void handleToggleScanUsePathFallback()}
+              onToggleWriteSidecarMetadata={() => void handleToggleWriteSidecarMetadata()}
+              onToggleWriteSidecarCover={() => void handleToggleWriteSidecarCover()}
             />
           )}
 

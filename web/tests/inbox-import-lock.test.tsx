@@ -64,7 +64,6 @@ const INBOX_CONFIG: InboxConfigResponse = {
   audibleRegion: 'us',
   autoQuickMatch: true,
   excludeTranslators: true,
-  writeSidecar: true,
   analyzeLoudness: true,
   routingRules: [],
 };

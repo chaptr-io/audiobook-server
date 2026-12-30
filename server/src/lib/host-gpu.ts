@@ -156,3 +156,55 @@ function readNvidiaSmiGpuMemory(): HostGpuMemoryInfo | null {
 export function detectHostGpuMemory(drmRoot = '/sys/class/drm'): HostGpuMemoryInfo | null {
   return readNvidiaSmiGpuMemory() ?? readDrmSysfsGpuMemory(drmRoot);
 }
+
+export type SupportedWhisperBackend = 'cpu' | 'nvidia' | 'vulkan';
+
+const VULKAN_VENDOR_IDS = new Set(['0x1002', '0x8086']); // AMD, Intel
+const NVIDIA_VENDOR_ID = '0x10de';
+
+/**
+ * Best-effort detection of which local Whisper compute backends the host supports,
+ * based on Linux DRM PCI vendor IDs (`/sys/class/drm/cardN/device/vendor`) and
+ * `nvidia-smi`.
+ *
+ * Returns `null` when hardware cannot be inspected (e.g. non-Linux hosts or containers
+ * without `/sys/class/drm` entries), so the UI falls back to showing all backends.
+ */
+export function detectSupportedWhisperBackends(
+  drmRoot = '/sys/class/drm',
+  options?: { hasNvidiaSmi?: boolean }
+): SupportedWhisperBackend[] | null {
+  const vendors = new Set<string>();
+  let sawAnyDrmCard = false;
+
+  try {
+    const entries = readdirSync(drmRoot);
+    for (const entry of entries) {
+      if (!/^card\d+$/.test(entry)) continue;
+      sawAnyDrmCard = true;
+      try {
+        const vendor = readFileSync(join(drmRoot, entry, 'device', 'vendor'), 'utf8')
+          .trim()
+          .toLowerCase();
+        if (vendor) vendors.add(vendor);
+      } catch {
+        // Virtual/platform DRM card without a PCI vendor file
+      }
+    }
+  } catch {
+    // DRM sysfs unavailable (non-Linux or restricted container)
+  }
+
+  const hasNvidia =
+    vendors.has(NVIDIA_VENDOR_ID) || (options?.hasNvidiaSmi ?? readNvidiaSmiGpuMemory() !== null);
+  const hasVulkan = Array.from(vendors).some((v) => VULKAN_VENDOR_IDS.has(v));
+
+  if (!sawAnyDrmCard && !hasNvidia) {
+    return null;
+  }
+
+  const supported: SupportedWhisperBackend[] = ['cpu'];
+  if (hasNvidia) supported.push('nvidia');
+  if (hasVulkan) supported.push('vulkan');
+  return supported;
+}

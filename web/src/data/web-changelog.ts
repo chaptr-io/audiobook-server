@@ -7,6 +7,97 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.90.2',
+    date: '2026-12-29',
+    title: 'Disable Unchanged Save Buttons',
+    changes: [
+      'Disabled Save and Apply buttons across edit forms, modals, and custom numeric settings until changes are made.',
+    ],
+  },
+  {
+    version: '1.90.1',
+    date: '2026-12-29',
+    title: 'Smart Routing Rules Modal Polish',
+    changes: [
+      'Disabled Save Rules button in Smart Routing Rules modal until there are changes.',
+      'Prevented Smart Routing Rules modal from closing on outside backdrop clicks.',
+    ],
+  },
+  {
+    version: '1.90.0',
+    date: '2026-12-29',
+    title: 'Site-Wide Sidecar Controls',
+    changes: [
+      'Added separate site-wide toggles in Admin → Libraries to enable or disable writing metadata.json and cover image sidecars across all server operations (synced via server-to-server sync).',
+      'Removed the redundant Write metadata.json & cover sidecar on import option from Inbox settings and confirmation modal.',
+    ],
+  },
+  {
+    version: '1.89.0',
+    date: '2026-12-29',
+    title: 'Shared Smart Routing Rules',
+    changes: [
+      'Extracted Smart Routing Rules into a reusable editor shared by Inbox settings and Add New.',
+      'Added a Routing Rules modal trigger to the Add New page header that refreshes auto-library suggestions on save.',
+    ],
+  },
+  {
+    version: '1.88.7',
+    date: '2026-12-29',
+    title: 'Compact Mobile Detail Header Actions',
+    changes: [
+      'Make tracked and missing book detail page header action buttons icon-only on mobile viewports so the back link stays on one line',
+    ],
+  },
+  {
+    version: '1.88.6',
+    date: '2026-12-29',
+    title: 'Release Date Picker',
+    changes: [
+      'Switched the manual Track Book and tracked book edit Release Date fields to use the native date picker.',
+    ],
+  },
+  {
+    version: '1.88.5',
+    date: '2026-12-29',
+    title: 'GPU Whisper model recommendations',
+    changes: [
+      'Recommended and defaulted to whisper-large-v3-turbo for AMD/Intel Vulkan GPUs and faster-whisper-large-v3 for NVIDIA CUDA GPUs while keeping small as the CPU default.',
+    ],
+  },
+  {
+    version: '1.88.4',
+    date: '2026-12-29',
+    title: 'Audio Identification Explicit Save',
+    changes: [
+      'Made Audio Identification settings explicit-save only: toggles, dropdowns, sliders, and API key changes now stage unsaved edits until Save Settings is clicked, with dirty-state tracking and an Unsaved changes indicator.',
+    ],
+  },
+  {
+    version: '1.88.3',
+    date: '2026-12-29',
+    title: 'Prevent Browser Login Autofill in Search & API Keys',
+    changes: [
+      'Isolated the global search bar in its own search form with autocomplete disabled and opted Audio Identification and Hardcover API key inputs out of saved-login autofill so switching to Gemini API no longer fills the search bar or API key with saved credentials.',
+    ],
+  },
+  {
+    version: '1.88.2',
+    date: '2026-12-29',
+    title: 'Audio Identification Panel Title',
+    changes: [
+      'Renamed the Admin → Integrations panel from "Audio Intro Identification" to "Audio Identification"',
+    ],
+  },
+  {
+    version: '1.88.1',
+    date: '2026-12-29',
+    title: 'Audio Identify Compute Device Labels',
+    changes: [
+      'Simplified the CPU and Vulkan option labels in the Audio Intro Identification Compute Device selector',
+    ],
+  },
+  {
     version: '1.88.0',
     date: '2026-12-29',
     title: 'Whisper Docker Controls in Admin Settings',

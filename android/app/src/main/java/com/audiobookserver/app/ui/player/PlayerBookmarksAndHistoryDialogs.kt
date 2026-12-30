@@ -162,12 +162,14 @@ internal fun NativeBookmarksDialog(
                                             TextButton(
                                                 onClick = {
                                                     val trimmed = editingTitle.trim()
-                                                    if (trimmed.isNotEmpty()) {
+                                                    if (trimmed.isNotEmpty() && trimmed != bm.title.orEmpty().trim()) {
                                                         onUpdate(bm.id, trimmed)
                                                         editingId = null
                                                     }
                                                 },
-                                                enabled = !isBusy && editingTitle.trim().isNotEmpty(),
+                                                enabled = !isBusy &&
+                                                    editingTitle.trim().isNotEmpty() &&
+                                                    editingTitle.trim() != bm.title.orEmpty().trim(),
                                             ) {
                                                 Text("Save", color = theme.accent)
                                             }

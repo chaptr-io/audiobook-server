@@ -510,59 +510,62 @@ export function GlobalSearchBar({
 
   return (
     <div ref={containerRef} className="relative min-w-0 flex-1">
-      <ClearableInput
-        ref={inputRef}
-        id="global-search"
-        name="q"
-        autoExpand={false}
-        aria-label="Global search"
-        aria-expanded={showDropdown}
-        aria-controls={showDropdown ? 'global-search-results' : undefined}
-        aria-autocomplete="list"
-        role="combobox"
-        type="search"
-        value={query}
-        onFocus={() => {
-          void loadSearchResultsPage().catch(() => {});
-          if (query.trim().length > 0 || canSearchAllLibraries) {
-            setDropdownOpen(true);
-          }
-        }}
-        onChange={(e) => {
-          const next = e.target.value;
-          setQuery(next);
-          if (next.trim().length > 0) {
+      <form role="search" autoComplete="off" onSubmit={(e) => e.preventDefault()}>
+        <ClearableInput
+          ref={inputRef}
+          id="global-search"
+          name="q"
+          autoExpand={false}
+          autoComplete="off"
+          aria-label="Global search"
+          aria-expanded={showDropdown}
+          aria-controls={showDropdown ? 'global-search-results' : undefined}
+          aria-autocomplete="list"
+          role="combobox"
+          type="search"
+          value={query}
+          onFocus={() => {
             void loadSearchResultsPage().catch(() => {});
+            if (query.trim().length > 0 || canSearchAllLibraries) {
+              setDropdownOpen(true);
+            }
+          }}
+          onChange={(e) => {
+            const next = e.target.value;
+            setQuery(next);
+            if (next.trim().length > 0) {
+              void loadSearchResultsPage().catch(() => {});
+            }
+            setDropdownOpen(next.trim().length > 0 || canSearchAllLibraries);
+          }}
+          onKeyDown={handleKeyDown}
+          onClear={() => {
+            setQuery('');
+            closeDropdown();
+            if (isSearchRoute) {
+              void navigate(paths.search, { replace: true });
+            }
+          }}
+          clearLabel={t('nav:search.clearLabel')}
+          placeholder={
+            isSearchingAllLibraries
+              ? t('nav:search.placeholderAllLibraries')
+              : t('nav:search.placeholder')
           }
-          setDropdownOpen(next.trim().length > 0 || canSearchAllLibraries);
-        }}
-        onKeyDown={handleKeyDown}
-        onClear={() => {
-          setQuery('');
-          closeDropdown();
-          if (isSearchRoute) {
-            void navigate(paths.search, { replace: true });
+          leftAdornment={
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-stone-500" />
           }
-        }}
-        clearLabel={t('nav:search.clearLabel')}
-        placeholder={
-          isSearchingAllLibraries
-            ? t('nav:search.placeholderAllLibraries')
-            : t('nav:search.placeholder')
-        }
-        leftAdornment={
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-stone-500" />
-        }
-        rightAdornment={
-          <kbd
-            aria-hidden="true"
-            className="pointer-events-none absolute right-3 top-1/2 z-10 hidden -translate-y-1/2 items-center rounded-full border border-stone-700/50 bg-stone-950/30 px-2 py-0.5 font-mono text-[10px] font-medium text-stone-400 sm:inline-flex"
-          >
-            /
-          </kbd>
-        }
-        className="w-full rounded-xl border border-stone-800 bg-stone-900/90 py-2 pl-10 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
-      />
+          rightAdornment={
+            <kbd
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 top-1/2 z-10 hidden -translate-y-1/2 items-center rounded-full border border-stone-700/50 bg-stone-950/30 px-2 py-0.5 font-mono text-[10px] font-medium text-stone-400 sm:inline-flex"
+            >
+              /
+            </kbd>
+          }
+          className="w-full rounded-xl border border-stone-800 bg-stone-900/90 py-2 pl-10 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
+        />
+      </form>
 
       {showDropdown &&
         createPortal(

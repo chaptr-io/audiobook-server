@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
-import { getInboxConfig } from '../../../lib/app-settings';
+import { getInboxConfig, getWriteSidecarMetadata } from '../../../lib/app-settings';
 import type { AudibleRegion } from '../../../lib/audible';
 import { isAbortError } from '../../../lib/ffprobe';
 import { analyzeBookLoudness, type LoudnessMeasurement } from '../../../lib/loudness';
@@ -197,7 +197,6 @@ export function startInboxImportJob(
   items: InboxStagedItem[],
   options: {
     inboxPath: string;
-    writeSidecar: boolean;
     analyzeLoudness?: boolean;
     triggeredByUserId?: string | null;
     triggeredByUsername?: string | null;
@@ -259,7 +258,6 @@ export function startInboxImportJob(
               {
                 inboxPath: options.inboxPath,
                 item,
-                writeSidecar: options.writeSidecar,
                 signal,
                 onProgress: (update) => {
                   const active = host.getJobRef(jobId);
@@ -404,7 +402,7 @@ export function startInboxImportJob(
                         .from(books)
                         .where(eq(books.id, importedBookId))
                         .get();
-                      if (importedBook) {
+                      if (importedBook && getWriteSidecarMetadata(host.db)) {
                         const bookRootDir = getBookRootDir(host.db, host.config, importedBook);
                         const sidecarPath = resolveSidecarMetadataPath(
                           bookRootDir,

@@ -72,7 +72,6 @@ describe('Inbox scan cache & incremental scanning', () => {
       audibleRegion: 'us',
       autoQuickMatch: true,
       excludeTranslators: true,
-      writeSidecar: true,
       analyzeLoudness: false,
       routingRules: [],
     });

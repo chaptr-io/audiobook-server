@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, libraries, libraryFolders } from '../../db/schema';
-import { getScanUsePathFallback } from '../../lib/app-settings';
+import { getScanUsePathFallback, getWriteSidecarCover } from '../../lib/app-settings';
 import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
@@ -215,7 +215,7 @@ export async function indexBookFolderEntry(
     if (ok) {
       if (externalCover && coverSource === externalCover) {
         syncCachedCoverMtime(destPath, externalCover);
-      } else {
+      } else if (getWriteSidecarCover(ctx.db)) {
         writeSidecarCoverFromBytesOrCache({
           audiobooksDir: group.folderFullPath,
           bookRelativePath: group.bookRelPath,

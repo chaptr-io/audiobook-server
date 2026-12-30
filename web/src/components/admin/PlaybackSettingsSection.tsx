@@ -458,7 +458,8 @@ export function PlaybackSettingsSection({
                 />
                 <button
                   type="submit"
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+                  disabled={!rewindInput.trim() || Number(rewindInput.trim()) === rewindSec}
+                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Apply
                 </button>
@@ -539,7 +540,8 @@ export function PlaybackSettingsSection({
                 />
                 <button
                   type="submit"
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+                  disabled={!forwardInput.trim() || Number(forwardInput.trim()) === forwardSec}
+                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Apply
                 </button>
@@ -629,7 +631,10 @@ export function PlaybackSettingsSection({
                 />
                 <button
                   type="submit"
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+                  disabled={
+                    !longRewindInput.trim() || Number(longRewindInput.trim()) === longRewindSec
+                  }
+                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Apply
                 </button>
@@ -710,7 +715,10 @@ export function PlaybackSettingsSection({
                 />
                 <button
                   type="submit"
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+                  disabled={
+                    !longForwardInput.trim() || Number(longForwardInput.trim()) === longForwardSec
+                  }
+                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Apply
                 </button>
@@ -866,7 +874,11 @@ export function PlaybackSettingsSection({
                   />
                   <button
                     type="submit"
-                    className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+                    disabled={
+                      !smartRewindInput.trim() ||
+                      Number(smartRewindInput.trim()) === smartRewindMaxSec
+                    }
+                    className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Apply
                   </button>

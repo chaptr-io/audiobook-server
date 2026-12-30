@@ -31,6 +31,7 @@ export interface RefreshBookCoverParams {
   runExtract?: (fn: () => Promise<boolean>) => Promise<boolean>;
   signal?: AbortSignal;
   abortMessage?: string;
+  writeSidecarCover?: boolean;
   onSidecarWritten?: (writtenSidecarPath: string) => void;
 }
 
@@ -45,6 +46,7 @@ export async function refreshBookCover(
   let coverRefreshed = false;
 
   const { group, coversDir, bookId, signal } = params;
+  const allowSidecarCover = params.writeSidecarCover ?? true;
   const cachedCoverAbsPath = resolveCoverPath(coversDir, coverPath);
   const cachedCoverFile = cachedCoverAbsPath ? Bun.file(cachedCoverAbsPath) : null;
   const coverFileOnDisk = cachedCoverFile ? await cachedCoverFile.exists() : false;
@@ -141,7 +143,7 @@ export async function refreshBookCover(
           rmSync(extractTargetPath, { force: true });
           if (externalCover && coverSource === externalCover) {
             await syncExternalMtime(destPath, externalCover);
-          } else if (!externalCover) {
+          } else if (!externalCover && allowSidecarCover) {
             const writtenSidecar = writeSidecarCoverFromBytesOrCache({
               audiobooksDir: group.folderFullPath,
               bookRelativePath: group.bookRelPath,
@@ -162,7 +164,7 @@ export async function refreshBookCover(
           }
           if (externalCover && coverSource === externalCover) {
             await syncExternalMtime(destPath, externalCover);
-          } else {
+          } else if (allowSidecarCover) {
             const writtenSidecar = writeSidecarCoverFromBytesOrCache({
               audiobooksDir: group.folderFullPath,
               bookRelativePath: group.bookRelPath,
@@ -182,7 +184,7 @@ export async function refreshBookCover(
         }
       }
     }
-  } else if (!externalCover && coverFileOnDisk && cachedCoverAbsPath) {
+  } else if (!externalCover && allowSidecarCover && coverFileOnDisk && cachedCoverAbsPath) {
     const writtenSidecar = writeSidecarCoverFromBytesOrCache({
       audiobooksDir: group.folderFullPath,
       bookRelativePath: group.bookRelPath,

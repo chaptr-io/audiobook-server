@@ -253,46 +253,19 @@ export function ScheduleModal({
     };
   }, [isOpen, effectiveCron]);
 
-  if (!isOpen) return null;
-
-  const toggleWeekday = (day: number) => {
-    setDaysOfWeek((prev) => {
-      if (prev.includes(day)) {
-        return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
-      }
-      return [...prev, day].sort((a, b) => a - b);
-    });
-  };
-
-  const handleTaskTypeChange = (nextType: ScheduledTaskType) => {
-    setTaskType(nextType);
-    if (!editingTask) {
-      const meta = TASK_TYPE_OPTIONS.find((t) => t.value === nextType);
-      if (meta) setName(meta.label);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setError('Please enter a schedule name.');
-      return;
-    }
-    if (preview && !preview.valid) {
-      setError(preview.error || 'Invalid cron expression.');
-      return;
-    }
-
-    const scheduleConfig: ScheduleBuilderConfig =
+  const currentScheduleConfig = useMemo<ScheduleBuilderConfig>(
+    () =>
       mode === 'interval'
         ? { mode: 'interval', intervalHours, minute }
         : mode === 'daily'
           ? { mode: 'daily', hour, minute }
           : mode === 'weekly'
             ? { mode: 'weekly', daysOfWeek, hour, minute }
-            : { mode: 'cron' };
+            : { mode: 'cron' },
+    [daysOfWeek, hour, intervalHours, minute, mode]
+  );
 
+  const currentOptions = useMemo<ScheduledTaskOptions>(() => {
     const options: ScheduledTaskOptions = {};
     if (taskType === 'library_scan') {
       options.libraryId = libraryId || null;
@@ -316,6 +289,157 @@ export function ScheduleModal({
       options.includeCovers = backupIncludeCovers;
       options.keepCount = backupKeepCount;
     }
+    return options;
+  }, [
+    backupIncludeCovers,
+    backupKeepCount,
+    forceScan,
+    libraryId,
+    region,
+    skipCheckedWithinDays,
+    skipRatingsCheckedWithinDays,
+    taskType,
+  ]);
+
+  const initialEditSnapshot = useMemo(() => {
+    if (!editingTask) return null;
+    const cfg = editingTask.scheduleConfig;
+    const initMode: SchedulePresetMode = cfg ? cfg.mode : 'cron';
+    const initIntervalHours = parseClampedInt(String(cfg?.intervalHours ?? 6), 1, 1, 24);
+    const initHour = cfg?.hour ?? 3;
+    const initMinute = parseClampedInt(String(cfg?.minute ?? 0), 0, 0, 59);
+    const initDays = cfg?.daysOfWeek && cfg.daysOfWeek.length > 0 ? cfg.daysOfWeek : [0];
+    const initScheduleConfig: ScheduleBuilderConfig =
+      initMode === 'interval'
+        ? { mode: 'interval', intervalHours: initIntervalHours, minute: initMinute }
+        : initMode === 'daily'
+          ? { mode: 'daily', hour: initHour, minute: initMinute }
+          : initMode === 'weekly'
+            ? { mode: 'weekly', daysOfWeek: initDays, hour: initHour, minute: initMinute }
+            : { mode: 'cron' };
+    const initCron = computePreviewCron(
+      initMode,
+      initIntervalHours,
+      initHour,
+      initMinute,
+      initDays,
+      editingTask.cronExpression
+    );
+    const initOptions: ScheduledTaskOptions = {};
+    if (editingTask.taskType === 'library_scan') {
+      initOptions.libraryId = editingTask.options.libraryId ?? null;
+      initOptions.force = Boolean(editingTask.options.force);
+    } else if (editingTask.taskType === 'audible_series_and_ratings') {
+      initOptions.libraryId = editingTask.options.libraryId ?? null;
+      initOptions.region = editingTask.options.region ?? 'us';
+      initOptions.skipCheckedWithinDays = Math.max(
+        0,
+        Math.floor(
+          parseClampedInt(String(editingTask.options.skipCheckedWithinDays ?? 0), 0, 0, 365)
+        )
+      );
+      initOptions.skipRatingsCheckedWithinDays = Math.max(
+        0,
+        Math.floor(
+          parseClampedInt(String(editingTask.options.skipRatingsCheckedWithinDays ?? 7), 0, 0, 365)
+        )
+      );
+    } else if (
+      editingTask.taskType === 'audible_series_check' ||
+      editingTask.taskType === 'audible_authors_check'
+    ) {
+      initOptions.libraryId = editingTask.options.libraryId ?? null;
+      initOptions.region = editingTask.options.region ?? 'us';
+      initOptions.skipCheckedWithinDays = Math.max(
+        0,
+        Math.floor(
+          parseClampedInt(String(editingTask.options.skipCheckedWithinDays ?? 0), 0, 0, 365)
+        )
+      );
+    } else if (editingTask.taskType === 'loudness_analysis') {
+      initOptions.libraryId = editingTask.options.libraryId ?? null;
+    } else if (editingTask.taskType === 'refresh_ratings') {
+      initOptions.libraryId = editingTask.options.libraryId ?? null;
+      initOptions.region = editingTask.options.region ?? 'us';
+      initOptions.skipRatingsCheckedWithinDays = Math.max(
+        0,
+        Math.floor(
+          parseClampedInt(String(editingTask.options.skipRatingsCheckedWithinDays ?? 7), 0, 0, 365)
+        )
+      );
+    } else if (editingTask.taskType === 'database_backup') {
+      initOptions.includeCovers = editingTask.options.includeCovers ?? true;
+      initOptions.keepCount = parseClampedInt(
+        String(editingTask.options.keepCount ?? 7),
+        7,
+        1,
+        100
+      );
+    }
+    return JSON.stringify({
+      name: editingTask.name.trim(),
+      enabled: editingTask.enabled,
+      cronExpression: initCron,
+      scheduleConfig: initScheduleConfig,
+      options: initOptions,
+    });
+  }, [editingTask]);
+
+  const isEditUnchanged = useMemo(() => {
+    if (!editingTask || initialEditSnapshot === null) return false;
+    return (
+      JSON.stringify({
+        name: name.trim(),
+        enabled,
+        cronExpression: effectiveCron,
+        scheduleConfig: currentScheduleConfig,
+        options: currentOptions,
+      }) === initialEditSnapshot
+    );
+  }, [
+    currentOptions,
+    currentScheduleConfig,
+    editingTask,
+    effectiveCron,
+    enabled,
+    initialEditSnapshot,
+    name,
+  ]);
+
+  if (!isOpen) return null;
+
+  const toggleWeekday = (day: number) => {
+    setDaysOfWeek((prev) => {
+      if (prev.includes(day)) {
+        return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
+      }
+      return [...prev, day].sort((a, b) => a - b);
+    });
+  };
+
+  const handleTaskTypeChange = (nextType: ScheduledTaskType) => {
+    setTaskType(nextType);
+    if (!editingTask) {
+      const meta = TASK_TYPE_OPTIONS.find((t) => t.value === nextType);
+      if (meta) setName(meta.label);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving || isEditUnchanged) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError('Please enter a schedule name.');
+      return;
+    }
+    if (preview && !preview.valid) {
+      setError(preview.error || 'Invalid cron expression.');
+      return;
+    }
+
+    const scheduleConfig = currentScheduleConfig;
+    const options = currentOptions;
 
     setSaving(true);
     setError(null);
@@ -860,8 +984,8 @@ export function ScheduleModal({
           </button>
           <button
             type="submit"
-            disabled={saving || (preview !== null && !preview.valid)}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+            disabled={saving || (preview !== null && !preview.valid) || isEditUnchanged}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             {editingTask ? 'Save Changes' : 'Create Schedule'}

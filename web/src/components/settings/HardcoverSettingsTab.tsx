@@ -331,7 +331,8 @@ export function HardcoverSettingsTab() {
                         ? 'Saved — paste new token to replace'
                         : 'Paste your Hardcover API token'
                     }
-                    autoComplete="off"
+                    autoComplete="new-password"
+                    spellCheck={false}
                     className={`w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 ${tokenInput ? 'pr-10' : 'pr-3'} text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none`}
                   />
                 )}

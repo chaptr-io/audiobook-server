@@ -24,7 +24,8 @@ import { WhisperContainersPanel } from './WhisperContainersPanel';
 
 const CUSTOM_GEMINI_MODEL_VALUE = '__custom__';
 const DEFAULT_LOCAL_WHISPER_MODEL = 'Systran/faster-whisper-small';
-const DEFAULT_VULKAN_WHISPER_MODEL = 'small';
+const DEFAULT_NVIDIA_WHISPER_MODEL = 'Systran/faster-whisper-large-v3';
+const DEFAULT_VULKAN_WHISPER_MODEL = 'large-v3-turbo';
 
 type UiProviderChoice = 'gemini' | 'local_whisper' | 'openai_compatible';
 type LocalWhisperCompute = 'cpu' | 'nvidia' | 'vulkan';
@@ -43,7 +44,7 @@ const LOCAL_WHISPER_BACKENDS: readonly LocalWhisperBackend[] = [
   {
     id: 'cpu',
     baseUrl: 'http://whisper:8000/v1',
-    label: 'CPU (Built-in Speaches)',
+    label: 'CPU',
     shortLabel: 'CPU',
     profile: 'whisper',
     devFlag: '--whisper',
@@ -61,7 +62,7 @@ const LOCAL_WHISPER_BACKENDS: readonly LocalWhisperBackend[] = [
   {
     id: 'vulkan',
     baseUrl: 'http://whisper-vulkan:8000/v1',
-    label: 'AMD / Intel GPU & iGPU — Vulkan (whisper.cpp)',
+    label: 'AMD / Intel GPU & iGPU — Vulkan',
     shortLabel: 'AMD/Intel GPU',
     profile: 'whisper-vulkan',
     devFlag: '--whisper-vulkan',
@@ -76,7 +77,7 @@ function findLocalWhisperBackend(baseUrl: string): LocalWhisperBackend | undefin
   return LOCAL_WHISPER_BACKENDS.find((b) => b.baseUrl === normalized);
 }
 
-const LOCAL_WHISPER_MODELS: Array<{ value: string; label: string }> = [
+const CPU_WHISPER_MODELS: Array<{ value: string; label: string }> = [
   { value: 'Systran/faster-whisper-base', label: 'faster-whisper-base (Fastest on CPU)' },
   { value: 'Systran/faster-whisper-small', label: 'faster-whisper-small (Recommended)' },
   { value: 'Systran/faster-whisper-medium', label: 'faster-whisper-medium (Higher accuracy)' },
@@ -86,22 +87,36 @@ const LOCAL_WHISPER_MODELS: Array<{ value: string; label: string }> = [
   },
 ];
 
+const NVIDIA_WHISPER_MODELS: Array<{ value: string; label: string }> = [
+  { value: 'Systran/faster-whisper-base', label: 'faster-whisper-base (Fastest)' },
+  { value: 'Systran/faster-whisper-small', label: 'faster-whisper-small (Low VRAM)' },
+  { value: 'Systran/faster-whisper-medium', label: 'faster-whisper-medium (Higher accuracy)' },
+  {
+    value: 'Systran/faster-whisper-large-v3',
+    label: 'faster-whisper-large-v3 (Recommended — highest accuracy)',
+  },
+];
+
 const VULKAN_WHISPER_MODELS: Array<{ value: string; label: string }> = [
   { value: 'base', label: 'whisper-base (Fastest, ~148 MB)' },
-  { value: 'small', label: 'whisper-small (Recommended, ~488 MB)' },
+  { value: 'small', label: 'whisper-small (Low VRAM, ~488 MB)' },
   { value: 'medium', label: 'whisper-medium (Higher accuracy, ~1.5 GB)' },
   {
     value: 'large-v3-turbo',
-    label: 'whisper-large-v3-turbo (Best accuracy — faster than medium, ~1.6 GB VRAM)',
+    label: 'whisper-large-v3-turbo (Recommended — best accuracy, faster than medium, ~1.6 GB VRAM)',
   },
 ];
 
 function getModelsForLocalBackend(backend: LocalWhisperBackend) {
-  return backend.isSpeaches ? LOCAL_WHISPER_MODELS : VULKAN_WHISPER_MODELS;
+  if (backend.id === 'vulkan') return VULKAN_WHISPER_MODELS;
+  if (backend.id === 'nvidia') return NVIDIA_WHISPER_MODELS;
+  return CPU_WHISPER_MODELS;
 }
 
 function getDefaultModelForLocalBackend(backend: LocalWhisperBackend): string {
-  return backend.isSpeaches ? DEFAULT_LOCAL_WHISPER_MODEL : DEFAULT_VULKAN_WHISPER_MODEL;
+  if (backend.id === 'vulkan') return DEFAULT_VULKAN_WHISPER_MODEL;
+  if (backend.id === 'nvidia') return DEFAULT_NVIDIA_WHISPER_MODEL;
+  return DEFAULT_LOCAL_WHISPER_MODEL;
 }
 
 function resolveLocalWhisperModel(backend: LocalWhisperBackend, currentModel: string): string {
@@ -150,7 +165,9 @@ const DEFAULT_SETTINGS: AudioIdentifySettings = {
 
 export function AudioIdentifySettingsSection() {
   const [state, setState] = useState<AudioIdentifySettings>(DEFAULT_SETTINGS);
+  const [savedState, setSavedState] = useState<AudioIdentifySettings>(DEFAULT_SETTINGS);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const [pendingClearApiKey, setPendingClearApiKey] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -196,6 +213,8 @@ export function AudioIdentifySettingsSection() {
   useEffect(() => {
     if (!settingsQuery.data) return;
     setState(settingsQuery.data);
+    setSavedState(settingsQuery.data);
+    setPendingClearApiKey(false);
     setLoading(false);
     if (settingsQuery.data.provider === 'gemini' && settingsQuery.data.hasApiKey) {
       void loadLiveGeminiModels();
@@ -227,14 +246,28 @@ export function AudioIdentifySettingsSection() {
     return opts;
   }, [geminiModels, state.geminiModel, customModelMode]);
 
+  const isDirty =
+    state.enabled !== savedState.enabled ||
+    state.provider !== savedState.provider ||
+    state.geminiModel !== savedState.geminiModel ||
+    state.openaiBaseUrl !== savedState.openaiBaseUrl ||
+    state.openaiModel !== savedState.openaiModel ||
+    state.introSeconds !== savedState.introSeconds ||
+    state.outroSeconds !== savedState.outroSeconds ||
+    state.autoFallbackInInbox !== savedState.autoFallbackInInbox ||
+    apiKeyDraft.trim().length > 0 ||
+    (pendingClearApiKey && savedState.hasApiKey);
+
   const persist = async (patch: Parameters<typeof api.updateAudioIdentifySettings>[0]) => {
     if (saving) return;
     setSaving(true);
     try {
       const updated = await api.updateAudioIdentifySettings(patch);
       setState(updated);
+      setSavedState(updated);
       if (patch.apiKey !== undefined || patch.clearApiKey) {
         setApiKeyDraft('');
+        setPendingClearApiKey(false);
       }
       setStatusMessage({ kind: 'success', text: 'Audio identification settings saved.' });
     } catch (err) {
@@ -284,6 +317,16 @@ export function AudioIdentifySettingsSection() {
       ? findLocalWhisperBackend(state.openaiBaseUrl)
       : undefined;
   const activeLocalBackend = localWhisperBackend ?? DEFAULT_LOCAL_WHISPER_BACKEND;
+  const availableLocalBackends = useMemo(() => {
+    const supported = state.supportedWhisperBackends;
+    if (!supported || supported.length === 0) {
+      return LOCAL_WHISPER_BACKENDS;
+    }
+    const supportedSet = new Set(supported);
+    return LOCAL_WHISPER_BACKENDS.filter(
+      (b) => supportedSet.has(b.id) || b.id === activeLocalBackend.id
+    );
+  }, [state.supportedWhisperBackends, activeLocalBackend.id]);
   const uiProviderChoice: UiProviderChoice =
     state.provider === 'gemini'
       ? 'gemini'
@@ -305,7 +348,7 @@ export function AudioIdentifySettingsSection() {
 
   return (
     <div id="audio-identify-settings">
-      <SettingsPanel title="Audio Intro Identification" summary={summary} bodyClassName="p-4">
+      <SettingsPanel title="Audio Identification" summary={summary} bodyClassName="p-4">
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -324,9 +367,7 @@ export function AudioIdentifySettingsSection() {
               label="Enable Audio Intro Identification"
               disabled={loading}
               onToggle={() => {
-                const nextEnabled = !state.enabled;
-                setState((prev) => ({ ...prev, enabled: nextEnabled }));
-                void persist({ enabled: nextEnabled });
+                setState((prev) => ({ ...prev, enabled: !prev.enabled }));
               }}
               className="mt-0"
             />
@@ -356,16 +397,10 @@ export function AudioIdentifySettingsSection() {
                       openaiBaseUrl: targetBackend.baseUrl,
                       openaiModel: nextModel,
                     }));
-                    void persist({
-                      provider: 'openai_compatible',
-                      openaiBaseUrl: targetBackend.baseUrl,
-                      openaiModel: nextModel,
-                    });
                     return;
                   }
                   if (choice === 'gemini') {
                     setState((prev) => ({ ...prev, provider: 'gemini' }));
-                    void persist({ provider: 'gemini' });
                     return;
                   }
                   const nextUrl = findLocalWhisperBackend(state.openaiBaseUrl)
@@ -376,7 +411,6 @@ export function AudioIdentifySettingsSection() {
                     provider: 'openai_compatible',
                     openaiBaseUrl: nextUrl,
                   }));
-                  void persist({ provider: 'openai_compatible', openaiBaseUrl: nextUrl });
                 }}
                 options={[
                   { value: 'gemini', label: 'Gemini API (native audio + JSON)' },
@@ -393,8 +427,8 @@ export function AudioIdentifySettingsSection() {
             </div>
 
             {uiProviderChoice === 'gemini' ? (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
+              <div>
+                <div className="mb-1 flex items-center justify-between">
                   <label
                     htmlFor="audio-identify-gemini-model"
                     className="block text-xs font-medium text-stone-300"
@@ -406,7 +440,7 @@ export function AudioIdentifySettingsSection() {
                       type="button"
                       disabled={loadingModels}
                       onClick={() => void loadLiveGeminiModels(apiKeyDraft.trim() || undefined)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-400 hover:text-amber-300 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 text-[11px] leading-4 font-medium text-amber-400 hover:text-amber-300 disabled:opacity-50"
                       title="Fetch available Gemini models for your API key"
                     >
                       <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
@@ -425,22 +459,25 @@ export function AudioIdentifySettingsSection() {
                     }
                     setCustomModelMode(false);
                     setState((prev) => ({ ...prev, geminiModel: val }));
-                    void persist({ geminiModel: val });
                   }}
                   options={geminiModelOptions}
                 />
                 {customModelMode && (
-                  <ClearableInput
-                    id="audio-identify-gemini-model-custom"
-                    aria-label="Custom Gemini model ID"
-                    value={state.geminiModel}
-                    placeholder="gemini-3.5-flash-lite"
-                    disabled={loading}
-                    onChange={(e) => setState((prev) => ({ ...prev, geminiModel: e.target.value }))}
-                    onClear={() =>
-                      setState((prev) => ({ ...prev, geminiModel: 'gemini-3.5-flash-lite' }))
-                    }
-                  />
+                  <div className="mt-2">
+                    <ClearableInput
+                      id="audio-identify-gemini-model-custom"
+                      aria-label="Custom Gemini model ID"
+                      value={state.geminiModel}
+                      placeholder="gemini-3.5-flash-lite"
+                      disabled={loading}
+                      onChange={(e) =>
+                        setState((prev) => ({ ...prev, geminiModel: e.target.value }))
+                      }
+                      onClear={() =>
+                        setState((prev) => ({ ...prev, geminiModel: 'gemini-3.5-flash-lite' }))
+                      }
+                    />
+                  </div>
                 )}
               </div>
             ) : uiProviderChoice === 'local_whisper' ? (
@@ -459,20 +496,19 @@ export function AudioIdentifySettingsSection() {
                     const nextBackend =
                       LOCAL_WHISPER_BACKENDS.find((b) => b.id === val) ??
                       DEFAULT_LOCAL_WHISPER_BACKEND;
-                    const nextModel = resolveLocalWhisperModel(nextBackend, state.openaiModel);
+                    const wasPrevDefault =
+                      state.openaiModel === getDefaultModelForLocalBackend(activeLocalBackend);
+                    const nextModel = wasPrevDefault
+                      ? getDefaultModelForLocalBackend(nextBackend)
+                      : resolveLocalWhisperModel(nextBackend, state.openaiModel);
                     setState((prev) => ({
                       ...prev,
                       provider: 'openai_compatible',
                       openaiBaseUrl: nextBackend.baseUrl,
                       openaiModel: nextModel,
                     }));
-                    void persist({
-                      provider: 'openai_compatible',
-                      openaiBaseUrl: nextBackend.baseUrl,
-                      openaiModel: nextModel,
-                    });
                   }}
-                  options={LOCAL_WHISPER_BACKENDS.map((b) => ({
+                  options={availableLocalBackends.map((b) => ({
                     value: b.id,
                     label: b.label,
                   }))}
@@ -512,7 +548,6 @@ export function AudioIdentifySettingsSection() {
                 disabled={loading}
                 onChange={(val) => {
                   setState((prev) => ({ ...prev, openaiModel: val }));
-                  void persist({ openaiModel: val });
                 }}
                 options={getModelsForLocalBackend(activeLocalBackend)}
               />
@@ -629,7 +664,7 @@ export function AudioIdentifySettingsSection() {
                     openaiBaseUrl: nextUrl,
                     openaiModel:
                       matchedBackend?.isSpeaches && prev.openaiModel === 'whisper-1'
-                        ? DEFAULT_LOCAL_WHISPER_MODEL
+                        ? getDefaultModelForLocalBackend(matchedBackend)
                         : prev.openaiModel,
                   }));
                 }}
@@ -658,16 +693,23 @@ export function AudioIdentifySettingsSection() {
                     id="audio-identify-api-key"
                     name="audioIdentifyApiKey"
                     type={showKey ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    spellCheck={false}
                     value={apiKeyDraft}
                     placeholder={
-                      state.hasApiKey
-                        ? 'Saved — paste new key to replace'
-                        : state.provider === 'gemini'
-                          ? 'AIza...'
-                          : 'sk-... (optional for local)'
+                      pendingClearApiKey
+                        ? 'Will be cleared on save — paste new key to replace'
+                        : state.hasApiKey
+                          ? 'Saved — paste new key to replace'
+                          : state.provider === 'gemini'
+                            ? 'AIza...'
+                            : 'sk-... (optional for local)'
                     }
                     disabled={loading}
-                    onChange={(e) => setApiKeyDraft(e.target.value)}
+                    onChange={(e) => {
+                      setApiKeyDraft(e.target.value);
+                      if (e.target.value) setPendingClearApiKey(false);
+                    }}
                     className={`w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none disabled:opacity-50 ${
                       apiKeyDraft ? 'pr-9' : ''
                     }`}
@@ -683,11 +725,14 @@ export function AudioIdentifySettingsSection() {
                     </button>
                   )}
                 </div>
-                {state.hasApiKey && (
+                {state.hasApiKey && !pendingClearApiKey && (
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => void persist({ clearApiKey: true })}
+                    onClick={() => {
+                      setApiKeyDraft('');
+                      setPendingClearApiKey(true);
+                    }}
                     className="inline-flex items-center gap-1 rounded-xl border border-stone-700 px-3 py-2 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -757,9 +802,7 @@ export function AudioIdentifySettingsSection() {
               label="Toggle automatic Inbox audio identification fallback"
               disabled={loading}
               onToggle={() => {
-                const nextVal = !state.autoFallbackInInbox;
-                setState((prev) => ({ ...prev, autoFallbackInInbox: nextVal }));
-                void persist({ autoFallbackInInbox: nextVal });
+                setState((prev) => ({ ...prev, autoFallbackInInbox: !prev.autoFallbackInInbox }));
               }}
               className="mt-0"
             />
@@ -768,7 +811,7 @@ export function AudioIdentifySettingsSection() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={loading || showSavingSpinner}
+              disabled={loading || saving || !isDirty}
               onClick={() =>
                 void persist({
                   enabled: state.enabled,
@@ -779,10 +822,14 @@ export function AudioIdentifySettingsSection() {
                   introSeconds: state.introSeconds,
                   outroSeconds: state.outroSeconds,
                   autoFallbackInInbox: state.autoFallbackInInbox,
-                  ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}),
+                  ...(apiKeyDraft.trim()
+                    ? { apiKey: apiKeyDraft.trim() }
+                    : pendingClearApiKey
+                      ? { clearApiKey: true }
+                      : {}),
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {showSavingSpinner ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -804,6 +851,9 @@ export function AudioIdentifySettingsSection() {
               )}
               Test Connection
             </button>
+            {isDirty && !saving && (
+              <span className="text-xs font-medium text-amber-400">Unsaved changes</span>
+            )}
           </div>
 
           {statusMessage && (

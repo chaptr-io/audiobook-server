@@ -106,6 +106,8 @@ export const adminApi = {
     disableLocalLogin?: boolean;
     bookHistoryEnabled?: boolean;
     scanUsePathFallback?: boolean;
+    writeSidecarMetadata?: boolean;
+    writeSidecarCover?: boolean;
   }) => typedRequest('patch', '/api/admin/settings', { body: data }),
   clearAllBookHistory: () => typedRequest('delete', '/api/admin/book-history'),
   getScanHistory: (params?: {

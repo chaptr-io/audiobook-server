@@ -496,7 +496,6 @@ export const PortableInboxSettingsSchema = z.object({
   audibleRegion: z.string().optional().default('us'),
   autoQuickMatch: z.boolean().optional().default(true),
   excludeTranslators: z.boolean().optional().default(true),
-  writeSidecar: z.boolean().optional().default(true),
   analyzeLoudness: z.boolean().optional().default(true),
   defaultLibraryName: z.string().nullable().optional().default(null),
   routingRules: z

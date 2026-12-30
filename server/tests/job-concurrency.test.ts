@@ -135,7 +135,6 @@ describe('BatchJobManager concurrency & conflict guards', () => {
 
     const queuedImport = ctx.deps.batchJobs.startInboxImportJob([], {
       inboxPath: inboxDir,
-      writeSidecar: false,
     });
     expect(queuedImport.status).toBe('queued');
   });

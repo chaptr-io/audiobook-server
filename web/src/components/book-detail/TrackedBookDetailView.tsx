@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useIsOnline } from '../../context/DownloadsContext';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
+import { areStringListsEqual } from '../../lib/form-dirty';
 import { buildMissingBookExternalLinks, readStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
 import { buildTrackedBookMissingItem, getMissingBookUnmonitorKey } from '../../lib/series-missing';
@@ -11,6 +12,7 @@ import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks
 import type { LibrarySummary, TrackedBookSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { DateInput } from '../ui/DateInput';
 import { Select, type SelectOption } from '../ui/Select';
 import { MissingBookDetailShell } from './MissingBookDetailShell';
 
@@ -123,9 +125,44 @@ export function TrackedBookDetailView({
     [libraries]
   );
 
+  const initialLibraryId = book.libraryId ?? activeLibraryId ?? libraries[0]?.id ?? '';
+  const hasChanges = useMemo(() => {
+    const authors = authorsInput
+      .split(/[,;]+/)
+      .map((a) => a.trim())
+      .filter(Boolean);
+    const narrators = narratorsInput
+      .split(/[,;]+/)
+      .map((n) => n.trim())
+      .filter(Boolean);
+    return (
+      title.trim() !== book.title.trim() ||
+      (subtitle.trim() || null) !== (book.subtitle?.trim() || null) ||
+      !areStringListsEqual(authors, book.authors) ||
+      !areStringListsEqual(narrators, book.narrators) ||
+      (seriesName.trim() || null) !== (book.seriesName?.trim() || null) ||
+      (seriesSequence.trim() || null) !== (book.seriesSequence?.trim() || null) ||
+      (publishedDate.trim() || null) !== (book.publishedDate?.trim() || null) ||
+      (description.trim() || null) !== (book.description?.trim() || null) ||
+      selectedLibraryId !== initialLibraryId
+    );
+  }, [
+    authorsInput,
+    book,
+    description,
+    initialLibraryId,
+    narratorsInput,
+    publishedDate,
+    selectedLibraryId,
+    seriesName,
+    seriesSequence,
+    subtitle,
+    title,
+  ]);
+
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || saving || !isOnline) return;
+    if (!title.trim() || saving || !isOnline || !hasChanges) return;
     setSaving(true);
     setEditError(null);
     try {
@@ -195,6 +232,8 @@ export function TrackedBookDetailView({
             <button
               type="button"
               disabled={!isOnline}
+              aria-label={editing ? 'Cancel' : 'Edit'}
+              title={editing ? 'Cancel' : 'Edit'}
               onClick={() => {
                 setEditError(null);
                 if (!editing) {
@@ -204,52 +243,59 @@ export function TrackedBookDetailView({
                   setEditing(false);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/80 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200 disabled:opacity-50"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200 disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
             >
               {editing ? (
                 <>
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Cancel</span>
+                  <X className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Cancel</span>
                 </>
               ) : (
                 <>
-                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Edit</span>
+                  <Pencil className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Edit</span>
                 </>
               )}
             </button>
             <button
               type="button"
               disabled={!isOnline || isTogglingUnmonitor}
+              aria-label={isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
+              title={isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
               onClick={() =>
                 void toggleUnmonitor(missingItem, {
                   seriesId: book.existingSeriesId,
                   seriesName: book.seriesName,
                 })
               }
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-medium transition disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
                 isUnmonitored
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
                   : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-500/50 hover:text-amber-200'
               }`}
             >
               {isTogglingUnmonitor ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <Loader2
+                  className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5"
+                  aria-hidden="true"
+                />
               ) : isUnmonitored ? (
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                <Eye className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
               ) : (
-                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                <EyeOff className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
               )}
-              <span>{isUnmonitored ? 'Re-monitor' : 'Unmonitor'}</span>
+              <span className="hidden sm:inline">{isUnmonitored ? 'Re-monitor' : 'Unmonitor'}</span>
             </button>
             <button
               type="button"
               disabled={!isOnline || deleting}
+              aria-label="Remove"
+              title="Remove"
               onClick={() => setConfirmDeleteOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:border-rose-400/60 hover:bg-rose-500/20 disabled:opacity-50"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/10 text-xs font-medium text-rose-300 transition hover:border-rose-400/60 hover:bg-rose-500/20 disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Remove</span>
+              <Trash2 className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Remove</span>
             </button>
           </>
         ) : undefined
@@ -384,16 +430,12 @@ export function TrackedBookDetailView({
               </label>
               <label htmlFor="tracked-book-edit-date" className="block space-y-1">
                 <span className="text-xs font-medium text-stone-300">Release Date</span>
-                <ClearableInput
+                <DateInput
                   id="tracked-book-edit-date"
                   name="publishedDate"
-                  type="text"
                   value={publishedDate}
                   onChange={(e) => setPublishedDate(e.target.value)}
-                  onClear={() => setPublishedDate('')}
-                  clearLabel="Clear release date"
-                  placeholder="YYYY-MM-DD"
-                  className="w-full rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-2 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+                  className="min-h-[38px] w-full rounded-xl border border-stone-800 bg-stone-950/80 py-2 pl-3 text-sm text-stone-100 outline-none focus:border-amber-500/60"
                 />
               </label>
             </div>
@@ -437,8 +479,8 @@ export function TrackedBookDetailView({
             </button>
             <button
               type="submit"
-              disabled={!isOnline || saving || !title.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+              disabled={!isOnline || saving || !title.trim() || !hasChanges}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               <span>Save Changes</span>

@@ -128,18 +128,26 @@ export function WhisperContainersPanel({ activeBackendId }: WhisperContainersPan
 
   const data = containersQuery.data;
   const isInitialLoading = containersQuery.isLoading && !data;
-  const runningCount = data
-    ? data.containers.filter((c) => c.state === 'running' || c.state === 'starting').length
-    : 0;
+  const configuredContainers = data ? data.containers.filter((c) => c.state !== 'not_created') : [];
+  // Show all existing (created) Whisper containers; also keep the currently selected
+  // backend visible if it hasn't been created yet so its one-time setup command is accessible.
+  const visibleContainers = data
+    ? data.containers.filter((c) => c.state !== 'not_created' || c.id === activeBackendId)
+    : [];
+  const runningCount = configuredContainers.filter(
+    (c) => c.state === 'running' || c.state === 'starting'
+  ).length;
   const headerSummary = isInitialLoading
     ? 'Checking…'
     : containersQuery.isError
       ? 'Error'
       : data && !data.available
         ? 'Unavailable'
-        : runningCount > 0
-          ? `${runningCount} running`
-          : 'All stopped';
+        : configuredContainers.length === 0
+          ? 'None created'
+          : runningCount > 0
+            ? `${runningCount} running`
+            : 'All stopped';
 
   return (
     <div className="overflow-hidden rounded-xl border border-stone-800 bg-stone-950/60">
@@ -152,7 +160,7 @@ export function WhisperContainersPanel({ activeBackendId }: WhisperContainersPan
         >
           <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-stone-200">
             <Container className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
-            <span className="truncate">Whisper Docker Containers</span>
+            <span className="truncate">Whisper Containers</span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <span
@@ -179,12 +187,13 @@ export function WhisperContainersPanel({ activeBackendId }: WhisperContainersPan
               onClick={() => void containersQuery.refetch()}
               className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
               title="Refresh Whisper container statuses"
+              aria-label="Refresh Whisper container statuses"
             >
               <RefreshCw
                 className={`h-3 w-3 ${containersQuery.isFetching ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span>Refresh</span>
+              <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
         )}
@@ -219,7 +228,7 @@ export function WhisperContainersPanel({ activeBackendId }: WhisperContainersPan
               )}
 
               <div className="space-y-2">
-                {data.containers.map((container) => {
+                {visibleContainers.map((container) => {
                   const badge = getStateBadge(container.state);
                   const isSelected = container.id === activeBackendId;
                   const isBusy = pendingAction?.id === container.id;

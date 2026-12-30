@@ -1,26 +1,14 @@
-import {
-  AlertCircle,
-  AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  ChevronDown,
-  ChevronRight,
-  FolderOpen,
-  Info,
-  Loader2,
-  Plus,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { type Dispatch, type FormEvent, type SetStateAction, useState } from 'react';
-import { AUDIBLE_REGION_LABELS, ROUTING_RULE_FIELD_LABELS } from '../../lib/inbox-helpers';
+import { AlertCircle, AlertTriangle, FolderOpen, Loader2, X } from 'lucide-react';
+import { type Dispatch, type FormEvent, type SetStateAction, useMemo } from 'react';
+import { areRoutingRulesEqual } from '../../lib/form-dirty';
+import { AUDIBLE_REGION_LABELS } from '../../lib/inbox-helpers';
 import type {
   AudibleRegion,
   InboxConfigResponse,
   InboxRoutingRule,
-  InboxRoutingRuleField,
   LibrarySummary,
 } from '../../types/api';
+import { SmartRoutingRulesEditor } from '../shared/SmartRoutingRulesEditor';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Select } from '../ui/Select';
 
@@ -32,7 +20,6 @@ interface InboxConfigPanelProps {
   regionInput: AudibleRegion;
   autoQuickMatchInput: boolean;
   excludeTranslatorsInput: boolean;
-  writeSidecarInput: boolean;
   analyzeLoudnessInput: boolean;
   routingRulesInput: InboxRoutingRule[];
   savingConfig: boolean;
@@ -42,7 +29,6 @@ interface InboxConfigPanelProps {
   onRegionChange: (val: AudibleRegion) => void;
   onAutoQuickMatchChange: (val: boolean) => void;
   onExcludeTranslatorsChange: (val: boolean) => void;
-  onWriteSidecarChange: (val: boolean) => void;
   onAnalyzeLoudnessChange: (val: boolean) => void;
   onRoutingRulesChange: Dispatch<SetStateAction<InboxRoutingRule[]>>;
   onOpenFolderBrowser: () => void;
@@ -58,7 +44,6 @@ export function InboxConfigPanel({
   regionInput,
   autoQuickMatchInput,
   excludeTranslatorsInput,
-  writeSidecarInput,
   analyzeLoudnessInput,
   routingRulesInput,
   savingConfig,
@@ -68,42 +53,43 @@ export function InboxConfigPanel({
   onRegionChange,
   onAutoQuickMatchChange,
   onExcludeTranslatorsChange,
-  onWriteSidecarChange,
   onAnalyzeLoudnessChange,
   onRoutingRulesChange,
   onOpenFolderBrowser,
   onSaveConfig,
   onClose,
 }: InboxConfigPanelProps) {
-  const [showRoutingHelp, setShowRoutingHelp] = useState(false);
-
-  const handleAddRoutingRule = () => {
-    const firstLibId = libraries[0]?.id ?? '';
-    if (!firstLibId) return;
-    const id =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    onRoutingRulesChange((prev) => [
-      ...prev,
-      { id, libraryId: firstLibId, field: 'genre', pattern: '', enabled: true },
-    ]);
-  };
-
-  const handleMoveRoutingRule = (index: number, delta: -1 | 1) => {
-    onRoutingRulesChange((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      if (moved) next.splice(target, 0, moved);
-      return next;
-    });
-  };
+  const canSave = useMemo(() => {
+    if (!config || !config.valid) return true;
+    return (
+      inboxPathInput.trim() !== (config.inboxPath ?? '').trim() ||
+      defaultLibraryIdInput !== (config.defaultLibraryId ?? '') ||
+      regionInput !== config.audibleRegion ||
+      autoQuickMatchInput !== config.autoQuickMatch ||
+      excludeTranslatorsInput !== config.excludeTranslators ||
+      analyzeLoudnessInput !== config.analyzeLoudness ||
+      !areRoutingRulesEqual(routingRulesInput, config.routingRules ?? [])
+    );
+  }, [
+    analyzeLoudnessInput,
+    autoQuickMatchInput,
+    config,
+    defaultLibraryIdInput,
+    excludeTranslatorsInput,
+    inboxPathInput,
+    regionInput,
+    routingRulesInput,
+  ]);
 
   return (
     <form
-      onSubmit={onSaveConfig}
+      onSubmit={(e) => {
+        if (!canSave) {
+          e.preventDefault();
+          return;
+        }
+        onSaveConfig(e);
+      }}
       className="rounded-2xl border border-stone-800 bg-stone-900/70 p-5 shadow-lg"
     >
       <div className="mb-4 flex items-center justify-between gap-2">
@@ -210,215 +196,13 @@ export function InboxConfigPanel({
       </div>
 
       <div className="mt-4 border-t border-stone-800 pt-4">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setShowRoutingHelp((v) => !v)}
-            aria-expanded={showRoutingHelp}
-            aria-controls="smart-routing-help"
-            className="inline-flex items-center gap-1.5 rounded-lg py-0.5 text-left text-xs font-semibold uppercase tracking-wider text-stone-300 transition hover:text-stone-100 focus:outline-none focus:ring-1 focus:ring-amber-400/60"
-          >
-            <span>Smart Routing Rules</span>
-            <Info className="h-3.5 w-3.5 text-stone-400" />
-            {showRoutingHelp ? (
-              <ChevronDown className="h-3.5 w-3.5 text-stone-400" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 text-stone-400" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={handleAddRoutingRule}
-            disabled={libraries.length === 0}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700 bg-stone-800 px-2.5 py-1 text-xs font-medium text-stone-200 hover:bg-stone-700 disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5 text-amber-400" />
-            Add Rule
-          </button>
-        </div>
-
-        {showRoutingHelp && (
-          <div
-            id="smart-routing-help"
-            className="mb-3 rounded-xl border border-stone-800 bg-stone-950/80 p-3 text-xs text-stone-300"
-          >
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-              Auto-Routing Priority
-            </p>
-            <ol className="space-y-1.5">
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[11px] font-medium text-violet-300">
-                  1. Inbox Subfolder
-                </span>
-                <span className="text-[11px] leading-relaxed text-stone-400">
-                  Files placed in a library-named subfolder (e.g.{' '}
-                  <span className="font-mono text-stone-200">inbox/Sci-Fi/...</span>).
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                  2. Existing Series
-                </span>
-                <span className="text-[11px] leading-relaxed text-stone-400">
-                  Matches a series already in one of your libraries.
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
-                  3. Custom Rules
-                </span>
-                <span className="text-[11px] leading-relaxed text-stone-400">
-                  Your rules below, checked from top to bottom.
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300">
-                  4. Existing Author
-                </span>
-                <span className="text-[11px] leading-relaxed text-stone-400">
-                  Matches an author already in one of your libraries.
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-teal-500/15 px-1.5 py-0.5 text-[11px] font-medium text-teal-300">
-                  5. Genre Affinity
-                </span>
-                <span className="text-[11px] leading-relaxed text-stone-400">
-                  For brand-new authors, compares genres &amp; tags across libraries (when 2+
-                  libraries have books; distinctive genres weigh more).
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-stone-800 px-1.5 py-0.5 text-[11px] font-medium text-stone-400">
-                  6. Default Library
-                </span>
-                <span className="text-[11px] leading-relaxed text-stone-400">
-                  Fallback when none of the above match.
-                </span>
-              </li>
-            </ol>
-            <div className="mt-2.5 border-t border-stone-800/80 pt-2 text-[11px] leading-relaxed text-stone-400">
-              Matching is{' '}
-              <span className="font-medium text-stone-300">case- and punctuation-insensitive</span>.
-              Custom rules match <span className="font-medium text-stone-300">substrings</span> and
-              stop at the <span className="font-medium text-stone-300">first enabled match</span>.
-            </div>
-          </div>
-        )}
-
-        {routingRulesInput.length > 0 && (
-          <div className="space-y-2">
-            {routingRulesInput.map((rule, idx) => (
-              <div
-                key={rule.id}
-                className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-800 bg-stone-950/60 p-2"
-              >
-                <input
-                  id={`inbox-rule-enabled-${rule.id}`}
-                  name={`ruleEnabled-${idx}`}
-                  aria-label={`Enable routing rule ${idx + 1}`}
-                  type="checkbox"
-                  checked={rule.enabled}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    onRoutingRulesChange((prev) =>
-                      prev.map((r) => (r.id === rule.id ? { ...r, enabled: checked } : r))
-                    );
-                  }}
-                  className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
-                />
-
-                <Select
-                  id={`inbox-rule-field-${rule.id}`}
-                  ariaLabel={`Routing rule ${idx + 1} field`}
-                  value={rule.field}
-                  onChange={(v) => {
-                    const nextField = v as InboxRoutingRuleField;
-                    onRoutingRulesChange((prev) =>
-                      prev.map((r) => (r.id === rule.id ? { ...r, field: nextField } : r))
-                    );
-                  }}
-                  variant="surface"
-                  triggerClassName="border-stone-700"
-                  options={ROUTING_RULE_FIELD_LABELS}
-                />
-
-                <span className="text-xs text-stone-500">contains</span>
-
-                <ClearableInput
-                  id={`inbox-rule-pattern-${rule.id}`}
-                  name={`rulePattern-${idx}`}
-                  aria-label={`Routing rule ${idx + 1} pattern`}
-                  type="text"
-                  value={rule.pattern}
-                  onChange={(e) => {
-                    const nextPattern = e.target.value;
-                    onRoutingRulesChange((prev) =>
-                      prev.map((r) => (r.id === rule.id ? { ...r, pattern: nextPattern } : r))
-                    );
-                  }}
-                  onClear={() => {
-                    onRoutingRulesChange((prev) =>
-                      prev.map((r) => (r.id === rule.id ? { ...r, pattern: '' } : r))
-                    );
-                  }}
-                  clearLabel={`Clear routing rule ${idx + 1} pattern`}
-                  clearSize="sm"
-                  wrapperClassName="min-w-[160px] flex-1"
-                  placeholder="e.g. LitRPG, Ray Porter, Tor (case-insensitive)"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-                />
-
-                <span className="text-xs text-stone-500">→</span>
-
-                <Select
-                  id={`inbox-rule-library-${rule.id}`}
-                  ariaLabel={`Routing rule ${idx + 1} target library`}
-                  value={rule.libraryId}
-                  onChange={(nextLib) => {
-                    onRoutingRulesChange((prev) =>
-                      prev.map((r) => (r.id === rule.id ? { ...r, libraryId: nextLib } : r))
-                    );
-                  }}
-                  variant="surface"
-                  triggerClassName="border-stone-700"
-                  options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
-                />
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => handleMoveRoutingRule(idx, -1)}
-                    aria-label={`Move rule ${idx + 1} up`}
-                    className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:opacity-30"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === routingRulesInput.length - 1}
-                    onClick={() => handleMoveRoutingRule(idx, 1)}
-                    aria-label={`Move rule ${idx + 1} down`}
-                    className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:opacity-30"
-                  >
-                    <ArrowDown className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onRoutingRulesChange((prev) => prev.filter((r) => r.id !== rule.id))
-                    }
-                    aria-label={`Delete rule ${idx + 1}`}
-                    className="rounded-lg p-1 text-stone-400 hover:bg-rose-950/60 hover:text-rose-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <SmartRoutingRulesEditor
+          rules={routingRulesInput}
+          libraries={libraries}
+          onChange={onRoutingRulesChange}
+          context="inbox"
+          idPrefix="inbox-rule"
+        />
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-stone-800 pt-4">
@@ -447,17 +231,6 @@ export function InboxConfigPanel({
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
             <input
-              id="inbox-write-sidecar"
-              name="writeSidecar"
-              type="checkbox"
-              checked={writeSidecarInput}
-              onChange={(e) => onWriteSidecarChange(e.target.checked)}
-              className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
-            />
-            Write metadata.json & cover sidecar on import
-          </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
-            <input
               id="inbox-analyze-loudness"
               name="analyzeLoudness"
               type="checkbox"
@@ -471,8 +244,8 @@ export function InboxConfigPanel({
 
         <button
           type="submit"
-          disabled={savingConfig}
-          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+          disabled={savingConfig || !canSave}
+          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {savingConfig && <Loader2 className="h-4 w-4 animate-spin" />}
           Save Settings

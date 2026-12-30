@@ -190,9 +190,13 @@ export function BookBookmarksAccordion({
                             />
                             <button
                               type="submit"
-                              disabled={isSavingBm || !editingBookmarkTitle.trim()}
+                              disabled={
+                                isSavingBm ||
+                                !editingBookmarkTitle.trim() ||
+                                editingBookmarkTitle.trim() === (bm.title ?? '').trim()
+                              }
                               aria-label="Save bookmark title"
-                              className="rounded-lg bg-amber-500 p-1 text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+                              className="rounded-lg bg-amber-500 p-1 text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {isSavingBm ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -99,7 +99,7 @@ describe('UI accessibility & interactive DOM invariants', () => {
     dom.cleanup();
   });
 
-  it('H1: GlobalSearchBar renders native <input type="search" role="combobox"> instead of <textarea>', () => {
+  it('H1: GlobalSearchBar renders native <input type="search" role="combobox"> isolated in a search form with autocomplete disabled', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <GlobalSearchBar
@@ -112,9 +112,11 @@ describe('UI accessibility & interactive DOM invariants', () => {
         />
       </MemoryRouter>
     );
+    expect(html).toContain('<form role="search" autoComplete="off"');
     expect(html).toContain('<input');
     expect(html).toContain('id="global-search"');
     expect(html).toContain('role="combobox"');
+    expect(html).toContain('autoComplete="off"');
     expect(html).not.toContain('<textarea');
   });
 

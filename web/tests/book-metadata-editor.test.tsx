@@ -94,14 +94,21 @@ describe('BookMetadataEditor', () => {
     const onSaved = mock(() => {});
     const onCancel = mock(() => {});
 
-    const { container, getByRole, queryByText } = render(
+    const { container, getByDisplayValue, getByRole, queryByText } = render(
       <BookMetadataEditor detail={detail} onSaved={onSaved} onCancel={onCancel} />
     );
 
     expect(container.querySelector('input[name="writeSidecar"]')).toBeNull();
     expect(queryByText(/Also save sidecar/i)).toBeNull();
 
-    fireEvent.click(getByRole('button', { name: /Save Metadata/i }));
+    const saveButton = getByRole('button', { name: /Save Metadata/i }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+
+    const titleInput = getByDisplayValue("The Android's Dream");
+    fireEvent.change(titleInput, { target: { value: "The Android's Dream (Revised)" } });
+    expect(saveButton.disabled).toBe(false);
+
+    fireEvent.click(saveButton);
 
     await waitFor(() => {
       expect(onSaved).toHaveBeenCalledTimes(1);
@@ -109,7 +116,7 @@ describe('BookMetadataEditor', () => {
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(updateMock.mock.calls[0]?.[0]).toBe('book-1');
     expect(updateMock.mock.calls[0]?.[1]).toMatchObject({
-      title: "The Android's Dream",
+      title: "The Android's Dream (Revised)",
       writeSidecar: true,
     });
     expect(onSaved).toHaveBeenCalledWith(savedBook, true);

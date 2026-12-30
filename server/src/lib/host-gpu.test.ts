@@ -2,7 +2,11 @@ import { describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseNvidiaSmiCsv, readDrmSysfsGpuMemory } from './host-gpu';
+import {
+  detectSupportedWhisperBackends,
+  parseNvidiaSmiCsv,
+  readDrmSysfsGpuMemory,
+} from './host-gpu';
 
 describe('host-gpu', () => {
   it('reads AMD/Intel VRAM and GTT telemetry from DRM sysfs', () => {
@@ -51,5 +55,36 @@ describe('host-gpu', () => {
       gttTotalBytes: null,
       gttFreeBytes: null,
     });
+  });
+
+  it('detects supported Whisper backends from DRM vendor IDs', () => {
+    const amdDir = mkdtempSync(join(tmpdir(), 'drm-amd-'));
+    const dualDir = mkdtempSync(join(tmpdir(), 'drm-dual-'));
+    const emptyDir = mkdtempSync(join(tmpdir(), 'drm-empty-'));
+    try {
+      mkdirSync(join(amdDir, 'card0', 'device'), { recursive: true });
+      writeFileSync(join(amdDir, 'card0', 'device', 'vendor'), '0x1002\n');
+      expect(detectSupportedWhisperBackends(amdDir, { hasNvidiaSmi: false })).toEqual([
+        'cpu',
+        'vulkan',
+      ]);
+
+      mkdirSync(join(dualDir, 'card0', 'device'), { recursive: true });
+      mkdirSync(join(dualDir, 'card1', 'device'), { recursive: true });
+      writeFileSync(join(dualDir, 'card0', 'device', 'vendor'), '0x8086\n');
+      writeFileSync(join(dualDir, 'card1', 'device', 'vendor'), '0x10de\n');
+      expect(detectSupportedWhisperBackends(dualDir, { hasNvidiaSmi: false })).toEqual([
+        'cpu',
+        'nvidia',
+        'vulkan',
+      ]);
+
+      // Unknown environment (no DRM cards & no nvidia-smi) -> null so UI shows all options
+      expect(detectSupportedWhisperBackends(emptyDir, { hasNvidiaSmi: false })).toBeNull();
+    } finally {
+      rmSync(amdDir, { recursive: true, force: true });
+      rmSync(dualDir, { recursive: true, force: true });
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
   });
 });

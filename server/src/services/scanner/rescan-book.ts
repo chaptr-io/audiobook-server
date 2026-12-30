@@ -5,7 +5,7 @@ import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, type Track, tracks } from '../../db/schema';
-import { getScanUsePathFallback } from '../../lib/app-settings';
+import { getScanUsePathFallback, getWriteSidecarCover } from '../../lib/app-settings';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
@@ -488,6 +488,7 @@ export async function rescanSingleBook(
       embeddedCoverTrackAbsPath,
       anyProbed,
       forceCheck: rescanMetadata,
+      writeSidecarCover: getWriteSidecarCover(ctx.db),
       signal,
       abortMessage: 'Re-scan cancelled',
     });

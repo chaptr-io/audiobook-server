@@ -5,7 +5,7 @@ import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import { type Book, books, bookVersions, type Track, tracks } from '../db/schema';
-import { getBookHistoryEnabled } from '../lib/app-settings';
+import { getBookHistoryEnabled, getWriteSidecarCover } from '../lib/app-settings';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
@@ -472,12 +472,14 @@ export async function importFileMetadataForBook(params: {
   }
 
   if (coverUpdated) {
-    writeSidecarCoverFromBytesOrCache({
-      audiobooksDir: bookRootDir,
-      bookRelativePath: beforeBook.relativePath,
-      rawBytes: coverBytesForSnapshot,
-      cachedCoverPath,
-    });
+    if (getWriteSidecarCover(db)) {
+      writeSidecarCoverFromBytesOrCache({
+        audiobooksDir: bookRootDir,
+        bookRelativePath: beforeBook.relativePath,
+        rawBytes: coverBytesForSnapshot,
+        cachedCoverPath,
+      });
+    }
     invalidateCoverThumbnail(config.coversDir, beforeBook.id);
   }
 

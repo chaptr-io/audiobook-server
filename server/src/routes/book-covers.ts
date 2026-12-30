@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import { books, bookSeries } from '../db/schema';
-import { getBookHistoryEnabled } from '../lib/app-settings';
+import { getBookHistoryEnabled, getWriteSidecarCover } from '../lib/app-settings';
 import { fetchRemoteImage } from '../lib/audible';
 import { archiveBookCover } from '../lib/cover-history';
 import { searchCoverImages } from '../lib/cover-image-search';
@@ -646,11 +646,10 @@ async function saveAndActivateBookCover(params: {
 
     renameSync(stagedDestPath, cachedDestPath);
 
-    // Always mirror cover images into the book folder so covers survive library rescans
-    // and server migrations even when metadata.json writes are toggled off.
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-    const sidecarWritten =
-      writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
+    const sidecarWritten = getWriteSidecarCover(deps.db)
+      ? writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null
+      : false;
 
     if (historyEnabled) {
       archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);

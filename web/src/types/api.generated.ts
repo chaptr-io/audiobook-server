@@ -10075,7 +10075,6 @@ export interface paths {
                     pattern: string;
                   }[];
                   updatedAt: string;
-                  writeSidecar?: boolean;
                 } | null;
                 libraryConfigs?: {
                   displayOrder?: number;
@@ -10251,6 +10250,8 @@ export interface components {
       bookHistoryStats: components['schemas']['BookHistoryStats'];
       disableLocalLogin: boolean;
       scanUsePathFallback: boolean;
+      writeSidecarCover: boolean;
+      writeSidecarMetadata: boolean;
     };
     AdminSsoProvider: {
       allowedDomains: string[];
@@ -10365,6 +10366,7 @@ export interface components {
       openaiModel: string;
       outroSeconds: number;
       provider: "gemini" | "openai_compatible";
+      supportedWhisperBackends?: ("cpu" | "nvidia" | "vulkan")[] | null;
     };
     AudnexusAuthorMatch: {
       asin: string;
@@ -11340,7 +11342,6 @@ export interface components {
       inboxPath: string | null;
       routingRules: components['schemas']['InboxRoutingRule'][];
       valid: boolean;
-      writeSidecar: boolean;
     };
     InboxConflictTarget: {
       bookId: string | null;
@@ -11478,7 +11479,6 @@ export interface components {
     InboxImportRequest: {
       analyzeLoudness?: boolean;
       items: components['schemas']['InboxPreviewItemInput'][];
-      writeSidecar?: boolean;
     };
     InboxPreviewItemInput: {
       abridged?: boolean;
@@ -12874,6 +12874,8 @@ export interface components {
       bookHistoryEnabled?: boolean;
       disableLocalLogin?: boolean;
       scanUsePathFallback?: boolean;
+      writeSidecarCover?: boolean;
+      writeSidecarMetadata?: boolean;
     };
     UpdateAdminUserRequest: {
       allowedLibraryIds?: string[];
@@ -12933,7 +12935,6 @@ export interface components {
       excludeTranslators?: boolean;
       inboxPath?: string | null;
       routingRules?: components['schemas']['InboxRoutingRule'][];
-      writeSidecar?: boolean;
     };
     UpdateLibraryRequest: {
       folders?: {
@@ -13690,7 +13691,6 @@ export interface components {
             pattern: string;
           }[];
           updatedAt: string;
-          writeSidecar?: boolean;
         } | null;
         libraryConfigs?: {
           displayOrder?: number;

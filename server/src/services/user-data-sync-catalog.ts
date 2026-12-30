@@ -2252,8 +2252,9 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         })
         .filter((r): r is NonNullable<typeof r> => r !== null);
 
+      const { writeSidecar: _legacyWriteSidecar, ...existingRest } = existingParsed;
       const mergedInbox = {
-        ...existingParsed,
+        ...existingRest,
         // Always preserve local machine's inboxPath (including explicit null)
         inboxPath:
           existingParsed.inboxPath === null
@@ -2265,7 +2266,6 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         audibleRegion: srcInbox.audibleRegion,
         autoQuickMatch: srcInbox.autoQuickMatch,
         excludeTranslators: srcInbox.excludeTranslators,
-        writeSidecar: srcInbox.writeSidecar,
         analyzeLoudness: srcInbox.analyzeLoudness,
         routingRules: mappedRules,
       };

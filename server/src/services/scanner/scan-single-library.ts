@@ -37,7 +37,7 @@ import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { serializeStringListJson } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import { resolveCoverPath } from '../../lib/path-safety';
-import { getScanUsePathFallback } from '../../lib/app-settings';
+import { getScanUsePathFallback, getWriteSidecarCover } from '../../lib/app-settings';
 import { type SerializedBookSummary, serializeBookSummary } from '../../lib/serializers';
 import {
   readSidecarMetadataAsync,
@@ -272,6 +272,7 @@ export async function runScanSingleLibrary(
   try {
     const bookHistoryEnabled = getBookHistoryEnabled(deps.db);
     const usePathFallback = getScanUsePathFallback(deps.db, deps.config);
+    const writeSidecarCover = getWriteSidecarCover(deps.db);
     const existingBooks = deps.db
       .select()
       .from(books)
@@ -1013,6 +1014,7 @@ export async function runScanSingleLibrary(
           runExtract: (fn) => probeLimiter.run(fn, workerSignal, bookIdx),
           signal: workerSignal,
           abortMessage: 'Library scan cancelled',
+          writeSidecarCover,
           onSidecarWritten: (writtenSidecar) => {
             if (!group.isSingleFile) {
               try {

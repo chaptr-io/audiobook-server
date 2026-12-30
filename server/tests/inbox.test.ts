@@ -175,7 +175,6 @@ describe('Audiobook Inbox Importer', () => {
         inboxPath: inboxDir,
         defaultLibraryId: mainLibId,
         autoQuickMatch: true,
-        writeSidecar: true,
       }),
     });
     expect(cfgRes.status).toBe(200);
@@ -519,7 +518,6 @@ describe('Audiobook Inbox Importer', () => {
         inboxPath: inboxDir,
         defaultLibraryId: defaultLibId,
         autoQuickMatch: false,
-        writeSidecar: true,
         routingRules: [
           {
             id: 'rule-disabled',
@@ -1852,7 +1850,6 @@ describe('Audiobook Inbox Importer', () => {
         {
           inboxPath: inboxDir,
           item: stagedWithCoverAndRenames,
-          writeSidecar: true,
           signal: abortedController.signal,
         }
       )
@@ -1871,7 +1868,6 @@ describe('Audiobook Inbox Importer', () => {
         {
           inboxPath: inboxDir,
           item: stagedWithCoverAndRenames,
-          writeSidecar: true,
           onAfterMove: async () => {
             throw new Error('Simulated post-move DB indexing failure');
           },
@@ -2046,7 +2042,6 @@ describe('Audiobook Inbox Importer', () => {
       headers: jsonHeaders,
       body: JSON.stringify({
         items: splitBody.items.map((it) => ({ ...it, coverUrl: null, selected: true })),
-        writeSidecar: true,
       }),
     });
     expect(importRes.status).toBe(202);

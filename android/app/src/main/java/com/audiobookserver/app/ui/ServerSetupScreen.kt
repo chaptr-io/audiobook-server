@@ -549,13 +549,18 @@ fun ServerSetupScreen(
                 }
             },
             confirmButton = {
+                val renameHasChanges = renameDraft.trim() != pendingRename.label.trim()
                 TextButton(
+                    enabled = renameHasChanges,
                     onClick = {
                         onRenameServer(pendingRename.id, renameDraft)
                         renamingServer = null
                     },
                 ) {
-                    Text("Save", color = theme.accent)
+                    Text(
+                        "Save",
+                        color = if (renameHasChanges) theme.accent else theme.muted,
+                    )
                 }
             },
             dismissButton = {

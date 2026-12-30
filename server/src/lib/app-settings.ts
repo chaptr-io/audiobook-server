@@ -19,6 +19,8 @@ const DISABLE_LOCAL_LOGIN_KEY = 'disable_local_login';
 const INBOX_CONFIG_KEY = 'inbox_config';
 const BOOK_HISTORY_ENABLED_KEY = 'book_history_enabled';
 export const SCAN_USE_PATH_FALLBACK_KEY = 'scan_use_path_fallback';
+export const WRITE_SIDECAR_METADATA_KEY = 'write_sidecar_metadata';
+export const WRITE_SIDECAR_COVER_KEY = 'write_sidecar_cover';
 const GOOGLE_BOOKS_SETTINGS_KEY = 'google_books_settings';
 const GOOGLE_BOOKS_API_KEY_PURPOSE = 'google-books-api-key';
 const AUDIO_IDENTIFY_SETTINGS_KEY = 'audio_identify_settings';
@@ -51,7 +53,6 @@ export interface InboxConfig {
   audibleRegion: AudibleRegion;
   autoQuickMatch: boolean;
   excludeTranslators: boolean;
-  writeSidecar: boolean;
   analyzeLoudness: boolean;
   routingRules: InboxRoutingRule[];
 }
@@ -95,7 +96,6 @@ function getDefaultInboxConfig(config: AppConfig): InboxConfig {
     audibleRegion: 'us',
     autoQuickMatch: true,
     excludeTranslators: true,
-    writeSidecar: true,
     analyzeLoudness: true,
     routingRules: [],
   };
@@ -190,9 +190,6 @@ export function getInboxConfig(db: AppDatabase, config: AppConfig): InboxConfig 
         ? parsed.excludeTranslators
         : defaults.excludeTranslators;
 
-    const writeSidecar =
-      typeof parsed.writeSidecar === 'boolean' ? parsed.writeSidecar : defaults.writeSidecar;
-
     const analyzeLoudness =
       typeof parsed.analyzeLoudness === 'boolean'
         ? parsed.analyzeLoudness
@@ -206,7 +203,6 @@ export function getInboxConfig(db: AppDatabase, config: AppConfig): InboxConfig 
       audibleRegion,
       autoQuickMatch,
       excludeTranslators,
-      writeSidecar,
       analyzeLoudness,
       routingRules,
     };
@@ -245,7 +241,6 @@ export function setInboxConfig(
       patch.excludeTranslators !== undefined
         ? patch.excludeTranslators
         : current.excludeTranslators,
-    writeSidecar: patch.writeSidecar !== undefined ? patch.writeSidecar : current.writeSidecar,
     analyzeLoudness:
       patch.analyzeLoudness !== undefined ? patch.analyzeLoudness : current.analyzeLoudness,
     routingRules:
@@ -367,6 +362,65 @@ export function setScanUsePathFallback(db: AppDatabase, enabled: boolean): boole
     .run();
 
   return enabled;
+}
+
+function getBooleanAppSetting(db: AppDatabase, key: string, defaultValue: boolean): boolean {
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, key))
+    .get();
+
+  if (row) {
+    try {
+      const parsed: unknown = JSON.parse(row.valueJson);
+      if (typeof parsed === 'boolean') {
+        return parsed;
+      }
+    } catch {
+      // Fall back to default if stored JSON is invalid
+    }
+  }
+
+  return defaultValue;
+}
+
+function setBooleanAppSetting(db: AppDatabase, key: string, enabled: boolean): boolean {
+  const nowIso = new Date().toISOString();
+  const valueJson = JSON.stringify(enabled);
+
+  db.insert(appSettings)
+    .values({
+      key,
+      valueJson,
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: nowIso,
+      },
+    })
+    .run();
+
+  return enabled;
+}
+
+export function getWriteSidecarMetadata(db: AppDatabase): boolean {
+  return getBooleanAppSetting(db, WRITE_SIDECAR_METADATA_KEY, true);
+}
+
+export function setWriteSidecarMetadata(db: AppDatabase, enabled: boolean): boolean {
+  return setBooleanAppSetting(db, WRITE_SIDECAR_METADATA_KEY, enabled);
+}
+
+export function getWriteSidecarCover(db: AppDatabase): boolean {
+  return getBooleanAppSetting(db, WRITE_SIDECAR_COVER_KEY, true);
+}
+
+export function setWriteSidecarCover(db: AppDatabase, enabled: boolean): boolean {
+  return setBooleanAppSetting(db, WRITE_SIDECAR_COVER_KEY, enabled);
 }
 
 const RECYCLE_BIN_RETENTION_DAYS_KEY = 'recycle_bin_retention_days';

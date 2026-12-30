@@ -1456,7 +1456,6 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
     audibleRegion: 'us',
     autoQuickMatch: true,
     excludeTranslators: true,
-    writeSidecar: true,
     analyzeLoudness: true,
     routingRules: [],
   };
@@ -1548,9 +1547,9 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
       expect(importPayloads).toHaveLength(1);
     });
     expect(importPayloads[0]).toMatchObject({
-      writeSidecar: true,
       analyzeLoudness: true,
     });
+    expect((importPayloads[0] as Record<string, unknown>).writeSidecar).toBeUndefined();
     expect((importPayloads[0] as { items: InboxStagedItem[] }).items.map((i) => i.id)).toEqual([
       'item-1',
       'item-2',

@@ -37,6 +37,7 @@ import { InboxSeriesGroup } from '../components/inbox/InboxSeriesGroup';
 import { renderInboxStagedItemCard } from '../components/inbox/InboxViewPrimitives';
 import type { InboxItemSharedProps } from '../components/inbox/inbox-view-types';
 import { useInboxAudioPreview } from '../components/inbox/useInboxAudioPreview';
+import { sanitizeRoutingRules } from '../components/shared/SmartRoutingRulesEditor';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { Select } from '../components/ui/Select';
@@ -186,7 +187,6 @@ export function InboxPage({
   const [regionInput, setRegionInput] = useState<AudibleRegion>('us');
   const [autoQuickMatchInput, setAutoQuickMatchInput] = useState(true);
   const [excludeTranslatorsInput, setExcludeTranslatorsInput] = useState(true);
-  const [writeSidecarInput, setWriteSidecarInput] = useState(true);
   const [analyzeLoudnessInput, setAnalyzeLoudnessInput] = useState(true);
   const [routingRulesInput, setRoutingRulesInput] = useState<InboxRoutingRule[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -482,7 +482,6 @@ export function InboxPage({
       setRegionInput(res.audibleRegion);
       setAutoQuickMatchInput(res.autoQuickMatch);
       setExcludeTranslatorsInput(res.excludeTranslators ?? true);
-      setWriteSidecarInput(res.writeSidecar);
       setAnalyzeLoudnessInput(res.analyzeLoudness ?? true);
       setRoutingRulesInput(res.routingRules ?? []);
       if (!res.valid) {
@@ -840,16 +839,13 @@ export function InboxPage({
     setSavingConfig(true);
     setConfigError(null);
     try {
-      const sanitizedRules = routingRulesInput
-        .map((r) => ({ ...r, pattern: r.pattern.trim() }))
-        .filter((r) => r.pattern.length > 0 && r.libraryId.length > 0);
+      const sanitizedRules = sanitizeRoutingRules(routingRulesInput);
       const updated = await inboxApi.updateInboxConfig({
         inboxPath: inboxPathInput.trim() || null,
         defaultLibraryId: defaultLibraryIdInput || null,
         audibleRegion: regionInput,
         autoQuickMatch: autoQuickMatchInput,
         excludeTranslators: excludeTranslatorsInput,
-        writeSidecar: writeSidecarInput,
         analyzeLoudness: analyzeLoudnessInput,
         routingRules: sanitizedRules,
       });
@@ -859,7 +855,6 @@ export function InboxPage({
       setRegionInput(updated.audibleRegion);
       setAutoQuickMatchInput(updated.autoQuickMatch);
       setExcludeTranslatorsInput(updated.excludeTranslators ?? true);
-      setWriteSidecarInput(updated.writeSidecar);
       setAnalyzeLoudnessInput(updated.analyzeLoudness ?? true);
       setRoutingRulesInput(updated.routingRules ?? []);
       onInboxCountChanged?.();
@@ -1061,11 +1056,7 @@ export function InboxPage({
         stopItemPreview();
         await new Promise((r) => window.setTimeout(r, 150));
       }
-      const job = await inboxApi.executeInboxImport(
-        selectedReadyItems,
-        writeSidecarInput,
-        analyzeLoudnessInput
-      );
+      const job = await inboxApi.executeInboxImport(selectedReadyItems, analyzeLoudnessInput);
       onBatchJobStarted?.(job);
       setImportConfirmOpen(false);
     } catch (err) {
@@ -1489,7 +1480,6 @@ export function InboxPage({
             regionInput={regionInput}
             autoQuickMatchInput={autoQuickMatchInput}
             excludeTranslatorsInput={excludeTranslatorsInput}
-            writeSidecarInput={writeSidecarInput}
             analyzeLoudnessInput={analyzeLoudnessInput}
             routingRulesInput={routingRulesInput}
             savingConfig={savingConfig}
@@ -1499,7 +1489,6 @@ export function InboxPage({
             onRegionChange={setRegionInput}
             onAutoQuickMatchChange={setAutoQuickMatchInput}
             onExcludeTranslatorsChange={setExcludeTranslatorsInput}
-            onWriteSidecarChange={setWriteSidecarInput}
             onAnalyzeLoudnessChange={setAnalyzeLoudnessInput}
             onRoutingRulesChange={setRoutingRulesInput}
             onOpenFolderBrowser={openFolderBrowser}
@@ -2051,7 +2040,6 @@ export function InboxPage({
             items={selectedReadyItems}
             skippedSelectedCount={Math.max(0, selectedItems.length - selectedReadyItems.length)}
             libraryById={libraryById}
-            writeSidecar={writeSidecarInput}
             analyzeLoudness={analyzeLoudnessInput}
             importing={importing}
             onConfirm={() => void handleImportSelected()}

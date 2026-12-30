@@ -6,7 +6,6 @@ export interface InboxImportConfirmModalProps {
   items: InboxStagedItem[];
   skippedSelectedCount: number;
   libraryById: Map<string, LibrarySummary>;
-  writeSidecar: boolean;
   analyzeLoudness: boolean;
   importing: boolean;
   onConfirm: () => void;
@@ -17,7 +16,6 @@ export function InboxImportConfirmModal({
   items,
   skippedSelectedCount,
   libraryById,
-  writeSidecar,
   analyzeLoudness,
   importing,
   onConfirm,
@@ -119,9 +117,6 @@ export function InboxImportConfirmModal({
         )}
 
         <div className="flex flex-wrap gap-1.5 text-[11px] text-stone-400">
-          <span className="rounded-full border border-stone-800 bg-stone-950/70 px-2.5 py-0.5">
-            Sidecar metadata: {writeSidecar ? 'On' : 'Off'}
-          </span>
           <span className="rounded-full border border-stone-800 bg-stone-950/70 px-2.5 py-0.5">
             Loudness analysis: {analyzeLoudness ? 'On' : 'Off'}
           </span>

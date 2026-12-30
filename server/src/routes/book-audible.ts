@@ -9,6 +9,7 @@ import {
   getAutoMatchSettings,
   getBookHistoryEnabled,
   getGoogleBooksApiKey,
+  getWriteSidecarCover,
 } from '../lib/app-settings';
 import {
   AudioIdentifyError,
@@ -1537,8 +1538,10 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           throw new Error('Failed to process downloaded cover image.');
         }
 
-        const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-        writeSidecarCover(bookRootDir, existing.relativePath, ext, bytes, cachedCoverPath);
+        if (getWriteSidecarCover(deps.db)) {
+          const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+          writeSidecarCover(bookRootDir, existing.relativePath, ext, bytes, cachedCoverPath);
+        }
 
         const cachedMeta = inspectImageFile(cachedCoverPath);
         const coverHash = toCoverHashToken(cachedMeta?.sha256);

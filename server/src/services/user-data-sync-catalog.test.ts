@@ -513,6 +513,8 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
       .insert(appSettings)
       .values([
         { key: 'recycle_bin_retention_days', valueJson: '45', updatedAt: newerIso },
+        { key: 'write_sidecar_metadata', valueJson: 'false', updatedAt: newerIso },
+        { key: 'write_sidecar_cover', valueJson: 'false', updatedAt: newerIso },
         {
           key: 'google_books_settings',
           valueJson: JSON.stringify({ apiKeyEncrypted: 'DO-NOT-EXPORT' }),
@@ -526,7 +528,6 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
             audibleRegion: 'uk',
             autoQuickMatch: true,
             excludeTranslators: true,
-            writeSidecar: false,
             analyzeLoudness: true,
             routingRules: [],
           }),
@@ -544,7 +545,6 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
           audibleRegion: 'us',
           autoQuickMatch: false,
           excludeTranslators: false,
-          writeSidecar: true,
           analyzeLoudness: false,
           routingRules: [],
         }),
@@ -577,7 +577,18 @@ describe('Extended Server-to-Server Sync (Catalog, User, Assets & Bidirectional)
     expect(res1.stats.bookMetadata.updated).toBe(1);
     expect(res1.stats.chapters.created).toBe(1);
     expect(res1.stats.authorSeriesProfiles.created).toBe(2); // author bio + series description
-    expect(res1.stats.serverConfig.created + res1.stats.serverConfig.updated).toBe(3);
+    expect(res1.stats.serverConfig.created + res1.stats.serverConfig.updated).toBe(5);
+    expect(
+      dst.deps.db
+        .select()
+        .from(appSettings)
+        .where(eq(appSettings.key, 'write_sidecar_metadata'))
+        .get()?.valueJson
+    ).toBe('false');
+    expect(
+      dst.deps.db.select().from(appSettings).where(eq(appSettings.key, 'write_sidecar_cover')).get()
+        ?.valueJson
+    ).toBe('false');
 
     // Verify preferredVersion resolved to dst-v-mono
     const dstProg = dst.deps.db.select().from(progress).where(eq(progress.bookId, 'dst-b1')).get()!;

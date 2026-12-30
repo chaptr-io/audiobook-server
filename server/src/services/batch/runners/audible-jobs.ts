@@ -8,6 +8,7 @@ import {
   getAutoMatchSettings,
   getBookHistoryEnabled,
   getGoogleBooksApiKey,
+  getWriteSidecarCover,
 } from '../../../lib/app-settings';
 import {
   type AudibleRegion,
@@ -524,13 +525,15 @@ export function startBatchQuickMatch(
               const cachedDest = join(host.config.coversDir, coverFilename);
               const resized = await extractAndResizeCover(tempPath, cachedDest);
               if (resized) {
-                writeSidecarCover(
-                  bookRootDir,
-                  updatedBook.relativePath,
-                  ext,
-                  remoteCover.bytes,
-                  cachedDest
-                );
+                if (getWriteSidecarCover(host.db)) {
+                  writeSidecarCover(
+                    bookRootDir,
+                    updatedBook.relativePath,
+                    ext,
+                    remoteCover.bytes,
+                    cachedDest
+                  );
+                }
                 invalidateCoverThumbnail(host.config.coversDir, bookId);
 
                 const meta = inspectImageFile(cachedDest);

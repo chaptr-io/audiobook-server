@@ -169,8 +169,28 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
     }
   };
 
+  const isEditUnchanged =
+    editing !== null &&
+    slug.trim() === editing.slug.trim() &&
+    displayName.trim() === editing.displayName.trim() &&
+    preset === editing.preset &&
+    enabled === editing.enabled &&
+    issuerUrl.trim() === editing.issuerUrl.trim() &&
+    clientId.trim() === editing.clientId.trim() &&
+    (scopes.trim() || 'openid email profile') ===
+      (editing.scopes.trim() || 'openid email profile') &&
+    autoRegister === editing.autoRegister &&
+    JSON.stringify(parseCsvOrLines(allowedEmailsText)) === JSON.stringify(editing.allowedEmails) &&
+    JSON.stringify(parseCsvOrLines(allowedDomainsText)) ===
+      JSON.stringify(editing.allowedDomains) &&
+    JSON.stringify(parseCsvOrLines(allowedGroupsText)) === JSON.stringify(editing.allowedGroups) &&
+    (groupsClaim.trim() || 'groups') === (editing.groupsClaim.trim() || 'groups') &&
+    clientSecret.trim().length === 0 &&
+    !(clearClientSecret && editing.hasClientSecret);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving || isEditUnchanged) return;
     setError(null);
     setSaving(true);
     try {
@@ -563,8 +583,8 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+              disabled={saving || isEditUnchanged}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {editing ? 'Save Provider' : 'Add Provider'}

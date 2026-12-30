@@ -32,6 +32,7 @@ import {
 import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
 import { loadBookSidecarChapters, syncBookSidecars } from '../routes/browse/shared';
+import { getWriteSidecarMetadata } from '../lib/app-settings';
 import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
 import { getBookRootDir } from './libraries';
 import { mapOverallPositionToVersion, resolveBookVersion } from './book-versions';
@@ -2487,7 +2488,7 @@ export async function importUserData(
         includeLoudness: sidecarSyncTargets.loudnessBookIds.size > 0,
       });
     }
-    if (sidecarSyncTargets.chapterBookIds.size > 0) {
+    if (sidecarSyncTargets.chapterBookIds.size > 0 && getWriteSidecarMetadata(deps.db)) {
       const chapIds = Array.from(sidecarSyncTargets.chapterBookIds);
       const chapBooks = queryInChunks(chapIds, (chunk) =>
         deps.db.select().from(books).where(inArray(books.id, chunk)).all()

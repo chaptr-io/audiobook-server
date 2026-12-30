@@ -233,4 +233,121 @@ describe('Always Write Sidecar Covers in Book Folders', () => {
     // Stale alternate extension should be cleaned up
     expect(existsSync(join(bookDir, 'cover.png'))).toBe(false);
   });
+
+  it('respects global writeSidecarMetadata and writeSidecarCover admin toggles independently', async () => {
+    const coverFixtureDir = join(createTestContext().rootDir);
+    const remoteCoverFile = join(coverFixtureDir, 'remote.jpg');
+    await createCoverImage(remoteCoverFile, '#33aa55');
+    const remoteCoverBytes = readFileSync(remoteCoverFile);
+    rmSync(coverFixtureDir, { recursive: true, force: true });
+
+    const mockFetch = (async () =>
+      new Response(new Uint8Array(remoteCoverBytes), {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg' },
+      })) as unknown as typeof fetch;
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = mockFetch;
+    const admin = await registerUser(ctx.app, 'admin');
+    const adminHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 1. Both settings default to true
+    const initSettingsRes = await ctx.app.request('/api/admin/settings', {
+      headers: adminHeaders,
+    });
+    expect(initSettingsRes.status).toBe(200);
+    const initSettings = (await initSettingsRes.json()) as {
+      writeSidecarMetadata: boolean;
+      writeSidecarCover: boolean;
+    };
+    expect(initSettings.writeSidecarMetadata).toBe(true);
+    expect(initSettings.writeSidecarCover).toBe(true);
+
+    const bookRel = 'Author Toggle/Toggle Book';
+    const bookDir = join(ctx.audiobooksDir, bookRel);
+    mkdirSync(bookDir, { recursive: true });
+    await createM4bWithChaptersAndCover(join(bookDir, 'Toggle Book.m4b'), ctx.rootDir, {
+      title: 'Toggle Book',
+      artist: 'Author Toggle',
+      chapters: [{ title: 'Ch 1', startMs: 0, endMs: 1000 }],
+      includeCover: true,
+    });
+
+    // 2. Disable cover sidecars, keep metadata sidecars enabled -> scan does not write cover.*
+    const disableCoverRes = await ctx.app.request('/api/admin/settings', {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ writeSidecarCover: false }),
+    });
+    expect(disableCoverRes.status).toBe(200);
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
+    const listJson = (await (
+      await ctx.app.request('/api/books', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string; coverPath: string | null }> };
+    const book = listJson.items[0]!;
+    expect(book.coverPath).not.toBeNull();
+    expect(findExistingSidecarCoverPath(ctx.audiobooksDir, bookRel)).toBeNull();
+
+    // Direct cover upload does not write cover.* when writeSidecarCover is false
+    const uploadRes = await ctx.app.request(`/api/books/${book.id}/cover?writeSidecar=true`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${admin.body.accessToken}`,
+        'Content-Type': 'image/jpeg',
+      },
+      body: remoteCoverBytes,
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploadJson = (await uploadRes.json()) as { sidecarWritten: boolean };
+    expect(uploadJson.sidecarWritten).toBe(false);
+    expect(findExistingSidecarCoverPath(ctx.audiobooksDir, bookRel)).toBeNull();
+
+    // Metadata edit STILL writes metadata.json because writeSidecarMetadata is still true
+    const editMetaRes = await ctx.app.request(`/api/books/${book.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ title: 'Updated With Metadata Sidecar', writeSidecar: true }),
+    });
+    expect(editMetaRes.status).toBe(200);
+    expect(existsSync(join(bookDir, 'metadata.json'))).toBe(true);
+
+    // 3. Disable metadata sidecars and re-enable cover sidecars
+    rmSync(join(bookDir, 'metadata.json'), { force: true });
+    const flipRes = await ctx.app.request('/api/admin/settings', {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ writeSidecarMetadata: false, writeSidecarCover: true }),
+    });
+    expect(flipRes.status).toBe(200);
+
+    // Metadata edit no longer writes metadata.json
+    const editNoMetaRes = await ctx.app.request(`/api/books/${book.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ title: 'Updated Without Metadata Sidecar', writeSidecar: true }),
+    });
+    expect(editNoMetaRes.status).toBe(200);
+    const editNoMetaJson = (await editNoMetaRes.json()) as { sidecarWritten: boolean };
+    expect(editNoMetaJson.sidecarWritten).toBe(false);
+    expect(existsSync(join(bookDir, 'metadata.json'))).toBe(false);
+
+    // Cover URL import DOES write cover.* again
+    const urlRes = await ctx.app.request(`/api/books/${book.id}/cover/from-url`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        url: 'https://m.media-amazon.com/images/I/test-cover.jpg',
+        writeSidecar: false,
+      }),
+    });
+    expect(urlRes.status).toBe(200);
+    const urlJson = (await urlRes.json()) as { sidecarWritten: boolean };
+    expect(urlJson.sidecarWritten).toBe(true);
+    expect(findExistingSidecarCoverPath(ctx.audiobooksDir, bookRel)).not.toBeNull();
+  });
 });

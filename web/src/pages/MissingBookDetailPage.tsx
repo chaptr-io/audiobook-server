@@ -376,35 +376,47 @@ export function MissingBookDetailPage({
               <button
                 type="button"
                 disabled={!isOnline || trackingBook}
+                aria-label="Track Book"
+                title="Track Book"
                 onClick={() => void handleTrackBook()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:border-amber-400/70 hover:bg-amber-500/25 disabled:opacity-50"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-xs font-medium text-amber-200 transition hover:border-amber-400/70 hover:bg-amber-500/25 disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
               >
                 {trackingBook ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <Loader2
+                    className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5"
+                    aria-hidden="true"
+                  />
                 ) : (
-                  <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <BookmarkPlus className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                 )}
-                <span>Track Book</span>
+                <span className="hidden sm:inline">Track Book</span>
               </button>
             )}
             <button
               type="button"
               disabled={!isOnline || togglingUnmonitor}
+              aria-label={detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
+              title={detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
               onClick={() => void handleToggleUnmonitor()}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-medium transition disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
                 detail.isUnmonitored
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
                   : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-500/50 hover:text-amber-200'
               }`}
             >
               {togglingUnmonitor ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <Loader2
+                  className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5"
+                  aria-hidden="true"
+                />
               ) : detail.isUnmonitored ? (
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                <Eye className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
               ) : (
-                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                <EyeOff className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
               )}
-              <span>{detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}</span>
+              <span className="hidden sm:inline">
+                {detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
+              </span>
             </button>
           </>
         ) : undefined

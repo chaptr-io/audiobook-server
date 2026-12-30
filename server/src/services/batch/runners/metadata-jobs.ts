@@ -1,7 +1,10 @@
 import { basename } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
-import type { AudioIdentifyResolvedConfig } from '../../../lib/app-settings';
+import {
+  type AudioIdentifyResolvedConfig,
+  getWriteSidecarMetadata,
+} from '../../../lib/app-settings';
 import {
   AudioIdentifyError,
   type AudioIdentifyStats,
@@ -580,14 +583,15 @@ export function startBatchAnalyzeLoudness(
                         bookRootDir,
                         book.relativePath
                       );
-                      const sidecarUpdated = sidecarPath
-                        ? writeSidecarLoudness(sidecarPath, {
-                            integratedLufs: measurement.integratedLufs,
-                            truePeakDb: measurement.truePeakDb,
-                            lra: measurement.lra,
-                            analyzedAt: nowIso,
-                          })
-                        : false;
+                      const sidecarUpdated =
+                        sidecarPath && getWriteSidecarMetadata(host.db)
+                          ? writeSidecarLoudness(sidecarPath, {
+                              integratedLufs: measurement.integratedLufs,
+                              truePeakDb: measurement.truePeakDb,
+                              lra: measurement.lra,
+                              analyzedAt: nowIso,
+                            })
+                          : false;
 
                       host.events.emitLibraryUpdated(
                         'book_updated',

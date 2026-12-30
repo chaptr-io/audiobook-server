@@ -54,6 +54,8 @@ export const SAFE_SYNC_APP_SETTING_KEYS = [
   'auto_match_settings',
   'default_organization_config',
   'scan_use_path_fallback',
+  'write_sidecar_metadata',
+  'write_sidecar_cover',
 ] as const;
 
 export const INBOX_CONFIG_KEY = 'inbox_config';
@@ -764,7 +766,6 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
             audibleRegion: typeof parsed.audibleRegion === 'string' ? parsed.audibleRegion : 'us',
             autoQuickMatch: Boolean(parsed.autoQuickMatch),
             excludeTranslators: Boolean(parsed.excludeTranslators),
-            writeSidecar: Boolean(parsed.writeSidecar),
             analyzeLoudness: Boolean(parsed.analyzeLoudness),
             defaultLibraryName:
               typeof parsed.defaultLibraryId === 'string'

@@ -27,7 +27,6 @@ export const inboxApi = {
     audibleRegion?: AudibleRegion;
     autoQuickMatch?: boolean;
     excludeTranslators?: boolean;
-    writeSidecar?: boolean;
     analyzeLoudness?: boolean;
     routingRules?: InboxRoutingRule[];
   }) => typedRequest('patch', '/api/inbox/config', { body: patch }),
@@ -103,15 +102,10 @@ export const inboxApi = {
       },
       ...(options?.signal ? { signal: options.signal } : {}),
     }),
-  executeInboxImport: (
-    items: InboxStagedItem[],
-    writeSidecar?: boolean,
-    analyzeLoudness?: boolean
-  ) =>
+  executeInboxImport: (items: InboxStagedItem[], analyzeLoudness?: boolean) =>
     typedRequest('post', '/api/inbox/import', {
       body: {
         items,
-        ...(writeSidecar !== undefined ? { writeSidecar } : {}),
         ...(analyzeLoudness !== undefined ? { analyzeLoudness } : {}),
       },
     }),

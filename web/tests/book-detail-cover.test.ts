@@ -65,10 +65,11 @@ describe('BookDetailPage cover loading', () => {
     expect(source).not.toMatch(/^import\s+\{[^}]*MetadataInspectorAccordion[^}]*\}\s+from/m);
     expect(source).not.toMatch(/^import\s+\{[^}]*BookHistoryModal[^}]*\}\s+from/m);
     expect(source).not.toMatch(/^import\s+\{[^}]*EmbedMetadataModal[^}]*\}\s+from/m);
-    expect(source).toContain('LazyBookMatchPanel');
     expect(source).toContain('LazyChapterEditorModal');
     expect(source).toContain('LazyMetadataInspectorAccordion');
     expect(source).toContain('LazyBookHistoryAccordion');
+    expect(source).toContain('LazyBookMetadataEditor');
+    expect(source).toContain('LazyEmbedMetadataModal');
   });
 
   it('delegates CoverLightbox open-original action to Android native viewer while keeping target="_blank" for web', () => {

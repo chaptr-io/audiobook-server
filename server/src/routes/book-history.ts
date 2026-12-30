@@ -11,7 +11,11 @@ import {
   progress,
   tracks,
 } from '../db/schema';
-import { getBookHistoryEnabled } from '../lib/app-settings';
+import {
+  getBookHistoryEnabled,
+  getWriteSidecarCover,
+  getWriteSidecarMetadata,
+} from '../lib/app-settings';
 import { type MappedTrackChapter, mapBookChaptersToTracks } from '../lib/chapters';
 import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import {
@@ -575,7 +579,7 @@ export function registerBookHistoryRoutes(
         patch.coverHash = restoredHash;
         patch.coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDestPath);
 
-        if (writeSidecar) {
+        if (writeSidecar && getWriteSidecarCover(deps.db)) {
           const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
           coverSidecarWritten =
             writeSidecarCover(
@@ -591,7 +595,7 @@ export function registerBookHistoryRoutes(
         if (existingCoverPath && existsSync(existingCoverPath)) {
           rmSync(existingCoverPath, { force: true });
         }
-        if (writeSidecar) {
+        if (writeSidecar && getWriteSidecarCover(deps.db)) {
           const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
           deleteSidecarCover(bookRootDir, existing.relativePath);
         }
@@ -708,7 +712,7 @@ export function registerBookHistoryRoutes(
 
     const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
     let sidecarWritten = coverSidecarWritten;
-    if (writeSidecar) {
+    if (writeSidecar && getWriteSidecarMetadata(deps.db)) {
       sidecarWritten = syncBookSidecars(deps, [id]) > 0 || sidecarWritten;
       if (revertedNormalizedChapters !== null) {
         const bookRootDir = getBookRootDir(deps.db, deps.config, updatedBook);
