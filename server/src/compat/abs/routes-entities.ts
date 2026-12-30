@@ -11,6 +11,11 @@ import {
 } from '../../db/schema';
 import { canAccessBook, canAccessLibrary } from '../../lib/permissions';
 import { queryInChunks } from '../../lib/sql-chunks';
+import {
+  evaluateSmartCollectionsBatch,
+  parseSmartRulesJson,
+  type SmartCollectionRules,
+} from '../../services/smart-collections';
 import type { AppDependencies } from '../../types';
 import type { AbsEnv } from './auth';
 import { mapAbsLibraryItem, toUnixMs } from './mappers';
@@ -263,39 +268,69 @@ export function registerAbsEntityRoutes(router: Hono<AbsEnv>, deps: AppDependenc
       .where(eq(collections.userId, auth.userId))
       .all();
 
-    const colIds = userCols.map((col) => col.id);
-    const colBookRows = queryInChunks(colIds, (chunk) =>
-      deps.db
-        .select({ collectionId: collectionBooks.collectionId, book: books })
-        .from(collectionBooks)
-        .innerJoin(books, eq(collectionBooks.bookId, books.id))
-        .where(and(inArray(collectionBooks.collectionId, chunk), isNull(books.trashedAt)))
-        .all()
-        .filter((r) => r.book.libraryId === libId && canAccessBook(auth, r.book))
-    );
+    const manualColIds = userCols.filter((col) => !col.isSmart).map((col) => col.id);
+    const colBookRows =
+      manualColIds.length > 0
+        ? queryInChunks(manualColIds, (chunk) =>
+            deps.db
+              .select({ collectionId: collectionBooks.collectionId, book: books })
+              .from(collectionBooks)
+              .innerJoin(books, eq(collectionBooks.bookId, books.id))
+              .where(and(inArray(collectionBooks.collectionId, chunk), isNull(books.trashedAt)))
+              .all()
+              .filter((r) => r.book.libraryId === libId && canAccessBook(auth, r.book))
+          )
+        : [];
 
-    const allBookIds = Array.from(new Set(colBookRows.map((r) => r.book.id)));
+    const smartInputs: Array<{ id: string; rules: SmartCollectionRules }> = [];
+    for (const col of userCols) {
+      if (col.isSmart) {
+        const parsed = parseSmartRulesJson(col.smartRulesJson);
+        if (parsed) smartInputs.push({ id: col.id, rules: parsed });
+      }
+    }
+    const smartMatchesByCol = evaluateSmartCollectionsBatch(deps, auth, smartInputs);
+    const smartBookIds = new Set<string>();
+    for (const matched of smartMatchesByCol.values()) {
+      for (const b of matched) {
+        if (b.libraryId === libId) smartBookIds.add(b.id);
+      }
+    }
+    const smartBookRows =
+      smartBookIds.size > 0
+        ? queryInChunks(Array.from(smartBookIds), (chunk) =>
+            deps.db.select().from(books).where(inArray(books.id, chunk)).all()
+          )
+        : [];
+    const smartBookMap = new Map(smartBookRows.map((b) => [b.id, b]));
+
+    const allBookIds = Array.from(new Set([...colBookRows.map((r) => r.book.id), ...smartBookIds]));
     const rels = loadBookRelations(deps, allBookIds, { includeTracksAndChapters: false });
     const counts = loadBookCounts(deps, allBookIds);
 
     const results = userCols.map((col) => {
-      const items = colBookRows
-        .filter((r) => r.collectionId === col.id)
-        .map((r) => {
-          const cStats = counts.get(r.book.id);
-          return mapAbsLibraryItem({
-            book: r.book,
-            tracks: [],
-            chapters: [],
-            authors: rels.authorsByBook.get(r.book.id),
-            narrators: rels.narratorsByBook.get(r.book.id),
-            series: rels.seriesByBook.get(r.book.id),
-            trackCount: cStats?.trackCount ?? 0,
-            chapterCount: cStats?.chapterCount ?? 0,
-            sizeBytes: cStats?.sizeBytes ?? 0,
-            durationSec: cStats?.durationSec ?? 0,
-          });
+      const colBooksList = col.isSmart
+        ? (smartMatchesByCol.get(col.id) ?? [])
+            .filter((b) => b.libraryId === libId)
+            .map((b) => smartBookMap.get(b.id))
+            .filter((b): b is NonNullable<typeof b> => Boolean(b))
+        : colBookRows.filter((r) => r.collectionId === col.id).map((r) => r.book);
+
+      const items = colBooksList.map((book) => {
+        const cStats = counts.get(book.id);
+        return mapAbsLibraryItem({
+          book,
+          tracks: [],
+          chapters: [],
+          authors: rels.authorsByBook.get(book.id),
+          narrators: rels.narratorsByBook.get(book.id),
+          series: rels.seriesByBook.get(book.id),
+          trackCount: cStats?.trackCount ?? 0,
+          chapterCount: cStats?.chapterCount ?? 0,
+          sizeBytes: cStats?.sizeBytes ?? 0,
+          durationSec: cStats?.durationSec ?? 0,
         });
+      });
       return {
         id: col.id,
         libraryId: libId,

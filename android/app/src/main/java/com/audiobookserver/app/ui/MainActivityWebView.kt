@@ -281,11 +281,14 @@ internal fun MainActivity.createConfiguredWebView(
                 request: WebResourceRequest?,
             ): Boolean {
                 val uri = request?.url ?: return false
+                val currentServerUrl = activeServerUrl()
+                if (isTrustedBlobSubframeUrl(uri.toString(), currentServerUrl, request.isForMainFrame)) {
+                    return false
+                }
                 val scheme = uri.scheme?.lowercase()
                 if (scheme != "http" && scheme != "https") {
                     return true
                 }
-                val currentServerUrl = activeServerUrl()
                 if (!request.isForMainFrame && !isTrustedServerOrigin(uri.toString(), currentServerUrl)) {
                     return true
                 }

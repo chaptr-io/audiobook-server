@@ -18,6 +18,7 @@ import {
 import { searchBookIdsFts } from '../db/fts';
 import {
   bookAuthors,
+  bookEbooks,
   bookmarks,
   bookNarrators,
   bookSeries,
@@ -27,6 +28,7 @@ import {
   libraries,
   type Progress,
   progress,
+  readingProgress,
   tracks,
   userBookRatings,
   userHardcoverBooks,
@@ -79,6 +81,8 @@ import type { AppDependencies, HonoEnv } from '../types';
 import { registerBookAudibleRoutes } from './book-audible';
 import { registerBookChapterRoutes } from './book-chapters';
 import { registerBookCoverRoutes } from './book-covers';
+import { registerBookEbookRoutes, serializeBookEbook } from './book-ebooks';
+import { serializeReadingProgress } from './reading-progress';
 import { registerBookEmbedRoutes } from './book-embed';
 import { registerBookFileRoutes } from './book-files';
 import { registerBookHistoryRoutes } from './book-history';
@@ -1067,6 +1071,7 @@ export function createBookRoutes(deps: AppDependencies) {
   // like `/audible/search` and `/series-collage` are not captured by `GET /{id}` UUID validation.
   registerBookAudibleRoutes(router, deps);
   registerBookCoverRoutes(router, deps);
+  registerBookEbookRoutes(router, deps);
 
   router.openapi(getNextInSeriesRoute, (c) => {
     const auth = c.get('auth');
@@ -1339,6 +1344,18 @@ export function createBookRoutes(deps: AppDependencies) {
       .where(and(eq(userBookRatings.userId, auth.userId), eq(userBookRatings.bookId, book.id)))
       .get();
 
+    const bookEbookRow = deps.db
+      .select()
+      .from(bookEbooks)
+      .where(eq(bookEbooks.bookId, book.id))
+      .get();
+
+    const userReadingProgressRow = deps.db
+      .select()
+      .from(readingProgress)
+      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, book.id)))
+      .get();
+
     return c.json(
       {
         ...serializeBookSummary(
@@ -1365,6 +1382,10 @@ export function createBookRoutes(deps: AppDependencies) {
         relativePath: book.relativePath,
         fullPath: bookFullPath,
         pathKind,
+        ebook: bookEbookRow ? serializeBookEbook(bookEbookRow) : null,
+        readingProgress: userReadingProgressRow
+          ? serializeReadingProgress(userReadingProgressRow)
+          : null,
         hardcover: {
           enabled: hardcoverEnabled,
           syncReviews: Boolean(hardcoverSettings?.syncReviews),

@@ -25,6 +25,7 @@ import {
   type SidecarMetadata,
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
+import { findEpubsInBookDir, syncScannedBookEbook } from '../../lib/ebook-files';
 import {
   type BookChapterSnapshot,
   type BookHistoryChange,
@@ -765,6 +766,19 @@ export async function rescanSingleBook(
       recordIfEmpty:
         anyProbed || coverRefreshed || chaptersChangedFromCue || chaptersChangedFromSidecar,
     });
+  }
+
+  if (!isStandaloneFileBook(book.relativePath)) {
+    const epubs = findEpubsInBookDir(absBookPath);
+    await syncScannedBookEbook(
+      ctx.db,
+      book.id,
+      book.folderId ?? null,
+      rootDir,
+      afterBook?.title ?? book.title,
+      book.relativePath,
+      epubs
+    );
   }
 
   const tracksScanned = preparedTracks.filter((p) => !p.wasSkipped).length;

@@ -371,6 +371,7 @@ export function HomePage({
       return res.items;
     },
     enabled: startupReady,
+    refetchOnMount: 'always',
     initialData: () => {
       const cached = readCachedHomeCollections();
       return cached.length > 0 ? cached : undefined;

@@ -41,6 +41,7 @@ import { createOrganizeRoutes } from './routes/organize';
 import { createPlaybackHistoryRoutes } from './routes/playback-history';
 import { createPreferenceRoutes } from './routes/preferences';
 import { createProgressRoutes } from './routes/progress';
+import { createReadingProgressRoutes } from './routes/reading-progress';
 import { createScheduleRoutes } from './routes/schedules';
 import { createSearchRoutes } from './routes/search';
 import { createSsoRoutes } from './routes/sso';
@@ -486,6 +487,7 @@ export function createApp(deps: AppDependencies) {
   app.route('/api', createSearchRoutes(deps));
   app.route('/api', createEventRoutes(deps));
   app.route('/api', createProgressRoutes(deps));
+  app.route('/api', createReadingProgressRoutes(deps));
   app.route('/api', createPlaybackHistoryRoutes(deps));
   app.route('/api', createBookmarkRoutes(deps));
   app.route('/api', createUserRatingRoutes(deps));

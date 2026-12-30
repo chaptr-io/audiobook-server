@@ -161,6 +161,45 @@ export const booksApi = {
       formData: form,
     });
   },
+  getBookEbook: (id: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/ebook', {
+      params: { id },
+      ...(signal ? { signal } : {}),
+    }),
+  uploadBookEbook: async (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return typedRequest('put', '/api/books/{id}/ebook', {
+      params: { id },
+      formData: form,
+    });
+  },
+  deleteBookEbook: (id: string, deleteLibraryFile = true) =>
+    typedRequest('delete', '/api/books/{id}/ebook', {
+      params: { id },
+      query: { deleteLibraryFile: deleteLibraryFile ? 'true' : 'false' },
+    }),
+  getReadingProgress: (id: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/reading-progress', {
+      params: { id },
+      ...(signal ? { signal } : {}),
+    }),
+  upsertReadingProgress: (
+    id: string,
+    body: {
+      cfi?: string | null;
+      fraction: number;
+      chapterIndex?: number | null;
+      chapterTitle?: string | null;
+      chapterFraction?: number | null;
+      ebookSha256?: string | null;
+      updatedAt?: string;
+    }
+  ) =>
+    typedRequest('put', '/api/books/{id}/reading-progress', {
+      params: { id },
+      body,
+    }),
   startEmbed: (id: string, embedCover = true, embedChapters = false) =>
     typedRequest('post', '/api/books/{id}/embed', {
       params: { id },

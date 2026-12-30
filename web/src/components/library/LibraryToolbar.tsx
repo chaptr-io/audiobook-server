@@ -185,6 +185,7 @@ interface LibraryToolbarProps {
   onApplyExclusiveManageFilters: (updates: Record<string, string>) => void;
   onClearSecondaryFilters: () => void;
   onClearAllFilters?: () => void;
+  onSaveAsSmartCollection?: () => void;
   // Sort state
   sortOptions: SortDropdownOption<LibrarySort>[];
   sort: LibrarySort;
@@ -268,6 +269,7 @@ export function LibraryToolbar({
   onApplyExclusiveManageFilters,
   onClearSecondaryFilters,
   onClearAllFilters,
+  onSaveAsSmartCollection,
   sortOptions,
   sort,
   sortDir,
@@ -1128,6 +1130,16 @@ export function LibraryToolbar({
             >
               {LIBRARY_ISSUE_LABELS[selectedIssue]}
               <X className="h-3 w-3" />
+            </button>
+          )}
+          {onSaveAsSmartCollection && (
+            <button
+              type="button"
+              onClick={onSaveAsSmartCollection}
+              className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 transition hover:border-amber-500/60 hover:bg-amber-500/20"
+            >
+              <Sparkles className="h-3 w-3" />
+              Save as Smart Collection
             </button>
           )}
           <button

@@ -1,9 +1,24 @@
-import type { CreateCollectionInput, UpdateCollectionInput } from '../../types/api';
+import type {
+  CreateCollectionInput,
+  SmartCollectionRules,
+  UpdateCollectionInput,
+} from '../../types/api';
 import { typedRequest } from './typed-client';
 
 export const collectionsApi = {
   getCollections(signal?: AbortSignal) {
     return typedRequest('get', '/api/collections', signal ? { signal } : undefined);
+  },
+
+  getSmartCollectionOptions(signal?: AbortSignal) {
+    return typedRequest('get', '/api/collections/smart-options', signal ? { signal } : undefined);
+  },
+
+  previewSmartCollection(smartRules: SmartCollectionRules, signal?: AbortSignal) {
+    return typedRequest('post', '/api/collections/preview', {
+      body: { smartRules },
+      ...(signal ? { signal } : {}),
+    });
   },
 
   createCollection(input: CreateCollectionInput) {

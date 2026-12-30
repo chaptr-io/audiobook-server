@@ -60,3 +60,19 @@ internal fun shouldOpenInExternalBrowser(
     }
     return true
 }
+
+/**
+ * Returns true when a subframe navigation targets a same-origin `blob:` URL created by
+ * the trusted server origin (e.g., `foliate-js` EPUB chapter iframes).
+ */
+internal fun isTrustedBlobSubframeUrl(
+    targetUrl: String?,
+    serverUrl: String?,
+    isForMainFrame: Boolean,
+): Boolean {
+    if (isForMainFrame) return false
+    val trimmed = targetUrl?.trim() ?: return false
+    if (!trimmed.startsWith("blob:", ignoreCase = true)) return false
+    val innerUrl = trimmed.substring(5)
+    return isTrustedServerOrigin(innerUrl, serverUrl)
+}

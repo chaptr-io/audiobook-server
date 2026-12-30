@@ -5,10 +5,11 @@ import { isRequestSecure } from '../lib/request-security';
 export const DEFAULT_CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' blob:",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: data:",
-  "font-src 'self' data:",
+  "font-src 'self' data: blob:",
+  "frame-src 'self' blob:",
   "connect-src 'self'",
   "worker-src 'self' blob:",
   "object-src 'none'",

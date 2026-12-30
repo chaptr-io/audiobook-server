@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.20.3',
+    date: '2026-12-29',
+    title: 'Allow EPUB Reader Subframes in WebView',
+    changes: [
+      'Allow same-origin blob: subframe navigations in the in-app WebView so the companion EPUB reader renders chapter content cleanly',
+    ],
+  },
+  {
     version: '1.20.2',
     date: '2026-12-29',
     title: 'Allow Save on Cancel-less Forms',

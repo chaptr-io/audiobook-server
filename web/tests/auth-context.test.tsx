@@ -167,6 +167,8 @@ function seedUserCaches() {
       name: 'Favorites',
       description: null,
       isShared: false,
+      isSmart: false,
+      smartRules: null,
       canEdit: true,
       bookCount: 1,
       bookIds: ['book-1'],

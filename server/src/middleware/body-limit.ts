@@ -5,14 +5,17 @@ import type { HonoEnv } from '../types';
 
 export const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
 export const IMAGE_UPLOAD_MAX_BODY_BYTES = 20 * 1024 * 1024; // 20 MiB
+export const EBOOK_UPLOAD_MAX_BODY_BYTES = 160 * 1024 * 1024; // 160 MiB
 export const USER_DATA_IMPORT_MAX_BODY_BYTES = 32 * 1024 * 1024; // 32 MiB
 export const BACKUP_UPLOAD_MAX_BODY_BYTES = 2 * 1024 * 1024 * 1024; // 2 GiB
 export const INBOX_UPLOAD_MAX_BODY_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
 
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BOOK_COVER_PATH_RE = /^\/api\/books\/[^/]+\/cover$/;
+const BOOK_EBOOK_PATH_RE = /^\/api\/books\/[^/]+\/ebook$/;
 const AUTHOR_IMAGE_PATH_RE = /^\/api\/authors\/[^/]+\/image$/;
 const USER_DATA_ASSET_PATH_RE = /^\/api\/user-data\/assets\/(?:book-cover|author-image)\/[^/]+$/;
+const USER_DATA_EBOOK_ASSET_PATH_RE = /^\/api\/user-data\/assets\/book-ebook\/[^/]+$/;
 
 export interface BodyLimitRule {
   maxBytes: number;
@@ -35,6 +38,12 @@ export function resolveRouteBodyLimit(method: string, path: string): BodyLimitRu
   }
   if (method === 'POST' && USER_DATA_ASSET_PATH_RE.test(path)) {
     return { maxBytes: IMAGE_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: false };
+  }
+  if (method === 'POST' && USER_DATA_EBOOK_ASSET_PATH_RE.test(path)) {
+    return { maxBytes: EBOOK_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: true };
+  }
+  if (method === 'PUT' && BOOK_EBOOK_PATH_RE.test(path)) {
+    return { maxBytes: EBOOK_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: true };
   }
   if (method === 'PUT' && (BOOK_COVER_PATH_RE.test(path) || AUTHOR_IMAGE_PATH_RE.test(path))) {
     return { maxBytes: IMAGE_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: false };

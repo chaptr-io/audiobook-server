@@ -5,13 +5,17 @@ import {
   Folders,
   Globe,
   Loader2,
+  Pencil,
   Pin,
   PinOff,
   Play,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { formatSmartCondition } from '../components/collections/smart-collection-format';
+import { SmartCollectionModal } from '../components/collections/SmartCollectionModal';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PageHeader } from '../components/ui/PageHeader';
 import {
@@ -49,10 +53,11 @@ const COLLECTION_VIEW_MODE_KEY = 'abs_collection_detail_view_mode';
 const COLLECTION_CARD_SIZE_KEY = 'abs_collection_detail_card_size';
 
 interface CollectionDetailPageProps {
+  isAdmin?: boolean;
   onPlayBookId: (bookId: string) => void;
 }
 
-export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps) {
+export function CollectionDetailPage({ isAdmin = false, onPlayBookId }: CollectionDetailPageProps) {
   const { collectionId } = useParams<{ collectionId: string }>();
   const navigate = useNavigate();
   const queryClient = useAppQueryClient();
@@ -91,6 +96,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
         : 'Failed to load collection'
       : null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editSmartOpen, setEditSmartOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
       return localStorage.getItem(COLLECTION_VIEW_MODE_KEY) === 'grid' ? 'grid' : 'list';
@@ -275,6 +281,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   }
 
   const pinned = isCollectionPinned(homeLayout, collection.id);
+  const canManuallyEditBooks = collection.canEdit && !collection.isSmart;
   const bookCountLabel = `${collection.books.length} ${collection.books.length === 1 ? 'book' : 'books'}`;
 
   return (
@@ -284,6 +291,12 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
         left={
           <>
             <h1 className="truncate text-lg font-bold text-stone-100">{collection.name}</h1>
+            {collection.isSmart && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                <Sparkles className="h-3 w-3" />
+                Smart
+              </span>
+            )}
             {collection.isShared && (
               <span className="theme-accent-2-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
                 <Globe className="h-3 w-3" />
@@ -296,94 +309,132 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           </>
         }
         controls={
-          <ToolbarMenu
-            open={manageMenuOpen}
-            onOpenChange={setManageMenuOpen}
-            ariaLabel="Manage collection"
-            title="Manage & View Options"
-          >
-            {collection.books.length > 0 && (
-              <ToolbarDisplaySection
-                viewMode={viewMode}
-                onViewModeChange={handleViewModeChange}
-                cardSizePx={cardSizePx}
-                canShrink={canShrink}
-                canGrow={canGrow}
-                onShrink={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
-                onGrow={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
-                itemLabel="book"
-              />
-            )}
-            <ToolbarMenuSection label="Home" first={collection.books.length === 0} />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setManageMenuOpen(false);
-                if (pinned) {
-                  setUnpinOpen(true);
-                } else {
-                  updatePreferences({
-                    homeLayout: toggleCollectionPin(homeLayout, collection.id),
-                  });
-                }
-              }}
-              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-            >
-              <span
-                aria-hidden="true"
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                  pinned
-                    ? 'bg-amber-500/15 text-amber-400 ring-amber-500/25'
-                    : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
-                }`}
+          <div className="flex items-center gap-2">
+            {collection.isSmart && collection.canEdit && (
+              <button
+                type="button"
+                onClick={() => setEditSmartOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
               >
-                {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                  {pinned ? 'Unpin from Home' : 'Pin to Home'}
-                </span>
-                <span className="block truncate text-[11px] text-stone-400">
-                  {pinned
-                    ? 'Remove this shelf from your Home page'
-                    : 'Show this collection on your Home page'}
-                </span>
-              </span>
-            </button>
-
-            {collection.canEdit && (
-              <>
-                <ToolbarMenuSection label="Danger Zone" danger />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setManageMenuOpen(false);
-                    setDeleteOpen(true);
-                  }}
-                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
-                      Delete Collection
-                    </span>
-                    <span className="block truncate text-[11px] text-stone-400">
-                      Remove this collection without deleting books
-                    </span>
-                  </span>
-                </button>
-              </>
+                <Pencil className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Edit Rules</span>
+              </button>
             )}
-          </ToolbarMenu>
+            <ToolbarMenu
+              open={manageMenuOpen}
+              onOpenChange={setManageMenuOpen}
+              ariaLabel="Manage collection"
+              title="Manage & View Options"
+            >
+              {collection.books.length > 0 && (
+                <ToolbarDisplaySection
+                  viewMode={viewMode}
+                  onViewModeChange={handleViewModeChange}
+                  cardSizePx={cardSizePx}
+                  canShrink={canShrink}
+                  canGrow={canGrow}
+                  onShrink={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
+                  onGrow={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
+                  itemLabel="book"
+                />
+              )}
+              <ToolbarMenuSection label="Home" first={collection.books.length === 0} />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setManageMenuOpen(false);
+                  if (pinned) {
+                    setUnpinOpen(true);
+                  } else {
+                    updatePreferences({
+                      homeLayout: toggleCollectionPin(homeLayout, collection.id),
+                    });
+                  }
+                }}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                    pinned
+                      ? 'bg-amber-500/15 text-amber-400 ring-amber-500/25'
+                      : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
+                  }`}
+                >
+                  {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                    {pinned ? 'Unpin from Home' : 'Pin to Home'}
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    {pinned
+                      ? 'Remove this shelf from your Home page'
+                      : 'Show this collection on your Home page'}
+                  </span>
+                </span>
+              </button>
+
+              {collection.canEdit && (
+                <>
+                  <ToolbarMenuSection label="Danger Zone" danger />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setManageMenuOpen(false);
+                      setDeleteOpen(true);
+                    }}
+                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
+                        Delete Collection
+                      </span>
+                      <span className="block truncate text-[11px] text-stone-400">
+                        Remove this collection without deleting books
+                      </span>
+                    </span>
+                  </button>
+                </>
+              )}
+            </ToolbarMenu>
+          </div>
         }
       />
+
+      {collection.isSmart && collection.smartRules && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-stone-500">
+            Auto-updates ({collection.smartRules.match === 'any' ? 'Match ANY' : 'Match ALL'}):
+          </span>
+          {collection.smartRules.conditions.map((cond, idx) => (
+            <span
+              key={idx}
+              className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-200"
+            >
+              {formatSmartCondition(cond)}
+            </span>
+          ))}
+          {collection.smartRules.seriesMode === 'next_in_series' && (
+            <span className="inline-flex items-center rounded-full border border-stone-700 bg-stone-800/80 px-2.5 py-0.5 text-[11px] font-medium text-stone-300">
+              Next in series
+            </span>
+          )}
+          {collection.smartRules.limit && (
+            <span className="inline-flex items-center rounded-full border border-stone-700 bg-stone-800/80 px-2.5 py-0.5 text-[11px] font-medium text-stone-300">
+              Top {collection.smartRules.limit}
+            </span>
+          )}
+        </div>
+      )}
 
       {collection.description && (
         <p className="max-w-2xl text-xs text-stone-400">{collection.description}</p>
@@ -397,11 +448,35 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
 
       {collection.books.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-14 text-center">
-          <Folders className="mx-auto mb-2.5 h-8 w-8 text-stone-600" />
-          <p className="text-sm font-medium text-stone-300">This collection is empty</p>
-          <p className="mt-1 text-xs text-stone-500">
-            Open any book and click &ldquo;Collection&rdquo; to add it here.
-          </p>
+          {collection.isSmart ? (
+            <>
+              <Sparkles className="mx-auto mb-2.5 h-8 w-8 text-amber-500/60" />
+              <p className="text-sm font-medium text-stone-300">
+                No books currently match these rules
+              </p>
+              <p className="mt-1 text-xs text-stone-500">
+                Books will appear here automatically as your library or listening progress changes.
+              </p>
+              {collection.canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setEditSmartOpen(true)}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Adjust Rules
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <Folders className="mx-auto mb-2.5 h-8 w-8 text-stone-600" />
+              <p className="text-sm font-medium text-stone-300">This collection is empty</p>
+              <p className="mt-1 text-xs text-stone-500">
+                Open any book and click &ldquo;Collection&rdquo; to add it here.
+              </p>
+            </>
+          )}
         </div>
       ) : viewMode === 'grid' ? (
         <div ref={gridContainerRef}>
@@ -477,7 +552,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
       ) : (
         <SortableListContext
           items={collection.books.map((b) => b.id)}
-          disabled={!collection.canEdit || collection.books.length <= 1}
+          disabled={!canManuallyEditBooks || collection.books.length <= 1}
           onReorder={(fromIndex, toIndex) => void handleReorder(fromIndex, toIndex)}
           onDragActiveChange={(_active, id) => setActiveDragId(id)}
           renderDragOverlay={(activeId) => {
@@ -514,7 +589,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                 const idx = listVirtual.startIndex + offset;
                 const book = collection.books[idx];
                 if (!book) return null;
-                const canDrag = collection.canEdit && collection.books.length > 1;
+                const canDrag = canManuallyEditBooks && collection.books.length > 1;
                 return (
                   <SortableRow key={book.id} id={book.id} disabled={!canDrag}>
                     {(sortable) => (
@@ -584,7 +659,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                           >
                             <Play className="h-4 w-4 fill-current" />
                           </button>
-                          {collection.canEdit && (
+                          {canManuallyEditBooks && (
                             <>
                               <button
                                 type="button"
@@ -629,6 +704,14 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
             )}
           </div>
         </SortableListContext>
+      )}
+
+      {editSmartOpen && collection.isSmart && (
+        <SmartCollectionModal
+          isAdmin={isAdmin}
+          editing={collection}
+          onClose={() => setEditSmartOpen(false)}
+        />
       )}
 
       {bookToRemove && (

@@ -82,6 +82,7 @@ export const queryKeys = {
     all: ['collections'] as const,
     list: () => ['collections', 'list'] as const,
     detail: (id: string) => ['collections', 'detail', id] as const,
+    smartOptions: () => ['collections', 'smart-options'] as const,
   },
   stats: {
     all: ['stats'] as const,

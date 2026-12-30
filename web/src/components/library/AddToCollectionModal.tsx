@@ -40,7 +40,7 @@ export function AddToCollectionModal({
   });
 
   const collections = useMemo(
-    () => (collectionsQuery.data ?? []).filter((c) => c.canEdit),
+    () => (collectionsQuery.data ?? []).filter((c) => c.canEdit && !c.isSmart),
     [collectionsQuery.data]
   );
   const loading = collectionsQuery.isPending;

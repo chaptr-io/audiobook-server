@@ -29,6 +29,7 @@
     "@tiptap/extensions": "^3.35.3",
     "@tiptap/react": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
+    "foliate-js": "^1.0.1",
     "i18next": "^27.2.17",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",

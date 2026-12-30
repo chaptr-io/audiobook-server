@@ -9,6 +9,7 @@ import { getScanUsePathFallback, getWriteSidecarCover } from '../../lib/app-sett
 import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
+import { syncScannedBookEbook } from '../../lib/ebook-files';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { extractAndResizeCover, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
@@ -380,6 +381,19 @@ export async function indexBookFolderEntry(
     );
   });
   writeTx();
+
+  const epubCandidates = group.epubsByDir?.get(group.bookRelPath) ?? [];
+  if (epubCandidates.length > 0) {
+    await syncScannedBookEbook(
+      ctx.db,
+      bookId,
+      group.folderId,
+      group.folderFullPath,
+      resolvedMeta.finalTitle,
+      group.bookRelPath,
+      epubCandidates
+    );
+  }
 
   return {
     ok: true,

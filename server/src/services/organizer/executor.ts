@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync }
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
-import { bookPathHistory, books, bookVersions, listeningSessions, tracks } from '../../db/schema';
+import {
+  bookEbooks,
+  bookPathHistory,
+  books,
+  bookVersions,
+  listeningSessions,
+  tracks,
+} from '../../db/schema';
 import { generateId } from '../../lib/crypto';
 import { cueReferencesAnyFilename, rewriteCueFileReferences } from '../../lib/cue';
 import { isAbortError } from '../../lib/ffprobe';
@@ -243,6 +250,28 @@ function updateBookAndTracksInDb(
         })
         .where(eq(tracks.id, u.trackId))
         .run();
+    }
+
+    // Rewrite relativePath (and folderId) for any library-stored companion EPUB moved with the book folder
+    if (
+      beforeBook &&
+      (beforeBook.relativePath !== targetBookRelPath || targetLocation?.folderChanged)
+    ) {
+      const existingEbook = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
+      if (existingEbook && existingEbook.storageKind === 'library') {
+        const oldBookPrefix = `${beforeBook.relativePath}/`;
+        const suffix = existingEbook.relativePath.startsWith(oldBookPrefix)
+          ? existingEbook.relativePath.slice(oldBookPrefix.length)
+          : existingEbook.filename;
+        db.update(bookEbooks)
+          .set({
+            relativePath: `${targetBookRelPath}/${suffix}`,
+            ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
+            updatedAt: nowIso,
+          })
+          .where(eq(bookEbooks.bookId, bookId))
+          .run();
+      }
     }
 
     // Rewrite relativePath (and folderId) for any non-primary tracks (e.g. `.versions/<versionId>/...`)

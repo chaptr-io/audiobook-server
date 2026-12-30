@@ -548,6 +548,20 @@ export const HomeSectionItemSchema = z
   })
   .openapi('HomeSectionItem');
 
+export const ReaderSettingsSchema = z
+  .object({
+    fontFamily: z.enum(['serif', 'sans', 'mono', 'publisher']).default('serif'),
+    fontSize: z.number().int().min(70).max(200).default(100),
+    lineHeight: z.number().min(1.2).max(2.2).default(1.6),
+    marginSize: z.enum(['narrow', 'medium', 'wide']).default('medium'),
+    flow: z.enum(['paginated', 'scrolled']).default('paginated'),
+    themeMode: z.enum(['app', 'sepia', 'light', 'dark']).default('app'),
+    autoSync: z.enum(['off', 'forward', 'bidirectional']).default('off'),
+  })
+  .openapi('ReaderSettings');
+
+export type ReaderSettings = z.infer<typeof ReaderSettingsSchema>;
+
 export const PlayerPreferencesSchema = z
   .object({
     useChapterTrack: z.boolean(),
@@ -599,6 +613,7 @@ export const PlayerPreferencesSchema = z
     annualBooksGoal: z.number().int().min(0).max(500),
     homeLayout: z.array(HomeSectionItemSchema).max(60).nullable(),
     uiLocale: z.string().min(1).max(32),
+    readerSettings: ReaderSettingsSchema.nullable().optional(),
     updatedAt: z.string().datetime().nullable(),
   })
   .openapi('PlayerPreferences');

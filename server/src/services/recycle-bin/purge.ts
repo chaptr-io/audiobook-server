@@ -10,6 +10,7 @@ import {
 } from '../../db/schema';
 import { getRecycleBinRetentionDays } from '../../lib/app-settings';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
+import { removeManagedEbookDir } from '../../lib/ebook-files';
 import { isStrictlyInsideRoot, resolveCoverPath } from '../../lib/path-safety';
 import { chunkArray } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
@@ -104,6 +105,7 @@ function purgeBookRowsAndFiles(
       }
     }
     invalidateCoverThumbnail(deps.config.coversDir, b.id);
+    removeManagedEbookDir(deps.config, b.id);
   }
 
   if (!options?.skipEmitEvent) {

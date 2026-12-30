@@ -1,7 +1,20 @@
-import { Folders, Globe, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import {
+  Folders,
+  Globe,
+  Loader2,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { formatSmartRulesSummary } from '../components/collections/smart-collection-format';
+import { SmartCollectionModal } from '../components/collections/SmartCollectionModal';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Modal } from '../components/ui/Modal';
@@ -45,6 +58,8 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [editing, setEditing] = useState<CollectionSummary | null>(null);
+  const [smartModalOpen, setSmartModalOpen] = useState(false);
+  const [editingSmart, setEditingSmart] = useState<CollectionSummary | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [isShared, setIsShared] = useState(false);
@@ -69,12 +84,22 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   };
 
   const openEditModal = (col: CollectionSummary) => {
+    if (col.isSmart) {
+      setEditingSmart(col);
+      setSmartModalOpen(true);
+      return;
+    }
     setEditing(col);
     setName(col.name);
     setDescription(col.description ?? '');
     setIsShared(col.isShared);
     setModalError(null);
     setModalOpen(true);
+  };
+
+  const openCreateSmartModal = () => {
+    setEditingSmart(null);
+    setSmartModalOpen(true);
   };
 
   const isEditUnchanged =
@@ -142,14 +167,25 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
           <h1 className="truncate text-lg font-bold text-stone-100">{t('collections.title')}</h1>
         }
         controls={
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {t('collections.create')}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openCreateSmartModal}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 transition hover:border-amber-500/70 hover:bg-amber-500/20"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Smart Collection</span>
+              <span className="sm:hidden">Smart</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t('collections.create')}
+            </button>
+          </div>
         }
       />
 
@@ -171,14 +207,24 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
             Create shelves like &ldquo;Want to Read&rdquo;, &ldquo;Favorites&rdquo;, or &ldquo;Road
             Trip&rdquo; to group audiobooks across your libraries.
           </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-          >
-            <Plus className="h-4 w-4" />
-            Create Your First Collection
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={openCreateSmartModal}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
+            >
+              <Sparkles className="h-4 w-4" />
+              Create Smart Collection
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" />
+              Create Your First Collection
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -224,8 +270,14 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                 </div>
 
                 <div className="p-4">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <h2 className="truncate text-sm font-semibold text-stone-100">{col.name}</h2>
+                    {col.isSmart && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                        <Sparkles className="h-2.5 w-2.5" />
+                        Smart
+                      </span>
+                    )}
                     {col.isShared && (
                       <span className="theme-accent-2-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium">
                         <Globe className="h-2.5 w-2.5" />
@@ -233,6 +285,11 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                       </span>
                     )}
                   </div>
+                  {col.isSmart && col.smartRules && (
+                    <p className="mt-1 line-clamp-1 text-[11px] text-amber-300/80">
+                      {formatSmartRulesSummary(col.smartRules)}
+                    </p>
+                  )}
                   {col.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-stone-400">{col.description}</p>
                   )}
@@ -401,6 +458,17 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
             </div>
           </form>
         </Modal>
+      )}
+
+      {smartModalOpen && (
+        <SmartCollectionModal
+          isAdmin={isAdmin}
+          editing={editingSmart}
+          onClose={() => {
+            setSmartModalOpen(false);
+            setEditingSmart(null);
+          }}
+        />
       )}
 
       {deleteTarget && (

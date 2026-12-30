@@ -315,6 +315,7 @@ export async function runScanSingleLibrary(
         audioFiles,
         imagesByDir,
         cueFilesByDir,
+        epubsByDir,
         metadataDirs,
         sidecarPathByLower,
         dirMtimeByRelPath,
@@ -377,7 +378,8 @@ export async function runScanSingleLibrary(
           imagesByDir,
           metadataDirs,
           sidecarPathByLower,
-          cueFilesByDir
+          cueFilesByDir,
+          epubsByDir
         )
       );
     }

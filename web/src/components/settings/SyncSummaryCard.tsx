@@ -50,6 +50,12 @@ export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
       'Current positions, finished books, preferred version, and per-book audio overrides',
   },
   {
+    id: 'readingProgress',
+    group: 'user',
+    label: 'Ebook Reading Progress',
+    description: 'Saved companion EPUB reading positions, chapters, and percentages',
+  },
+  {
     id: 'listeningSessions',
     group: 'user',
     label: 'Listening Sessions',

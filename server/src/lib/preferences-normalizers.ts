@@ -16,6 +16,8 @@ import {
   ErrorSchema,
   HomeSectionItemSchema,
   PlayerPreferencesSchema,
+  type ReaderSettings,
+  ReaderSettingsSchema,
   RadiusStylePresetSchema,
   SavedCustomVisualThemeInputSchema,
   SavedCustomVisualThemeSchema,
@@ -1047,6 +1049,7 @@ export function serializePreferences(row: UserPreference | undefined) {
       annualBooksGoal: DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
       homeLayout: null,
       uiLocale: DEFAULT_PLAYER_PREFERENCES.uiLocale,
+      readerSettings: null,
       updatedAt: null,
     };
   }
@@ -1133,8 +1136,23 @@ export function serializePreferences(row: UserPreference | undefined) {
         : DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
     homeLayout: normalizeHomeLayout(row.homeLayout),
     uiLocale: normalizeUiLocale(row.uiLocale),
+    readerSettings: normalizeReaderSettings(row.readerSettings),
     updatedAt: row.updatedAt,
   };
+}
+
+export function normalizeReaderSettings(raw: unknown): ReaderSettings | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  const result = ReaderSettingsSchema.safeParse(parsed);
+  return result.success ? result.data : null;
 }
 
 export const UpdatePreferencesBodySchema = z
@@ -1192,6 +1210,7 @@ export const UpdatePreferencesBodySchema = z
     annualBooksGoal: z.number().int().min(0).max(500).optional(),
     homeLayout: z.array(HomeSectionItemSchema).max(MAX_HOME_LAYOUT_ITEMS).nullable().optional(),
     uiLocale: z.string().min(1).max(32).optional(),
+    readerSettings: ReaderSettingsSchema.nullable().optional(),
   })
   .openapi('UpdatePlayerPreferencesRequest');
 
@@ -1556,6 +1575,15 @@ export function buildPreferencesRow(
         : existing
           ? normalizeUiLocale(existing.uiLocale)
           : DEFAULT_PLAYER_PREFERENCES.uiLocale,
+    readerSettings: (() => {
+      const normalized =
+        body.readerSettings !== undefined
+          ? normalizeReaderSettings(body.readerSettings)
+          : existing
+            ? normalizeReaderSettings(existing.readerSettings)
+            : null;
+      return normalized ? JSON.stringify(normalized) : null;
+    })(),
     updatedAt: nowIso,
   };
 }

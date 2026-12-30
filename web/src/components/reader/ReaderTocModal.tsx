@@ -1,0 +1,74 @@
+import { Headphones } from 'lucide-react';
+import type { EpubChapterEntry } from '../../lib/ebook-sync';
+import { Modal } from '../ui/Modal';
+
+interface ReaderTocModalProps {
+  isOpen: boolean;
+  chapters: EpubChapterEntry[];
+  activeChapterIndex: number | null;
+  matchedAudioChapterIndexes: ReadonlySet<number>;
+  onSelectChapter: (chapter: EpubChapterEntry) => void;
+  onClose: () => void;
+}
+
+export function ReaderTocModal({
+  isOpen,
+  chapters,
+  activeChapterIndex,
+  matchedAudioChapterIndexes,
+  onSelectChapter,
+  onClose,
+}: ReaderTocModalProps) {
+  if (!isOpen) return null;
+
+  return (
+    <Modal onClose={onClose} ariaLabel="Table of Contents" variant="sheet">
+      <div className="shrink-0 border-b border-stone-800 px-4 py-3 text-sm font-semibold text-stone-100">
+        Table of Contents
+      </div>
+      <div className="min-h-0 flex-1 divide-y divide-stone-800/70 overflow-y-auto">
+        {chapters.length === 0 ? (
+          <p className="p-6 text-center text-sm text-stone-400">
+            No table of contents entries found in this EPUB.
+          </p>
+        ) : (
+          chapters.map((chapter) => {
+            const isActive = activeChapterIndex === chapter.index;
+            const hasAudioMatch = matchedAudioChapterIndexes.has(chapter.index);
+            return (
+              <div key={`${chapter.index}-${chapter.href}`} className="flex items-stretch">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectChapter(chapter);
+                    onClose();
+                  }}
+                  className={`flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition ${
+                    isActive
+                      ? 'bg-amber-500/12 text-amber-300'
+                      : 'text-stone-200 hover:bg-stone-800/60'
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {chapter.title}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-stone-400">
+                    {hasAudioMatch && (
+                      <span
+                        title="Matched with audiobook chapter"
+                        className="inline-flex items-center text-amber-400/80"
+                      >
+                        <Headphones className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                    <span>{Math.round(chapter.startFraction * 100)}%</span>
+                  </span>
+                </button>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </Modal>
+  );
+}

@@ -95,6 +95,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           annualBooksGoal: nextRow.annualBooksGoal,
           homeLayout: nextRow.homeLayout,
           uiLocale: nextRow.uiLocale,
+          readerSettings: nextRow.readerSettings,
           updatedAt: nextRow.updatedAt,
         })
         .where(eq(userPreferences.userId, auth.userId))

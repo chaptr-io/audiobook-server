@@ -10,6 +10,7 @@ import {
   listeningSessions,
   playbackPositionHistory,
   progress,
+  readingProgress,
   tracks,
   userBookRatings,
   userNotes,
@@ -17,6 +18,7 @@ import {
   users,
 } from '../db/schema';
 import { generateId } from '../lib/crypto';
+import { parseSmartRulesJson } from './smart-collections';
 import {
   canAccessBook,
   loadUserAllowedLibraryIds,
@@ -649,19 +651,47 @@ export async function exportUserData(
       name: col.name,
       description: col.description ?? null,
       isShared: Boolean(col.isShared),
+      isSmart: Boolean(col.isSmart),
+      smartRules: col.isSmart ? parseSmartRulesJson(col.smartRulesJson) : null,
       createdAt: col.createdAt,
       updatedAt: col.updatedAt,
-      books: (booksByCol.get(col.id) ?? []).map((cb) => ({
-        bookKey: cb.bookId,
-        sortOrder: cb.sortOrder,
-        addedAt: cb.addedAt,
-      })),
+      books: col.isSmart
+        ? []
+        : (booksByCol.get(col.id) ?? []).map((cb) => ({
+            bookKey: cb.bookId,
+            sortOrder: cb.sortOrder,
+            addedAt: cb.addedAt,
+          })),
     }));
   }
 
   if (categorySet.has('notes')) {
     const noteRow = deps.db.select().from(userNotes).where(eq(userNotes.userId, userId)).get();
     exported.notes = noteRow ? { content: noteRow.content, updatedAt: noteRow.updatedAt } : null;
+  }
+
+  if (categorySet.has('readingProgress')) {
+    const rows = deps.db
+      .select()
+      .from(readingProgress)
+      .where(eq(readingProgress.userId, userId))
+      .orderBy(asc(readingProgress.bookId))
+      .all()
+      .filter((row) => !trashedBookIds.has(row.bookId));
+    exported.readingProgress = rows.map((row) => {
+      referencedBookIds.add(row.bookId);
+      return {
+        bookKey: row.bookId,
+        cfi: row.cfi,
+        fraction: row.fraction,
+        chapterIndex: row.chapterIndex,
+        chapterTitle: row.chapterTitle,
+        chapterFraction: row.chapterFraction,
+        ebookSha256: row.ebookSha256,
+        clientUpdatedAt: row.clientUpdatedAt,
+        serverUpdatedAt: row.serverUpdatedAt,
+      };
+    });
   }
 
   if (categorySet.has('userRatings')) {
@@ -842,6 +872,11 @@ export async function exportUserData(
           (s) => isAfterSince(s.updatedAt) || isAfterSince(s.endedAt)
         );
       }
+      if (exported.readingProgress) {
+        exported.readingProgress = exported.readingProgress.filter(
+          (r) => isAfterSince(r.serverUpdatedAt) || isAfterSince(r.clientUpdatedAt)
+        );
+      }
       if (exported.userRatings) {
         exported.userRatings = exported.userRatings.filter((r) => isAfterSince(r.updatedAt));
       }
@@ -872,6 +907,7 @@ export async function exportUserData(
       // Trim `exported.books` to keys still referenced by remaining items
       const retainedKeys = new Set<string>();
       for (const p of exported.progress ?? []) retainedKeys.add(p.bookKey);
+      for (const rp of exported.readingProgress ?? []) retainedKeys.add(rp.bookKey);
       for (const b of exported.bookmarks ?? []) retainedKeys.add(b.bookKey);
       for (const h of exported.playbackHistory ?? []) retainedKeys.add(h.bookKey);
       for (const s of exported.listeningSessions ?? []) {
@@ -956,6 +992,7 @@ export async function importUserData(
   const stats: Record<UserDataSyncCategory, CategorySyncStats> = {
     preferences: emptyStats(),
     progress: emptyStats(),
+    readingProgress: emptyStats(),
     listeningSessions: emptyStats(),
     bookmarks: emptyStats(),
     playbackHistory: emptyStats(),
@@ -1172,22 +1209,27 @@ export async function importUserData(
           (srcCol.id ? existingColById.get(srcCol.id) : undefined) ??
           existingColByName.get(normName);
 
+        const isSmartSrc = Boolean(srcCol.isSmart && srcCol.smartRules);
+        const smartRulesJsonSrc = isSmartSrc ? JSON.stringify(srcCol.smartRules) : null;
+
         const matchedBooksForCol: Array<{ bookId: string; sortOrder: number; addedAt: string }> =
           [];
         const seenMatchedIds = new Set<string>();
-        for (const cb of srcCol.books) {
-          const matchedBook = bookMap.get(cb.bookKey);
-          if (!matchedBook) {
-            stats.collections.unmatched++;
-            continue;
+        if (!isSmartSrc) {
+          for (const cb of srcCol.books) {
+            const matchedBook = bookMap.get(cb.bookKey);
+            if (!matchedBook) {
+              stats.collections.unmatched++;
+              continue;
+            }
+            if (seenMatchedIds.has(matchedBook.bookId)) continue;
+            seenMatchedIds.add(matchedBook.bookId);
+            matchedBooksForCol.push({
+              bookId: matchedBook.bookId,
+              sortOrder: cb.sortOrder,
+              addedAt: cb.addedAt,
+            });
           }
-          if (seenMatchedIds.has(matchedBook.bookId)) continue;
-          seenMatchedIds.add(matchedBook.bookId);
-          matchedBooksForCol.push({
-            bookId: matchedBook.bookId,
-            sortOrder: cb.sortOrder,
-            addedAt: cb.addedAt,
-          });
         }
 
         if (!existing) {
@@ -1207,7 +1249,9 @@ export async function importUserData(
             category: 'collections',
             action: 'created',
             label: srcCol.name.trim(),
-            detail: `${matchedBooksForCol.length} book${matchedBooksForCol.length === 1 ? '' : 's'}`,
+            detail: isSmartSrc
+              ? 'Smart collection'
+              : `${matchedBooksForCol.length} book${matchedBooksForCol.length === 1 ? '' : 's'}`,
           });
 
           if (!dryRun) {
@@ -1217,23 +1261,27 @@ export async function importUserData(
               name: srcCol.name.trim(),
               description: srcCol.description ?? null,
               isShared: isAdmin ? Boolean(srcCol.isShared) : false,
+              isSmart: isSmartSrc,
+              smartRulesJson: smartRulesJsonSrc,
               createdAt: srcCol.createdAt,
               updatedAt: srcCol.updatedAt,
             };
             deps.db.insert(collections).values(createdRow).run();
             existingColByName.set(createdRow.name.toLowerCase(), createdRow);
             existingColById.set(createdRow.id, createdRow);
-            for (const mb of matchedBooksForCol) {
-              deps.db
-                .insert(collectionBooks)
-                .values({
-                  collectionId: newId,
-                  bookId: mb.bookId,
-                  sortOrder: mb.sortOrder,
-                  addedAt: mb.addedAt,
-                })
-                .onConflictDoNothing()
-                .run();
+            if (!isSmartSrc) {
+              for (const mb of matchedBooksForCol) {
+                deps.db
+                  .insert(collectionBooks)
+                  .values({
+                    collectionId: newId,
+                    bookId: mb.bookId,
+                    sortOrder: mb.sortOrder,
+                    addedAt: mb.addedAt,
+                  })
+                  .onConflictDoNothing()
+                  .run();
+              }
             }
           }
         } else {
@@ -1246,7 +1294,9 @@ export async function importUserData(
               category: 'collections',
               action: 'updated',
               label: srcCol.name.trim(),
-              detail: `Replaced (${matchedBooksForCol.length} book${matchedBooksForCol.length === 1 ? '' : 's'})`,
+              detail: isSmartSrc
+                ? 'Replaced smart collection'
+                : `Replaced (${matchedBooksForCol.length} book${matchedBooksForCol.length === 1 ? '' : 's'})`,
             });
             if (!dryRun) {
               deps.db
@@ -1255,6 +1305,8 @@ export async function importUserData(
                   name: srcCol.name.trim(),
                   description: srcCol.description ?? null,
                   isShared: isAdmin ? Boolean(srcCol.isShared) : false,
+                  isSmart: isSmartSrc,
+                  smartRulesJson: smartRulesJsonSrc,
                   updatedAt: nowIso,
                 })
                 .where(eq(collections.id, existing.id))
@@ -1263,22 +1315,26 @@ export async function importUserData(
                 .delete(collectionBooks)
                 .where(eq(collectionBooks.collectionId, existing.id))
                 .run();
-              for (const mb of matchedBooksForCol) {
-                deps.db
-                  .insert(collectionBooks)
-                  .values({
-                    collectionId: existing.id,
-                    bookId: mb.bookId,
-                    sortOrder: mb.sortOrder,
-                    addedAt: mb.addedAt,
-                  })
-                  .onConflictDoNothing()
-                  .run();
+              if (!isSmartSrc) {
+                for (const mb of matchedBooksForCol) {
+                  deps.db
+                    .insert(collectionBooks)
+                    .values({
+                      collectionId: existing.id,
+                      bookId: mb.bookId,
+                      sortOrder: mb.sortOrder,
+                      addedAt: mb.addedAt,
+                    })
+                    .onConflictDoNothing()
+                    .run();
+                }
               }
             }
           } else {
             // Merge: update collection metadata & sort order if newer, and add missing matched books
-            const toAdd = matchedBooksForCol.filter((mb) => !existingSet.has(mb.bookId));
+            const toAdd = isSmartSrc
+              ? []
+              : matchedBooksForCol.filter((mb) => !existingSet.has(mb.bookId));
             const nextName = srcCol.name.trim();
             const nextDesc = srcCol.description ?? null;
             const nextShared = isAdmin ? Boolean(srcCol.isShared) : Boolean(existing.isShared);
@@ -1287,12 +1343,14 @@ export async function importUserData(
             const metaDiffers =
               existing.name !== nextName ||
               (existing.description ?? null) !== nextDesc ||
-              Boolean(existing.isShared) !== nextShared;
+              Boolean(existing.isShared) !== nextShared ||
+              Boolean(existing.isSmart) !== isSmartSrc ||
+              (existing.smartRulesJson ?? null) !== smartRulesJsonSrc;
             const shouldUpdateMeta = metaDiffers && srcColMs > dstColMs;
 
             // Detect book reorder when source collection is newer
             const existingOrderRows =
-              srcColMs > dstColMs
+              !isSmartSrc && srcColMs > dstColMs
                 ? deps.db
                     .select({
                       bookId: collectionBooks.bookId,
@@ -1306,7 +1364,7 @@ export async function importUserData(
               existingOrderRows.map((r) => [r.bookId, r.sortOrder])
             );
             const reorderUpdates =
-              srcColMs > dstColMs
+              !isSmartSrc && srcColMs > dstColMs
                 ? matchedBooksForCol.filter((mb) => {
                     const curOrder = existingOrderByBook.get(mb.bookId);
                     return curOrder !== undefined && curOrder !== mb.sortOrder;
@@ -1324,7 +1382,9 @@ export async function importUserData(
                     ? `+${toAdd.length} book${toAdd.length === 1 ? '' : 's'}`
                     : reorderUpdates.length > 0
                       ? 'Reordered collection books'
-                      : 'Updated collection details',
+                      : isSmartSrc
+                        ? 'Updated smart collection rules'
+                        : 'Updated collection details',
               });
               if (!dryRun) {
                 if (shouldUpdateMeta) {
@@ -1334,10 +1394,18 @@ export async function importUserData(
                       name: nextName,
                       description: nextDesc,
                       isShared: nextShared,
+                      isSmart: isSmartSrc,
+                      smartRulesJson: smartRulesJsonSrc,
                       updatedAt: srcCol.updatedAt,
                     })
                     .where(eq(collections.id, existing.id))
                     .run();
+                  if (isSmartSrc) {
+                    deps.db
+                      .delete(collectionBooks)
+                      .where(eq(collectionBooks.collectionId, existing.id))
+                      .run();
+                  }
                 } else if (reorderUpdates.length > 0) {
                   deps.db
                     .update(collections)
@@ -2295,6 +2363,97 @@ export async function importUserData(
     }
 
     // 8. Personal Book Ratings & Reviews
+    if (categorySet.has('readingProgress') && snapshot.readingProgress) {
+      const existingRows = deps.db
+        .select()
+        .from(readingProgress)
+        .where(eq(readingProgress.userId, userId))
+        .all();
+      const existingByBookId = new Map(existingRows.map((r) => [r.bookId, r]));
+
+      for (const entry of snapshot.readingProgress) {
+        const matched = bookMap.get(entry.bookKey);
+        if (!matched) {
+          stats.readingProgress.unmatched++;
+          continue;
+        }
+        const localBookId = matched.bookId;
+        const bookLabel = snapshot.books[entry.bookKey]?.title ?? localBookId;
+        const existing = existingByBookId.get(localBookId);
+        const srcMs = parseIsoMs(entry.clientUpdatedAt) || parseIsoMs(entry.serverUpdatedAt);
+        const dstMs =
+          parseIsoMs(existing?.clientUpdatedAt) || parseIsoMs(existing?.serverUpdatedAt);
+
+        if (
+          existing &&
+          mode === 'merge' &&
+          existing.cfi === entry.cfi &&
+          Math.abs(existing.fraction - entry.fraction) < 0.0001
+        ) {
+          stats.readingProgress.skipped++;
+          continue;
+        }
+
+        const shouldApply = !existing || mode === 'overwrite' || (srcMs > 0 && srcMs > dstMs);
+        if (!shouldApply) {
+          stats.readingProgress.skipped++;
+          continue;
+        }
+
+        const pctLabel = `${Math.round(entry.fraction * 100)}%`;
+        if (existing) {
+          stats.readingProgress.updated++;
+          pushChange({
+            category: 'readingProgress',
+            action: 'updated',
+            label: bookLabel,
+            detail: entry.chapterTitle ? `${entry.chapterTitle} (${pctLabel})` : pctLabel,
+            bookId: localBookId,
+          });
+        } else {
+          stats.readingProgress.created++;
+          pushChange({
+            category: 'readingProgress',
+            action: 'created',
+            label: bookLabel,
+            detail: entry.chapterTitle ? `${entry.chapterTitle} (${pctLabel})` : pctLabel,
+            bookId: localBookId,
+          });
+        }
+
+        if (!dryRun) {
+          deps.db
+            .insert(readingProgress)
+            .values({
+              userId,
+              bookId: localBookId,
+              cfi: entry.cfi ?? null,
+              fraction: entry.fraction,
+              chapterIndex: entry.chapterIndex ?? null,
+              chapterTitle: entry.chapterTitle ?? null,
+              chapterFraction: entry.chapterFraction ?? null,
+              ebookSha256: entry.ebookSha256 ?? null,
+              clientUpdatedAt: entry.clientUpdatedAt,
+              serverUpdatedAt: entry.serverUpdatedAt,
+            })
+            .onConflictDoUpdate({
+              target: [readingProgress.userId, readingProgress.bookId],
+              set: {
+                cfi: entry.cfi ?? null,
+                fraction: entry.fraction,
+                chapterIndex: entry.chapterIndex ?? null,
+                chapterTitle: entry.chapterTitle ?? null,
+                chapterFraction: entry.chapterFraction ?? null,
+                ebookSha256: entry.ebookSha256 ?? null,
+                clientUpdatedAt: entry.clientUpdatedAt,
+                serverUpdatedAt: entry.serverUpdatedAt,
+              },
+            })
+            .run();
+        }
+      }
+    }
+
     if (categorySet.has('userRatings') && snapshot.userRatings) {
       const existingRows = deps.db
         .select()

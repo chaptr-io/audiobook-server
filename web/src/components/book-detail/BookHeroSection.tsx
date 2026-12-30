@@ -1,5 +1,6 @@
 import {
   BookCheck,
+  BookOpen,
   Download,
   Folders,
   Loader2,
@@ -8,10 +9,13 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import {
   useDownloadEntry,
   useDownloadProgress,
@@ -19,12 +23,16 @@ import {
   useIsOnline,
 } from '../../context/DownloadsContext';
 import { usePlayerShallow } from '../../context/PlayerContext';
+import { api } from '../../lib/api';
 import { preloadCoverUrls } from '../../lib/cover-preload';
+import { deleteOfflineEbook } from '../../lib/offline-db';
 import type { BookDetail, BookSummary } from '../../types/api';
 import { DownloadUpdateModal } from '../downloads/DownloadUpdateModal';
 import { AddToCollectionModal } from '../library/AddToCollectionModal';
 import { getBookSeriesSequence, SeriesSequenceBadge } from '../library/BookCard';
 import { BookCover, buildCoverUrl } from '../library/BookCover';
+import { showFeedbackSonnerToast } from '../ui/AppToaster';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { BookCoverControls } from './BookCoverControls';
 
 const LazyCoverLightbox = lazy(() =>
@@ -73,6 +81,62 @@ export function BookHeroSection({
   metadataGrid,
 }: BookHeroSectionProps) {
   const { t } = useTranslation('book');
+  const navigate = useNavigate();
+  const epubInputRef = useRef<HTMLInputElement | null>(null);
+  const [ebookBusy, setEbookBusy] = useState(false);
+  const [confirmRemoveEbook, setConfirmRemoveEbook] = useState(false);
+  const [localEbook, setLocalEbook] = useState(detail?.ebook ?? null);
+  useEffect(() => {
+    setLocalEbook(detail?.ebook ?? null);
+  }, [detail?.ebook, displayBook.id]);
+
+  const handleUploadEbook = useCallback(
+    async (file: File) => {
+      setEbookBusy(true);
+      try {
+        const res = await api.uploadBookEbook(displayBook.id, file);
+        setLocalEbook(res.ebook);
+        showFeedbackSonnerToast({
+          title: 'Companion EPUB attached',
+          description: res.fellBackToManaged
+            ? `"${res.ebook.filename}" stored in server data directory`
+            : res.ebook.filename,
+          tone: 'success',
+        });
+      } catch (err) {
+        showFeedbackSonnerToast({
+          title: 'Failed to upload EPUB',
+          description: err instanceof Error ? err.message : undefined,
+          tone: 'error',
+        });
+      } finally {
+        setEbookBusy(false);
+      }
+    },
+    [displayBook.id]
+  );
+
+  const handleConfirmRemoveEbook = useCallback(async () => {
+    setEbookBusy(true);
+    try {
+      await api.deleteBookEbook(displayBook.id, true);
+      await deleteOfflineEbook(displayBook.id);
+      setLocalEbook(null);
+      setConfirmRemoveEbook(false);
+      showFeedbackSonnerToast({
+        title: 'Companion EPUB removed',
+        tone: 'success',
+      });
+    } catch (err) {
+      showFeedbackSonnerToast({
+        title: 'Failed to remove EPUB',
+        description: err instanceof Error ? err.message : undefined,
+        tone: 'error',
+      });
+    } finally {
+      setEbookBusy(false);
+    }
+  }, [displayBook.id]);
   const player = usePlayerShallow((s) => ({
     isPlaying: s.isPlaying,
     togglePlay: s.togglePlay,
@@ -381,6 +445,78 @@ export function BookHeroSection({
               >
                 <Folders className="h-[18px] w-[18px] shrink-0" />
               </button>
+
+              {localEbook && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/books/${displayBook.id}/read`)}
+                  title={`Read ${localEbook.filename}`}
+                  className="m3-btn-morph inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-4 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 sm:h-12"
+                >
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <span>
+                    Read
+                    {detail?.readingProgress && detail.readingProgress.fraction > 0
+                      ? ` · ${Math.round(detail.readingProgress.fraction * 100)}%`
+                      : ''}
+                  </span>
+                </button>
+              )}
+
+              {isAdmin && (
+                <>
+                  <input
+                    ref={epubInputRef}
+                    id={`ebook-upload-${displayBook.id}`}
+                    type="file"
+                    accept=".epub,application/epub+zip"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) void handleUploadEbook(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={ebookBusy}
+                    onClick={() => epubInputRef.current?.click()}
+                    title={localEbook ? 'Replace companion EPUB' : 'Attach companion EPUB'}
+                    aria-label={localEbook ? 'Replace companion EPUB' : 'Attach companion EPUB'}
+                    className="m3-btn-morph inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-stone-900/90 text-stone-300 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40 sm:h-12 sm:w-12"
+                  >
+                    {ebookBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-[18px] w-[18px] shrink-0" />
+                    )}
+                  </button>
+                  {localEbook && (
+                    <button
+                      type="button"
+                      disabled={ebookBusy}
+                      onClick={() => setConfirmRemoveEbook(true)}
+                      title="Remove companion EPUB"
+                      aria-label="Remove companion EPUB"
+                      className="m3-btn-morph inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-stone-900/90 text-stone-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-40 sm:h-12 sm:w-12"
+                    >
+                      <Trash2 className="h-4 w-4 shrink-0" />
+                    </button>
+                  )}
+                </>
+              )}
+
+              {confirmRemoveEbook && (
+                <ConfirmModal
+                  title="Remove Companion EPUB"
+                  message={`Remove "${localEbook?.filename ?? 'companion EPUB'}" from this book?`}
+                  confirmLabel="Remove"
+                  tone="danger"
+                  busy={ebookBusy}
+                  onConfirm={() => void handleConfirmRemoveEbook()}
+                  onClose={() => setConfirmRemoveEbook(false)}
+                />
+              )}
 
               <AddToCollectionModal
                 isOpen={collectionModalOpen}

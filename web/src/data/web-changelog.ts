@@ -7,6 +7,34 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.93.0',
+    date: '2026-12-29',
+    title: 'Companion EPUB Reader & Coarse Audio Sync',
+    changes: [
+      'Auto-discover companion .epub files in book folders and let admins attach, replace, or remove EPUBs from book detail pages',
+      'Add built-in foliate-js EPUB reader with theme inheritance, typography/layout settings, offline Web PWA caching, and chapter/percentage coarse sync with audio playback',
+      'Add server-to-server sync support for ebook reading progress and reader settings',
+    ],
+  },
+  {
+    version: '1.92.0',
+    date: '2026-12-29',
+    title: 'Series-Aware Smart Collections',
+    changes: [
+      "Added 'One per series (next unread only)' option for Smart Collections so recommendation shelves surface at most one book per series and require all earlier books to be in your library and finished.",
+      "Enabled 'One per series (next unread only)' by default on the Highly Rated & Unread smart collection template.",
+    ],
+  },
+  {
+    version: '1.91.0',
+    date: '2026-12-29',
+    title: 'Smart & Dynamic Collections',
+    changes: [
+      'Added rule-based Smart Collections that auto-update as your library and listening progress change, with Match ALL/ANY rules, multi-value metadata pickers, custom sorting, and optional limits.',
+      "Added one-click starter templates, live match count & cover previews while building rules, dynamic per-viewer shared smart collections, server-to-server sync support, and a 'Save as Smart Collection' shortcut from Library filters.",
+    ],
+  },
+  {
     version: '1.90.3',
     date: '2026-12-29',
     title: 'Allow Save on Cancel-less Forms',

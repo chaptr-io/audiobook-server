@@ -217,6 +217,7 @@ export type AppConfig = Omit<
   databasePath: string;
   coversDir: string;
   coverThumbsDir: string;
+  ebooksDir: string;
   backupsDir: string;
 };
 
@@ -432,6 +433,7 @@ export function createConfig(env: Record<string, string | undefined> = process.e
   const databasePath = parsed.DATABASE_PATH ?? `${parsed.DATA_DIR}/audiobooks.sqlite`;
   const coversDir = `${parsed.DATA_DIR}/covers`;
   const coverThumbsDir = `${coversDir}/thumbs`;
+  const ebooksDir = `${parsed.DATA_DIR}/ebooks`;
   const backupsDir = `${parsed.DATA_DIR}/backups`;
   return {
     ...parsed,
@@ -444,6 +446,7 @@ export function createConfig(env: Record<string, string | undefined> = process.e
     databasePath,
     coversDir,
     coverThumbsDir,
+    ebooksDir,
     backupsDir,
   };
 }

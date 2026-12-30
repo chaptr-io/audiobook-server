@@ -10,8 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
+import { buildSmartRulesFromLibraryFilters } from '../components/collections/smart-collection-templates';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookCard } from '../components/library/BookCard';
 import { buildLibraryDisplayEntries } from '../components/library/buildLibraryDisplayEntries';
@@ -81,6 +82,12 @@ const LazyLibraryMissingBooksView = lazy(() =>
     default: m.LibraryMissingBooksView,
   }))
 );
+const LazySmartCollectionModal = lazy(() =>
+  import('../components/collections/SmartCollectionModal').then((m) => ({
+    default: m.SmartCollectionModal,
+  }))
+);
+
 const LazyAuthorMissingBooksSection = lazy(() =>
   import('../components/library/AuthorMissingBooksSection').then((m) => ({
     default: m.AuthorMissingBooksSection,
@@ -793,6 +800,35 @@ export function LibraryPage({
   const gridStyle = { '--book-card-size': `${cardSizePx}px` } as CSSProperties;
   const selectionMode = selectionModeProp ?? selectedIds.size > 0;
 
+  const navigate = useNavigate();
+  const [smartModalOpen, setSmartModalOpen] = useState(false);
+
+  const smartCollectionDraft = useMemo(
+    () =>
+      buildSmartRulesFromLibraryFilters({
+        libraryId,
+        statusFilter,
+        selectedType,
+        selectedGenre,
+        selectedTag,
+        selectedAuthor,
+        selectedNarrator,
+        selectedRating,
+        selectedMyRating,
+      }),
+    [
+      libraryId,
+      statusFilter,
+      selectedType,
+      selectedGenre,
+      selectedTag,
+      selectedAuthor,
+      selectedNarrator,
+      selectedRating,
+      selectedMyRating,
+    ]
+  );
+
   const selectedGroupedSeriesIds = useMemo(
     () => getSelectedGroupedSeriesIds(displayEntries, selectedIds, groupSeries),
     [displayEntries, groupSeries, selectedIds]
@@ -906,6 +942,7 @@ export function LibraryPage({
         onApplyExclusiveManageFilters={applyExclusiveManageFilters}
         onClearSecondaryFilters={handleClearSecondaryFilters}
         onClearAllFilters={clearAllFilters}
+        onSaveAsSmartCollection={smartCollectionDraft ? () => setSmartModalOpen(true) : undefined}
         sortOptions={sortOptions}
         sort={sort}
         sortDir={sortDir}
@@ -1202,6 +1239,18 @@ export function LibraryPage({
             onToggleShowUnmonitored={() => setShowUnmonitoredMissing((prev) => !prev)}
             togglingKey={togglingKey}
             onToggleUnmonitor={toggleUnmonitor}
+          />
+        </Suspense>
+      )}
+      {smartModalOpen && smartCollectionDraft && (
+        <Suspense fallback={null}>
+          <LazySmartCollectionModal
+            isAdmin={isAdmin}
+            initialDraft={smartCollectionDraft}
+            onClose={() => setSmartModalOpen(false)}
+            onSaved={(savedId) => {
+              void navigate(`/collections/${savedId}`);
+            }}
           />
         </Suspense>
       )}

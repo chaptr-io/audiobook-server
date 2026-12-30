@@ -173,4 +173,36 @@ class WebViewLinkPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `allows same-origin blob subframe urls and blocks untrusted or main-frame blob urls`() {
+        assertTrue(
+            isTrustedBlobSubframeUrl(
+                targetUrl = "blob:https://books.example.com/1234-5678",
+                serverUrl = "https://books.example.com",
+                isForMainFrame = false,
+            ),
+        )
+        assertFalse(
+            isTrustedBlobSubframeUrl(
+                targetUrl = "blob:https://books.example.com/1234-5678",
+                serverUrl = "https://books.example.com",
+                isForMainFrame = true,
+            ),
+        )
+        assertFalse(
+            isTrustedBlobSubframeUrl(
+                targetUrl = "blob:https://evil.example.com/1234-5678",
+                serverUrl = "https://books.example.com",
+                isForMainFrame = false,
+            ),
+        )
+        assertFalse(
+            isTrustedBlobSubframeUrl(
+                targetUrl = "blob:null/1234-5678",
+                serverUrl = "https://books.example.com",
+                isForMainFrame = false,
+            ),
+        )
+    }
 }

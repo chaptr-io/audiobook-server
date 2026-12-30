@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SmartCollectionRulesSchema } from './smart-collections';
 import { UpdatePreferencesBodySchema } from '../routes/preferences';
 
 export const USER_DATA_EXPORT_FORMAT = 'audiobook-server-user-data' as const;
@@ -17,6 +18,7 @@ export const LEGACY_USER_DATA_SYNC_CATEGORIES = [
 export const USER_DATA_SYNC_CATEGORIES = [
   'preferences',
   'progress',
+  'readingProgress',
   'listeningSessions',
   'bookmarks',
   'playbackHistory',
@@ -106,6 +108,18 @@ export const PortableProgressEntrySchema = z.object({
   serverUpdatedAt: z.string().min(1),
 });
 
+export const PortableReadingProgressEntrySchema = z.object({
+  bookKey: z.string().min(1),
+  cfi: z.string().nullable().optional().default(null),
+  fraction: z.number().finite().min(0).max(1),
+  chapterIndex: z.number().int().min(0).nullable().optional().default(null),
+  chapterTitle: z.string().nullable().optional().default(null),
+  chapterFraction: z.number().finite().min(0).max(1).nullable().optional().default(null),
+  ebookSha256: z.string().nullable().optional().default(null),
+  clientUpdatedAt: z.string().min(1),
+  serverUpdatedAt: z.string().min(1),
+});
+
 export const PortableListeningSessionSchema = z.object({
   id: z.string().min(1).optional(),
   bookKey: z.string().nullable().optional().default(null),
@@ -154,6 +168,8 @@ export const PortableCollectionSchema = z.object({
   name: z.string().min(1),
   description: z.string().nullable().optional().default(null),
   isShared: z.boolean().default(false),
+  isSmart: z.boolean().optional().default(false),
+  smartRules: SmartCollectionRulesSchema.nullable().optional().default(null),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   books: z.array(PortableCollectionBookSchema).default([]),
@@ -570,6 +586,7 @@ export const UserDataExportV1Schema = z.object({
   books: z.record(z.string(), PortableBookRefSchema).default({}),
   preferences: PortablePreferencesSchema.nullable().optional(),
   progress: z.array(PortableProgressEntrySchema).optional(),
+  readingProgress: z.array(PortableReadingProgressEntrySchema).optional(),
   listeningSessions: z.array(PortableListeningSessionSchema).optional(),
   bookmarks: z.array(PortableBookmarkSchema).optional(),
   playbackHistory: z.array(PortablePlaybackHistorySchema).optional(),

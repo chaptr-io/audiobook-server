@@ -34,6 +34,7 @@ function makeResult(overrides: Partial<UserDataImportResult> = {}): UserDataImpo
     stats: {
       preferences: { created: 0, updated: 1, skipped: 0, unmatched: 0 },
       progress: { created: 125, updated: 0, skipped: 0, unmatched: 1 },
+      readingProgress: { created: 0, updated: 0, skipped: 0, unmatched: 0 },
       listeningSessions: { created: 483, updated: 0, skipped: 0, unmatched: 2 },
       bookmarks: { created: 3, updated: 0, skipped: 0, unmatched: 0 },
       playbackHistory: { created: 221, updated: 0, skipped: 0, unmatched: 2 },

@@ -1486,4 +1486,107 @@ describe('user-data-sync service & routes', () => {
       dstCtx.cleanup();
     }
   });
+
+  it('round-trips smart collections in both merge and overwrite sync modes', async () => {
+    const srcCtx = makeCtx();
+    const dstCtx = makeCtx();
+    const srcUser = await registerUser(srcCtx.app, 'smart_src', 'Password123!');
+    const dstUser = await registerUser(dstCtx.app, 'smart_dst', 'Password123!');
+    const t1 = '2026-06-01T10:00:00.000Z';
+    const t2 = '2026-06-02T10:00:00.000Z';
+
+    const rulesV1 = {
+      match: 'all' as const,
+      conditions: [
+        { field: 'status' as const, operator: 'is' as const, value: 'unfinished' },
+        { field: 'durationHours' as const, operator: 'lt' as const, numberValue: 10 },
+      ],
+      sortBy: 'duration_asc' as const,
+      limit: 20,
+      libraryId: null,
+    };
+
+    srcCtx.deps.db
+      .insert(collections)
+      .values({
+        id: 'smart-col-1',
+        userId: srcUser.body.user.id,
+        name: 'Quick Listens',
+        description: 'Under 10h',
+        isShared: false,
+        isSmart: true,
+        smartRulesJson: JSON.stringify(rulesV1),
+        createdAt: t1,
+        updatedAt: t1,
+      })
+      .run();
+
+    const snapshot1 = await exportUserData(srcCtx.deps, srcUser.body.user.id, {
+      categories: ['collections'],
+    });
+    expect(snapshot1.collections).toHaveLength(1);
+    expect(snapshot1.collections?.[0]?.isSmart).toBe(true);
+    expect(snapshot1.collections?.[0]?.smartRules).toEqual(rulesV1);
+
+    const mergeCreate = await importUserData(dstCtx.deps, dstUser.body.user.id, snapshot1, {
+      mode: 'merge',
+      categories: ['collections'],
+    });
+    expect(mergeCreate.stats.collections.created).toBe(1);
+
+    const dstRow1 = dstCtx.deps.db
+      .select()
+      .from(collections)
+      .where(eq(collections.userId, dstUser.body.user.id))
+      .get();
+    expect(dstRow1?.isSmart).toBe(true);
+    expect(JSON.parse(dstRow1!.smartRulesJson!)).toEqual(rulesV1);
+
+    // Update rules on source and verify merge updates rules when newer
+    const rulesV2 = {
+      ...rulesV1,
+      limit: 15,
+    };
+    srcCtx.deps.db
+      .update(collections)
+      .set({ smartRulesJson: JSON.stringify(rulesV2), updatedAt: t2 })
+      .where(eq(collections.id, 'smart-col-1'))
+      .run();
+
+    const snapshot2 = await exportUserData(srcCtx.deps, srcUser.body.user.id, {
+      categories: ['collections'],
+    });
+    const mergeUpdate = await importUserData(dstCtx.deps, dstUser.body.user.id, snapshot2, {
+      mode: 'merge',
+      categories: ['collections'],
+    });
+    expect(mergeUpdate.stats.collections.updated).toBe(1);
+
+    const dstRow2 = dstCtx.deps.db
+      .select()
+      .from(collections)
+      .where(eq(collections.userId, dstUser.body.user.id))
+      .get();
+    expect(JSON.parse(dstRow2!.smartRulesJson!)).toEqual(rulesV2);
+
+    // Overwrite mode preserves smart rules and keeps collection_books empty
+    const overwriteRes = await importUserData(dstCtx.deps, dstUser.body.user.id, snapshot1, {
+      mode: 'overwrite',
+      categories: ['collections'],
+    });
+    expect(overwriteRes.stats.collections.updated).toBe(1);
+    const dstRow3 = dstCtx.deps.db
+      .select()
+      .from(collections)
+      .where(eq(collections.userId, dstUser.body.user.id))
+      .get();
+    expect(dstRow3?.isSmart).toBe(true);
+    expect(JSON.parse(dstRow3!.smartRulesJson!)).toEqual(rulesV1);
+    const dstColBooks = dstCtx.deps.db
+      .select()
+      .from(collectionBooks)
+      .where(eq(collectionBooks.collectionId, dstRow3!.id))
+      .all();
+    expect(dstColBooks).toHaveLength(0);
+  });
 });

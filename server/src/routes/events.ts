@@ -230,6 +230,20 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
               .catch(() => {
                 closeStream();
               });
+          } else if (event.type === 'reading_progress') {
+            if (event.userId !== currentAuth.userId) return;
+            void stream
+              .writeSSE({
+                id: String(++eventSeq),
+                event: 'reading_progress',
+                data: JSON.stringify({
+                  originSessionId: event.originSessionId,
+                  readingProgress: event.readingProgress,
+                }),
+              })
+              .catch(() => {
+                closeStream();
+              });
           } else if (event.type === 'bookmarks_updated') {
             if (event.userId !== currentAuth.userId) return;
             void stream

@@ -1,13 +1,16 @@
 import type { BookDetail, Bookmark, EqPreset, Progress } from '../types/api';
 
 const DB_NAME = 'audiobook_offline_v1';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_BOOKS = 'books';
 const STORE_TRACK_BLOBS = 'trackBlobs';
 const STORE_PENDING_PROGRESS = 'pendingProgress';
 const STORE_PENDING_SESSIONS = 'pendingSessions';
 const STORE_PENDING_BOOKMARKS = 'pendingBookmarks';
+const STORE_EBOOKS = 'ebooks';
+const STORE_PENDING_READING_PROGRESS = 'pendingReadingProgress';
 const AUDIO_CACHE_NAME = 'audiobook-offline-audio-v1';
+const EBOOK_CACHE_NAME = 'audiobook-offline-ebooks-v1';
 
 export interface OfflineBookRecord {
   bookId: string;
@@ -55,6 +58,27 @@ export interface PendingBookmarkOpRecord {
   createdAt: string;
 }
 
+export interface OfflineEbookRecord {
+  bookId: string;
+  sha256: string;
+  filename: string;
+  sizeBytes: number;
+  cachedAt: string;
+  storageBackend: 'cache' | 'idb';
+  blob?: Blob;
+}
+
+export interface PendingReadingProgressRecord {
+  bookId: string;
+  cfi: string | null;
+  fraction: number;
+  chapterIndex: number | null;
+  chapterTitle: string | null;
+  chapterFraction: number | null;
+  ebookSha256: string | null;
+  updatedAt: string;
+}
+
 interface TrackBlobRecord {
   key: string;
   bookId: string;
@@ -90,6 +114,12 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_PENDING_BOOKMARKS)) {
         db.createObjectStore(STORE_PENDING_BOOKMARKS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_EBOOKS)) {
+        db.createObjectStore(STORE_EBOOKS, { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_READING_PROGRESS)) {
+        db.createObjectStore(STORE_PENDING_READING_PROGRESS, { keyPath: 'bookId' });
       }
     };
     req.onsuccess = () => {
@@ -765,6 +795,153 @@ export function reconcileBookProgress(
   return serverProgress;
 }
 
+function ebookCacheUrl(bookId: string): string {
+  return `/__offline_ebook__/${encodeURIComponent(bookId)}`;
+}
+
+export async function saveOfflineEbook(
+  bookId: string,
+  meta: { sha256: string; filename: string },
+  blob: Blob
+): Promise<OfflineEbookRecord> {
+  const db = await openDb();
+  let storageBackend: 'cache' | 'idb' = 'idb';
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(EBOOK_CACHE_NAME);
+      await cache.put(
+        ebookCacheUrl(bookId),
+        new Response(blob, {
+          headers: {
+            'Content-Type': 'application/epub+zip',
+            'Content-Length': String(blob.size),
+          },
+        })
+      );
+      storageBackend = 'cache';
+    } catch {
+      storageBackend = 'idb';
+    }
+  }
+
+  const record: OfflineEbookRecord = {
+    bookId,
+    sha256: meta.sha256,
+    filename: meta.filename,
+    sizeBytes: blob.size,
+    cachedAt: new Date().toISOString(),
+    storageBackend,
+    ...(storageBackend === 'idb' ? { blob } : {}),
+  };
+
+  const tx = db.transaction([STORE_EBOOKS], 'readwrite');
+  tx.objectStore(STORE_EBOOKS).put(record);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  return record;
+}
+
+export async function getOfflineEbook(
+  bookId: string
+): Promise<{ record: OfflineEbookRecord; blob: Blob } | null> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction([STORE_EBOOKS], 'readonly');
+    const record = await new Promise<OfflineEbookRecord | undefined>((resolve, reject) => {
+      const req = tx.objectStore(STORE_EBOOKS).get(bookId);
+      req.onsuccess = () => resolve(req.result as OfflineEbookRecord | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (!record) return null;
+
+    if (record.storageBackend === 'cache' && typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(EBOOK_CACHE_NAME);
+        const res = await cache.match(ebookCacheUrl(bookId));
+        if (res) {
+          return { record, blob: await res.blob() };
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (record.blob instanceof Blob) {
+      return { record, blob: record.blob };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteOfflineEbook(bookId: string): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction([STORE_EBOOKS], 'readwrite');
+    tx.objectStore(STORE_EBOOKS).delete(bookId);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(EBOOK_CACHE_NAME);
+      await cache.delete(ebookCacheUrl(bookId));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function queuePendingReadingProgress(
+  record: PendingReadingProgressRecord
+): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction([STORE_PENDING_READING_PROGRESS], 'readwrite');
+  tx.objectStore(STORE_PENDING_READING_PROGRESS).put(record);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function listPendingReadingProgress(): Promise<PendingReadingProgressRecord[]> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction([STORE_PENDING_READING_PROGRESS], 'readonly');
+    return await new Promise<PendingReadingProgressRecord[]>((resolve, reject) => {
+      const req = tx.objectStore(STORE_PENDING_READING_PROGRESS).getAll();
+      req.onsuccess = () => resolve((req.result as PendingReadingProgressRecord[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function deletePendingReadingProgress(bookId: string): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction([STORE_PENDING_READING_PROGRESS], 'readwrite');
+    tx.objectStore(STORE_PENDING_READING_PROGRESS).delete(bookId);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
 export async function clearAllOfflineData(): Promise<void> {
   try {
     const db = await openDb();
@@ -775,6 +952,8 @@ export async function clearAllOfflineData(): Promise<void> {
         STORE_PENDING_PROGRESS,
         STORE_PENDING_SESSIONS,
         STORE_PENDING_BOOKMARKS,
+        STORE_EBOOKS,
+        STORE_PENDING_READING_PROGRESS,
       ],
       'readwrite'
     );
@@ -783,6 +962,8 @@ export async function clearAllOfflineData(): Promise<void> {
     tx.objectStore(STORE_PENDING_PROGRESS).clear();
     tx.objectStore(STORE_PENDING_SESSIONS).clear();
     tx.objectStore(STORE_PENDING_BOOKMARKS).clear();
+    tx.objectStore(STORE_EBOOKS).clear();
+    tx.objectStore(STORE_PENDING_READING_PROGRESS).clear();
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -794,6 +975,7 @@ export async function clearAllOfflineData(): Promise<void> {
   if (typeof caches !== 'undefined') {
     try {
       await caches.delete(AUDIO_CACHE_NAME);
+      await caches.delete(EBOOK_CACHE_NAME);
       await caches.delete('audiobook-cover-thumbs-v1');
     } catch {
       // ignore

@@ -46,6 +46,7 @@ export interface BookGroup {
   files: DiscoveredFile[];
   imagesByDir: Map<string, string[]>;
   cueFilesByDir?: Map<string, string[]>;
+  epubsByDir?: Map<string, string[]>;
   sidecarPathByLower?: Map<string, string>;
 }
 
@@ -355,6 +356,7 @@ export async function walkAudioFiles(
   audioFiles: DiscoveredFile[];
   imagesByDir: Map<string, string[]>;
   cueFilesByDir: Map<string, string[]>;
+  epubsByDir: Map<string, string[]>;
   metadataDirs: Set<string>;
   sidecarPathByLower: Map<string, string>;
   dirMtimeByRelPath: Map<string, number>;
@@ -363,6 +365,7 @@ export async function walkAudioFiles(
   const audioFiles: DiscoveredFile[] = [];
   const imagesByDir = new Map<string, string[]>();
   const cueFilesByDir = new Map<string, string[]>();
+  const epubsByDir = new Map<string, string[]>();
   const metadataDirs = new Set<string>();
   const sidecarPathByLower = new Map<string, string>();
   const dirMtimeByRelPath = new Map<string, number>();
@@ -458,6 +461,10 @@ export async function walkAudioFiles(
           const list = cueFilesByDir.get(dirRelPath) ?? [];
           list.push(absPath);
           cueFilesByDir.set(dirRelPath, list);
+        } else if (ext === '.epub') {
+          const list = epubsByDir.get(dirRelPath) ?? [];
+          list.push(absPath);
+          epubsByDir.set(dirRelPath, list);
         } else {
           const lowerName = entry.name.toLowerCase();
           if (lowerName === 'metadata.json') {
@@ -557,11 +564,15 @@ export async function walkAudioFiles(
   for (const list of cueFilesByDir.values()) {
     list.sort((a, b) => naturalCompare(a, b));
   }
+  for (const list of epubsByDir.values()) {
+    list.sort((a, b) => naturalCompare(a, b));
+  }
 
   return {
     audioFiles,
     imagesByDir,
     cueFilesByDir,
+    epubsByDir,
     metadataDirs,
     sidecarPathByLower,
     dirMtimeByRelPath,
@@ -576,7 +587,8 @@ export function groupFilesIntoBooks(
   imagesByDir: Map<string, string[]>,
   metadataDirs: Set<string> = new Set(),
   sidecarPathByLower?: Map<string, string>,
-  cueFilesByDir?: Map<string, string[]>
+  cueFilesByDir?: Map<string, string[]>,
+  epubsByDir?: Map<string, string[]>
 ): BookGroup[] {
   const byDir = new Map<string, DiscoveredFile[]>();
   for (const file of audioFiles) {
@@ -676,6 +688,7 @@ export function groupFilesIntoBooks(
       files: bucket.files,
       imagesByDir,
       cueFilesByDir,
+      epubsByDir,
       sidecarPathByLower,
     });
   }

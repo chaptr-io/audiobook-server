@@ -297,12 +297,30 @@ export type LibraryUpdateReason =
   | 'entity_updated'
   | 'libraries_changed';
 
+export interface ReadingProgressEventPayload {
+  bookId: string;
+  cfi: string | null;
+  fraction: number;
+  chapterIndex: number | null;
+  chapterTitle: string | null;
+  chapterFraction: number | null;
+  ebookSha256: string | null;
+  clientUpdatedAt: string;
+  serverUpdatedAt: string;
+}
+
 export type ServerEvent =
   | {
       type: 'progress';
       userId: string;
       originSessionId: string;
       progress: ProgressEventPayload;
+    }
+  | {
+      type: 'reading_progress';
+      userId: string;
+      originSessionId: string;
+      readingProgress: ReadingProgressEventPayload;
     }
   | {
       type: 'bookmarks_updated';
@@ -407,6 +425,14 @@ export class EventBus {
 
   emitProgress(userId: string, originSessionId: string, progress: ProgressEventPayload): void {
     this.emit({ type: 'progress', userId, originSessionId, progress });
+  }
+
+  emitReadingProgress(
+    userId: string,
+    originSessionId: string,
+    readingProgress: ReadingProgressEventPayload
+  ): void {
+    this.emit({ type: 'reading_progress', userId, originSessionId, readingProgress });
   }
 
   emitSessionRevoked(

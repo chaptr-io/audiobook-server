@@ -75,6 +75,9 @@ const BookDetailPage = lazy(() =>
 const BookMatchPage = lazy(() =>
   import('../../pages/BookMatchPage').then((m) => ({ default: m.BookMatchPage }))
 );
+const EbookReaderPage = lazy(() =>
+  import('../../pages/EbookReaderPage').then((m) => ({ default: m.EbookReaderPage }))
+);
 const ChangelogPage = lazy(() => loadChangelogPage().then((m) => ({ default: m.ChangelogPage })));
 const NotesPage = lazy(() => loadNotesPage().then((m) => ({ default: m.NotesPage })));
 const DownloadsPage = lazy(() => loadDownloadsPage().then((m) => ({ default: m.DownloadsPage })));
@@ -384,6 +387,9 @@ export function WorkspaceRoutes({
           />
         }
       />
+
+      {/* Full-Page Companion EPUB Reader */}
+      <Route path="/books/:id/read" element={<EbookReaderPage />} />
 
       {/* Full-Page Book Detail */}
       <Route
@@ -787,6 +793,7 @@ export function WorkspaceRoutes({
         path="/collections/:collectionId"
         element={
           <CollectionDetailPage
+            isAdmin={isAdmin}
             onPlayBookId={(bookId) => void player.playBook(bookId, { autoplay: true })}
           />
         }

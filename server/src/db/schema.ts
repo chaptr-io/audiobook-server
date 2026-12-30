@@ -847,6 +847,7 @@ export const userPreferences = sqliteTable('user_preferences', {
   annualBooksGoal: integer('annual_books_goal').notNull().default(0),
   homeLayout: text('home_layout'),
   uiLocale: text('ui_locale').notNull().default('auto'),
+  readerSettings: text('reader_settings'),
   updatedAt: text('updated_at').notNull(),
 });
 
@@ -1130,6 +1131,8 @@ export const collections = sqliteTable(
     name: text('name').notNull(),
     description: text('description'),
     isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(false),
+    isSmart: integer('is_smart', { mode: 'boolean' }).notNull().default(false),
+    smartRulesJson: text('smart_rules_json'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
@@ -1307,6 +1310,59 @@ export const archivedUserHardcoverBooks = sqliteTable(
   ]
 );
 
+export const bookEbooks = sqliteTable(
+  'book_ebooks',
+  {
+    bookId: text('book_id')
+      .primaryKey()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    storageKind: text('storage_kind', { enum: ['library', 'managed'] })
+      .notNull()
+      .default('library'),
+    folderId: text('folder_id').references(() => libraryFolders.id, { onDelete: 'set null' }),
+    relativePath: text('relative_path').notNull(),
+    filename: text('filename').notNull(),
+    mimeType: text('mime_type').notNull().default('application/epub+zip'),
+    sizeBytes: integer('size_bytes').notNull(),
+    mtimeMs: integer('mtime_ms').notNull(),
+    sha256: text('sha256').notNull(),
+    source: text('source', { enum: ['scan', 'upload', 'sync'] })
+      .notNull()
+      .default('scan'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_book_ebooks_folder_id').on(table.folderId),
+    index('idx_book_ebooks_sha256').on(table.sha256),
+  ]
+);
+
+export const readingProgress = sqliteTable(
+  'reading_progress',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    cfi: text('cfi'),
+    fraction: real('fraction').notNull().default(0),
+    chapterIndex: integer('chapter_index'),
+    chapterTitle: text('chapter_title'),
+    chapterFraction: real('chapter_fraction'),
+    ebookSha256: text('ebook_sha256'),
+    clientUpdatedAt: text('client_updated_at').notNull(),
+    serverUpdatedAt: text('server_updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.bookId] }),
+    index('idx_reading_progress_user_updated').on(table.userId, table.serverUpdatedAt),
+    index('idx_reading_progress_book_id').on(table.bookId),
+  ]
+);
+
 export type BatchJobRow = typeof batchJobs.$inferSelect;
 export type NewBatchJobRow = typeof batchJobs.$inferInsert;
 export type UserDismissedBatchJobRow = typeof userDismissedBatchJobs.$inferSelect;
@@ -1371,3 +1427,7 @@ export type Narrator = typeof narrators.$inferSelect;
 export type Series = typeof series.$inferSelect;
 export type TrackedBookRow = typeof trackedBooks.$inferSelect;
 export type NewTrackedBookRow = typeof trackedBooks.$inferInsert;
+export type BookEbookRow = typeof bookEbooks.$inferSelect;
+export type NewBookEbookRow = typeof bookEbooks.$inferInsert;
+export type ReadingProgressRow = typeof readingProgress.$inferSelect;
+export type NewReadingProgressRow = typeof readingProgress.$inferInsert;

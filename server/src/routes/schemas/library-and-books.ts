@@ -1,4 +1,6 @@
 import { z } from '@hono/zod-openapi';
+import { BookEbookSummarySchema } from '../book-ebooks';
+import { ReadingProgressSchema } from '../reading-progress';
 import { nullableRef } from './helpers';
 import { BookHistoryChangeSchema } from './history-and-admin';
 import {
@@ -254,6 +256,8 @@ export const BookDetailSchema = BookSummarySchema.extend({
   tracks: z.array(TrackSchema),
   chapters: z.array(ChapterSchema),
   bookmarks: z.array(BookmarkSchema),
+  ebook: BookEbookSummarySchema.nullable().optional(),
+  readingProgress: ReadingProgressSchema.nullable().optional(),
 }).openapi('BookDetail');
 
 export const BookLibraryFilesSchema = z

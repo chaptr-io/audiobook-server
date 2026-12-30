@@ -4162,6 +4162,138 @@ export interface paths {
       };
     };
   };
+  "/api/books/{id}/ebook": {
+    get: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              bookId: string;
+              createdAt: string;
+              downloadUrl: string;
+              filename: string;
+              mimeType: string;
+              sha256: string;
+              sizeBytes: number;
+              source: "scan" | "upload" | "sync";
+              storageKind: "library" | "managed";
+              updatedAt: string;
+            };
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ebook: {
+                bookId: string;
+                createdAt: string;
+                downloadUrl: string;
+                filename: string;
+                mimeType: string;
+                sha256: string;
+                sizeBytes: number;
+                source: "scan" | "upload" | "sync";
+                storageKind: "library" | "managed";
+                updatedAt: string;
+              };
+              fellBackToManaged: boolean;
+            };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    delete: {
+      parameters: {
+        path: {
+          id: string;
+        };
+        query?: {
+          deleteLibraryFile?: "true" | "false";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              deleted: boolean;
+              fileDeleted: boolean;
+            };
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/{id}/ebook/file": {
+    get: {
+      parameters: {
+        path: {
+          id: string;
+        };
+        query?: {
+          v?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/epub+zip": unknown;
+          };
+        };
+        "304": {
+          content?: never;
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/books/{id}/embed": {
     get: {
       parameters: {
@@ -5007,6 +5139,84 @@ export interface paths {
         "401": {
           content: {
             "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/{id}/reading-progress": {
+    get: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              readingProgress: {
+                bookId: string;
+                cfi: string | null;
+                chapterFraction: number | null;
+                chapterIndex: number | null;
+                chapterTitle: string | null;
+                clientUpdatedAt: string;
+                ebookSha256: string | null;
+                fraction: number;
+                serverUpdatedAt: string;
+              } | null;
+            };
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            cfi?: string | null;
+            chapterFraction?: number | null;
+            chapterIndex?: number | null;
+            chapterTitle?: string | null;
+            ebookSha256?: string | null;
+            fraction: number;
+            updatedAt?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              applied: boolean;
+              readingProgress: {
+                bookId: string;
+                cfi: string | null;
+                chapterFraction: number | null;
+                chapterIndex: number | null;
+                chapterTitle: string | null;
+                clientUpdatedAt: string;
+                ebookSha256: string | null;
+                fraction: number;
+                serverUpdatedAt: string;
+              };
+            };
           };
         };
         "404": {
@@ -6299,7 +6509,9 @@ export interface paths {
           "application/json": {
             description?: string | null;
             isShared?: boolean;
+            isSmart?: boolean;
             name: string;
+            smartRules?: components['schemas']['SmartCollectionRules'];
           };
         };
       };
@@ -6380,6 +6592,7 @@ export interface paths {
             description?: string | null;
             isShared?: boolean;
             name?: string;
+            smartRules?: components['schemas']['SmartCollectionRules'];
           };
         };
       };
@@ -6393,11 +6606,18 @@ export interface paths {
                 description: string | null;
                 id: string;
                 isShared: boolean;
+                isSmart: boolean;
                 name: string;
+                smartRules: components['schemas']['SmartCollectionRules'] | null;
                 updatedAt: string;
                 userId: string;
               };
             };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
           };
         };
         "403": {
@@ -6435,6 +6655,11 @@ export interface paths {
             };
           };
         };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
         "403": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -6463,6 +6688,11 @@ export interface paths {
               bookId: string;
               removed: boolean;
             };
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
           };
         };
         "403": {
@@ -6500,6 +6730,11 @@ export interface paths {
             };
           };
         };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
         "403": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -6508,6 +6743,35 @@ export interface paths {
         "404": {
           content: {
             "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/collections/preview": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": {
+            smartRules: components['schemas']['SmartCollectionRules'];
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['SmartCollectionPreview'];
+          };
+        };
+      };
+    };
+  };
+  "/api/collections/smart-options": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components['schemas']['SmartCollectionOptions'];
           };
         };
       };
@@ -8395,6 +8659,37 @@ export interface paths {
       };
     };
   };
+  "/api/reading-progress": {
+    get: {
+      parameters: {
+        query?: {
+          limit?: number;
+          offset?: number | null;
+          since?: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              items: {
+                bookId: string;
+                cfi: string | null;
+                chapterFraction: number | null;
+                chapterIndex: number | null;
+                chapterTitle: string | null;
+                clientUpdatedAt: string;
+                ebookSha256: string | null;
+                fraction: number;
+                serverUpdatedAt: string;
+              }[];
+              serverTime: string;
+            };
+          };
+        };
+      };
+    };
+  };
   "/api/releases/window": {
     get: {
       parameters: {
@@ -9492,7 +9787,7 @@ export interface paths {
         content: {
           "application/json": {
             autoSyncEnabled?: boolean;
-            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            categories?: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
             direction?: "bidirectional" | "push" | "pull";
             intervalMinutes?: number;
           };
@@ -9523,7 +9818,7 @@ export interface paths {
         content: {
           "application/json": {
             autoSyncEnabled?: boolean;
-            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            categories?: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
             direction?: "bidirectional" | "push" | "pull";
             intervalMinutes?: number;
             password: string;
@@ -9561,7 +9856,7 @@ export interface paths {
       requestBody?: {
         content: {
           "application/json": {
-            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            categories?: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
             direction?: "bidirectional" | "push" | "pull";
             dryRun?: boolean;
           };
@@ -9606,7 +9901,7 @@ export interface paths {
       requestBody?: {
         content: {
           "application/json": {
-            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            categories?: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
             direction?: "bidirectional" | "push" | "pull";
             dryRun?: boolean;
           };
@@ -9674,7 +9969,7 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
-            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            categories?: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
             dryRun?: boolean;
             expectAssetTransfers?: boolean;
             mode?: "merge" | "overwrite";
@@ -9868,7 +10163,9 @@ export interface paths {
                 description?: string | null;
                 id?: string;
                 isShared?: boolean;
+                isSmart?: boolean;
                 name: string;
+                smartRules?: components['schemas']['SmartCollectionRules'];
                 updatedAt: string;
               }[];
               exportedAt: string;
@@ -10046,6 +10343,17 @@ export interface paths {
                 ratingCount?: number | null;
                 ratingSource?: string | null;
               }[];
+              readingProgress?: {
+                bookKey: string;
+                cfi?: string | null;
+                chapterFraction?: number | null;
+                chapterIndex?: number | null;
+                chapterTitle?: string | null;
+                clientUpdatedAt: string;
+                ebookSha256?: string | null;
+                fraction: number;
+                serverUpdatedAt: string;
+              }[];
               serverConfig?: {
                 appSettings?: Record<string, {
                   updatedAt: string;
@@ -10130,7 +10438,7 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
-            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            categories?: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
             direction: "bidirectional" | "push" | "pull";
             dryRun?: boolean;
             mode?: "merge" | "overwrite";
@@ -10169,7 +10477,7 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
-            categories?: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+            categories?: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
             direction: "bidirectional" | "push" | "pull";
             dryRun?: boolean;
             mode?: "merge" | "overwrite";
@@ -10688,10 +10996,33 @@ export interface components {
       activeVersionId?: string | null;
       bookmarks: components['schemas']['Bookmark'][];
       chapters: components['schemas']['Chapter'][];
+      ebook?: {
+        bookId: string;
+        createdAt: string;
+        downloadUrl: string;
+        filename: string;
+        mimeType: string;
+        sha256: string;
+        sizeBytes: number;
+        source: "scan" | "upload" | "sync";
+        storageKind: "library" | "managed";
+        updatedAt: string;
+      } | null;
       folderFullPath: string;
       folderId: string | null;
       fullPath: string;
       pathKind: "folder" | "file";
+      readingProgress?: {
+        bookId: string;
+        cfi: string | null;
+        chapterFraction: number | null;
+        chapterIndex: number | null;
+        chapterTitle: string | null;
+        clientUpdatedAt: string;
+        ebookSha256: string | null;
+        fraction: number;
+        serverUpdatedAt: string;
+      } | null;
       relativePath: string;
       tracks: components['schemas']['Track'][];
       versions?: components['schemas']['BookVersion'][];
@@ -10965,9 +11296,11 @@ export interface components {
       description: string | null;
       id: string;
       isShared: boolean;
+      isSmart: boolean;
       name: string;
       ownerUsername: string | null;
       previewCoverUrls: string[];
+      smartRules: components['schemas']['SmartCollectionRules'] | null;
       updatedAt: string;
       userId: string;
     };
@@ -12182,6 +12515,7 @@ export interface components {
       longRewindSec: number;
       narratorDiscoveryIncludeHardcover: boolean;
       pageTransitionMs: number;
+      readerSettings?: components['schemas']['ReaderSettings'];
       rewindSec: number;
       searchAllLibraries: boolean;
       searchLinksLayout: components['schemas']['SearchLinkLayoutItem'][] | null;
@@ -12244,6 +12578,15 @@ export interface components {
     };
     QuickMatchProvider: "auto" | "audible" | "itunes" | "google_books" | "open_library" | "hardcover" | "librivox" | "internet_archive";
     RadiusStylePreset: "sharp" | "default" | "rounded";
+    ReaderSettings: {
+      autoSync?: "off" | "forward" | "bidirectional";
+      flow?: "paginated" | "scrolled";
+      fontFamily?: "serif" | "sans" | "mono" | "publisher";
+      fontSize?: number;
+      lineHeight?: number;
+      marginSize?: "narrow" | "medium" | "wide";
+      themeMode?: "app" | "sepia" | "light" | "dark";
+    } | null;
     RecycledBookVersionItem: {
       bitrate: number | null;
       bookAuthor: string | null;
@@ -12561,6 +12904,49 @@ export interface components {
       title: string;
       trackCount: number;
     };
+    SmartCollectionCondition: {
+      boolValue?: boolean;
+      field: "status" | "genre" | "tag" | "author" | "narrator" | "series" | "seriesIndex" | "publisher" | "language" | "title" | "durationHours" | "addedAt" | "finishedAt" | "publishedYear" | "rating" | "myRating" | "abridged" | "explicit" | "dramatized" | "hasBookmarks" | "hasReview";
+      numberValue?: number;
+      numberValueMax?: number;
+      operator: "is" | "is_not" | "any_of" | "none_of" | "contains" | "not_contains" | "is_empty" | "is_not_empty" | "eq" | "lt" | "lte" | "gt" | "gte" | "between" | "within_last_days" | "older_than_days";
+      value?: string;
+      values?: string[];
+    };
+    SmartCollectionOptions: {
+      authors: string[];
+      genres: string[];
+      languages: string[];
+      libraries: {
+        id: string;
+        name: string;
+      }[];
+      narrators: string[];
+      publishers: string[];
+      series: string[];
+      tags: string[];
+    };
+    SmartCollectionPreview: {
+      bookCount: number;
+      bookIds: string[];
+      previewBooks: components['schemas']['SmartCollectionPreviewItem'][];
+    };
+    SmartCollectionPreviewItem: {
+      author: string | null;
+      coverUrl: string | null;
+      hasCover: boolean;
+      id: string;
+      title: string;
+    };
+    SmartCollectionRules: {
+      conditions: components['schemas']['SmartCollectionCondition'][];
+      libraryId?: string | null;
+      libraryIds?: string[] | null;
+      limit?: number | null;
+      match?: "all" | "any";
+      seriesMode?: "all" | "next_in_series";
+      sortBy?: "recently_added" | "title" | "author" | "duration_asc" | "duration_desc" | "published_desc" | "published_asc" | "rating_desc" | "my_rating_desc" | "recently_played" | "random";
+    } | null;
     SsoExchangeRequest: {
       codeVerifier?: string;
       deviceName?: string;
@@ -13109,6 +13495,7 @@ export interface components {
       longRewindSec?: number;
       narratorDiscoveryIncludeHardcover?: boolean;
       pageTransitionMs?: number;
+      readerSettings?: components['schemas']['ReaderSettings'];
       rewindSec?: number;
       searchAllLibraries?: boolean;
       searchLinksLayout?: components['schemas']['SearchLinkLayoutItem'][] | null;
@@ -13281,7 +13668,7 @@ export interface components {
     };
     UserAutoSyncSettings: {
       autoSyncEnabled: boolean;
-      categories: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+      categories: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
       connected: boolean;
       direction: "bidirectional" | "push" | "pull";
       intervalMinutes: number;
@@ -13484,7 +13871,9 @@ export interface components {
         description?: string | null;
         id?: string;
         isShared?: boolean;
+        isSmart?: boolean;
         name: string;
+        smartRules?: components['schemas']['SmartCollectionRules'];
         updatedAt: string;
       }[];
       exportedAt: string;
@@ -13662,6 +14051,17 @@ export interface components {
         ratingCount?: number | null;
         ratingSource?: string | null;
       }[];
+      readingProgress?: {
+        bookKey: string;
+        cfi?: string | null;
+        chapterFraction?: number | null;
+        chapterIndex?: number | null;
+        chapterTitle?: string | null;
+        clientUpdatedAt: string;
+        ebookSha256?: string | null;
+        fraction: number;
+        serverUpdatedAt: string;
+      }[];
       serverConfig?: {
         appSettings?: Record<string, {
           updatedAt: string;
@@ -13721,7 +14121,7 @@ export interface components {
     };
     UserDataImportResult: {
       bookMatching: components['schemas']['BookMatchSummary'];
-      categories: ("preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
+      categories: ("preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig")[];
       changes?: components['schemas']['UserDataSyncChangeItem'][];
       dryRun: boolean;
       mode: "merge" | "overwrite";
@@ -13744,6 +14144,7 @@ export interface components {
         preferences: components['schemas']['CategorySyncStats'];
         progress: components['schemas']['CategorySyncStats'];
         ratings: components['schemas']['CategorySyncStats'];
+        readingProgress: components['schemas']['CategorySyncStats'];
         serverConfig: components['schemas']['CategorySyncStats'];
         userRatings: components['schemas']['CategorySyncStats'];
       };
@@ -13752,7 +14153,7 @@ export interface components {
     UserDataSyncChangeItem: {
       action: "created" | "updated";
       bookId?: string;
-      category: "preferences" | "progress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig";
+      category: "preferences" | "progress" | "readingProgress" | "listeningSessions" | "bookmarks" | "playbackHistory" | "collections" | "notes" | "userRatings" | "archivedUserData" | "hardcoverMappings" | "missingAndUpcoming" | "ratings" | "loudness" | "bookMetadata" | "chapters" | "bookCovers" | "authorSeriesProfiles" | "serverConfig";
       detail?: string;
       label: string;
     };

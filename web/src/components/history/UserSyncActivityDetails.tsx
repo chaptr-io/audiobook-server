@@ -38,6 +38,7 @@ const CATEGORY_LABELS: Record<string, string> = Object.fromEntries(
 const CATEGORY_SHORT_LABELS: Record<string, string> = {
   preferences: 'Settings',
   progress: 'Progress',
+  readingProgress: 'Reading',
   listeningSessions: 'Sessions',
   bookmarks: 'Bookmarks',
   playbackHistory: 'History',
