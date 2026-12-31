@@ -363,7 +363,10 @@ export function InboxPage({
   const [matchingItem, setMatchingItem] = useState<InboxStagedItem | null>(null);
   const [matchProvider, setMatchProvider] = useState<QuickMatchProvider>('auto');
   const [matchRegion, setMatchRegion] = useState<AudibleRegion>('us');
-  const matchProviderOptions = useQuickMatchProviderOptions(matchingItem !== null);
+  const matchProviderOptions = useQuickMatchProviderOptions(
+    matchingItem !== null,
+    matchingItem?.mediaKind === 'ebook' ? 'ebook' : 'audiobook'
+  );
   const [matchQueryTitle, setMatchQueryTitle] = useState('');
   const [matchQueryAuthor, setMatchQueryAuthor] = useState('');
   const [matchQueryNarrator, setMatchQueryNarrator] = useState('');
@@ -1133,6 +1136,7 @@ export function InboxPage({
           relativePath: itemContext?.sourceRelativePath,
           region,
           provider,
+          mediaType: itemContext?.mediaKind === 'ebook' ? 'ebook' : undefined,
         },
         { signal: controller.signal }
       );

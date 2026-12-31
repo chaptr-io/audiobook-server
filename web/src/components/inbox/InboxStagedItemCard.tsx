@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   FileCode2,
   Folder,
   Loader2,
@@ -18,6 +19,7 @@ import {
 import {
   type FormEvent,
   type MouseEvent,
+  type ReactNode,
   memo,
   useCallback,
   useEffect,
@@ -27,6 +29,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router-dom';
+import { buildBookMatchedProviderLink } from '../../lib/external-links';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import {
@@ -478,29 +481,73 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             const matchProviderLabel = item.matchedSource
               ? formatMatchSourceLabel(item.matchedSource)
               : null;
+            const matchProviderLink =
+              item.matchStatus !== 'unmatched'
+                ? buildBookMatchedProviderLink(
+                    {
+                      isMatched: true,
+                      matchedSource: item.matchedSource,
+                      matchedSourceUrl: item.matchedSourceUrl,
+                      asin: item.asin,
+                    },
+                    audibleRegion
+                  )
+                : null;
+            const renderMatchPill = (tone: 'emerald' | 'amber', content: ReactNode) => {
+              const baseClass =
+                tone === 'emerald'
+                  ? 'inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30'
+                  : 'inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30';
+              const interactiveClass =
+                tone === 'emerald'
+                  ? 'transition hover:bg-emerald-500/25 hover:text-emerald-200 hover:ring-emerald-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70'
+                  : 'transition hover:bg-amber-500/25 hover:text-amber-200 hover:ring-amber-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
+              if (matchProviderLink) {
+                return (
+                  <a
+                    href={matchProviderLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={matchProviderLink.title}
+                    aria-label={`${matchProviderLink.title} for ${displayTitle}`}
+                    className={`${baseClass} ${interactiveClass}`}
+                  >
+                    {content}
+                    <ExternalLink className="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
+                  </a>
+                );
+              }
+              return <span className={baseClass}>{content}</span>;
+            };
             return (
               <>
-                {item.matchStatus === 'matched' && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                    <Sparkles className="h-3 w-3" />
-                    {matchProviderLabel ? `${matchProviderLabel} Match` : 'Matched'}
-                    {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                  </span>
-                )}
-                {item.matchStatus === 'low_confidence' && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
-                    <AlertTriangle className="h-3 w-3" />
-                    Low Confidence
-                    {matchProviderLabel ? ` • ${matchProviderLabel}` : ''}
-                    {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                  </span>
-                )}
-                {item.matchStatus === 'manual' && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                    <CheckCircle2 className="h-3 w-3" />
-                    {matchProviderLabel ? `Manual ${matchProviderLabel} Match` : 'Manual Match'}
-                  </span>
-                )}
+                {item.matchStatus === 'matched' &&
+                  renderMatchPill(
+                    'emerald',
+                    <>
+                      <Sparkles className="h-3 w-3" />
+                      {matchProviderLabel ? `${matchProviderLabel} Match` : 'Matched'}
+                      {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                    </>
+                  )}
+                {item.matchStatus === 'low_confidence' &&
+                  renderMatchPill(
+                    'amber',
+                    <>
+                      <AlertTriangle className="h-3 w-3" />
+                      Low Confidence
+                      {matchProviderLabel ? ` • ${matchProviderLabel}` : ''}
+                      {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                    </>
+                  )}
+                {item.matchStatus === 'manual' &&
+                  renderMatchPill(
+                    'emerald',
+                    <>
+                      <CheckCircle2 className="h-3 w-3" />
+                      {matchProviderLabel ? `Manual ${matchProviderLabel} Match` : 'Manual Match'}
+                    </>
+                  )}
                 {item.matchStatus === 'unmatched' && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-400">
                     Unmatched

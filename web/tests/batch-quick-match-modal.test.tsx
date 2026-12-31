@@ -41,6 +41,11 @@ describe('BatchQuickMatchModal', () => {
         { id: 'google_books', enabled: false },
         { id: 'open_library', enabled: true },
       ],
+      ebookProviders: [
+        { id: 'hardcover', enabled: true },
+        { id: 'google_books', enabled: true },
+        { id: 'open_library', enabled: true },
+      ],
     });
 
     const { getByText } = render(

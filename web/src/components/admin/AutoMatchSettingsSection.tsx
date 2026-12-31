@@ -25,13 +25,21 @@ type AutoMatchProviderId =
   | 'librivox'
   | 'internet_archive';
 
+type EbookAutoMatchProviderId = 'hardcover' | 'itunes' | 'google_books' | 'open_library';
+
 interface AutoMatchProviderEntry {
   id: AutoMatchProviderId;
   enabled: boolean;
 }
 
+interface EbookAutoMatchProviderEntry {
+  id: EbookAutoMatchProviderId;
+  enabled: boolean;
+}
+
 interface AutoMatchSettingsState {
   providers: AutoMatchProviderEntry[];
+  ebookProviders: EbookAutoMatchProviderEntry[];
   enrichAudibleWithAudnexus: boolean;
   minConfidence: number;
   confidentMatchThreshold: number;
@@ -46,6 +54,12 @@ const DEFAULT_STATE: AutoMatchSettingsState = {
     { id: 'open_library', enabled: true },
     { id: 'librivox', enabled: false },
     { id: 'internet_archive', enabled: false },
+  ],
+  ebookProviders: [
+    { id: 'hardcover', enabled: true },
+    { id: 'itunes', enabled: true },
+    { id: 'google_books', enabled: true },
+    { id: 'open_library', enabled: true },
   ],
   enrichAudibleWithAudnexus: true,
   minConfidence: 60,
@@ -111,7 +125,7 @@ export function AutoMatchSettingsSection({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [state, setState] = useState<AutoMatchSettingsState>(DEFAULT_STATE);
-  const [openInfoId, setOpenInfoId] = useState<AutoMatchProviderId | null>(null);
+  const [openInfoId, setOpenInfoId] = useState<string | null>(null);
   const [minConfidenceInput, setMinConfidenceInput] = useState<string>(
     String(DEFAULT_STATE.minConfidence)
   );
@@ -166,10 +180,17 @@ export function AutoMatchSettingsSection({
   useEffect(() => {
     if (!settingsQuery.data) return;
     if (pendingPayloadRef.current || saveVersionRef.current > 0) return;
-    stateRef.current = settingsQuery.data;
-    setState(settingsQuery.data);
-    setMinConfidenceInput(String(settingsQuery.data.minConfidence));
-    setConfidentThresholdInput(String(settingsQuery.data.confidentMatchThreshold));
+    const normalized: AutoMatchSettingsState = {
+      ...settingsQuery.data,
+      ebookProviders:
+        settingsQuery.data.ebookProviders?.length > 0
+          ? settingsQuery.data.ebookProviders
+          : DEFAULT_STATE.ebookProviders,
+    };
+    stateRef.current = normalized;
+    setState(normalized);
+    setMinConfidenceInput(String(normalized.minConfidence));
+    setConfidentThresholdInput(String(normalized.confidentMatchThreshold));
     setLoading(false);
   }, [settingsQuery.data]);
 
@@ -186,6 +207,7 @@ export function AutoMatchSettingsSection({
   }, [settingsQuery.isError, settingsQuery.error]);
 
   const enabledCount = state.providers.filter((p) => p.enabled).length;
+  const enabledEbookCount = state.ebookProviders.filter((p) => p.enabled).length;
 
   const persistSettings = useCallback(
     async (nextState: AutoMatchSettingsState, version: number, successText: string) => {
@@ -295,6 +317,49 @@ export function AutoMatchSettingsSection({
     });
   }
 
+  function reorderEbookProvider(fromIndex: number, toIndex: number) {
+    updateAndAutoSave((prev) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.ebookProviders.length ||
+        toIndex >= prev.ebookProviders.length
+      ) {
+        return null;
+      }
+      return { ...prev, ebookProviders: arrayMove(prev.ebookProviders, fromIndex, toIndex) };
+    });
+  }
+
+  function moveEbookProvider(index: number, direction: -1 | 1) {
+    updateAndAutoSave((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.ebookProviders.length) return null;
+      const next = [...prev.ebookProviders];
+      const [item] = next.splice(index, 1);
+      if (!item) return null;
+      next.splice(target, 0, item);
+      return { ...prev, ebookProviders: next };
+    });
+  }
+
+  function toggleEbookProvider(id: EbookAutoMatchProviderId) {
+    updateAndAutoSave((prev) => {
+      const current = prev.ebookProviders.find((p) => p.id === id);
+      if (!current) return null;
+      if (current.enabled && prev.ebookProviders.filter((p) => p.enabled).length <= 1) {
+        return null;
+      }
+      return {
+        ...prev,
+        ebookProviders: prev.ebookProviders.map((p) =>
+          p.id === id ? { ...p, enabled: !p.enabled } : p
+        ),
+      };
+    });
+  }
+
   function commitMinConfidenceInput(raw: string) {
     const parsed = Number.parseInt(raw.trim(), 10);
     const current = stateRef.current.minConfidence;
@@ -358,134 +423,289 @@ export function AutoMatchSettingsSection({
           is found.
         </p>
 
-        <SortableListContext
-          items={state.providers.map((p) => p.id)}
-          disabled={loading}
-          onReorder={reorderProvider}
-        >
-          <div className="space-y-1.5">
-            {state.providers.map((entry, idx) => {
-              const meta = PROVIDER_META[entry.id];
-              const isLastEnabled = entry.enabled && enabledCount <= 1;
-              const isInfoOpen = openInfoId === entry.id;
-              return (
-                <SortableRow key={entry.id} id={entry.id} disabled={loading}>
-                  {(row) => (
-                    <div
-                      ref={row.setNodeRef}
-                      style={row.style}
-                      className={`rounded-lg border px-3 py-2 transition ${
-                        row.isDragging
-                          ? 'border-amber-500/60 bg-stone-900 shadow-lg'
-                          : entry.enabled
-                            ? 'border-stone-800 bg-stone-900/60'
-                            : 'border-stone-800/60 bg-stone-950/40 opacity-65'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <SortableDragHandle
-                            label={`Drag to reorder ${meta.label}`}
-                            disabled={loading}
-                            activatorRef={row.setActivatorNodeRef}
-                            handleProps={row.handleProps}
-                          />
-                          <span className="w-5 text-center font-mono text-xs text-stone-500">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-medium text-stone-200">
-                                {meta.label}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOpenInfoId((prev) => (prev === entry.id ? null : entry.id))
-                                }
-                                aria-expanded={isInfoOpen}
-                                aria-label={`${meta.label} info`}
-                                className={`rounded-full p-0.5 transition ${
-                                  isInfoOpen
-                                    ? 'text-amber-400'
-                                    : 'text-stone-400 hover:text-stone-200'
-                                }`}
-                              >
-                                <Info className="h-3.5 w-3.5" />
-                              </button>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-stone-300">
+              Audiobook Providers
+            </h4>
+            <span className="text-[11px] text-stone-500">
+              {enabledCount}/{state.providers.length} enabled
+            </span>
+          </div>
+          <SortableListContext
+            items={state.providers.map((p) => p.id)}
+            disabled={loading}
+            onReorder={reorderProvider}
+          >
+            <div className="space-y-1.5">
+              {state.providers.map((entry, idx) => {
+                const meta = PROVIDER_META[entry.id];
+                const infoKey = `audiobook:${entry.id}`;
+                const isLastEnabled = entry.enabled && enabledCount <= 1;
+                const isInfoOpen = openInfoId === infoKey;
+                return (
+                  <SortableRow key={entry.id} id={entry.id} disabled={loading}>
+                    {(row) => (
+                      <div
+                        ref={row.setNodeRef}
+                        style={row.style}
+                        className={`rounded-lg border px-3 py-2 transition ${
+                          row.isDragging
+                            ? 'border-amber-500/60 bg-stone-900 shadow-lg'
+                            : entry.enabled
+                              ? 'border-stone-800 bg-stone-900/60'
+                              : 'border-stone-800/60 bg-stone-950/40 opacity-65'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <SortableDragHandle
+                              label={`Drag to reorder ${meta.label}`}
+                              disabled={loading}
+                              activatorRef={row.setActivatorNodeRef}
+                              handleProps={row.handleProps}
+                            />
+                            <span className="w-5 text-center font-mono text-xs text-stone-500">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-sm font-medium text-stone-200">
+                                  {meta.label}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenInfoId((prev) => (prev === infoKey ? null : infoKey))
+                                  }
+                                  aria-expanded={isInfoOpen}
+                                  aria-label={`${meta.label} info`}
+                                  className={`rounded-full p-0.5 transition ${
+                                    isInfoOpen
+                                      ? 'text-amber-400'
+                                      : 'text-stone-400 hover:text-stone-200'
+                                  }`}
+                                >
+                                  <Info className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                              <div className="truncate text-xs text-stone-500">{meta.hint}</div>
                             </div>
-                            <div className="truncate text-xs text-stone-500">{meta.hint}</div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => moveProvider(idx, -1)}
+                              disabled={loading || idx === 0}
+                              aria-label={`Move ${meta.label} up`}
+                              className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveProvider(idx, 1)}
+                              disabled={loading || idx === state.providers.length - 1}
+                              aria-label={`Move ${meta.label} down`}
+                              className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <SettingSwitch
+                              checked={entry.enabled}
+                              label={`Toggle ${meta.label}`}
+                              disabled={loading || isLastEnabled}
+                              onToggle={() => toggleProvider(entry.id)}
+                              title={
+                                isLastEnabled
+                                  ? 'At least one provider must remain enabled'
+                                  : entry.enabled
+                                    ? `Disable ${meta.label}`
+                                    : `Enable ${meta.label}`
+                              }
+                              className="ml-1 mt-0"
+                            />
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => moveProvider(idx, -1)}
-                            disabled={loading || idx === 0}
-                            aria-label={`Move ${meta.label} up`}
-                            className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveProvider(idx, 1)}
-                            disabled={loading || idx === state.providers.length - 1}
-                            aria-label={`Move ${meta.label} down`}
-                            className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </button>
-                          <SettingSwitch
-                            checked={entry.enabled}
-                            label={`Toggle ${meta.label}`}
-                            disabled={loading || isLastEnabled}
-                            onToggle={() => toggleProvider(entry.id)}
-                            title={
-                              isLastEnabled
-                                ? 'At least one provider must remain enabled'
-                                : entry.enabled
-                                  ? `Disable ${meta.label}`
-                                  : `Enable ${meta.label}`
-                            }
-                            className="ml-1 mt-0"
-                          />
-                        </div>
+                        {isInfoOpen && (
+                          <div className="mt-2 rounded-md border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs text-stone-300">
+                            <p>{meta.details}</p>
+                            {entry.id === 'hardcover' && (
+                              <Link
+                                to="/settings?tab=hardcover"
+                                className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
+                              >
+                                Configure Hardcover API token →
+                              </Link>
+                            )}
+                            {entry.id === 'google_books' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenInfoId(null);
+                                  onOpenGoogleBooksSettings?.();
+                                }}
+                                className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
+                              >
+                                Configure Google Books API key →
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
+                    )}
+                  </SortableRow>
+                );
+              })}
+            </div>
+          </SortableListContext>
+        </div>
 
-                      {isInfoOpen && (
-                        <div className="mt-2 rounded-md border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs text-stone-300">
-                          <p>{meta.details}</p>
-                          {entry.id === 'hardcover' && (
-                            <Link
-                              to="/settings?tab=hardcover"
-                              className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
-                            >
-                              Configure Hardcover API token →
-                            </Link>
-                          )}
-                          {entry.id === 'google_books' && (
+        <div className="space-y-2 border-t border-stone-800/80 pt-4">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-stone-300">
+              Ebook Providers
+            </h4>
+            <span className="text-[11px] text-stone-500">
+              {enabledEbookCount}/{state.ebookProviders.length} enabled
+            </span>
+          </div>
+          <p className="text-xs text-stone-400">
+            Provider search order used for ebook-only items in Inbox and Book Detail when Provider
+            is set to Auto.
+          </p>
+          <SortableListContext
+            items={state.ebookProviders.map((p) => p.id)}
+            disabled={loading}
+            onReorder={reorderEbookProvider}
+          >
+            <div className="space-y-1.5">
+              {state.ebookProviders.map((entry, idx) => {
+                const meta = PROVIDER_META[entry.id];
+                const infoKey = `ebook:${entry.id}`;
+                const isLastEnabled = entry.enabled && enabledEbookCount <= 1;
+                const isInfoOpen = openInfoId === infoKey;
+                return (
+                  <SortableRow key={entry.id} id={entry.id} disabled={loading}>
+                    {(row) => (
+                      <div
+                        ref={row.setNodeRef}
+                        style={row.style}
+                        className={`rounded-lg border px-3 py-2 transition ${
+                          row.isDragging
+                            ? 'border-amber-500/60 bg-stone-900 shadow-lg'
+                            : entry.enabled
+                              ? 'border-stone-800 bg-stone-900/60'
+                              : 'border-stone-800/60 bg-stone-950/40 opacity-65'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <SortableDragHandle
+                              label={`Drag to reorder ebook provider ${meta.label}`}
+                              disabled={loading}
+                              activatorRef={row.setActivatorNodeRef}
+                              handleProps={row.handleProps}
+                            />
+                            <span className="w-5 text-center font-mono text-xs text-stone-500">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-sm font-medium text-stone-200">
+                                  {meta.label}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenInfoId((prev) => (prev === infoKey ? null : infoKey))
+                                  }
+                                  aria-expanded={isInfoOpen}
+                                  aria-label={`Ebook ${meta.label} info`}
+                                  className={`rounded-full p-0.5 transition ${
+                                    isInfoOpen
+                                      ? 'text-amber-400'
+                                      : 'text-stone-400 hover:text-stone-200'
+                                  }`}
+                                >
+                                  <Info className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                              <div className="truncate text-xs text-stone-500">{meta.hint}</div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                setOpenInfoId(null);
-                                onOpenGoogleBooksSettings?.();
-                              }}
-                              className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
+                              onClick={() => moveEbookProvider(idx, -1)}
+                              disabled={loading || idx === 0}
+                              aria-label={`Move ebook ${meta.label} up`}
+                              className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
                             >
-                              Configure Google Books API key →
+                              <ArrowUp className="h-3.5 w-3.5" />
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => moveEbookProvider(idx, 1)}
+                              disabled={loading || idx === state.ebookProviders.length - 1}
+                              aria-label={`Move ebook ${meta.label} down`}
+                              className="rounded-md border border-stone-800 bg-stone-900 p-1.5 text-stone-400 transition hover:border-stone-700 hover:text-stone-200 disabled:opacity-35"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <SettingSwitch
+                              checked={entry.enabled}
+                              label={`Toggle ebook ${meta.label}`}
+                              disabled={loading || isLastEnabled}
+                              onToggle={() => toggleEbookProvider(entry.id)}
+                              title={
+                                isLastEnabled
+                                  ? 'At least one ebook provider must remain enabled'
+                                  : entry.enabled
+                                    ? `Disable ebook ${meta.label}`
+                                    : `Enable ebook ${meta.label}`
+                              }
+                              className="ml-1 mt-0"
+                            />
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  )}
-                </SortableRow>
-              );
-            })}
-          </div>
-        </SortableListContext>
+
+                        {isInfoOpen && (
+                          <div className="mt-2 rounded-md border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs text-stone-300">
+                            <p>{meta.details}</p>
+                            {entry.id === 'hardcover' && (
+                              <Link
+                                to="/settings?tab=hardcover"
+                                className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
+                              >
+                                Configure Hardcover API token →
+                              </Link>
+                            )}
+                            {entry.id === 'google_books' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenInfoId(null);
+                                  onOpenGoogleBooksSettings?.();
+                                }}
+                                className="mt-1.5 inline-flex items-center font-medium text-amber-400 hover:text-amber-300 hover:underline"
+                              >
+                                Configure Google Books API key →
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </SortableRow>
+                );
+              })}
+            </div>
+          </SortableListContext>
+        </div>
 
         <div className="space-y-3 rounded-lg border border-stone-800/80 bg-stone-900/40 p-3">
           <div className="flex items-center justify-between gap-4">

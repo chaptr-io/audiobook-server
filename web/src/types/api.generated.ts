@@ -344,6 +344,10 @@ export interface paths {
           content: {
             "application/json": {
               confidentMatchThreshold: number;
+              ebookProviders: {
+                enabled: boolean;
+                id: "hardcover" | "itunes" | "google_books" | "open_library";
+              }[];
               enrichAudibleWithAudnexus: boolean;
               minConfidence: number;
               providers: {
@@ -370,6 +374,10 @@ export interface paths {
         content: {
           "application/json": {
             confidentMatchThreshold?: number;
+            ebookProviders?: {
+              enabled: boolean;
+              id: "hardcover" | "itunes" | "google_books" | "open_library";
+            }[];
             enrichAudibleWithAudnexus?: boolean;
             minConfidence?: number;
             providers?: {
@@ -384,6 +392,10 @@ export interface paths {
           content: {
             "application/json": {
               confidentMatchThreshold: number;
+              ebookProviders: {
+                enabled: boolean;
+                id: "hardcover" | "itunes" | "google_books" | "open_library";
+              }[];
               enrichAudibleWithAudnexus: boolean;
               minConfidence: number;
               providers: {
@@ -7319,6 +7331,7 @@ export interface paths {
           durationSec?: number | null;
           explicitNarrator?: "true" | "false";
           isbn?: string;
+          mediaType?: "audiobook" | "ebook";
           narrators?: string;
           provider?: components['schemas']['QuickMatchProvider'];
           publisher?: string;
@@ -11809,6 +11822,7 @@ export interface components {
       existingSeriesId: string | null;
       externalId: string | null;
       genres: string[];
+      hardcoverUrl: string | null;
       isbn: string | null;
       isUpcoming: boolean;
       key: string;
@@ -11840,6 +11854,7 @@ export interface components {
       region: "us" | "uk" | "ca" | "au" | "de" | "fr" | "es" | "it" | "in" | "jp";
     };
     DiscoverSeriesCandidate: {
+      audibleUrl: string | null;
       authors: string[];
       bookCount: number;
       books: {
@@ -11847,6 +11862,7 @@ export interface components {
         audibleUrl: string | null;
         authors: string[];
         coverUrl: string | null;
+        hardcoverUrl?: string | null;
         isUpcoming: boolean;
         narrators: string[];
         publishedDate: string | null;
@@ -11861,6 +11877,7 @@ export interface components {
       existingTracked: boolean;
       existingTrackedLibraryId: string | null;
       genres: string[];
+      hardcoverUrl: string | null;
       key: string;
       name: string;
       narrators: string[];
@@ -13630,6 +13647,7 @@ export interface components {
         audibleUrl: string | null;
         authors: string[];
         coverUrl: string | null;
+        hardcoverUrl?: string | null;
         isUpcoming: boolean;
         narrators: string[];
         publishedDate: string | null;

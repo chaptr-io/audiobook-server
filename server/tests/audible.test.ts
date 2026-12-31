@@ -6,6 +6,7 @@ import { books } from '../src/db/schema';
 import {
   type AudibleBookMatch,
   AudibleUpstreamError,
+  combineTitleWithSeriesSearchPhrase,
   enrichAudibleCandidate,
   type FetchLike,
   fetchAudibleBookReviews,
@@ -1762,5 +1763,72 @@ describe('fetchAudibleBookReviews Pagination, Filtering, Sanitization & Resilien
     expect(seriesOnlyRes.items).toHaveLength(1);
     expect(seriesOnlyKeywords).toEqual(['Welcome to the Multiverse 12 Podium Audio']);
     expect(seriesOnlyRes.info.note).toBeNull();
+  });
+
+  it('deduplicates series name and index when already present in title', async () => {
+    // 1. No title -> series + index
+    expect(combineTitleWithSeriesSearchPhrase('', 'Accidental Champion', '7')).toBe(
+      'Accidental Champion 7'
+    );
+    expect(combineTitleWithSeriesSearchPhrase(undefined, 'Accidental Champion', '#7')).toBe(
+      'Accidental Champion 7'
+    );
+
+    // 2. Title already contains series name and index -> keep title as-is
+    expect(
+      combineTitleWithSeriesSearchPhrase('Accidental Champion 7', 'Accidental Champion', '7')
+    ).toBe('Accidental Champion 7');
+    expect(
+      combineTitleWithSeriesSearchPhrase('Accidental Champion: Book 7', 'Accidental Champion', '7')
+    ).toBe('Accidental Champion: Book 7');
+    expect(
+      combineTitleWithSeriesSearchPhrase('Accidental Champion #7.5', 'Accidental Champion', '7.5')
+    ).toBe('Accidental Champion #7.5');
+
+    // 3. Title contains series name but not index -> append only missing index
+    expect(
+      combineTitleWithSeriesSearchPhrase('Accidental Champion', 'Accidental Champion', '7')
+    ).toBe('Accidental Champion 7');
+    expect(
+      combineTitleWithSeriesSearchPhrase('Accidental Champion', 'Accidental Champion', '')
+    ).toBe('Accidental Champion');
+
+    // 4. Title does not contain series name -> append full series phrase
+    expect(
+      combineTitleWithSeriesSearchPhrase('The Way of Kings', 'The Stormlight Archive', '1')
+    ).toBe('The Way of Kings The Stormlight Archive 1');
+
+    // 5. Whole-word boundary check (series "Art" must not match inside "Earth")
+    expect(combineTitleWithSeriesSearchPhrase('Earth', 'Art', '2')).toBe('Earth Art 2');
+
+    // 6. Audible catalog search does not duplicate series + index in keywords when title already has them
+    const seenParams: Array<{ title: string; keywords: string }> = [];
+    const res = await searchAudibleCatalog(
+      {
+        title: 'Accidental Champion 7',
+        series: 'Accidental Champion',
+        seriesIndex: '7',
+        author: 'Todd Herzman',
+        region: 'us',
+      },
+      async (input) => {
+        const parsed = new URL(typeof input === 'string' ? input : input.toString());
+        seenParams.push({
+          title: parsed.searchParams.get('title') ?? '',
+          keywords: parsed.searchParams.get('keywords') ?? '',
+        });
+        return Response.json({
+          products: [
+            {
+              asin: 'B0FQK4J6CX',
+              title: 'Accidental Champion 7',
+              authors: [{ name: 'Todd Herzman' }],
+            },
+          ],
+        });
+      }
+    );
+    expect(res.items).toHaveLength(1);
+    expect(seenParams).toEqual([{ title: 'Accidental Champion 7', keywords: '' }]);
   });
 });

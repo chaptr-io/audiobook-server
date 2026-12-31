@@ -15,6 +15,11 @@ const INITIAL_AUTO_MATCH = {
     { id: 'librivox', enabled: false },
     { id: 'internet_archive', enabled: false },
   ],
+  ebookProviders: [
+    { id: 'hardcover', enabled: true },
+    { id: 'google_books', enabled: true },
+    { id: 'open_library', enabled: true },
+  ],
   enrichAudibleWithAudnexus: true,
   minConfidence: 60,
   confidentMatchThreshold: 85,
@@ -100,6 +105,60 @@ describe('Admin Integrations Tab Auto-Save', () => {
       await waitFor(() => {
         expect(getByText('Saved')).toBeTruthy();
       });
+    });
+
+    it('reorders and toggles ebook providers independently and auto-saves ebookProviders', async () => {
+      const putPayloads: unknown[] = [];
+      let serverState = structuredClone(INITIAL_AUTO_MATCH);
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url.endsWith('/api/admin/auto-match-settings') && method === 'GET') {
+          return new Response(JSON.stringify(serverState), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.endsWith('/api/admin/auto-match-settings') && method === 'PUT') {
+          const body = JSON.parse(String(init?.body ?? '{}'));
+          putPayloads.push(body);
+          serverState = body;
+          return new Response(JSON.stringify(serverState), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+      }) as unknown as typeof fetch;
+
+      const { container, getByLabelText, getByText } = render(
+        <MemoryRouter>
+          <AutoMatchSettingsSection />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(getByText('5/7 providers enabled')).toBeTruthy();
+      });
+
+      expandPanel(container, 'Auto Match Providers & Rules');
+
+      fireEvent.click(getByLabelText('Move ebook Google Books up'));
+      fireEvent.click(getByLabelText('Toggle ebook Open Library'));
+
+      await waitFor(() => {
+        expect(putPayloads.length).toBe(1);
+      });
+
+      const saved = putPayloads[0] as typeof INITIAL_AUTO_MATCH;
+      expect(saved.ebookProviders).toEqual([
+        { id: 'google_books', enabled: true },
+        { id: 'hardcover', enabled: true },
+        { id: 'open_library', enabled: false },
+      ]);
+      // Audiobook providers unchanged
+      expect(saved.providers).toEqual(INITIAL_AUTO_MATCH.providers);
     });
 
     it('auto-saves toggle switches, clamps and saves numeric input on blur, and resets each slider independently', async () => {

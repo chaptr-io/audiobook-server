@@ -69,14 +69,10 @@ import {
   stepHomeCardSize,
   writeStoredHomeCardSize,
 } from '../lib/home-card-size';
+import { formatInProgressMeta } from '../lib/home-hero';
 import { parseCollectionSectionId, resolveHomeLayout } from '../lib/home-layout';
 import { createRandomSeed } from '../lib/home-series';
 import { libraryPaths } from '../lib/library-routes';
-import {
-  getBookAudioProgressPct,
-  getBookProgressMetrics,
-  getBookReadingProgressPct,
-} from '../lib/progress';
 import {
   buildAllLibrariesReleaseInputs,
   buildReleaseWindowEntries,
@@ -91,7 +87,6 @@ import {
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
 import { getMissingBookUnmonitorKey } from '../lib/series-missing';
-import { getBookLastPlayedKey } from '../lib/sort';
 import { computeUpNextInSeries, type UpNextSeriesBook } from '../lib/up-next';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type {
@@ -200,24 +195,6 @@ export function shouldShowDeferredHomeSections(
 
 export function resetHomeInitialRenderFlagForTest(): void {
   hasCompletedInitialHomeRender = false;
-}
-
-function formatInProgressMeta(book: BookSummary): string {
-  const { durationSec, posSec, pct, remainingSec } = getBookProgressMetrics(book);
-  const audioPct = getBookAudioProgressPct(book);
-  const readingPct = getBookReadingProgressPct(book);
-  if (audioPct > 0 && readingPct > 0) {
-    return `🎧 ${audioPct}% · 📖 ${readingPct}%`;
-  }
-  if (audioPct === 0 && readingPct > 0) {
-    return `${readingPct}% read`;
-  }
-  if (durationSec > 0 && posSec > 0 && remainingSec > 0) {
-    return `${formatDuration(remainingSec)} left · ${pct}%`;
-  }
-  if (pct > 0) return `${pct}% listened`;
-  const played = getBookLastPlayedKey(book);
-  return played ? `Played ${formatRelativeTime(played)}` : 'In progress';
 }
 
 function formatRecentlyAddedMeta(book: BookSummary): string | null {

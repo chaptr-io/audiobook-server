@@ -28,6 +28,7 @@ export interface DiscoveredSeriesBook {
   coverUrl: string | null;
   asin: string | null;
   audibleUrl: string | null;
+  hardcoverUrl: string | null;
   isUpcoming: boolean;
   authors: string[];
   narrators: string[];
@@ -42,6 +43,8 @@ export interface DiscoveredSeriesCandidate {
   narrators: string[];
   description: string | null;
   providers: SeriesDiscoveryProvider[];
+  audibleUrl: string | null;
+  hardcoverUrl: string | null;
   bookCount: number;
   releasedCount: number;
   upcomingCount: number;
@@ -65,6 +68,7 @@ export interface SeriesDiscoveryResult {
 interface RawSeriesHit {
   seriesName: string;
   seriesKey: string;
+  seriesUrl: string | null;
   book: DiscoveredSeriesBook;
   description: string | null;
   genres: string[];
@@ -83,6 +87,8 @@ interface MutableCluster {
   tagCounts: Map<string, { display: string; count: number }>;
   publisherCounts: Map<string, { display: string; count: number }>;
   providers: Set<SeriesDiscoveryProvider>;
+  audibleUrl: string | null;
+  hardcoverUrl: string | null;
   description: string | null;
   hits: RawSeriesHit[];
 }
@@ -118,6 +124,13 @@ function hasSharedAuthor(a: Set<string>, b: Set<string>): boolean {
 function addHitToCluster(cluster: MutableCluster, hit: RawSeriesHit): void {
   cluster.hits.push(hit);
   cluster.providers.add(hit.book.source);
+  if (hit.seriesUrl) {
+    if (hit.book.source === 'audible' && !cluster.audibleUrl) {
+      cluster.audibleUrl = hit.seriesUrl;
+    } else if (hit.book.source === 'hardcover' && !cluster.hardcoverUrl) {
+      cluster.hardcoverUrl = hit.seriesUrl;
+    }
+  }
 
   const nameLower = hit.seriesName.toLowerCase();
   const existingName = cluster.nameCounts.get(nameLower);
@@ -190,6 +203,8 @@ function createCluster(seriesKey: string): MutableCluster {
     tagCounts: new Map(),
     publisherCounts: new Map(),
     providers: new Set(),
+    audibleUrl: null,
+    hardcoverUrl: null,
     description: null,
     hits: [],
   };
@@ -242,7 +257,11 @@ function clusterHits(hits: RawSeriesHit[]): MutableCluster[] {
   return allClusters;
 }
 
-function finalizeCluster(cluster: MutableCluster, todayIso: string): DiscoveredSeriesCandidate {
+function finalizeCluster(
+  cluster: MutableCluster,
+  todayIso: string,
+  region: AudibleRegion
+): DiscoveredSeriesCandidate {
   // Pick canonical display name (prefer Audible-sourced, then highest count, then shortest)
   let canonicalName = cluster.hits[0]?.seriesName ?? '';
   let bestNameScore = -1;
@@ -349,6 +368,16 @@ function finalizeCluster(cluster: MutableCluster, todayIso: string): DiscoveredS
   if (cluster.providers.has('audible')) providers.push('audible');
   if (cluster.providers.has('hardcover')) providers.push('hardcover');
 
+  const audibleTld = REGION_TLD[region];
+  const audibleUrl = providers.includes('audible')
+    ? (cluster.audibleUrl ??
+      `https://www.audible.${audibleTld}/search?keywords=${encodeURIComponent(canonicalName)}`)
+    : null;
+  const hardcoverUrl = providers.includes('hardcover')
+    ? (cluster.hardcoverUrl ??
+      `https://hardcover.app/search?q=${encodeURIComponent(canonicalName)}`)
+    : null;
+
   const primaryAuthor = sortedAuthors[0] ?? null;
   const authorKeySuffix = primaryAuthor ? normalizeTextKey(primaryAuthor) : '';
   const key = authorKeySuffix ? `${cluster.seriesKey}::${authorKeySuffix}` : cluster.seriesKey;
@@ -361,6 +390,8 @@ function finalizeCluster(cluster: MutableCluster, todayIso: string): DiscoveredS
     narrators: sortedNarrators.slice(0, 6),
     description: cluster.description,
     providers,
+    audibleUrl,
+    hardcoverUrl,
     bookCount: books.length,
     releasedCount,
     upcomingCount,
@@ -461,6 +492,7 @@ async function fetchAudibleSeriesHits(params: {
       hits.push({
         seriesName,
         seriesKey: pickPrimarySeriesKey(seriesName),
+        seriesUrl: entry.sourceUrl ?? null,
         description: parsed.description,
         genres: parsed.genres,
         tags: parsed.tags,
@@ -473,6 +505,7 @@ async function fetchAudibleSeriesHits(params: {
           coverUrl: parsed.coverUrl,
           asin: parsed.asin,
           audibleUrl: buildAudibleProductUrl(parsed.asin, params.region),
+          hardcoverUrl: null,
           isUpcoming,
           authors: parsed.authors,
           narrators: parsed.narrators,
@@ -518,6 +551,7 @@ async function fetchHardcoverSeriesHits(params: {
       hits.push({
         seriesName,
         seriesKey: pickPrimarySeriesKey(seriesName),
+        seriesUrl: entry.sourceUrl ?? null,
         description: match.description,
         genres: match.genres,
         tags: match.tags,
@@ -530,6 +564,7 @@ async function fetchHardcoverSeriesHits(params: {
           coverUrl: match.coverUrl,
           asin: cleanAsin,
           audibleUrl: cleanAsin ? buildAudibleProductUrl(cleanAsin, params.region) : null,
+          hardcoverUrl: match.sourceUrl ?? null,
           isUpcoming,
           authors: match.authors,
           narrators: match.narrators,
@@ -628,7 +663,7 @@ export async function discoverSeriesFromProviders(params: {
 
   const clusters = clusterHits(allHits);
   const candidates = clusters
-    .map((cluster) => finalizeCluster(cluster, todayIso))
+    .map((cluster) => finalizeCluster(cluster, todayIso, region))
     .sort((a, b) => {
       const scoreDiff = scoreCandidate(b, query) - scoreCandidate(a, query);
       if (scoreDiff !== 0) return scoreDiff;

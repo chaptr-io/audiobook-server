@@ -16,14 +16,14 @@ import {
 } from '../lib/app-settings';
 import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
 import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
-import { type AudibleBookMatch, formatSeriesSearchPhrase } from '../lib/audible';
+import { type AudibleBookMatch, combineTitleWithSeriesSearchPhrase } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
 import { searchAudibleAcrossRegions } from '../lib/auto-match';
 import {
   type ExternalMetadataProvider,
   getMatchKey,
   type ProviderSearchRequestTrace,
-  resolveAutoMatchProviders,
+  resolveAutoMatchProvidersForMedia,
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
 import { safeClientError } from '../lib/error-response';
@@ -745,6 +745,7 @@ const audibleSearchInboxRoute = createRoute({
       relativePath: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
       provider: QuickMatchProviderSchema.optional().default('auto'),
+      mediaType: z.enum(['audiobook', 'ebook']).optional(),
     }),
   },
   responses: {
@@ -1122,15 +1123,16 @@ export function createInboxRoutes(deps: AppDependencies) {
       relativePath,
       region,
       provider,
+      mediaType,
     } = c.req.valid('query');
+    const isEbookOnly = mediaType === 'ebook';
     const cleanTitle = title?.trim() || undefined;
     const cleanAuthor = author?.trim() || undefined;
     const cleanPublisher = publisher?.trim() || undefined;
     const cleanSeries = series?.trim() || undefined;
     const cleanSeriesIndex = seriesIndex?.trim() || undefined;
-    const seriesSearchPhrase = formatSeriesSearchPhrase(cleanSeries, cleanSeriesIndex);
     const externalQueryTitle =
-      [cleanTitle, seriesSearchPhrase].filter(Boolean).join(' ').trim() || undefined;
+      combineTitleWithSeriesSearchPhrase(cleanTitle, cleanSeries, cleanSeriesIndex) || undefined;
     const cleanAsin = asin?.trim() || undefined;
     const cleanIsbn = isbn?.trim() || undefined;
     const parsedNarrators = narrators
@@ -1205,6 +1207,7 @@ export function createInboxRoutes(deps: AppDependencies) {
           googleBooksApiKey: getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined,
           hardcoverToken:
             getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
+          preferEbookEdition: isEbookOnly,
           onRequest: (trace) => providerRequests.push(trace),
         });
         const rankedItems = scoreItems(rawItems);
@@ -1267,15 +1270,18 @@ export function createInboxRoutes(deps: AppDependencies) {
     const runAutoFallbacks = async (
       baseAttempts: number,
       initialItems: AudibleBookMatch[],
-      initialRequests: ProviderSearchRequestTrace[]
+      initialRequests: ProviderSearchRequestTrace[],
+      asPrimaryEbook = false
     ) => {
       const hardcoverToken =
         getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
       const googleBooksApiKey = getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined;
       const autoSettings = getAutoMatchSettings(deps.db);
-      const fallbackOrder = resolveAutoMatchProviders(autoSettings, Boolean(hardcoverToken)).filter(
-        (p): p is ExternalMetadataProvider => p !== 'audible'
-      );
+      const fallbackOrder = resolveAutoMatchProvidersForMedia(
+        autoSettings,
+        Boolean(hardcoverToken),
+        isEbookOnly ? 'ebook' : 'audiobook'
+      ).filter((p): p is ExternalMetadataProvider => p !== 'audible');
       const pooled: AudibleBookMatch[] = [...initialItems];
       let attempts = baseAttempts;
       for (const extProvider of fallbackOrder) {
@@ -1291,6 +1297,7 @@ export function createInboxRoutes(deps: AppDependencies) {
             signal: requestSignal,
             googleBooksApiKey,
             hardcoverToken,
+            preferEbookEdition: isEbookOnly,
             onRequest: (trace) => initialRequests.push(trace),
           });
           if (extItems.length > 0) {
@@ -1313,8 +1320,8 @@ export function createInboxRoutes(deps: AppDependencies) {
           appliedTitle: cleanTitle ?? cleanIsbn ?? '',
           appliedAuthor: cleanAuthor ?? '',
           mode: 'title' as const,
-          fallbackUsed: true,
-          note: 'Searched fallback providers',
+          fallbackUsed: !asPrimaryEbook,
+          note: asPrimaryEbook ? null : 'Searched fallback providers',
           attempts,
           requests: initialRequests,
         },
@@ -1323,7 +1330,7 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     if (hasIsbnOnlyAuto) {
       const isbnRequests: ProviderSearchRequestTrace[] = [];
-      const fallbackRes = await runAutoFallbacks(0, [], isbnRequests);
+      const fallbackRes = await runAutoFallbacks(0, [], isbnRequests, isEbookOnly);
       if (fallbackRes) {
         return c.json(fallbackRes, 200);
       }
@@ -1335,7 +1342,7 @@ export function createInboxRoutes(deps: AppDependencies) {
             appliedTitle: cleanIsbn ?? '',
             appliedAuthor: '',
             mode: 'title' as const,
-            fallbackUsed: true,
+            fallbackUsed: !isEbookOnly,
             note: 'No ISBN matches found across fallback providers',
             attempts: Math.max(1, isbnRequests.length),
             requests: isbnRequests,
@@ -1343,6 +1350,39 @@ export function createInboxRoutes(deps: AppDependencies) {
         },
         200
       );
+    }
+
+    if (provider === 'auto' && isEbookOnly) {
+      const hardcoverToken =
+        getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
+      const ebookProviders = resolveAutoMatchProvidersForMedia(
+        autoMatchSettings,
+        Boolean(hardcoverToken),
+        'ebook'
+      );
+      if (!ebookProviders.includes('audible')) {
+        const ebookRequests: ProviderSearchRequestTrace[] = [];
+        const ebookRes = await runAutoFallbacks(0, [], ebookRequests, true);
+        if (ebookRes) {
+          return c.json(ebookRes, 200);
+        }
+        return c.json(
+          {
+            items: [],
+            confidences: {},
+            searchInfo: {
+              appliedTitle: externalQueryTitle ?? cleanIsbn ?? '',
+              appliedAuthor: cleanAuthor ?? '',
+              mode: 'title' as const,
+              fallbackUsed: false,
+              note: null,
+              attempts: Math.max(1, ebookRequests.length),
+              requests: ebookRequests,
+            },
+          },
+          200
+        );
+      }
     }
 
     const res = await searchAudibleAcrossRegions({

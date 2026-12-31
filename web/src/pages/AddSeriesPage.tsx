@@ -71,6 +71,38 @@ interface TrackedBookOverride {
   libraryId: string | null;
 }
 
+function DiscoveryProviderPill({
+  provider,
+  href,
+  entryTitle,
+}: {
+  provider: SeriesDiscoveryProvider;
+  href: string | null | undefined;
+  entryTitle: string;
+}) {
+  const label = provider === 'audible' ? 'Audible' : 'Hardcover';
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`Open on ${label}`}
+        aria-label={`Open ${entryTitle} on ${label}`}
+        className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-800/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300 transition hover:border-amber-500/50 hover:bg-stone-800 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+      >
+        <span>{label}</span>
+        <ExternalLink className="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
+      </a>
+    );
+  }
+  return (
+    <span className="rounded-full border border-stone-700/80 bg-stone-800/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300">
+      {label}
+    </span>
+  );
+}
+
 function CandidateCoverCollage({ coverUrls, name }: { coverUrls: string[]; name: string }) {
   const shown = coverUrls.slice(0, 4);
   if (shown.length === 0) {
@@ -1309,12 +1341,16 @@ export function AddSeriesPage({
                               </span>
                             )}
                             {candidate.providers.map((provider) => (
-                              <span
+                              <DiscoveryProviderPill
                                 key={provider}
-                                className="rounded-full border border-stone-700/80 bg-stone-800/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300"
-                              >
-                                {provider === 'audible' ? 'Audible' : 'Hardcover'}
-                              </span>
+                                provider={provider}
+                                href={
+                                  provider === 'audible'
+                                    ? candidate.audibleUrl
+                                    : candidate.hardcoverUrl
+                                }
+                                entryTitle={candidate.title}
+                              />
                             ))}
                           </div>
                           {candidate.subtitle && (
@@ -1493,7 +1529,7 @@ export function AddSeriesPage({
                             compact
                           />
                         )}
-                        {candidate.audibleUrl && (
+                        {candidate.audibleUrl && !candidate.providers.includes('audible') && (
                           <a
                             href={candidate.audibleUrl}
                             target="_blank"
@@ -1618,12 +1654,16 @@ export function AddSeriesPage({
                               {candidate.name}
                             </Link>
                             {candidate.providers.map((provider) => (
-                              <span
+                              <DiscoveryProviderPill
                                 key={provider}
-                                className="rounded-full border border-stone-700/80 bg-stone-800/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300"
-                              >
-                                {provider === 'audible' ? 'Audible' : 'Hardcover'}
-                              </span>
+                                provider={provider}
+                                href={
+                                  provider === 'audible'
+                                    ? candidate.audibleUrl
+                                    : candidate.hardcoverUrl
+                                }
+                                entryTitle={candidate.name}
+                              />
                             ))}
                           </div>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
@@ -1818,18 +1858,24 @@ export function AddSeriesPage({
                               {book.publishedDate && (
                                 <span>{formatPublishedDate(book.publishedDate, null)}</span>
                               )}
-                              {book.audibleUrl && (
-                                <a
-                                  href={book.audibleUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-stone-400 transition hover:text-amber-300"
-                                  title="Open on Audible"
-                                  aria-label={`Open ${book.title} on Audible`}
-                                >
-                                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                                </a>
-                              )}
+                              {(() => {
+                                const bookExternalUrl =
+                                  book.audibleUrl ?? book.hardcoverUrl ?? null;
+                                if (!bookExternalUrl) return null;
+                                const providerLabel = book.audibleUrl ? 'Audible' : 'Hardcover';
+                                return (
+                                  <a
+                                    href={bookExternalUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-stone-400 transition hover:text-amber-300"
+                                    title={`Open on ${providerLabel}`}
+                                    aria-label={`Open ${book.title} on ${providerLabel}`}
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </a>
+                                );
+                              })()}
                             </div>
                           </li>
                         ))}

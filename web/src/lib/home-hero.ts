@@ -1,6 +1,13 @@
 import type { BookSummary } from '../types/api';
-import { isBookFinished, isBookUnread } from './progress';
-import { compareSeriesSequence, getBookPrimarySeries } from './sort';
+import { formatDuration, formatRelativeTime } from './format';
+import {
+  getBookAudioProgressPct,
+  getBookProgressMetrics,
+  getBookReadingProgressPct,
+  isBookFinished,
+  isBookUnread,
+} from './progress';
+import { compareSeriesSequence, getBookLastPlayedKey, getBookPrimarySeries } from './sort';
 
 export interface ResolveHomeHeroInput {
   activeBook: BookSummary | null;
@@ -105,4 +112,23 @@ export function getHomeSurpriseMePool(books: readonly BookSummary[]): BookSummar
   if (primaryPool.length > 0) return primaryPool;
   if (fallbackSeriesUnread.length > 0) return fallbackSeriesUnread;
   return [...standaloneAll, ...seriesFirstAll];
+}
+
+/**
+ * Formats a single-percentage subtitle for "In Progress" cards on Home using the
+ * book's furthest progress across audio and ebook formats.
+ */
+export function formatInProgressMeta(book: BookSummary): string {
+  const { durationSec, posSec, pct, remainingSec } = getBookProgressMetrics(book);
+  const audioPct = getBookAudioProgressPct(book);
+  const readingPct = getBookReadingProgressPct(book);
+  if (readingPct > audioPct) {
+    return `${pct}% read`;
+  }
+  if (durationSec > 0 && posSec > 0 && remainingSec > 0) {
+    return `${formatDuration(remainingSec)} left · ${pct}%`;
+  }
+  if (pct > 0) return `${pct}% listened`;
+  const played = getBookLastPlayedKey(book);
+  return played ? `Played ${formatRelativeTime(played)}` : 'In progress';
 }

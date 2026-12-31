@@ -261,6 +261,7 @@ export const MAX_REMOTE_COVER_BYTES = 15 * 1024 * 1024; // 15 MB
 export interface AudibleSeriesEntry {
   name: string;
   sequence: string | null;
+  sourceUrl?: string | null;
 }
 
 export interface AudibleBookMatch {
@@ -492,7 +493,7 @@ export interface RawAudibleProduct {
   subtitle?: string;
   authors?: Array<{ name?: string }>;
   narrators?: Array<{ name?: string }>;
-  series?: Array<{ title?: string; sequence?: string }>;
+  series?: Array<{ asin?: string; title?: string; sequence?: string; url?: string }>;
   publisher_name?: string;
   release_date?: string;
   issue_date?: string;
@@ -531,13 +532,27 @@ export function parseAudibleProduct(
   const authors = dedupeStrings((raw.authors ?? []).map((a) => a?.name));
   const narrators = dedupeStrings((raw.narrators ?? []).map((n) => n?.name));
 
+  const tld = REGION_TLD[region];
   const seriesList: AudibleSeriesEntry[] = [];
   for (const s of raw.series ?? []) {
     const name = cleanString(s?.title);
     if (name && !seriesList.some((e) => e.name.toLowerCase() === name.toLowerCase())) {
+      const rawSeriesUrl = cleanString(s?.url);
+      const rawSeriesAsin = cleanString(s?.asin);
+      let seriesSourceUrl: string | null = null;
+      if (rawSeriesUrl) {
+        if (rawSeriesUrl.startsWith('https://') || rawSeriesUrl.startsWith('http://')) {
+          seriesSourceUrl = rawSeriesUrl;
+        } else if (rawSeriesUrl.startsWith('/')) {
+          seriesSourceUrl = `https://www.audible.${tld}${rawSeriesUrl}`;
+        }
+      } else if (rawSeriesAsin) {
+        seriesSourceUrl = `https://www.audible.${tld}/series/${encodeURIComponent(rawSeriesAsin)}`;
+      }
       seriesList.push({
         name,
         sequence: cleanSeriesSequence(s?.sequence),
+        ...(seriesSourceUrl ? { sourceUrl: seriesSourceUrl } : {}),
       });
     }
   }
@@ -1077,6 +1092,52 @@ export function formatSeriesSearchPhrase(
   return `${cleanSeries} ${cleanIndex}`;
 }
 
+function normalizeSeriesCompareText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .replace(/(?<!\d)\.|(?<=\d)\.(?!\d)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function containsWholePhrase(haystack: string, needle: string): boolean {
+  if (!haystack || !needle) return false;
+  return ` ${haystack} `.includes(` ${needle} `);
+}
+
+/**
+ * Combines a book title with a series name and optional sequence number for
+ * free-text provider queries without duplicating text already present in the title.
+ */
+export function combineTitleWithSeriesSearchPhrase(
+  title?: string | null,
+  series?: string | null,
+  seriesIndex?: string | null
+): string {
+  const cleanTitle = title?.trim() ?? '';
+  const cleanSeries = series?.trim() ?? '';
+  const cleanIndex = seriesIndex?.trim().replace(/^#/, '').trim() ?? '';
+  const seriesPhrase = formatSeriesSearchPhrase(cleanSeries, cleanIndex);
+
+  if (!cleanTitle) return seriesPhrase;
+  if (!seriesPhrase) return cleanTitle;
+
+  const normTitle = normalizeSeriesCompareText(cleanTitle);
+  const normSeries = normalizeSeriesCompareText(cleanSeries);
+  const normIndex = normalizeSeriesCompareText(cleanIndex);
+
+  if (containsWholePhrase(normTitle, normSeries)) {
+    if (!normIndex || containsWholePhrase(normTitle, normIndex)) {
+      return cleanTitle;
+    }
+    return `${cleanTitle} ${cleanIndex}`;
+  }
+
+  return `${cleanTitle} ${seriesPhrase}`;
+}
+
 function buildCatalogFallbackSteps(
   rawTitle: string,
   rawAuthor: string,
@@ -1132,19 +1193,39 @@ function buildCatalogFallbackSteps(
 
   // -1. Series-scoped keywords search (Audible has no structured `series=` parameter)
   if (cleanedSeriesPhrase) {
-    pushStep({
-      title: cleanedTitle,
-      series: cleanedSeriesPhrase,
-      author: cleanedAuthor,
-      ...(cleanedNarrator ? { narrator: cleanedNarrator } : {}),
-      ...(cleanedPublisher ? { publisher: cleanedPublisher } : {}),
-      useKeywords: true,
-      reason: titleNormalized || authorNormalized ? 'normalized' : 'direct',
-    });
-    if (cleanedSeries && cleanedSeries.toLowerCase() !== cleanedSeriesPhrase.toLowerCase()) {
+    const combinedWithSeriesPhrase = combineTitleWithSeriesSearchPhrase(
+      cleanedTitle,
+      cleanedSeries,
+      rawSeriesIndex
+    );
+    const seriesPhraseSuffix =
+      cleanedTitle && combinedWithSeriesPhrase.startsWith(cleanedTitle)
+        ? combinedWithSeriesPhrase.slice(cleanedTitle.length).trim()
+        : cleanedSeriesPhrase;
+    if (seriesPhraseSuffix || !cleanedTitle) {
       pushStep({
         title: cleanedTitle,
-        series: cleanedSeries,
+        series: cleanedTitle ? seriesPhraseSuffix : cleanedSeriesPhrase,
+        author: cleanedAuthor,
+        ...(cleanedNarrator ? { narrator: cleanedNarrator } : {}),
+        ...(cleanedPublisher ? { publisher: cleanedPublisher } : {}),
+        useKeywords: true,
+        reason: titleNormalized || authorNormalized ? 'normalized' : 'direct',
+      });
+    }
+    const combinedWithSeriesOnly = combineTitleWithSeriesSearchPhrase(cleanedTitle, cleanedSeries);
+    const seriesNameSuffix =
+      cleanedTitle && combinedWithSeriesOnly.startsWith(cleanedTitle)
+        ? combinedWithSeriesOnly.slice(cleanedTitle.length).trim()
+        : cleanedSeries;
+    if (
+      cleanedSeries &&
+      cleanedSeries.toLowerCase() !== cleanedSeriesPhrase.toLowerCase() &&
+      (seriesNameSuffix || !cleanedTitle)
+    ) {
+      pushStep({
+        title: cleanedTitle,
+        series: cleanedTitle ? seriesNameSuffix : cleanedSeries,
         author: cleanedAuthor,
         ...(cleanedNarrator ? { narrator: cleanedNarrator } : {}),
         ...(cleanedPublisher ? { publisher: cleanedPublisher } : {}),

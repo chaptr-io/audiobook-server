@@ -58,6 +58,11 @@ describe('BookMatchPanel', () => {
     });
     settingsSpy = spyOn(api, 'getAutoMatchSettings').mockResolvedValue({
       providers: [{ id: 'audible', enabled: true }],
+      ebookProviders: [
+        { id: 'hardcover', enabled: true },
+        { id: 'google_books', enabled: true },
+        { id: 'open_library', enabled: true },
+      ],
       enrichAudibleWithAudnexus: true,
       minConfidence: 60,
       confidentMatchThreshold: 85,
@@ -483,5 +488,26 @@ describe('BookMatchPanel', () => {
     await waitFor(() => {
       expect(getByText('The Wandering Inn')).toBeTruthy();
     });
+  });
+
+  it('hides Narrator, Region, and Identify from Audio for ebook-only books', async () => {
+    const ebookDetail = {
+      ...BOOK_DETAIL,
+      hasAudio: false,
+      narrator: null,
+      narrators: [],
+    } as unknown as BookDetail;
+
+    const { queryByLabelText, queryByText } = render(
+      <BookMatchPanel detail={ebookDetail} onApplied={() => {}} onClose={() => {}} />
+    );
+
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenCalled();
+    });
+
+    expect(queryByLabelText('Narrator')).toBeNull();
+    expect(queryByLabelText('Region')).toBeNull();
+    expect(queryByText(/Identify from Audio/i)).toBeNull();
   });
 });

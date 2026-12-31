@@ -191,6 +191,7 @@ describe('discoverBooksFromProviders', () => {
               {
                 id: 101,
                 title: 'Project Hail Mary',
+                slug: 'project-hail-mary',
                 cached_contributors: [{ author: { name: 'Andy Weir' } }],
                 cached_tags: {
                   Genre: [{ tag: 'Science Fiction' }, { tag: 'Space Opera' }],
@@ -235,5 +236,8 @@ describe('discoverBooksFromProviders', () => {
     const cand = result.candidates[0]!;
     expect(cand.genres).toEqual(['Science Fiction & Fantasy', 'Science Fiction', 'Space Opera']);
     expect(cand.tags).toEqual(['Science Fiction', 'Hard Science Fiction']);
+    expect(cand.providers).toEqual(['audible', 'hardcover']);
+    expect(cand.audibleUrl).toBe('https://www.audible.com/pd/B08G9PRS1K');
+    expect(cand.hardcoverUrl).toBe('https://hardcover.app/books/project-hail-mary');
   });
 });

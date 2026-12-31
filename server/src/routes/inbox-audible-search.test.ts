@@ -355,4 +355,202 @@ describe('GET /api/inbox/audible-search', () => {
     );
     expect(audibleUrl.searchParams.get('keywords')).toBe('Welcome to the Multiverse 12');
   });
+
+  it('uses ebook provider order without querying Audible when mediaType=ebook and provider=auto', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+
+      if (url.includes('api.hardcover.app/v1/graphql')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { query?: string };
+        if (body.query?.includes('SearchHardcoverBooks')) {
+          return makeJsonResponse({
+            data: {
+              search: {
+                results: {
+                  hits: [
+                    {
+                      document: {
+                        id: 55001,
+                        title: 'The Final Empire',
+                        slug: 'the-final-empire',
+                        author_names: ['Brandon Sanderson'],
+                        release_year: 2006,
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        if (body.query?.includes('BooksWithEditions')) {
+          return makeJsonResponse({
+            data: {
+              books: [
+                {
+                  id: 55001,
+                  title: 'The Final Empire',
+                  subtitle: null,
+                  slug: 'the-final-empire',
+                  release_year: 2006,
+                  release_date: '2006-07-17',
+                  cached_contributors: [{ author: { name: 'Brandon Sanderson' } }],
+                  cached_tags: { Genre: ['Fantasy'] },
+                  book_series: [{ position: 1, series: { name: 'Mistborn' } }],
+                  image: { url: 'https://assets.hardcover.app/mistborn.jpg' },
+                  editions: [
+                    {
+                      id: 55002,
+                      book_id: 55001,
+                      title: 'The Final Empire',
+                      edition_format: 'Ebook',
+                      audio_seconds: null,
+                      isbn_13: '9780765311788',
+                      cached_contributors: [],
+                      publisher: { name: 'Tor Books' },
+                      reading_format: { format: 'Ebook' },
+                    },
+                  ],
+                },
+              ],
+            },
+          });
+        }
+      }
+      return makeJsonResponse({}, 404);
+    };
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+    ctx.deps.db
+      .insert(userHardcoverSettings)
+      .values({
+        userId: admin.body.user.id,
+        encryptedToken: encryptSecret(
+          'test-hc-token',
+          ctx.deps.config.JWT_SECRET,
+          'hardcover-token'
+        ),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    setAutoMatchSettings(ctx.deps.db, {
+      providers: [
+        { id: 'audible', enabled: true },
+        { id: 'itunes', enabled: true },
+        { id: 'google_books', enabled: true },
+        { id: 'hardcover', enabled: true },
+        { id: 'open_library', enabled: true },
+        { id: 'librivox', enabled: false },
+        { id: 'internet_archive', enabled: false },
+      ],
+      enrichAudibleWithAudnexus: true,
+      minConfidence: 60,
+      confidentMatchThreshold: 85,
+    });
+
+    const qs = new URLSearchParams({
+      title: 'The Final Empire',
+      author: 'Brandon Sanderson',
+      provider: 'auto',
+      mediaType: 'ebook',
+    });
+
+    const res = await ctx.app.request(`/api/inbox/audible-search?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as {
+      items: Array<{
+        source: string;
+        title: string;
+        narrators: string[];
+        durationSec: number | null;
+      }>;
+      searchInfo?: { fallbackUsed: boolean; note: string | null };
+    };
+
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]?.source).toBe('hardcover');
+    expect(body.items[0]?.narrators).toEqual([]);
+    expect(body.items[0]?.durationSec).toBeNull();
+    expect(body.searchInfo?.fallbackUsed).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('api.audible.com'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('itunes.apple.com'))).toBe(false);
+  });
+
+  it('uses configured ebookProviders even when Google Books and Open Library are disabled in audiobook providers', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn: FetchLike = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+
+      if (url.includes('www.googleapis.com/books/v1/volumes')) {
+        return makeJsonResponse({
+          items: [
+            {
+              id: 'gb-ebook-1',
+              volumeInfo: {
+                title: 'The Final Empire',
+                authors: ['Brandon Sanderson'],
+                publishedDate: '2006-07-17',
+              },
+            },
+          ],
+        });
+      }
+      return makeJsonResponse({}, 404);
+    };
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = fetchFn;
+    const admin = await registerUser(ctx.app, 'admin');
+    setAutoMatchSettings(ctx.deps.db, {
+      providers: [
+        { id: 'audible', enabled: true },
+        { id: 'hardcover', enabled: true },
+        { id: 'itunes', enabled: false },
+        { id: 'google_books', enabled: false },
+        { id: 'open_library', enabled: false },
+        { id: 'librivox', enabled: false },
+        { id: 'internet_archive', enabled: false },
+      ],
+      ebookProviders: [
+        { id: 'google_books', enabled: true },
+        { id: 'open_library', enabled: true },
+        { id: 'hardcover', enabled: false },
+      ],
+      enrichAudibleWithAudnexus: true,
+      minConfidence: 60,
+      confidentMatchThreshold: 85,
+    });
+
+    const qs = new URLSearchParams({
+      title: 'The Final Empire',
+      author: 'Brandon Sanderson',
+      provider: 'auto',
+      mediaType: 'ebook',
+    });
+
+    const res = await ctx.app.request(`/api/inbox/audible-search?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as {
+      items: Array<{ source: string; title: string }>;
+      searchInfo?: { fallbackUsed: boolean };
+    };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]?.source).toBe('google_books');
+    expect(body.searchInfo?.fallbackUsed).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('googleapis.com'))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes('api.audible.com'))).toBe(false);
+  });
 });

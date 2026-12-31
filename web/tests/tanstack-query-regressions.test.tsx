@@ -376,6 +376,11 @@ describe('TanStack Query migration regressions', () => {
         { id: 'audible' as const, enabled: true },
         { id: 'itunes' as const, enabled: true },
       ],
+      ebookProviders: [
+        { id: 'hardcover' as const, enabled: true },
+        { id: 'google_books' as const, enabled: true },
+        { id: 'open_library' as const, enabled: true },
+      ],
       enrichAudibleWithAudnexus: true,
       minConfidence: 0.45,
       confidentMatchThreshold: 0.72,

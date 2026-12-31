@@ -277,8 +277,26 @@ export function cleanQueryTitle(rawTitle: string): string {
   );
 
   // Normalize standalone 2-digit zero-padded numbers ("01".."09", "01.5") anywhere
-  // while leaving codes like "007", decimals like "0.5", and hyphenations like "Catch-22" untouched.
-  s = s.replace(/(^|[\s\-:,/(])0([1-9](?:\.\d+)?)(?=$|[\s\-:,/)])/g, '$1$2');
+  // while leaving codes like "007", decimals like "0.5", hyphenations like "Catch-22",
+  // and all-caps designators like "CV-01" / "SCP-01" untouched.
+  const hasLowercase = /[a-z]/.test(s);
+  s = s.replace(
+    /(^|[\s\-:,/(])0([1-9](?:\.\d+)?)(?=$|[\s\-:,/)])/g,
+    (match, prefix: string, num: string, offset: number, full: string) => {
+      if (prefix === '-') {
+        const beforeHyphen = full.slice(0, offset);
+        const codeMatch = beforeHyphen.match(/(?:^|[\s:,/(])([A-Z]{1,4})$/);
+        if (
+          codeMatch?.[1] &&
+          !/^(?:BOOK|BK|VOL|PART|PT|TOME|NO)$/i.test(codeMatch[1]) &&
+          (hasLowercase || codeMatch[1].length <= 3)
+        ) {
+          return match;
+        }
+      }
+      return `${prefix}${num}`;
+    }
+  );
 
   return s.replace(/\s+/g, ' ').trim();
 }

@@ -12,7 +12,7 @@ import {
   type QuickMatchBookInput,
   scoreAudibleCandidate,
 } from './audible-match';
-import { resolveAutoMatchProviders } from './metadata-providers';
+import { resolveAutoMatchProviders, resolveAutoMatchProvidersForMedia } from './metadata-providers';
 
 describe('Auto Match settings', () => {
   let db: AppDatabase;
@@ -98,6 +98,47 @@ describe('Auto Match settings', () => {
       'librivox',
     ]);
     expect(resolveAutoMatchProviders(settings, false)).toEqual(['google_books', 'librivox']);
+  });
+
+  test('persists, normalizes, and resolves ebookProviders independently of audiobook providers', () => {
+    const updated = setAutoMatchSettings(db, {
+      providers: [
+        { id: 'audible', enabled: true },
+        { id: 'itunes', enabled: false },
+        { id: 'hardcover', enabled: false },
+        { id: 'google_books', enabled: false },
+        { id: 'open_library', enabled: false },
+      ],
+      ebookProviders: [
+        { id: 'google_books', enabled: true },
+        { id: 'open_library', enabled: true },
+        { id: 'hardcover', enabled: false },
+      ],
+    });
+
+    expect(updated.ebookProviders).toEqual([
+      { id: 'google_books', enabled: true },
+      { id: 'open_library', enabled: true },
+      { id: 'hardcover', enabled: false },
+      { id: 'itunes', enabled: true },
+    ]);
+    expect(resolveAutoMatchProvidersForMedia(updated, true, 'audiobook')).toEqual(['audible']);
+    expect(resolveAutoMatchProvidersForMedia(updated, true, 'ebook')).toEqual([
+      'google_books',
+      'open_library',
+      'itunes',
+    ]);
+
+    const normalizedAllDisabled = normalizeAutoMatchSettings({
+      ebookProviders: [
+        { id: 'google_books', enabled: false },
+        { id: 'open_library', enabled: false },
+        { id: 'hardcover', enabled: false },
+        { id: 'itunes', enabled: false },
+      ],
+    });
+    expect(normalizedAllDisabled.ebookProviders).toHaveLength(4);
+    expect(normalizedAllDisabled.ebookProviders.some((p) => p.enabled)).toBe(true);
   });
 
   test('pickBestAudibleMatch enforces optional minConfidence floor', () => {

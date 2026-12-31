@@ -12,6 +12,15 @@ export const METADATA_PROVIDERS = [
 
 export type MetadataProvider = (typeof METADATA_PROVIDERS)[number];
 
+export const EBOOK_METADATA_PROVIDERS = [
+  'hardcover',
+  'itunes',
+  'google_books',
+  'open_library',
+] as const;
+
+export type EbookMetadataProvider = (typeof EBOOK_METADATA_PROVIDERS)[number];
+
 export type ProviderSearchRequestMode = 'asin' | 'title' | 'keywords' | 'isbn' | 'graphql';
 
 export interface ProviderSearchRequestTrace {

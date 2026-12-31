@@ -20,7 +20,7 @@ import { createAbortError, isAbortError } from './ffprobe';
 import {
   getMatchKey,
   type MetadataProvider,
-  resolveAutoMatchProviders,
+  resolveAutoMatchProvidersForMedia,
   searchExternalMetadataProvider,
 } from './metadata-providers';
 
@@ -312,23 +312,9 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
   const minScore = Math.max(0, Math.min(1, minConfidence / 100));
   const confidentThreshold = autoMatchSettings.confidentMatchThreshold;
   const isEbookOnly = mediaType === 'ebook';
-  const configuredProviders: MetadataProvider[] = isAuto
-    ? resolveAutoMatchProviders(autoMatchSettings, Boolean(hardcoverToken))
+  const providersToSearch: MetadataProvider[] = isAuto
+    ? resolveAutoMatchProvidersForMedia(autoMatchSettings, Boolean(hardcoverToken), mediaType)
     : [provider];
-  const EBOOK_PREFERRED_ORDER: readonly MetadataProvider[] = [
-    'hardcover',
-    'google_books',
-    'open_library',
-  ];
-  const ebookFilteredProviders = EBOOK_PREFERRED_ORDER.filter((p) =>
-    configuredProviders.includes(p)
-  );
-  const providersToSearch: MetadataProvider[] =
-    isAuto && isEbookOnly
-      ? ebookFilteredProviders.length > 0
-        ? ebookFilteredProviders
-        : configuredProviders
-      : configuredProviders;
 
   const queries = buildQuickMatchSearchQueries(input);
   const externalQueries: Array<{ title: string; author?: string }> = [];

@@ -65,6 +65,11 @@ describe('BookMatchPage', () => {
     });
     settingsSpy = spyOn(api, 'getAutoMatchSettings').mockResolvedValue({
       providers: [{ id: 'audible', enabled: true }],
+      ebookProviders: [
+        { id: 'hardcover', enabled: true },
+        { id: 'google_books', enabled: true },
+        { id: 'open_library', enabled: true },
+      ],
       enrichAudibleWithAudnexus: true,
       minConfidence: 60,
       confidentMatchThreshold: 85,

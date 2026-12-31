@@ -261,6 +261,17 @@ describe('Audible Quick Match search & scoring', () => {
     expect(cleanQueryTitle('Book 0.5')).toBe('Book 0.5');
     expect(cleanQueryTitle('2001: A Space Odyssey')).toBe('2001: A Space Odyssey');
     expect(cleanQueryTitle('Catch-22')).toBe('Catch-22');
+    expect(cleanQueryTitle('Aurora: CV-01')).toBe('Aurora: CV-01');
+    expect(cleanQueryTitle('SCP-01')).toBe('SCP-01');
+    expect(cleanQueryTitle('Frontiers Saga 01 - Aurora: CV-01')).toBe(
+      'Frontiers Saga 1 - Aurora: CV-01'
+    );
+
+    // Still normalize legitimate hyphen-prefixed zero-padded book numbers
+    expect(cleanQueryTitle('Frontiers Saga-01')).toBe('Frontiers Saga-1');
+    expect(cleanQueryTitle('broken-universe-01')).toBe('broken-universe-1');
+    expect(cleanQueryTitle('BOOK-01')).toBe('BOOK-1');
+    expect(cleanQueryTitle('DUNE-01')).toBe('DUNE-1');
 
     // Author cleanup
     expect(cleanQueryAuthor('Landtroop, D.K.')).toBe('D.K. Landtroop');

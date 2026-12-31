@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { getHomeSurpriseMePool, resolveHomeHero } from '../src/lib/home-hero';
+import { formatInProgressMeta, getHomeSurpriseMePool, resolveHomeHero } from '../src/lib/home-hero';
 import type { BookSummary, Progress } from '../src/types/api';
 
 function makeProgress(overrides: Partial<Progress> = {}): Progress {
@@ -384,5 +384,53 @@ describe('getHomeSurpriseMePool', () => {
     });
 
     expect(getHomeSurpriseMePool([leg3, leg1]).map((b) => b.id)).toEqual(['leg-1']);
+  });
+});
+
+describe('formatInProgressMeta', () => {
+  it('shows a single furthest percentage when a hybrid book has both audio and ebook progress', () => {
+    const audioAhead = makeBook({
+      durationSec: 10_000,
+      hasAudio: true,
+      hasEbook: true,
+      progress: makeProgress({ positionSec: 8_700 }),
+      readingProgressSummary: {
+        chapterIndex: null,
+        chapterTitle: null,
+        fraction: 0.83,
+        serverUpdatedAt: '2026-11-25T16:05:00.000Z',
+      },
+    });
+    expect(formatInProgressMeta(audioAhead)).toBe('21m left · 87%');
+
+    const ebookAhead = makeBook({
+      durationSec: 10_000,
+      hasAudio: true,
+      hasEbook: true,
+      progress: makeProgress({ positionSec: 4_000 }),
+      readingProgressSummary: {
+        chapterIndex: null,
+        chapterTitle: null,
+        fraction: 0.83,
+        serverUpdatedAt: '2026-11-25T16:05:00.000Z',
+      },
+    });
+    expect(formatInProgressMeta(ebookAhead)).toBe('83% read');
+  });
+
+  it('shows reading percentage for ebook-only books', () => {
+    const ebookOnly = makeBook({
+      durationSec: 0,
+      hasAudio: false,
+      hasEbook: true,
+      progress: null,
+      readingProgressSummary: {
+        chapterIndex: null,
+        chapterTitle: null,
+        fraction: 0.42,
+        serverUpdatedAt: '2026-11-25T16:05:00.000Z',
+      },
+    });
+    expect(formatInProgressMeta(ebookOnly)).toBe('42% read');
   });
 });

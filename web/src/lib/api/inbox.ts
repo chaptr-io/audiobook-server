@@ -77,6 +77,7 @@ export const inboxApi = {
       relativePath?: string;
       region?: AudibleRegion;
       provider?: QuickMatchProvider;
+      mediaType?: 'audiobook' | 'ebook';
     },
     options?: { signal?: AbortSignal }
   ) =>
@@ -99,6 +100,7 @@ export const inboxApi = {
         ...(params.relativePath?.trim() ? { relativePath: params.relativePath.trim() } : {}),
         ...(params.region ? { region: params.region } : {}),
         ...(params.provider ? { provider: params.provider } : {}),
+        ...(params.mediaType ? { mediaType: params.mediaType } : {}),
       },
       ...(options?.signal ? { signal: options.signal } : {}),
     }),

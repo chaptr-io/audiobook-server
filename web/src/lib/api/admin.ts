@@ -55,6 +55,10 @@ export const adminApi = {
         | 'internet_archive';
       enabled: boolean;
     }>;
+    ebookProviders?: Array<{
+      id: 'hardcover' | 'itunes' | 'google_books' | 'open_library';
+      enabled: boolean;
+    }>;
     enrichAudibleWithAudnexus?: boolean;
     minConfidence?: number;
     confidentMatchThreshold?: number;

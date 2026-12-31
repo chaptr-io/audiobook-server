@@ -597,6 +597,57 @@ describe('metadata-providers', () => {
 
 describe('metadata-providers error & boundary handling', () => {
   describe('itunes (Apple Books)', () => {
+    it('queries media=ebook&entity=ebook and parses ebook track fields when preferEbookEdition is true', async () => {
+      let requestedUrl = '';
+      const results = await searchItunesAudiobooks({
+        title: 'The Final Empire',
+        author: 'Brandon Sanderson',
+        preferEbookEdition: true,
+        fetchFn: async (input) => {
+          requestedUrl = typeof input === 'string' ? input : input.toString();
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  trackId: 123456789,
+                  trackName: 'The Final Empire',
+                  artistName: 'Brandon Sanderson',
+                  trackViewUrl: 'https://books.apple.com/us/book/the-final-empire/id123456789',
+                  genres: ['Fantasy', 'Books'],
+                  description: '<p>A heist in a world of ash.</p>',
+                  releaseDate: '2006-07-17T07:00:00Z',
+                  artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/cover/100x100bb.jpg',
+                  averageUserRating: 4.8,
+                  userRatingCount: 4200,
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        },
+      });
+
+      const parsedUrl = new URL(requestedUrl);
+      expect(parsedUrl.searchParams.get('media')).toBe('ebook');
+      expect(parsedUrl.searchParams.get('entity')).toBe('ebook');
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        externalId: 'itunes:123456789',
+        sourceUrl: 'https://books.apple.com/us/book/the-final-empire/id123456789',
+        title: 'The Final Empire',
+        authors: ['Brandon Sanderson'],
+        narrators: [],
+        genres: ['Fantasy', 'Books'],
+        publishedYear: 2006,
+        coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/cover/1200x1200bb.jpg',
+        rating: 4.8,
+        ratingCount: 4200,
+        abridged: false,
+        dramatized: false,
+        source: 'itunes',
+      });
+    });
+
     it('wraps 429, 502, and malformed JSON AudibleUpstreamErrors into Apple Books errors', async () => {
       await expect(
         searchItunesAudiobooks({

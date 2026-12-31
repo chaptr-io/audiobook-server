@@ -5,12 +5,18 @@ import { searchInternetArchiveMetadata } from './internet-archive';
 import { searchItunesAudiobooks } from './itunes';
 import { searchLibriVoxMetadata } from './librivox';
 import { searchOpenLibrary } from './open-library';
-import type { MetadataProvider, ProviderSearchOptions } from './types';
+import {
+  EBOOK_METADATA_PROVIDERS,
+  type EbookMetadataProvider,
+  type MetadataProvider,
+  type ProviderSearchOptions,
+} from './types';
 
 export { upgradeGoogleBooksCoverUrl } from './google-books';
 export { mapHardcoverBookToMatch, searchHardcoverMetadata } from './hardcover';
 export { upgradeItunesArtworkUrl } from './itunes';
 export {
+  type EbookMetadataProvider,
   getMatchKey,
   METADATA_PROVIDERS,
   type MetadataProvider,
@@ -20,6 +26,9 @@ export {
 
 export type ExternalMetadataProvider = Exclude<MetadataProvider, 'audible'>;
 
+export const EBOOK_PREFERRED_PROVIDER_ORDER: readonly EbookMetadataProvider[] =
+  EBOOK_METADATA_PROVIDERS;
+
 export function resolveAutoMatchProviders(
   settings: { providers: Array<{ id: MetadataProvider; enabled: boolean }> },
   hasHardcoverToken: boolean
@@ -27,6 +36,34 @@ export function resolveAutoMatchProviders(
   return settings.providers
     .filter((entry) => entry.enabled && (entry.id !== 'hardcover' || hasHardcoverToken))
     .map((entry) => entry.id);
+}
+
+export function resolveAutoMatchProvidersForMedia(
+  settings: {
+    providers: Array<{ id: MetadataProvider; enabled: boolean }>;
+    ebookProviders?: Array<{ id: EbookMetadataProvider; enabled: boolean }>;
+  },
+  hasHardcoverToken: boolean,
+  mediaType: 'audiobook' | 'ebook' = 'audiobook'
+): MetadataProvider[] {
+  if (
+    mediaType === 'ebook' &&
+    Array.isArray(settings.ebookProviders) &&
+    settings.ebookProviders.length > 0
+  ) {
+    const resolvedEbook = settings.ebookProviders
+      .filter((entry) => entry.enabled && (entry.id !== 'hardcover' || hasHardcoverToken))
+      .map((entry) => entry.id);
+    if (resolvedEbook.length > 0) {
+      return resolvedEbook;
+    }
+  }
+  const configured = resolveAutoMatchProviders(settings, hasHardcoverToken);
+  if (mediaType !== 'ebook') {
+    return configured;
+  }
+  const ebookFiltered = EBOOK_PREFERRED_PROVIDER_ORDER.filter((p) => configured.includes(p));
+  return ebookFiltered.length > 0 ? ebookFiltered : configured;
 }
 
 export async function searchExternalMetadataProvider(

@@ -4,7 +4,12 @@ import type { AppDatabase } from '../db';
 import { appSettings } from '../db/schema';
 import { AUDIBLE_REGIONS, type AudibleRegion } from './audible';
 import { decryptSecret, encryptSecret, generateId } from './crypto';
-import { METADATA_PROVIDERS, type MetadataProvider } from './metadata-providers/types';
+import {
+  EBOOK_METADATA_PROVIDERS,
+  type EbookMetadataProvider,
+  METADATA_PROVIDERS,
+  type MetadataProvider,
+} from './metadata-providers/types';
 import {
   DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
   type LibraryOrganizationConfig,
@@ -628,8 +633,14 @@ export interface AutoMatchProviderEntry {
   enabled: boolean;
 }
 
+export interface EbookAutoMatchProviderEntry {
+  id: EbookMetadataProvider;
+  enabled: boolean;
+}
+
 export interface AutoMatchSettings {
   providers: AutoMatchProviderEntry[];
+  ebookProviders: EbookAutoMatchProviderEntry[];
   enrichAudibleWithAudnexus: boolean;
   minConfidence: number;
   confidentMatchThreshold: number;
@@ -647,6 +658,12 @@ export const DEFAULT_AUTO_MATCH_SETTINGS: AutoMatchSettings = {
     { id: 'librivox', enabled: false },
     { id: 'internet_archive', enabled: false },
   ],
+  ebookProviders: [
+    { id: 'hardcover', enabled: true },
+    { id: 'itunes', enabled: true },
+    { id: 'google_books', enabled: true },
+    { id: 'open_library', enabled: true },
+  ],
   enrichAudibleWithAudnexus: true,
   minConfidence: 60,
   confidentMatchThreshold: 85,
@@ -655,6 +672,10 @@ export const DEFAULT_AUTO_MATCH_SETTINGS: AutoMatchSettings = {
 const VALID_PROVIDER_SET = new Set<string>(METADATA_PROVIDERS);
 const DEFAULT_ENABLED_MAP = new Map<MetadataProvider, boolean>(
   DEFAULT_AUTO_MATCH_SETTINGS.providers.map((p) => [p.id, p.enabled])
+);
+const VALID_EBOOK_PROVIDER_SET = new Set<string>(EBOOK_METADATA_PROVIDERS);
+const DEFAULT_EBOOK_ENABLED_MAP = new Map<EbookMetadataProvider, boolean>(
+  DEFAULT_AUTO_MATCH_SETTINGS.ebookProviders.map((p) => [p.id, p.enabled])
 );
 
 export function normalizeAutoMatchSettings(
@@ -697,6 +718,43 @@ export function normalizeAutoMatchSettings(
     }
   }
 
+  const seenEbook = new Set<EbookMetadataProvider>();
+  const ebookProviders: EbookAutoMatchProviderEntry[] = [];
+
+  if (Array.isArray(raw?.ebookProviders)) {
+    for (const entry of raw.ebookProviders) {
+      if (!entry || typeof entry !== 'object') continue;
+      const id = (entry as { id?: unknown }).id;
+      if (typeof id !== 'string' || !VALID_EBOOK_PROVIDER_SET.has(id)) continue;
+      const typedId = id as EbookMetadataProvider;
+      if (seenEbook.has(typedId)) continue;
+      seenEbook.add(typedId);
+      ebookProviders.push({
+        id: typedId,
+        enabled:
+          typeof (entry as { enabled?: unknown }).enabled === 'boolean'
+            ? (entry as { enabled: boolean }).enabled
+            : (DEFAULT_EBOOK_ENABLED_MAP.get(typedId) ?? true),
+      });
+    }
+  }
+
+  for (const def of DEFAULT_AUTO_MATCH_SETTINGS.ebookProviders) {
+    if (!seenEbook.has(def.id)) {
+      seenEbook.add(def.id);
+      ebookProviders.push({ id: def.id, enabled: def.enabled });
+    }
+  }
+
+  if (!ebookProviders.some((p) => p.enabled)) {
+    const hardcover = ebookProviders.find((p) => p.id === 'hardcover');
+    if (hardcover) {
+      hardcover.enabled = true;
+    } else if (ebookProviders[0]) {
+      ebookProviders[0].enabled = true;
+    }
+  }
+
   const enrichAudibleWithAudnexus =
     typeof raw?.enrichAudibleWithAudnexus === 'boolean'
       ? raw.enrichAudibleWithAudnexus
@@ -716,6 +774,7 @@ export function normalizeAutoMatchSettings(
 
   return {
     providers,
+    ebookProviders,
     enrichAudibleWithAudnexus,
     minConfidence,
     confidentMatchThreshold,
@@ -746,6 +805,7 @@ export function setAutoMatchSettings(
   const current = getAutoMatchSettings(db);
   const next = normalizeAutoMatchSettings({
     providers: input.providers ?? current.providers,
+    ebookProviders: input.ebookProviders ?? current.ebookProviders,
     enrichAudibleWithAudnexus: input.enrichAudibleWithAudnexus ?? current.enrichAudibleWithAudnexus,
     minConfidence: input.minConfidence ?? current.minConfidence,
     confidentMatchThreshold: input.confidentMatchThreshold ?? current.confidentMatchThreshold,

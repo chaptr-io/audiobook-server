@@ -1559,4 +1559,96 @@ describe('InboxStagedItemCard destination conflict links', () => {
       "Potential conflict: destination matches Alien Animal Encounters's destination (John Scalzi/John Scalzi-Short Stories/Alien Animal Encounters) in this inbox — selecting both will cause a conflict"
     );
   });
+
+  it('renders matched provider pills as clickable external links without toggling selection', () => {
+    const onUpdateItemAndPreview = mock(() => {});
+    const hardcoverItem = makeStagedItem({
+      title: 'Accidental Champion 7',
+      matchStatus: 'matched',
+      matchedSource: 'hardcover',
+      matchedSourceUrl: 'https://hardcover.app/books/accidental-champion-7',
+      matchConfidence: 100,
+    });
+
+    const { getByRole, unmount } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={hardcoverItem}
+          allItems={[hardcoverItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={onUpdateItemAndPreview}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const hcLink = getByRole('link', { name: 'Open on Hardcover for Accidental Champion 7' });
+    expect(hcLink.getAttribute('href')).toBe('https://hardcover.app/books/accidental-champion-7');
+    expect(hcLink.getAttribute('target')).toBe('_blank');
+    expect(hcLink.textContent).toContain('Hardcover Match • 100%');
+    fireEvent.click(hcLink);
+    expect(onUpdateItemAndPreview).not.toHaveBeenCalled();
+    unmount();
+
+    const manualNoUrlItem = makeStagedItem({
+      title: 'Local Only Book',
+      matchStatus: 'manual',
+      matchedSource: 'manual',
+      matchedSourceUrl: null,
+      asin: null,
+    });
+
+    const { queryByRole, getByText } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={manualNoUrlItem}
+          allItems={[manualNoUrlItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(queryByRole('link', { name: /Open on/i })).toBeNull();
+    expect(getByText(/Manual Manual Match/i)).toBeTruthy();
+  });
 });

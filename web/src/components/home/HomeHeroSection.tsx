@@ -151,7 +151,6 @@ export function HomeHeroSection({
   const heroAudioPct = getBookAudioProgressPct(heroBook);
   const heroReadingPct = getBookReadingProgressPct(heroBook);
   const heroIsReadingOnly = heroIsEbookOnly || (heroAudioPct === 0 && heroReadingPct > 0);
-  const heroHasBothProgress = heroAudioPct > 0 && heroReadingPct > 0;
   const heroSequence = getBookSeriesSequence(heroBook);
   const heroPrimarySeries = heroBook.seriesList[0] ?? null;
   const heroPrimaryAuthor = heroBook.authors[0] ?? null;
@@ -394,30 +393,10 @@ export function HomeHeroSection({
                 <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
                   Progress
                 </p>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-bold tabular-nums text-stone-100">
-                  {heroHasBothProgress ? (
-                    <>
-                      <span className="inline-flex items-center gap-1" title="Audio progress">
-                        <Headphones className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        {heroAudioPct}%
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1"
-                        title="Ebook reading progress"
-                      >
-                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                        {heroReadingPct}%
-                      </span>
-                    </>
-                  ) : heroIsReadingOnly ? (
-                    <span className="inline-flex items-center gap-1">
-                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                      {heroReadingPct}%
-                    </span>
-                  ) : (
-                    <span>{heroMetrics.pct}%</span>
-                  )}
-                </div>
+                <p className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-sm font-bold tabular-nums text-stone-100">
+                  {heroIsReadingOnly && <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
+                  <span>{heroMetrics.pct}%</span>
+                </p>
               </div>
 
               <div className="rounded-xl border border-stone-800/80 bg-stone-950/60 px-2.5 py-2">

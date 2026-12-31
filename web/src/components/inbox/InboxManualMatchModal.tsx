@@ -6,7 +6,10 @@ import { buildRemoteCoverThumbUrl } from '../../lib/cover-url';
 import { formatDuration } from '../../lib/format';
 import { AUDIBLE_REGION_LABELS, getInboxPreviewTrackPath } from '../../lib/inbox-helpers';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
-import { providerSupportsRegion, QUICK_MATCH_PROVIDER_OPTIONS } from '../../lib/metadata-providers';
+import {
+  buildQuickMatchProviderOptions,
+  providerSupportsRegion,
+} from '../../lib/metadata-providers';
 import type {
   AudibleBookMatch,
   AudibleMatchConfidence,
@@ -101,7 +104,7 @@ export function InboxManualMatchModal({
   matchingItem,
   matchProvider,
   matchRegion = 'us',
-  providerOptions = QUICK_MATCH_PROVIDER_OPTIONS,
+  providerOptions: providerOptionsProp,
   matchQueryTitle,
   matchQueryAuthor,
   matchQueryNarrator = '',
@@ -255,6 +258,15 @@ export function InboxManualMatchModal({
     });
   };
 
+  const isEbookOnly = matchingItem.mediaKind === 'ebook';
+  const hasAudioTracks =
+    !isEbookOnly && (!Array.isArray(matchingItem.tracks) || matchingItem.tracks.length > 0);
+  const providerOptions =
+    providerOptionsProp ??
+    buildQuickMatchProviderOptions(undefined, {
+      mediaType: isEbookOnly ? 'ebook' : 'audiobook',
+    });
+
   const activeProviderLabel =
     providerOptions.find((opt) => opt.value === matchProvider)?.label ?? 'Auto';
 
@@ -311,7 +323,7 @@ export function InboxManualMatchModal({
           }}
           className="grid gap-2.5 border-b border-stone-800 bg-stone-950/60 p-4 sm:grid-cols-12"
         >
-          <div className="min-w-0 sm:col-span-7">
+          <div className={isEbookOnly ? 'min-w-0 sm:col-span-12' : 'min-w-0 sm:col-span-7'}>
             <label htmlFor="inbox-match-provider" className="sr-only">
               Metadata provider
             </label>
@@ -324,21 +336,23 @@ export function InboxManualMatchModal({
               className="w-full min-w-0 max-w-full truncate"
             />
           </div>
-          <div className="min-w-0 sm:col-span-5">
-            <label htmlFor="inbox-match-region" className="sr-only">
-              Audible region
-            </label>
-            <Select
-              id="inbox-match-region"
-              value={matchRegion}
-              disabled={!providerSupportsRegion(matchProvider) || !onRegionChange}
-              onChange={(val) => onRegionChange?.(val as AudibleRegion)}
-              options={AUDIBLE_REGION_LABELS}
-              size="sm"
-              className="w-full min-w-0 max-w-full truncate"
-            />
-          </div>
-          <div className="min-w-0 sm:col-span-4">
+          {!isEbookOnly && (
+            <div className="min-w-0 sm:col-span-5">
+              <label htmlFor="inbox-match-region" className="sr-only">
+                Audible region
+              </label>
+              <Select
+                id="inbox-match-region"
+                value={matchRegion}
+                disabled={!providerSupportsRegion(matchProvider) || !onRegionChange}
+                onChange={(val) => onRegionChange?.(val as AudibleRegion)}
+                options={AUDIBLE_REGION_LABELS}
+                size="sm"
+                className="w-full min-w-0 max-w-full truncate"
+              />
+            </div>
+          )}
+          <div className={isEbookOnly ? 'min-w-0 sm:col-span-6' : 'min-w-0 sm:col-span-4'}>
             <ClearableInput
               id="inbox-audible-search-title"
               name="searchTitle"
@@ -353,7 +367,7 @@ export function InboxManualMatchModal({
               className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
             />
           </div>
-          <div className="min-w-0 sm:col-span-4">
+          <div className={isEbookOnly ? 'min-w-0 sm:col-span-6' : 'min-w-0 sm:col-span-4'}>
             <ClearableInput
               id="inbox-audible-search-author"
               name="searchAuthor"
@@ -368,21 +382,23 @@ export function InboxManualMatchModal({
               className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
             />
           </div>
-          <div className="min-w-0 sm:col-span-4">
-            <ClearableInput
-              id="inbox-audible-search-narrator"
-              name="searchNarrator"
-              aria-label="Search narrator"
-              type="text"
-              clearSize="sm"
-              value={matchQueryNarrator}
-              onChange={(e) => onNarratorChange?.(e.target.value)}
-              onClear={() => onNarratorChange?.('')}
-              clearLabel="Clear narrator"
-              placeholder="Narrator"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
+          {!isEbookOnly && (
+            <div className="min-w-0 sm:col-span-4">
+              <ClearableInput
+                id="inbox-audible-search-narrator"
+                name="searchNarrator"
+                aria-label="Search narrator"
+                type="text"
+                clearSize="sm"
+                value={matchQueryNarrator}
+                onChange={(e) => onNarratorChange?.(e.target.value)}
+                onClear={() => onNarratorChange?.('')}
+                clearLabel="Clear narrator"
+                placeholder="Narrator"
+                className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+          )}
           <div className="min-w-0 sm:col-span-3">
             <ClearableInput
               id="inbox-audible-search-series"
@@ -487,57 +503,59 @@ export function InboxManualMatchModal({
           )}
         </form>
 
-        <div className="border-b border-stone-800 bg-stone-950/40 px-4 py-2.5">
-          <AudioIdentifyPanel
-            initialTranscript={matchingItem.audioTranscript}
-            currentMetadata={{
-              title: matchingItem.title,
-              authors: matchingItem.authors,
-              narrators: matchingItem.narrators,
-              series: matchingItem.series ?? null,
-              seriesIndex: matchingItem.seriesIndex ?? null,
-              publisher: matchingItem.publisher ?? null,
-              publishedYear: matchingItem.publishedYear ?? null,
-              dramatized: matchingItem.dramatized ?? false,
-              abridged: matchingItem.abridged ?? false,
-            }}
-            disabled={matchSearching}
-            onApplySelected={onApplyAudioCredits ? handleApplySelectedAudio : undefined}
-            onResultChange={(res) => {
-              if (res?.transcript?.trim()) {
-                onAudioTranscriptDetected?.(res.transcript.trim());
-              }
-            }}
-            onStartIdentifyJob={() =>
-              api.startIdentifyInboxAudio({
-                trackRelativePaths: matchingItem.tracks.map((t) => t.sourceRelativePath),
-                durationSec: matchingItem.durationSec > 0 ? matchingItem.durationSec : null,
+        {hasAudioTracks && (
+          <div className="border-b border-stone-800 bg-stone-950/40 px-4 py-2.5">
+            <AudioIdentifyPanel
+              initialTranscript={matchingItem.audioTranscript}
+              currentMetadata={{
                 title: matchingItem.title,
-                itemKey: matchingItem.id,
-              })
-            }
-            onBatchJobStarted={onBatchJobStarted}
-            onUseForSearch={(detected) => {
-              const params = buildAudioSearchParams(detected);
-              onTitleChange(params.title);
-              onAuthorChange(params.author);
-              onNarratorChange?.(params.narrator);
-              setSeriesInput(params.series);
-              setSeriesIndexInput(params.seriesIndex);
-              setPublisherValue(params.publisher);
-              onAsinChange('');
-              onSearch({
-                title: params.title,
-                author: params.author,
-                narrator: params.narrator,
-                publisher: params.publisher,
-                series: params.series,
-                seriesIndex: params.seriesIndex,
-                asin: '',
-              });
-            }}
-          />
-        </div>
+                authors: matchingItem.authors,
+                narrators: matchingItem.narrators,
+                series: matchingItem.series ?? null,
+                seriesIndex: matchingItem.seriesIndex ?? null,
+                publisher: matchingItem.publisher ?? null,
+                publishedYear: matchingItem.publishedYear ?? null,
+                dramatized: matchingItem.dramatized ?? false,
+                abridged: matchingItem.abridged ?? false,
+              }}
+              disabled={matchSearching}
+              onApplySelected={onApplyAudioCredits ? handleApplySelectedAudio : undefined}
+              onResultChange={(res) => {
+                if (res?.transcript?.trim()) {
+                  onAudioTranscriptDetected?.(res.transcript.trim());
+                }
+              }}
+              onStartIdentifyJob={() =>
+                api.startIdentifyInboxAudio({
+                  trackRelativePaths: matchingItem.tracks.map((t) => t.sourceRelativePath),
+                  durationSec: matchingItem.durationSec > 0 ? matchingItem.durationSec : null,
+                  title: matchingItem.title,
+                  itemKey: matchingItem.id,
+                })
+              }
+              onBatchJobStarted={onBatchJobStarted}
+              onUseForSearch={(detected) => {
+                const params = buildAudioSearchParams(detected);
+                onTitleChange(params.title);
+                onAuthorChange(params.author);
+                onNarratorChange?.(params.narrator);
+                setSeriesInput(params.series);
+                setSeriesIndexInput(params.seriesIndex);
+                setPublisherValue(params.publisher);
+                onAsinChange('');
+                onSearch({
+                  title: params.title,
+                  author: params.author,
+                  narrator: params.narrator,
+                  publisher: params.publisher,
+                  series: params.series,
+                  seriesIndex: params.seriesIndex,
+                  asin: '',
+                });
+              }}
+            />
+          </div>
+        )}
 
         <div className="space-y-2.5 p-4">
           {matchSearchError && (

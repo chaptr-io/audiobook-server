@@ -65,7 +65,7 @@ export interface HardcoverBookCandidate {
   releaseDate?: string | null;
   coverUrl: string | null;
   description?: string | null;
-  seriesList?: Array<{ name: string; sequence: string | null }>;
+  seriesList?: Array<{ name: string; sequence: string | null; slug?: string | null }>;
   genres?: string[];
   rating?: number | null;
   ratingsCount?: number | null;
@@ -789,6 +789,7 @@ const BOOKS_BY_IDS_QUERY = `
         details
         series {
           name
+          slug
         }
       }
       image {
@@ -1324,13 +1325,17 @@ export class HardcoverClient {
       const rawSeries = Array.isArray(row.book_series)
         ? (row.book_series as Array<Record<string, unknown>>)
         : [];
-      const seriesList: Array<{ name: string; sequence: string | null }> = [];
+      const seriesList: Array<{ name: string; sequence: string | null; slug?: string | null }> = [];
       for (const entry of rawSeries) {
         const seriesObj = entry.series as Record<string, unknown> | null | undefined;
         const name = typeof seriesObj?.name === 'string' ? seriesObj.name.trim() : '';
         if (!name) continue;
+        const slug =
+          typeof seriesObj?.slug === 'string' && seriesObj.slug.trim()
+            ? seriesObj.slug.trim()
+            : null;
         const sequence = resolveHardcoverSeriesSequence(entry.position, entry.details);
-        seriesList.push({ name, sequence });
+        seriesList.push(slug ? { name, sequence, slug } : { name, sequence });
       }
 
       const genres: string[] = [];

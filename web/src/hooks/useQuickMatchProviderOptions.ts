@@ -4,7 +4,10 @@ import { buildQuickMatchProviderOptions } from '../lib/metadata-providers';
 import { useAppQuery } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
 
-export function useQuickMatchProviderOptions(enabled = true) {
+export function useQuickMatchProviderOptions(
+  enabled = true,
+  mediaType: 'audiobook' | 'ebook' = 'audiobook'
+) {
   const { data } = useAppQuery({
     queryKey: queryKeys.inbox.autoMatchSettings(),
     queryFn: () => adminApi.getAutoMatchSettings(),
@@ -12,5 +15,12 @@ export function useQuickMatchProviderOptions(enabled = true) {
     enabled,
   });
 
-  return useMemo(() => buildQuickMatchProviderOptions(data?.providers), [data?.providers]);
+  return useMemo(
+    () =>
+      buildQuickMatchProviderOptions(data?.providers, {
+        mediaType,
+        ebookProviders: data?.ebookProviders,
+      }),
+    [data?.providers, data?.ebookProviders, mediaType]
+  );
 }

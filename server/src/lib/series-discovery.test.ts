@@ -178,7 +178,97 @@ describe('discoverSeriesFromProviders', () => {
     expect(callCount).toBeGreaterThanOrEqual(2);
     expect(result.candidates).toHaveLength(1);
     expect(result.candidates[0]!.name).toBe('Cradle');
+    expect(result.candidates[0]!.audibleUrl).toBe('https://www.audible.com/search?keywords=Cradle');
+    expect(result.candidates[0]!.hardcoverUrl).toBeNull();
     expect(result.providerErrors).toHaveLength(1);
     expect(result.providerErrors[0]!.provider).toBe('hardcover');
+  });
+
+  test('populates direct provider series and book URLs from Audible and Hardcover', async () => {
+    const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('api.audible.')) {
+        return makeJsonResponse({
+          products: [
+            {
+              asin: 'B01M1RDL6W',
+              title: 'We Are Legion (We Are Bob)',
+              authors: [{ name: 'Dennis E. Taylor' }],
+              language: 'english',
+              release_date: '2016-09-20',
+              series: [
+                {
+                  asin: 'B01N1RDL6W',
+                  title: 'Bobiverse',
+                  sequence: '1',
+                  url: '/series/Bobiverse-Audiobooks/B01N1RDL6W',
+                },
+              ],
+            },
+          ],
+        });
+      }
+      const rawBody = typeof init?.body === 'string' ? init.body : '';
+      if (rawBody.includes('BooksWithEditions')) {
+        return makeJsonResponse({
+          data: {
+            books: [
+              {
+                id: 501,
+                title: 'Not Till We Are Lost',
+                slug: 'not-till-we-are-lost',
+                cached_contributors: [{ author: { name: 'Dennis E. Taylor' } }],
+                release_year: 2024,
+                book_series: [
+                  {
+                    position: 5,
+                    series: { name: 'Bobiverse', slug: 'bobiverse' },
+                  },
+                ],
+                editions: [],
+              },
+            ],
+          },
+        });
+      }
+      return makeJsonResponse({
+        data: {
+          search: {
+            results: {
+              hits: [
+                {
+                  document: {
+                    id: 501,
+                    title: 'Not Till We Are Lost',
+                    author_names: ['Dennis E. Taylor'],
+                    release_year: 2024,
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+    };
+
+    const result = await discoverSeriesFromProviders({
+      query: 'Bobiverse',
+      region: 'us',
+      providers: ['audible', 'hardcover'],
+      hardcoverToken: 'test-token',
+      todayIso: '2026-12-18',
+      fetchFn: fetchFn as FetchLike,
+    });
+
+    expect(result.providerErrors).toEqual([]);
+    expect(result.candidates).toHaveLength(1);
+    const series = result.candidates[0]!;
+    expect(series.providers).toEqual(['audible', 'hardcover']);
+    expect(series.audibleUrl).toBe(
+      'https://www.audible.com/series/Bobiverse-Audiobooks/B01N1RDL6W'
+    );
+    expect(series.hardcoverUrl).toBe('https://hardcover.app/series/bobiverse');
+    const hcBook = series.books.find((b) => b.source === 'hardcover');
+    expect(hcBook?.hardcoverUrl).toBe('https://hardcover.app/books/not-till-we-are-lost');
   });
 });

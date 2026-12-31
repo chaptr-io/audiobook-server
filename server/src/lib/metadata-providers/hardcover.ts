@@ -105,10 +105,16 @@ export function mapHardcoverBookToMatch(
       );
 
   const authors = normalizeStringList(book.authors);
-  const seriesList = (book.seriesList ?? []).map((entry) => ({
-    name: cleanHardcoverSeriesName(entry.name, authors),
-    sequence: entry.sequence,
-  }));
+  const seriesList = (book.seriesList ?? []).map((entry) => {
+    const cleanSlug = cleanString(entry.slug);
+    return {
+      name: cleanHardcoverSeriesName(entry.name, authors),
+      sequence: entry.sequence,
+      ...(cleanSlug
+        ? { sourceUrl: `https://hardcover.app/series/${encodeURIComponent(cleanSlug)}` }
+        : {}),
+    };
+  });
 
   const preferredCoverUrl =
     bestEdition && isAudioEdition(bestEdition) && cleanString(bestEdition.coverUrl)
@@ -118,7 +124,11 @@ export function mapHardcoverBookToMatch(
   return {
     asin,
     externalId: `hc:${book.id}`,
-    sourceUrl: book.slug ? `https://hardcover.app/books/${book.slug}` : null,
+    sourceUrl: book.slug
+      ? `https://hardcover.app/books/${encodeURIComponent(book.slug)}`
+      : book.id > 0
+        ? `https://hardcover.app/books/${book.id}`
+        : null,
     region,
     title,
     subtitle: cleanString(book.subtitle),

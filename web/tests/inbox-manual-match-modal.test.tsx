@@ -757,4 +757,43 @@ describe('InboxManualMatchModal', () => {
     expect((getByLabelText('Search publisher') as HTMLInputElement).value).toBe('Podium Audio');
     expect((getByLabelText('Search ASIN') as HTMLInputElement).value).toBe('');
   });
+
+  it('hides Identify from Audio, Audible region, and narrator fields and uses ebook Auto provider label for ebook items', () => {
+    const ebookItem = {
+      ...STAGED_ITEM,
+      id: 'ebook-item-1',
+      mediaKind: 'ebook',
+      sourceRelativePath: 'Brandon Sanderson/Mistborn/The Final Empire.epub',
+      tracks: [],
+      narrators: [],
+    } as InboxStagedItem;
+
+    const { getByLabelText, queryByLabelText, queryByText } = render(
+      <InboxManualMatchModal
+        matchingItem={ebookItem}
+        matchProvider="auto"
+        matchQueryTitle="The Final Empire"
+        matchQueryAuthor="Brandon Sanderson"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    expect(queryByText(/Identify from Audio/i)).toBeNull();
+    expect(queryByLabelText('Audible region')).toBeNull();
+    expect(queryByLabelText('Search narrator')).toBeNull();
+    const providerTrigger = getByLabelText('Metadata provider');
+    expect(providerTrigger.textContent).toContain(
+      'Auto (Hardcover → Apple Books → Google Books → Open Library)'
+    );
+  });
 });

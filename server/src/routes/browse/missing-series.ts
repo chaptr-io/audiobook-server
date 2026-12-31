@@ -263,6 +263,7 @@ export function registerMissingSeriesBrowseRoutes(
             coverUrl: item.coverUrl ?? null,
             asin: item.asin ?? null,
             audibleUrl: item.audibleUrl ?? null,
+            hardcoverUrl: null,
             isUpcoming: !released,
             authors: item.authors?.length ? item.authors : [a.name],
             narrators: item.narrators ?? [],

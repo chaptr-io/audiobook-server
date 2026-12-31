@@ -35,6 +35,7 @@ export interface DiscoveredBookCandidate {
   asin: string | null;
   isbn: string | null;
   audibleUrl: string | null;
+  hardcoverUrl: string | null;
   region: AudibleRegion;
   source: BookDiscoveryProvider;
   providers: BookDiscoveryProvider[];
@@ -139,6 +140,7 @@ function buildHitFromAudible(
     asin: cleanAsin,
     isbn: parsed.isbn,
     audibleUrl: cleanAsin ? buildAudibleProductUrl(cleanAsin, region) : null,
+    hardcoverUrl: null,
     region,
     source: 'audible',
     providers: ['audible'],
@@ -191,6 +193,7 @@ function buildHitFromHardcover(
     asin: cleanAsin,
     isbn: match.isbn,
     audibleUrl: cleanAsin ? buildAudibleProductUrl(cleanAsin, region) : null,
+    hardcoverUrl: match.sourceUrl ?? null,
     region,
     source: 'hardcover',
     providers: ['hardcover'],
@@ -235,6 +238,7 @@ function mergeCandidates(
     isbn: primary.isbn ?? secondary.isbn,
     isUpcoming: !isReleasedAudibleBook(mergedPublishedDate, todayIso),
     audibleUrl: primary.audibleUrl ?? secondary.audibleUrl,
+    hardcoverUrl: primary.hardcoverUrl ?? secondary.hardcoverUrl,
     rating: primary.rating ?? secondary.rating,
     ratingCount: primary.ratingCount ?? secondary.ratingCount,
     genres: dedupeStrings([...primary.genres, ...secondary.genres]),

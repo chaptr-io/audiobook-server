@@ -27,15 +27,22 @@ interface ItunesAudiobookResult {
   collectionId?: number;
   collectionName?: string;
   collectionCensoredName?: string;
+  trackId?: number;
+  trackName?: string;
+  trackCensoredName?: string;
   artistName?: string;
   description?: string;
   copyright?: string;
   releaseDate?: string;
   primaryGenreName?: string;
+  genres?: string[];
   artworkUrl100?: string;
   artworkUrl60?: string;
   collectionExplicitness?: string;
   collectionViewUrl?: string;
+  trackViewUrl?: string;
+  averageUserRating?: number;
+  userRatingCount?: number;
   country?: string;
 }
 
@@ -60,12 +67,20 @@ function stripUnabridgedSuffix(title: string): { title: string; abridged: boolea
 
 export function parseItunesAudiobookItem(
   item: ItunesAudiobookResult,
-  region: AudibleRegion
+  region: AudibleRegion,
+  preferEbookEdition = false
 ): AudibleBookMatch | null {
-  const rawTitle = cleanString(item.collectionName) ?? cleanString(item.collectionCensoredName);
+  const rawTitle = preferEbookEdition
+    ? (cleanString(item.trackName) ??
+      cleanString(item.trackCensoredName) ??
+      cleanString(item.collectionName) ??
+      cleanString(item.collectionCensoredName))
+    : (cleanString(item.collectionName) ?? cleanString(item.collectionCensoredName));
   if (!rawTitle) return null;
 
-  const { title, abridged } = stripUnabridgedSuffix(rawTitle);
+  const { title, abridged } = preferEbookEdition
+    ? { title: rawTitle, abridged: false }
+    : stripUnabridgedSuffix(rawTitle);
   const authors = normalizeStringList(
     cleanString(item.artistName) ? item.artistName!.split(/\s*[,&]\s*|\s+and\s+/i) : []
   );
@@ -79,19 +94,37 @@ export function parseItunesAudiobookItem(
       ?.replace(/^(?:©|℗|\(P\)|\(C\))\s*\d{4}\s*/i, '')
       .trim() || null;
 
-  const genres = normalizeStringList(item.primaryGenreName ? [item.primaryGenreName] : []);
+  const genres = normalizeStringList(
+    preferEbookEdition && Array.isArray(item.genres) && item.genres.length > 0
+      ? item.genres
+      : item.primaryGenreName
+        ? [item.primaryGenreName]
+        : []
+  );
   const description = item.description ? sanitizeAudibleHtml(item.description) : null;
   const coverUrl = upgradeItunesArtworkUrl(item.artworkUrl100 ?? item.artworkUrl60);
-  const externalId = item.collectionId
-    ? `itunes:${item.collectionId}`
-    : `itunes:${title.toLowerCase()}`;
+  const numericId = preferEbookEdition
+    ? (item.trackId ?? item.collectionId)
+    : (item.collectionId ?? item.trackId);
+  const externalId = numericId ? `itunes:${numericId}` : `itunes:${title.toLowerCase()}`;
+  const sourceUrl = preferEbookEdition
+    ? (cleanString(item.trackViewUrl) ?? cleanString(item.collectionViewUrl))
+    : (cleanString(item.collectionViewUrl) ?? cleanString(item.trackViewUrl));
 
-  const dramatized = detectDramatizedMetadata({ title, publisher });
+  const dramatized = preferEbookEdition ? false : detectDramatizedMetadata({ title, publisher });
+  const rating =
+    typeof item.averageUserRating === 'number' && item.averageUserRating > 0
+      ? item.averageUserRating
+      : null;
+  const ratingCount =
+    typeof item.userRatingCount === 'number' && item.userRatingCount > 0
+      ? item.userRatingCount
+      : null;
 
   return {
     asin: '',
     externalId,
-    sourceUrl: cleanString(item.collectionViewUrl),
+    sourceUrl,
     region,
     title: dramatized ? stripDramatizedFromTitle(title) : title,
     subtitle: null,
@@ -111,6 +144,8 @@ export function parseItunesAudiobookItem(
     description,
     coverUrl,
     durationSec: null,
+    rating,
+    ratingCount,
     source: 'itunes',
   };
 }
@@ -127,11 +162,13 @@ export async function searchItunesAudiobooks(
   );
   if (parts.length === 0) return [];
 
+  const isEbook = Boolean(opts.preferEbookEdition);
+  const mediaEntity = isEbook ? 'ebook' : 'audiobook';
   const term = parts.join(' ');
   const country = ITUNES_COUNTRY_MAP[region] ?? 'US';
   const params = new URLSearchParams({
-    media: 'audiobook',
-    entity: 'audiobook',
+    media: mediaEntity,
+    entity: mediaEntity,
     term,
     country,
     limit: String(limit),
@@ -151,7 +188,7 @@ export async function searchItunesAudiobooks(
     const seen = new Set<string>();
     const items: AudibleBookMatch[] = [];
     for (const raw of results) {
-      const parsed = parseItunesAudiobookItem(raw, region);
+      const parsed = parseItunesAudiobookItem(raw, region, isEbook);
       if (!parsed) continue;
       const key = parsed.externalId ?? parsed.title;
       if (seen.has(key)) continue;

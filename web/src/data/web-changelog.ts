@@ -7,6 +7,57 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.95.11',
+    date: '2026-12-30',
+    title: 'Clickable Provider Pills',
+    changes: [
+      'Made Audible and Hardcover provider pills on Add New book and series results clickable links to the respective provider pages',
+      'Made matched provider pills on Inbox cards clickable links to the matched provider entry',
+    ],
+  },
+  {
+    version: '1.95.10',
+    date: '2026-12-30',
+    title: 'Preserve Hyphenated Title Codes in Metadata Search',
+    changes: [
+      'Preserve leading zeros in uppercase hyphenated codes (such as CV-01 or SCP-01) during metadata search query normalization while still normalizing zero-padded book numbers.',
+    ],
+  },
+  {
+    version: '1.95.9',
+    date: '2026-12-30',
+    title: 'Deduplicate Series in Match Queries',
+    changes: [
+      'Avoid repeating the series name and book number in metadata search queries when the book title already includes them.',
+    ],
+  },
+  {
+    version: '1.95.8',
+    date: '2026-12-30',
+    title: 'Configurable Ebook Auto-Match Providers',
+    changes: [
+      'Added a separate configurable Ebook Providers order and toggle list (Hardcover, Apple Books, Google Books, Open Library) in Admin → Auto Match Providers & Rules, independent of Audiobook Providers, with Apple Books ebook catalog search support',
+      'Hid Audible region and narrator inputs for ebook-only items in Inbox and Book Detail Match panels',
+    ],
+  },
+  {
+    version: '1.95.7',
+    date: '2026-12-30',
+    title: 'Single Unified Home Progress',
+    changes: [
+      'Show a single furthest progress percentage across audio and ebook formats on the Home hero card and In Progress shelf',
+    ],
+  },
+  {
+    version: '1.95.6',
+    date: '2026-12-30',
+    title: 'Ebook Match Providers & Audio Identify',
+    changes: [
+      'Updated the Auto metadata provider dropdown label and manual Auto search order for ebooks in Inbox and Book Detail to use ebook providers (Hardcover → Google Books → Open Library) with ebook edition preference',
+      'Hid Identify from Audio in the Inbox Match modal for ebook items without audio tracks',
+    ],
+  },
+  {
     version: '1.95.5',
     date: '2026-12-30',
     title: 'Ebook Sync, Reader & Format Polish',

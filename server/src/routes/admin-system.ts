@@ -575,8 +575,14 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     enabled: z.boolean(),
   });
 
+  const EbookAutoMatchProviderEntrySchema = z.object({
+    id: z.enum(['hardcover', 'itunes', 'google_books', 'open_library']),
+    enabled: z.boolean(),
+  });
+
   const AutoMatchSettingsSchema = z.object({
     providers: z.array(AutoMatchProviderEntrySchema).min(1),
+    ebookProviders: z.array(EbookAutoMatchProviderEntrySchema).min(1),
     enrichAudibleWithAudnexus: z.boolean(),
     minConfidence: z.number().int().min(40).max(95),
     confidentMatchThreshold: z.number().int().min(50).max(95),
@@ -617,6 +623,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           'application/json': {
             schema: z.object({
               providers: z.array(AutoMatchProviderEntrySchema).min(1).optional(),
+              ebookProviders: z.array(EbookAutoMatchProviderEntrySchema).min(1).optional(),
               enrichAudibleWithAudnexus: z.boolean().optional(),
               minConfidence: z.number().int().min(40).max(95).optional(),
               confidentMatchThreshold: z.number().int().min(50).max(95).optional(),
@@ -653,6 +660,9 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     const body = c.req.valid('json');
     if (body.providers && !body.providers.some((p) => p.enabled)) {
       return c.json({ error: 'At least one metadata provider must be enabled' }, 400);
+    }
+    if (body.ebookProviders && !body.ebookProviders.some((p) => p.enabled)) {
+      return c.json({ error: 'At least one ebook metadata provider must be enabled' }, 400);
     }
     const updated = setAutoMatchSettings(deps.db, body);
     return c.json(updated, 200);

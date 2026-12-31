@@ -198,7 +198,8 @@ export function BookMatchPanel({
   const searchSeqRef = useRef(0);
   const resultsScrollYRef = useRef<number | null>(null);
 
-  const providerOptions = useQuickMatchProviderOptions();
+  const isEbookOnly = detail.hasAudio === false;
+  const providerOptions = useQuickMatchProviderOptions(true, isEbookOnly ? 'ebook' : 'audiobook');
   const [selectedMatch, setSelectedMatch] = useState<AudibleBookMatch | null>(null);
   const providerLabel = selectedMatch
     ? formatMatchSourceLabel(selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source)
@@ -810,7 +811,7 @@ export function BookMatchPanel({
               className="space-y-3 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5"
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                <div className="sm:col-span-5">
+                <div className={isEbookOnly ? 'sm:col-span-7' : 'sm:col-span-5'}>
                   <label
                     htmlFor="audible-match-title"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -830,7 +831,7 @@ export function BookMatchPanel({
                     className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                   />
                 </div>
-                <div className="sm:col-span-4">
+                <div className={isEbookOnly ? 'sm:col-span-5' : 'sm:col-span-4'}>
                   <label
                     htmlFor="audible-match-author"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -850,26 +851,28 @@ export function BookMatchPanel({
                     className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                   />
                 </div>
-                <div className="sm:col-span-3">
-                  <label
-                    htmlFor="audible-match-narrator"
-                    className="mb-1 block text-[11px] text-stone-400"
-                  >
-                    Narrator
-                  </label>
-                  <ClearableInput
-                    id="audible-match-narrator"
-                    name="narrator"
-                    type="text"
-                    clearSize="sm"
-                    value={searchNarrator}
-                    onChange={(e) => setSearchNarrator(e.target.value)}
-                    onClear={() => setSearchNarrator('')}
-                    clearLabel="Clear narrator"
-                    placeholder="Optional narrator"
-                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
-                  />
-                </div>
+                {!isEbookOnly && (
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="audible-match-narrator"
+                      className="mb-1 block text-[11px] text-stone-400"
+                    >
+                      Narrator
+                    </label>
+                    <ClearableInput
+                      id="audible-match-narrator"
+                      name="narrator"
+                      type="text"
+                      clearSize="sm"
+                      value={searchNarrator}
+                      onChange={(e) => setSearchNarrator(e.target.value)}
+                      onClear={() => setSearchNarrator('')}
+                      clearLabel="Clear narrator"
+                      placeholder="Optional narrator"
+                      className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                )}
                 <div className="sm:col-span-4">
                   <label
                     htmlFor="audible-match-series"
@@ -1010,7 +1013,7 @@ export function BookMatchPanel({
                     />
                   </div>
                 )}
-                <div className="sm:col-span-5">
+                <div className={isEbookOnly ? 'sm:col-span-9' : 'sm:col-span-5'}>
                   <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
                     Provider
                   </label>
@@ -1051,53 +1054,55 @@ export function BookMatchPanel({
                     options={providerOptions}
                   />
                 </div>
-                <div className="sm:col-span-4">
-                  <label
-                    htmlFor="audible-match-region"
-                    className="mb-1 block text-[11px] text-stone-400"
-                  >
-                    Region
-                  </label>
-                  <Select
-                    id="audible-match-region"
-                    value={region}
-                    disabled={!providerSupportsRegion(provider)}
-                    onChange={(next) => {
-                      if (!isValidAudibleRegion(next)) return;
-                      setRegion(next);
-                      writeStoredAudibleRegion(next);
-                      onRegionChange?.(next);
-                      const nextAsin =
-                        provider === 'audible' || provider === 'auto' ? searchAsin : undefined;
-                      const nextIsbn = provider !== 'audible' ? searchIsbn : undefined;
-                      const hasManualInput = Boolean(
-                        searchTitle.trim() ||
-                        searchAuthor.trim() ||
-                        searchNarrator.trim() ||
-                        searchPublisher.trim() ||
-                        searchSeries.trim() ||
-                        nextAsin?.trim() ||
-                        nextIsbn?.trim()
-                      );
-                      void runSearch({
-                        mode: lastSearchMode === 'manual' && hasManualInput ? 'manual' : 'auto',
-                        title: searchTitle,
-                        author: searchAuthor,
-                        narrator: searchNarrator,
-                        publisher: searchPublisher,
-                        series: searchSeries,
-                        seriesIndex: searchSeriesIndex,
-                        asin: nextAsin,
-                        isbn: nextIsbn,
-                        region: next,
-                        provider,
-                      });
-                    }}
-                    className="w-full"
-                    triggerClassName="py-2"
-                    options={REGION_OPTIONS}
-                  />
-                </div>
+                {!isEbookOnly && (
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="audible-match-region"
+                      className="mb-1 block text-[11px] text-stone-400"
+                    >
+                      Region
+                    </label>
+                    <Select
+                      id="audible-match-region"
+                      value={region}
+                      disabled={!providerSupportsRegion(provider)}
+                      onChange={(next) => {
+                        if (!isValidAudibleRegion(next)) return;
+                        setRegion(next);
+                        writeStoredAudibleRegion(next);
+                        onRegionChange?.(next);
+                        const nextAsin =
+                          provider === 'audible' || provider === 'auto' ? searchAsin : undefined;
+                        const nextIsbn = provider !== 'audible' ? searchIsbn : undefined;
+                        const hasManualInput = Boolean(
+                          searchTitle.trim() ||
+                          searchAuthor.trim() ||
+                          searchNarrator.trim() ||
+                          searchPublisher.trim() ||
+                          searchSeries.trim() ||
+                          nextAsin?.trim() ||
+                          nextIsbn?.trim()
+                        );
+                        void runSearch({
+                          mode: lastSearchMode === 'manual' && hasManualInput ? 'manual' : 'auto',
+                          title: searchTitle,
+                          author: searchAuthor,
+                          narrator: searchNarrator,
+                          publisher: searchPublisher,
+                          series: searchSeries,
+                          seriesIndex: searchSeriesIndex,
+                          asin: nextAsin,
+                          isbn: nextIsbn,
+                          region: next,
+                          provider,
+                        });
+                      }}
+                      className="w-full"
+                      triggerClassName="py-2"
+                      options={REGION_OPTIONS}
+                    />
+                  </div>
+                )}
                 <div className="flex items-end sm:col-span-3">
                   <button
                     type="submit"
