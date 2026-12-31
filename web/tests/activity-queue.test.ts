@@ -147,6 +147,7 @@ describe('activityApi playback event offline queue (BUG-1 regression)', () => {
   });
 
   afterEach(async () => {
+    await flushMicrotasks();
     while (spies.length > 0) {
       spies.pop()?.mockRestore();
     }
@@ -192,6 +193,7 @@ describe('activityApi playback event offline queue (BUG-1 regression)', () => {
     await waitFor(() => {
       expect(receivedBodies).toHaveLength(1);
     });
+    await flushMicrotasks();
     expect(receivedBodies[0]?.pauseReason).toBe('pause_keyboard');
     expect(receivedBodies[0]?.device).toBe('web');
     expect(typeof receivedBodies[0]?.occurredAt).toBe('string');
@@ -199,22 +201,21 @@ describe('activityApi playback event offline queue (BUG-1 regression)', () => {
   });
 
   it('queues transient 503 and network failures and drains them cleanly on flushPendingPlaybackEvents', async () => {
-    let attempt = 0;
+    let fetchMode: '503' | 'network' | 'ok' = '503';
     const deliveredTitles: string[] = [];
     spies.push(
       spyOn(globalThis, 'fetch').mockImplementation((async (
         _input: RequestInfo | URL,
         init?: RequestInit
       ) => {
-        attempt += 1;
         const body = JSON.parse(String(init?.body)) as PlaybackEventPayload;
-        if (attempt === 1) {
+        if (fetchMode === '503') {
           return new Response(JSON.stringify({ error: 'Service Unavailable' }), {
             status: 503,
             headers: { 'Content-Type': 'application/json' },
           });
         }
-        if (attempt === 2) {
+        if (fetchMode === 'network') {
           throw new TypeError('Failed to fetch');
         }
         deliveredTitles.push(body.bookTitle);
@@ -233,6 +234,7 @@ describe('activityApi playback event offline queue (BUG-1 regression)', () => {
     });
 
     // 2. Network error -> queued behind first event
+    fetchMode = 'network';
     activityApi.reportPlaybackEvent(makeEvent({ bookTitle: 'Queued Network Book' }));
     await waitFor(() => {
       const queued = JSON.parse(localStorage.getItem(PENDING_PLAYBACK_EVENTS_KEY) ?? '[]');
@@ -240,6 +242,7 @@ describe('activityApi playback event offline queue (BUG-1 regression)', () => {
     });
 
     // 3. Flush succeeds for both in FIFO order and clears queue
+    fetchMode = 'ok';
     await flushPendingPlaybackEvents();
     expect(deliveredTitles).toEqual(['Queued 503 Book', 'Queued Network Book']);
     expect(localStorage.getItem(PENDING_PLAYBACK_EVENTS_KEY)).toBeNull();
