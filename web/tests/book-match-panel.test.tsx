@@ -279,8 +279,8 @@ describe('BookMatchPanel', () => {
 
       await waitFor(() => {
         expect(getByRole('button', { name: /Apply Selected Metadata/i })).toBeTruthy();
+        expect(scrollCalls.at(-1)).toEqual({ top: 0, behavior: 'instant' });
       });
-      expect(scrollCalls.at(-1)).toEqual({ top: 0, behavior: 'instant' });
 
       // Simulate Android hardware/gesture Back (popstate without the modal history marker)
       window.history.replaceState({}, '');
@@ -289,8 +289,8 @@ describe('BookMatchPanel', () => {
       await waitFor(() => {
         expect(queryByRole('button', { name: /Apply Selected Metadata/i })).toBeNull();
         expect(getByRole('button', { name: /by Raven Stagger/i })).toBeTruthy();
+        expect(scrollCalls.at(-1)).toEqual({ top: 480, behavior: 'instant' });
       });
-      expect(scrollCalls.at(-1)).toEqual({ top: 480, behavior: 'instant' });
       expect(closeCalls).toBe(0);
     } finally {
       window.scrollTo = origScrollTo;
