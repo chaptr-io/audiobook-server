@@ -286,9 +286,15 @@ describe('release view settings persistence', () => {
     try {
       expect(loadReleaseViewSettings().activeTab).toBe('recent');
       expect(loadReleaseViewSettings().groupBySeries).toBe(false);
-      saveReleaseViewSettings({ activeTab: 'upcoming', groupBySeries: true });
+      expect(loadReleaseViewSettings().libraryScope).toBe('all');
+      saveReleaseViewSettings({
+        activeTab: 'upcoming',
+        groupBySeries: true,
+        libraryScope: 'current',
+      });
       expect(loadReleaseViewSettings().activeTab).toBe('upcoming');
       expect(loadReleaseViewSettings().groupBySeries).toBe(true);
+      expect(loadReleaseViewSettings().libraryScope).toBe('current');
     } finally {
       Object.defineProperty(globalThis, 'localStorage', {
         configurable: true,

@@ -273,4 +273,73 @@ describe('Library filtering regressions (Finding #14)', () => {
     expect(canIncludeMissingBooksInMainView({ ...base, selectedMyRating: 'rated' })).toBe(false);
     expect(canIncludeMissingBooksInMainView({ ...base, selectedMyRating: 'unrated' })).toBe(false);
   });
+
+  it('excludes ebook-only books from uncheckedFileMetadataCount and fileMetadata=unchecked filter', () => {
+    let latestFiltering!: ReturnType<typeof useLibraryFiltering>;
+    const books = [
+      makeBook({
+        id: 'audio-synced',
+        title: 'Audio Synced',
+        hasAudio: true,
+        fileMetadataSynced: true,
+      }),
+      makeBook({
+        id: 'audio-unchecked',
+        title: 'Audio Unchecked',
+        hasAudio: true,
+        fileMetadataSynced: null,
+      }),
+      makeBook({
+        id: 'ebook-only-1',
+        title: 'Ebook Only 1',
+        hasAudio: false,
+        hasEbook: true,
+        durationSec: 0,
+        trackCount: 0,
+        fileMetadataSynced: null,
+      }),
+      makeBook({
+        id: 'ebook-only-2',
+        title: 'Ebook Only 2',
+        hasAudio: false,
+        hasEbook: true,
+        durationSec: 0,
+        trackCount: 0,
+        fileMetadataSynced: null,
+      }),
+    ];
+
+    function Probe() {
+      latestFiltering = useLibraryFiltering({
+        books,
+        seriesList: [],
+        trackedBooks: [],
+        libraryId: 'lib-1',
+        paths: libraryPaths('lib-1'),
+        search: '',
+        isAdmin: true,
+        persistFilters: false,
+        hideAuthorFilter: false,
+        hideNarratorFilter: false,
+        storageKeyPrefix: 'audiobook_library',
+        authorMissingBooks: [],
+        audibleRegion: 'us',
+        customSearchLinks: [],
+        unmonitoredKeys: new Set(),
+        showUnmonitoredMissing: false,
+      });
+      return null;
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/library/lib-1/books?file_meta=unchecked']}>
+        <Probe />
+      </MemoryRouter>
+    );
+
+    expect(latestFiltering.uncheckedFileMetadataCount).toBe(1);
+    expect(latestFiltering.fileMetadataOptions.find((o) => o.value === 'unchecked')?.count).toBe(1);
+    expect(latestFiltering.fileMetadataOptions.find((o) => o.value === 'in_sync')?.count).toBe(1);
+    expect(latestFiltering.filteredBooks.map((b) => b.id)).toEqual(['audio-unchecked']);
+  });
 });

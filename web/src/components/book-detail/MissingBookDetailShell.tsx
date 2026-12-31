@@ -1,26 +1,28 @@
-import {
-  ArrowLeft,
-  ArrowRight,
-  BookDashed,
-  CalendarClock,
-  Clock,
-  ExternalLink,
-  Layers,
-  Mic,
-  SlidersHorizontal,
-  UserRound,
-} from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { ArrowRight, BookDashed, CalendarClock, ExternalLink, Maximize2 } from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import { usePageAmbientCover } from '../../context/PageAmbientContext';
-import type { buildMissingBookExternalLinks, ExternalLinkSiteId } from '../../lib/external-links';
-import { formatDuration, formatPublishedDate } from '../../lib/format';
+import {
+  AUDIBLE_REGION_TLD,
+  buildAudibleAsinUrl,
+  type buildMissingBookExternalLinks,
+  type ExternalLinkSiteId,
+} from '../../lib/external-links';
+import { formatDurationLong, formatPublishedDate } from '../../lib/format';
+import { LibraryIcon } from '../../lib/library-icons';
 import { libraryPaths } from '../../lib/library-routes';
+import type { AudibleRegion, CustomSearchLink } from '../../types/api';
+import { SeriesSequenceBadge } from '../library/BookCard';
+import { ExternalLinksMenuInner } from '../library/BookExternalLinksMenu';
 import { EXTERNAL_LINK_SITE_VISUALS } from '../library/external-link-visuals';
 import { RatingBadge } from '../shared/RatingBadge';
 import { PageHeader } from '../ui/PageHeader';
-import { ExpandableRichText } from '../ui/RichText';
+import { BookDescriptionAccordion } from './BookDescriptionAccordion';
+
+const LazyCoverLightbox = lazy(() =>
+  import('../ui/CoverLightbox').then((m) => ({ default: m.CoverLightbox }))
+);
 
 export interface MissingBookDetailShellAuthor {
   id?: string | null;
@@ -34,10 +36,19 @@ export interface MissingBookDetailShellSeries {
   libraryId?: string | null;
 }
 
+export interface MissingBookDetailShellLibrary {
+  id?: string | null;
+  name: string;
+  icon?: string | null;
+}
+
 export interface MissingBookDetailShellProps {
   backTo: string;
   backLabel: string;
-  topActions?: ReactNode;
+  /** Optional Manage menu rendered in the right PageHeader controls beside Links. */
+  manageMenu?: ReactNode;
+  /** Optional extra rounded-full hero actions rendered beside the primary external link CTA. */
+  heroActions?: ReactNode;
   banner?: ReactNode;
   title: string;
   subtitle?: string | null;
@@ -47,18 +58,24 @@ export interface MissingBookDetailShellProps {
   coverFallbackLabel: string;
   isUpcoming?: boolean;
   sourceLabel: string;
-  libraryLabels?: string[];
+  libraries?: MissingBookDetailShellLibrary[];
   authors: MissingBookDetailShellAuthor[];
   narrators: string[];
   series: MissingBookDetailShellSeries[];
   publishedDate?: string | null;
   publishedYear?: number | null;
+  publisher?: string | null;
+  language?: string | null;
+  genres?: string[];
   durationSec?: number | null;
   rating?: number | null;
   ratingCount?: number | null;
   asin?: string | null;
   isbn?: string | null;
+  region: AudibleRegion;
+  onRegionChange: (region: AudibleRegion) => void;
   externalLinks: ReturnType<typeof buildMissingBookExternalLinks>;
+  customSearchLinks?: CustomSearchLink[];
   description?: string | null;
   descriptionResetKey: string;
   descriptionLoading?: boolean;
@@ -71,7 +88,8 @@ export interface MissingBookDetailShellProps {
 export function MissingBookDetailShell({
   backTo,
   backLabel,
-  topActions,
+  manageMenu,
+  heroActions,
   banner,
   title,
   subtitle,
@@ -81,18 +99,24 @@ export function MissingBookDetailShell({
   coverFallbackLabel,
   isUpcoming = false,
   sourceLabel,
-  libraryLabels = [],
+  libraries = [],
   authors,
   narrators,
   series,
   publishedDate,
   publishedYear,
+  publisher,
+  language,
+  genres = [],
   durationSec,
   rating,
   ratingCount,
   asin,
   isbn,
+  region,
+  onRegionChange,
   externalLinks,
+  customSearchLinks,
   description,
   descriptionResetKey,
   descriptionLoading = false,
@@ -103,10 +127,12 @@ export function MissingBookDetailShell({
 }: MissingBookDetailShellProps) {
   const navigate = useNavigate();
   const [coverFailed, setCoverFailed] = useState(false);
+  const [coverLightboxOpen, setCoverLightboxOpen] = useState(false);
 
   useEffect(() => {
     setCoverFailed(false);
-  }, [coverUrl]);
+    setCoverLightboxOpen(false);
+  }, [coverUrl, descriptionResetKey]);
 
   usePageAmbientCover(coverUrl ?? null, null);
 
@@ -125,7 +151,31 @@ export function MissingBookDetailShell({
   });
 
   const publishedLabel = formatPublishedDate(publishedDate ?? null, publishedYear ?? null);
-  const badgeClass =
+  const canPreviewCover = Boolean(coverUrl && !coverFailed);
+  const primarySeriesSequence = series.find((s) => s.sequence)?.sequence ?? null;
+  const audibleAsinUrl =
+    asin && !asin.toLowerCase().startsWith('hc:') ? buildAudibleAsinUrl(asin, region) : null;
+  const primaryLink = externalLinks[0] ?? null;
+  const primaryLinkSiteKey: ExternalLinkSiteId | null = primaryLink
+    ? (primaryLink.siteId ??
+      (primaryLink.id in EXTERNAL_LINK_SITE_VISUALS
+        ? (primaryLink.id as ExternalLinkSiteId)
+        : 'custom'))
+    : null;
+  const PrimaryLinkIcon = primaryLinkSiteKey
+    ? EXTERNAL_LINK_SITE_VISUALS[primaryLinkSiteKey].icon
+    : null;
+  const primaryLinkLabel =
+    primaryLink?.siteId === 'audible' ? 'View on Audible' : (primaryLink?.label ?? '');
+
+  const headerStatusBadgeClass =
+    coverBadgeTone === 'muted'
+      ? 'bg-stone-800 text-stone-300 ring-1 ring-stone-700'
+      : coverBadgeTone === 'accent2'
+        ? 'theme-accent-2-pill'
+        : 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35';
+
+  const coverBadgeClass =
     coverBadgeTone === 'muted'
       ? 'border-stone-600/60 text-stone-300'
       : coverBadgeTone === 'accent2'
@@ -138,270 +188,396 @@ export function MissingBookDetailShell({
         singleRow
         innerClassName="mx-auto max-w-6xl"
         left={
-          <button
-            type="button"
-            onClick={handleBack}
-            className="inline-flex min-w-0 items-center gap-1.5 text-sm text-stone-400 transition hover:text-amber-300"
-          >
-            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{backLabel}</span>
-          </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h1 className="line-clamp-2 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
+                {title}
+              </h1>
+              <span
+                className={`self-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${headerStatusBadgeClass}`}
+              >
+                {coverBadgeLabel}
+              </span>
+              <span className="hidden self-center rounded-md bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300 ring-1 ring-stone-700 sm:inline-block">
+                Not in library
+              </span>
+            </div>
+          </div>
         }
         controls={
-          topActions ? (
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">{topActions}</div>
-          ) : undefined
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <ExternalLinksMenuInner
+              links={externalLinks}
+              ariaLabel={`External links for ${title}`}
+              resetKey={descriptionResetKey}
+              region={region}
+              onRegionChange={onRegionChange}
+              align="right"
+              size="sm"
+              iconOnlyOnMobile
+              customSearchLinks={customSearchLinks}
+            />
+            {manageMenu}
+          </div>
         }
       />
 
       <div className="mx-auto max-w-6xl space-y-6">
         {banner}
 
-        {/* Hero card */}
-        <div className="theme-card-elevation relative rounded-3xl border border-dashed border-stone-800/90 bg-stone-900/65 p-5 sm:p-7">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+        {/* Hero Section + Metadata Grid (matches BookHeroSection + BookMetadataGrid) */}
+        <div className="@container">
+          <section className="grid grid-cols-1 gap-y-5 @[640px]:grid-cols-[auto_minmax(0,1fr)] @[640px]:grid-rows-[auto_1fr] @[640px]:gap-x-7 @[640px]:gap-y-0">
             {/* Square cover */}
-            <div className="relative mx-auto aspect-square w-48 shrink-0 overflow-hidden rounded-2xl border border-dashed border-amber-500/40 bg-stone-950/80 theme-cover-shadow sm:mx-0 sm:w-56">
-              {coverUrl && !coverFailed ? (
-                <img
-                  src={coverUrl}
-                  alt={title}
-                  fetchPriority="high"
-                  onError={() => setCoverFailed(true)}
-                  className="h-full w-full object-cover opacity-90"
-                />
+            <div className="relative order-1 mx-auto mb-2 aspect-square w-56 shrink-0 overflow-hidden rounded-2xl bg-stone-900 theme-cover-shadow ring-1 ring-stone-700/60 @[420px]:w-64 @[640px]:order-none @[640px]:row-span-2 @[640px]:mx-0 @[640px]:mb-0 @[640px]:self-start">
+              {canPreviewCover && coverUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setCoverLightboxOpen(true)}
+                  aria-label={`View larger cover for ${title}`}
+                  title="Click to view larger cover"
+                  className="group/cover relative block h-full w-full cursor-zoom-in overflow-hidden rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
+                >
+                  <img
+                    src={coverUrl}
+                    alt={title}
+                    fetchPriority="high"
+                    onError={() => setCoverFailed(true)}
+                    className="h-full w-full object-cover transition-transform duration-200 group-hover/cover:scale-[1.03]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-stone-950/75 text-stone-100 opacity-0 shadow-lg ring-1 ring-stone-700/60 backdrop-blur-sm transition-opacity duration-150 group-hover/cover:opacity-100 group-focus-visible/cover:opacity-100"
+                  >
+                    <Maximize2 className="h-4 w-4" />
+                  </span>
+                </button>
               ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-stone-400">
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 border border-dashed border-stone-700/80 bg-stone-950/60 p-4 text-center text-stone-400 rounded-2xl">
                   {isUpcoming ? (
-                    <CalendarClock className="h-10 w-10 theme-accent-2-text" aria-hidden="true" />
+                    <CalendarClock className="h-11 w-11 theme-accent-2-text" aria-hidden="true" />
                   ) : (
-                    <BookDashed className="h-10 w-10 text-amber-400/80" aria-hidden="true" />
+                    <BookDashed className="h-11 w-11 text-amber-400/80" aria-hidden="true" />
                   )}
-                  <span className="text-xs">{coverFallbackLabel}</span>
+                  <span className="text-xs font-medium">{coverFallbackLabel}</span>
                 </div>
               )}
-              <div
-                className={`pointer-events-none absolute left-2.5 top-2.5 rounded-full border bg-stone-950/85 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide shadow ${badgeClass}`}
-              >
-                {coverBadgeLabel}
-              </div>
+
+              {!canPreviewCover && (
+                <div
+                  className={`pointer-events-none absolute left-3 top-3 rounded-full border bg-stone-950/85 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide shadow ${coverBadgeClass}`}
+                >
+                  {coverBadgeLabel}
+                </div>
+              )}
+
+              <SeriesSequenceBadge
+                sequence={primarySeriesSequence}
+                className="right-3 top-3 z-10 px-2.5 py-0.5 text-xs"
+              />
             </div>
 
-            {/* Metadata column */}
-            <div className="min-w-0 flex-1 space-y-4">
-              <div className="space-y-1.5">
+            {/* Primary Actions Row (matches BookHeroSection action pills) */}
+            {(primaryLink || heroActions) && (
+              <div className="order-2 min-w-0 space-y-3 @[640px]:order-none @[640px]:col-start-2 @[640px]:row-start-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-stone-700/80 bg-stone-800/80 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-300">
-                    Not in library
-                  </span>
-                  <span className="rounded-full border border-stone-800 bg-stone-950/60 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-stone-400">
-                    {sourceLabel}
-                  </span>
-                  {libraryLabels.map((libName) => (
-                    <span
-                      key={libName}
-                      className="rounded-full border border-stone-800 bg-stone-950/60 px-2.5 py-0.5 text-[10px] font-medium text-stone-300"
-                    >
-                      {libName}
-                    </span>
-                  ))}
-                </div>
-
-                <h1 className="text-2xl font-bold tracking-tight text-stone-100 sm:text-3xl">
-                  {title}
-                </h1>
-                {subtitle && <p className="text-sm text-stone-400">{subtitle}</p>}
-              </div>
-
-              {/* Authors, Narrators & Series */}
-              <div className="space-y-1.5 text-sm text-stone-300">
-                {authors.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <UserRound className="h-4 w-4 shrink-0 text-stone-500" aria-hidden="true" />
-                    <span className="flex flex-wrap items-center gap-x-1">
-                      {authors.map((author, idx) => (
-                        <span key={`${author.id ?? author.name}-${idx}`}>
-                          {idx > 0 && <span className="text-stone-500">, </span>}
-                          {author.id ? (
-                            <Link
-                              to={libraryPaths(activeLibraryId).authorDetail(author.id)}
-                              className="transition hover:text-amber-300"
-                            >
-                              {author.name}
-                            </Link>
-                          ) : (
-                            <span>{author.name}</span>
-                          )}
-                        </span>
-                      ))}
-                    </span>
-                  </div>
-                )}
-                {narrators.length > 0 && (
-                  <div className="flex items-center gap-2 text-stone-400">
-                    <Mic className="h-4 w-4 shrink-0 text-stone-500" aria-hidden="true" />
-                    <span>Narrated by {narrators.join(', ')}</span>
-                  </div>
-                )}
-                {series.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {series.map((s, idx) => {
-                      const label = s.sequence ? `${s.name} #${s.sequence}` : s.name;
-                      const targetPaths = libraryPaths(s.libraryId ?? activeLibraryId);
-                      if (s.id) {
-                        return (
-                          <Link
-                            key={`${s.id}-${idx}`}
-                            to={targetPaths.seriesDetail(s.id)}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
-                          >
-                            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{label}</span>
-                            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                          </Link>
-                        );
-                      }
-                      const missingSeriesHref = targetPaths.missingSeriesDetail(s.name, {
-                        author: authors[0]?.name,
-                      });
-                      return (
-                        <span
-                          key={`${s.name}-${idx}`}
-                          className="inline-flex flex-wrap items-center gap-2"
-                        >
-                          <Link
-                            to={missingSeriesHref}
-                            state={{
-                              missingSeriesPreview: {
-                                name: s.name,
-                                primaryAuthor: authors[0]?.name ?? null,
-                                authors: authors.map((a) => a.name),
-                              },
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
-                          >
-                            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{label}</span>
-                            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                          </Link>
-                          {isAdmin && (
-                            <Link
-                              to={`${targetPaths.addSeries}&q=${encodeURIComponent(s.name)}`}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-stone-400 transition hover:text-amber-300"
-                            >
-                              <span>Track full series</span>
-                              <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                            </Link>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Key stats pills */}
-              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
-                {publishedLabel && (
-                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-1.5">
-                    <CalendarClock className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                    <span>{isUpcoming ? `Releases ${publishedLabel}` : publishedLabel}</span>
-                  </span>
-                )}
-                {durationSec != null && durationSec > 0 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-1.5">
-                    <Clock className="h-3.5 w-3.5 text-stone-400" aria-hidden="true" />
-                    <span>{formatDuration(durationSec)}</span>
-                  </span>
-                )}
-                {rating != null && rating > 0 && (
-                  <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-1.5">
-                    <RatingBadge rating={rating} ratingCount={ratingCount} compact />
-                  </div>
-                )}
-                {asin && (
-                  <span className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-1.5 font-mono text-[11px] text-stone-400">
-                    ASIN: {asin}
-                  </span>
-                )}
-                {isbn && (
-                  <span className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-1.5 font-mono text-[11px] text-stone-400">
-                    ISBN: {isbn}
-                  </span>
-                )}
-              </div>
-
-              {/* External Search Links */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {externalLinks.map((link, idx) => {
-                  const siteKey: ExternalLinkSiteId =
-                    link.siteId ??
-                    (link.id in EXTERNAL_LINK_SITE_VISUALS
-                      ? (link.id as ExternalLinkSiteId)
-                      : 'custom');
-                  const Icon = EXTERNAL_LINK_SITE_VISUALS[siteKey].icon;
-                  const label =
-                    link.siteId === 'audible' && idx === 0 ? 'View on Audible' : link.label;
-                  return (
+                  {primaryLink && PrimaryLinkIcon && (
                     <a
-                      key={link.id}
-                      href={link.href}
+                      href={primaryLink.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className={
-                        idx === 0
-                          ? 'inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400'
-                          : 'inline-flex items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/90 px-3 py-2 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200'
-                      }
+                      className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 sm:h-12"
                     >
-                      <Icon
-                        className={`h-3.5 w-3.5 ${idx === 0 ? '' : 'text-stone-400'}`}
-                        aria-hidden="true"
-                      />
-                      <span>{label}</span>
+                      <PrimaryLinkIcon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                      <span>{primaryLinkLabel}</span>
                       <ExternalLink
-                        className={`h-3.5 w-3.5 ${idx === 0 ? '' : 'text-stone-500'}`}
+                        className="h-3.5 w-3.5 shrink-0 opacity-80"
                         aria-hidden="true"
                       />
                     </a>
-                  );
-                })}
-                <Link
-                  to="/settings?tab=search-links"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2 text-xs font-medium text-stone-400 transition hover:border-stone-700 hover:bg-stone-900 hover:text-amber-200"
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                  <span>Customize</span>
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          {/* Description */}
-          {!hideDescription && (description || descriptionLoading) && (
-            <div className="mt-6 border-t border-stone-800/80 pt-5">
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-stone-400">
-                Description
-              </h2>
-              {description ? (
-                <ExpandableRichText
-                  content={description}
-                  resetKey={descriptionResetKey}
-                  className="text-sm leading-relaxed text-stone-300"
-                />
-              ) : (
-                <div className="space-y-2 py-1" aria-busy="true" aria-label="Loading description">
-                  <div className="h-3.5 w-full animate-pulse rounded bg-stone-800/80" />
-                  <div className="h-3.5 w-11/12 animate-pulse rounded bg-stone-800/80" />
-                  <div className="h-3.5 w-3/4 animate-pulse rounded bg-stone-800/80" />
+                  )}
+                  {heroActions}
                 </div>
+              </div>
+            )}
+
+            {/* Metadata Properties Grid (matches BookMetadataGrid) */}
+            <dl className="order-3 grid min-w-0 grid-cols-[8rem_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[9rem_1fr] @[640px]:order-none @[640px]:col-start-2 @[640px]:row-start-2 @[640px]:mt-5 @[640px]:self-start">
+              {title && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Title
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{title}</dd>
+                </>
               )}
-            </div>
-          )}
+
+              {subtitle && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Subtitle
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{subtitle}</dd>
+                </>
+              )}
+
+              {authors.length > 0 && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    {authors.length > 1 ? 'Authors' : 'Author'}
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">
+                    {authors.map((author, idx) => (
+                      <span key={`${author.id ?? author.name}-${idx}`}>
+                        {idx > 0 && <span className="text-stone-500">, </span>}
+                        {author.id ? (
+                          <Link
+                            to={libraryPaths(activeLibraryId).authorDetail(author.id)}
+                            className="text-amber-300/90 transition hover:text-amber-200"
+                          >
+                            {author.name}
+                          </Link>
+                        ) : (
+                          <span>{author.name}</span>
+                        )}
+                      </span>
+                    ))}
+                  </dd>
+                </>
+              )}
+
+              {narrators.length > 0 && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    {narrators.length > 1 ? 'Narrators' : 'Narrator'}
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{narrators.join(', ')}</dd>
+                </>
+              )}
+
+              {series.length > 0 && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Series
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {series.map((s, idx) => {
+                        const label = s.sequence ? `${s.name} #${s.sequence}` : s.name;
+                        const targetPaths = libraryPaths(s.libraryId ?? activeLibraryId);
+                        if (s.id) {
+                          return (
+                            <span key={`${s.id}-${idx}`}>
+                              <Link
+                                to={targetPaths.seriesDetail(s.id)}
+                                className="text-amber-300/90 transition hover:text-amber-200"
+                              >
+                                {label}
+                              </Link>
+                              {idx < series.length - 1 && (
+                                <span className="text-stone-500">, </span>
+                              )}
+                            </span>
+                          );
+                        }
+                        const missingSeriesHref = targetPaths.missingSeriesDetail(s.name, {
+                          author: authors[0]?.name,
+                        });
+                        return (
+                          <span
+                            key={`${s.name}-${idx}`}
+                            className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5"
+                          >
+                            <Link
+                              to={missingSeriesHref}
+                              state={{
+                                missingSeriesPreview: {
+                                  name: s.name,
+                                  primaryAuthor: authors[0]?.name ?? null,
+                                  authors: authors.map((a) => a.name),
+                                },
+                              }}
+                              className="text-amber-300/90 transition hover:text-amber-200"
+                            >
+                              {label}
+                            </Link>
+                            {isAdmin && (
+                              <Link
+                                to={`${targetPaths.addSeries}&q=${encodeURIComponent(s.name)}`}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-stone-400 transition hover:text-amber-300"
+                              >
+                                <span>Track full series</span>
+                                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                              </Link>
+                            )}
+                            {idx < series.length - 1 && <span className="text-stone-500">, </span>}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </dd>
+                </>
+              )}
+
+              {publishedLabel && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    {isUpcoming ? 'Releases' : publishedDate ? 'Published' : 'Publish Year'}
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{publishedLabel}</dd>
+                </>
+              )}
+
+              {publisher && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Publisher
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{publisher}</dd>
+                </>
+              )}
+
+              {rating != null && rating > 0 && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Rating
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">
+                    <RatingBadge rating={rating} ratingCount={ratingCount} />
+                  </dd>
+                </>
+              )}
+
+              {genres.length > 0 && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Genres
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{genres.join(', ')}</dd>
+                </>
+              )}
+
+              {language && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Language
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{language}</dd>
+                </>
+              )}
+
+              {asin && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    ASIN
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">
+                    {audibleAsinUrl ? (
+                      <a
+                        href={audibleAsinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Open on audible.${AUDIBLE_REGION_TLD[region]} in a new tab`}
+                        className="group/asin inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
+                      >
+                        <span>{asin}</span>
+                        <ExternalLink
+                          aria-hidden="true"
+                          className="h-3 w-3 text-amber-400/70 transition group-hover/asin:text-amber-200"
+                        />
+                      </a>
+                    ) : (
+                      asin
+                    )}
+                  </dd>
+                </>
+              )}
+
+              {isbn && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    ISBN
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{isbn}</dd>
+                </>
+              )}
+
+              {durationSec != null && durationSec > 0 && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    Duration
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">{formatDurationLong(durationSec)}</dd>
+                </>
+              )}
+
+              {libraries.length > 0 && (
+                <>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                    {libraries.length > 1 ? 'Libraries' : 'Library'}
+                  </dt>
+                  <dd className="min-w-0 text-stone-200">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      {libraries.map((lib, idx) => (
+                        <span key={`${lib.id ?? lib.name}-${idx}`}>
+                          {lib.id ? (
+                            <Link
+                              to={libraryPaths(lib.id).books}
+                              className="inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
+                            >
+                              {lib.icon && (
+                                <LibraryIcon
+                                  name={lib.icon}
+                                  className="h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                                />
+                              )}
+                              <span>{lib.name}</span>
+                            </Link>
+                          ) : (
+                            <span>{lib.name}</span>
+                          )}
+                          {idx < libraries.length - 1 && <span className="text-stone-500">, </span>}
+                        </span>
+                      ))}
+                    </div>
+                  </dd>
+                </>
+              )}
+
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Source
+              </dt>
+              <dd className="min-w-0 text-stone-200">{sourceLabel}</dd>
+            </dl>
+          </section>
         </div>
+
+        {/* Collapsible Description Accordion (matches BookDetailPage) */}
+        {!hideDescription && (
+          <section className="space-y-3">
+            <BookDescriptionAccordion
+              key={descriptionResetKey}
+              description={description}
+              hasDescription={Boolean(description || descriptionLoading)}
+              hasFullDetail={!descriptionLoading}
+              defaultOpen
+            />
+          </section>
+        )}
 
         {children}
       </div>
+
+      {coverLightboxOpen && canPreviewCover && coverUrl && (
+        <Suspense fallback={null}>
+          <LazyCoverLightbox
+            src={coverUrl}
+            title={title}
+            subtitle={authors.map((a) => a.name).join(', ') || null}
+            onClose={() => setCoverLightboxOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

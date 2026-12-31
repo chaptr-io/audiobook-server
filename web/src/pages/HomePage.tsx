@@ -159,7 +159,6 @@ interface HomePageProps {
   books: BookSummary[];
   seriesList: SeriesSummary[];
   trackedBooks?: TrackedBookSummary[];
-  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   missingCount: number;
   isAdmin: boolean;
   quickScanning: boolean;
@@ -221,7 +220,6 @@ export function HomePage({
   books,
   seriesList,
   trackedBooks = [],
-  onRemoveTrackedBook,
   missingCount,
   isAdmin,
   quickScanning,
@@ -854,11 +852,6 @@ export function HomePage({
           seriesHref={entry.seriesHref ?? undefined}
           libraryLabel={libraryLabel}
           trackedBookId={entry.trackedBookId ?? null}
-          onRemoveTrackedBook={
-            isAdmin && onRemoveTrackedBook && entry.trackedBookId
-              ? (id) => void onRemoveTrackedBook(id)
-              : undefined
-          }
         />
       </div>
     );

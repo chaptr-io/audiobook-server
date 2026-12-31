@@ -94,6 +94,11 @@ export interface LibraryViewDisplayConfig extends BrowseDisplayConfig {
     enabled: boolean;
     onToggle: () => void;
   };
+  allLibraries?: {
+    enabled: boolean;
+    loading?: boolean;
+    onToggle: () => void;
+  };
 }
 
 export interface LibraryViewSortConfig {
@@ -1263,6 +1268,7 @@ export function LibraryFilterPopover({
                               itemLabel={display.itemLabel}
                               groupSeries={display.groupSeries}
                               showMissing={display.showMissing}
+                              allLibraries={display.allLibraries}
                             />
                             {(sort || categories.length > 0) && (
                               <div className="my-1 border-t border-stone-800/80" />

@@ -118,6 +118,9 @@ interface LibraryToolbarProps {
   showMissing?: boolean;
   hasMissingOrTrackedItems?: boolean;
   onToggleShowMissing?: () => void;
+  showAllLibraries?: boolean;
+  isLoadingAllLibraries?: boolean;
+  onToggleShowAllLibraries?: () => void;
   // Header counts
   isShowingMissingBooks: boolean;
   filteredMissingCount: number;
@@ -225,6 +228,9 @@ export function LibraryToolbar({
   showMissing,
   hasMissingOrTrackedItems = false,
   onToggleShowMissing,
+  showAllLibraries = false,
+  isLoadingAllLibraries = false,
+  onToggleShowAllLibraries,
   isShowingMissingBooks,
   filteredMissingCount,
   groupedMissingSeriesCount,
@@ -453,6 +459,13 @@ export function LibraryToolbar({
                         onToggle: onToggleShowMissing,
                       }
                     : undefined,
+                allLibraries: onToggleShowAllLibraries
+                  ? {
+                      enabled: Boolean(showAllLibraries),
+                      loading: isLoadingAllLibraries,
+                      onToggle: onToggleShowAllLibraries,
+                    }
+                  : undefined,
               }}
               sort={{
                 options: sortOptions,
@@ -932,28 +945,35 @@ export function LibraryToolbar({
       {selectedIssue !== 'recent_upcoming' && (
         <BrowseSummaryBar
           summary={
-            isShowingMissingBooks ? (
-              <>
-                {groupSeries && groupedMissingSeriesCount !== undefined
-                  ? `${groupedMissingSeriesCount} Series · `
-                  : ''}
-                {filteredMissingCount !== activeMissingPoolCount
-                  ? `${filteredMissingCount} of ${activeMissingPoolCount} Missing Books`
-                  : `${activeMissingPoolCount} ${activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`}
-              </>
+            showAllLibraries && isLoadingAllLibraries && totalBookCount === 0 ? (
+              'All Libraries · Loading…'
             ) : (
               <>
-                {formatLibraryHeaderCount({
-                  groupSeries,
-                  displayEntries,
-                  filteredBookCount,
-                  totalBookCount,
-                  isFiltered,
-                })}
-                {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
-                {sort === 'size' &&
-                  totalVisibleSizeBytes > 0 &&
-                  ` · ${formatBytes(totalVisibleSizeBytes)}`}
+                {showAllLibraries && 'All Libraries · '}
+                {isShowingMissingBooks ? (
+                  <>
+                    {groupSeries && groupedMissingSeriesCount !== undefined
+                      ? `${groupedMissingSeriesCount} Series · `
+                      : ''}
+                    {filteredMissingCount !== activeMissingPoolCount
+                      ? `${filteredMissingCount} of ${activeMissingPoolCount} Missing Books`
+                      : `${activeMissingPoolCount} ${activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`}
+                  </>
+                ) : (
+                  <>
+                    {formatLibraryHeaderCount({
+                      groupSeries,
+                      displayEntries,
+                      filteredBookCount,
+                      totalBookCount,
+                      isFiltered,
+                    })}
+                    {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
+                    {sort === 'size' &&
+                      totalVisibleSizeBytes > 0 &&
+                      ` · ${formatBytes(totalVisibleSizeBytes)}`}
+                  </>
+                )}
               </>
             )
           }

@@ -7,6 +7,55 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.1',
+    date: '2026-12-31',
+    title: 'Default All Libraries On & Shared Library Settings',
+    changes: [
+      "Defaulted the 'All Libraries' option to on across Library, Recent & Upcoming Releases, Author, and Narrator views when multiple libraries exist",
+      'Made all libraries share the same persisted Library page filter settings instead of storing separate filters per library',
+    ],
+  },
+  {
+    version: '1.103.0',
+    date: '2026-12-31',
+    title: 'All Libraries Toggle in Library View Menu',
+    changes: [
+      "Added an 'All Libraries' switch to the Library page View menu to display books, series, and tracked items across all accessible libraries with library badges",
+    ],
+  },
+  {
+    version: '1.102.14',
+    date: '2026-12-31',
+    title: 'Exclude Ebook-Only Books From File Metadata Check',
+    changes: [
+      'Excluded ebook-only books (books without audio tracks) from the Library File Metadata filter and unchecked embedded-metadata banner count so they no longer trigger a stuck Check Unchecked Books prompt.',
+    ],
+  },
+  {
+    version: '1.102.13',
+    date: '2026-12-31',
+    title: 'Remove Inline Delete Icon from Tracked Book Cards',
+    changes: [
+      'Removed the inline delete icon button from tracked book cards so removal is handled from the tracked book detail page instead.',
+    ],
+  },
+  {
+    version: '1.102.12',
+    date: '2026-12-31',
+    title: 'Sync Tracked Books With Series Library',
+    changes: [
+      'Updating a tracked series library or name now keeps matching tracked books in sync so they stay grouped in the same library.',
+    ],
+  },
+  {
+    version: '1.102.11',
+    date: '2026-12-31',
+    title: 'Align Tracked & Missing Book Detail Layout',
+    changes: [
+      'Redesigned tracked and missing book detail pages to match the book detail page header, Links and Manage controls, cover and action pill layout, metadata grid, and collapsible description accordion.',
+    ],
+  },
+  {
     version: '1.102.10',
     date: '2026-12-31',
     title: 'Inbox Hardening & Reliability Fixes',

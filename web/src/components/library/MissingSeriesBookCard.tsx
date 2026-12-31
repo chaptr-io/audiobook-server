@@ -1,4 +1,4 @@
-import { BookDashed, CalendarClock, Loader2, Trash2 } from 'lucide-react';
+import { BookDashed, CalendarClock } from 'lucide-react';
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
@@ -22,8 +22,6 @@ interface MissingSeriesBookCardProps {
   libraryId?: string | null;
   libraryLabel?: string;
   trackedBookId?: string | null;
-  removingTrackedBook?: boolean;
-  onRemoveTrackedBook?: (id: string) => void;
   isUnmonitored?: boolean;
 }
 
@@ -38,8 +36,6 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
   libraryId = null,
   libraryLabel,
   trackedBookId = null,
-  removingTrackedBook = false,
-  onRemoveTrackedBook,
   isUnmonitored: isUnmonitoredProp,
 }: MissingSeriesBookCardProps) {
   const [coverFailed, setCoverFailed] = useState(false);
@@ -236,31 +232,10 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
             </div>
           )}
         </div>
-        {(metaLine || (trackedBookId && onRemoveTrackedBook)) && (
-          <div className="flex items-center justify-between gap-1.5">
-            <p
-              className="min-w-0 flex-1 truncate text-[11px] text-stone-400"
-              title={metaLine || (isUpcoming ? 'Upcoming release' : 'Missing from library')}
-            >
-              {metaLine}
-            </p>
-            {trackedBookId && onRemoveTrackedBook ? (
-              <button
-                type="button"
-                onClick={() => onRemoveTrackedBook(trackedBookId)}
-                disabled={removingTrackedBook}
-                aria-label={`Remove tracked book ${item.title}`}
-                title="Remove tracked book"
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-700/70 bg-stone-900/80 text-stone-400 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {removingTrackedBook ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-              </button>
-            ) : null}
-          </div>
+        {metaLine && (
+          <p className="min-w-0 truncate text-[11px] text-stone-400" title={metaLine}>
+            {metaLine}
+          </p>
         )}
       </div>
     </div>

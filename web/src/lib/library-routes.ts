@@ -284,6 +284,18 @@ export function isLibraryDetailRoute(pathname: string): boolean {
   return LIBRARY_DETAIL_ROUTE_RE.test(normalizePathname(pathname));
 }
 
+export const DEFAULT_LIBRARY_STORAGE_KEY_PREFIX = 'audiobook_library';
+
+export function readStoredLibraryAllLibraries(
+  storageKeyPrefix = DEFAULT_LIBRARY_STORAGE_KEY_PREFIX
+): boolean {
+  try {
+    return localStorage.getItem(`${storageKeyPrefix}_all_libraries_v2`) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
 export interface WorkspaceLoadingParams {
   pathname: string;
   loading: boolean;
@@ -295,6 +307,7 @@ export interface WorkspaceLoadingParams {
   hasCachedAuthors: boolean;
   hasCachedNarrators: boolean;
   hasError: boolean;
+  isAllLibrariesBooksRoute?: boolean;
 }
 
 /**
@@ -312,6 +325,7 @@ export function computeIsWorkspaceLoading({
   hasCachedAuthors,
   hasCachedNarrators,
   hasError,
+  isAllLibrariesBooksRoute = false,
 }: WorkspaceLoadingParams): boolean {
   if (hasError) return false;
 
@@ -326,11 +340,15 @@ export function computeIsWorkspaceLoading({
     return false;
   }
 
-  if (loading) return true;
-
   if (!hasActiveLibrary && !librariesLoaded) {
     return true;
   }
+
+  if (currentSection === 'books' && isAllLibrariesBooksRoute) {
+    return false;
+  }
+
+  if (loading) return true;
 
   if (activeLibraryId === null) {
     return false;

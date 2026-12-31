@@ -15,10 +15,11 @@ describe('LibraryFilterPopover (unified View popover)', () => {
     dom.cleanup();
   });
 
-  it('renders Display, Group Series, Show Missing, Sort drill-down, and Filter controls inside View popover', () => {
+  it('renders Display, Group Series, Show Missing, All Libraries, Sort drill-down, and Filter controls inside View popover', () => {
     const onViewModeChange = mock(() => {});
     const onToggleGroupSeries = mock(() => {});
     const onToggleShowMissing = mock(() => {});
+    const onToggleAllLibraries = mock(() => {});
     const onSortChange = mock(() => {});
     const onSelectAuthor = mock(() => {});
     const onClearAll = mock(() => {});
@@ -40,6 +41,10 @@ describe('LibraryFilterPopover (unified View popover)', () => {
         showMissing: {
           enabled: true,
           onToggle: onToggleShowMissing,
+        },
+        allLibraries: {
+          enabled: false,
+          onToggle: onToggleAllLibraries,
         },
       },
       sort: {
@@ -101,6 +106,12 @@ describe('LibraryFilterPopover (unified View popover)', () => {
     expect(showMissingSwitch.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(showMissingSwitch);
     expect(onToggleShowMissing).toHaveBeenCalledTimes(1);
+
+    // Toggle All Libraries switch inside Display section
+    const allLibrariesSwitch = getByRole('switch', { name: 'All Libraries' });
+    expect(allLibrariesSwitch.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(allLibrariesSwitch);
+    expect(onToggleAllLibraries).toHaveBeenCalledTimes(1);
 
     // Drill into Sort
     fireEvent.click(getByRole('button', { name: /Sort.*Recently Added/ }));

@@ -1,19 +1,24 @@
-import { Eye, EyeOff, Loader2, Pencil, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useIsOnline } from '../../context/DownloadsContext';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
+import {
+  buildMissingBookExternalLinks,
+  readStoredAudibleRegion,
+  writeStoredAudibleRegion,
+} from '../../lib/external-links';
 import { areStringListsEqual } from '../../lib/form-dirty';
-import { buildMissingBookExternalLinks, readStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
 import { buildTrackedBookMissingItem, getMissingBookUnmonitorKey } from '../../lib/series-missing';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
-import type { LibrarySummary, TrackedBookSummary } from '../../types/api';
+import type { AudibleRegion, LibrarySummary, TrackedBookSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { DateInput } from '../ui/DateInput';
 import { Select, type SelectOption } from '../ui/Select';
+import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
 import { MissingBookDetailShell } from './MissingBookDetailShell';
 
 export interface TrackedBookDetailViewProps {
@@ -42,11 +47,20 @@ export function TrackedBookDetailView({
 
   const targetLibraryId = book.libraryId ?? activeLibraryId;
   const paths = useMemo(() => libraryPaths(targetLibraryId), [targetLibraryId]);
-  const libraryName = useMemo(
-    () => libraries.find((l) => l.id === book.libraryId)?.name ?? null,
+  const assignedLibrary = useMemo(
+    () => libraries.find((l) => l.id === book.libraryId) ?? null,
     [book.libraryId, libraries]
   );
 
+  const [audibleRegion, setAudibleRegion] = useState<AudibleRegion>(
+    () => book.region ?? readStoredAudibleRegion()
+  );
+  const handleAudibleRegionChange = useCallback((nextRegion: AudibleRegion) => {
+    setAudibleRegion(nextRegion);
+    writeStoredAudibleRegion(nextRegion);
+  }, []);
+
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -93,9 +107,11 @@ export function TrackedBookDetailView({
     if (prevBookIdRef.current !== book.id) {
       prevBookIdRef.current = book.id;
       syncFormFromBookRef.current(latestBookRef.current);
+      setManageMenuOpen(false);
       setEditing(false);
       setEditError(null);
       setConfirmDeleteOpen(false);
+      setAudibleRegion(latestBookRef.current.region ?? readStoredAudibleRegion());
     }
   }, [book.id]);
 
@@ -113,11 +129,11 @@ export function TrackedBookDetailView({
   const externalLinks = useMemo(
     () =>
       buildMissingBookExternalLinks(missingItem, {
-        region: book.region ?? readStoredAudibleRegion(),
+        region: audibleRegion,
         seriesName: book.seriesName,
         searchLinksLayout,
       }),
-    [missingItem, book.region, book.seriesName, searchLinksLayout]
+    [missingItem, audibleRegion, book.seriesName, searchLinksLayout]
   );
 
   const libraryOptions = useMemo<SelectOption<string>[]>(
@@ -159,6 +175,16 @@ export function TrackedBookDetailView({
     subtitle,
     title,
   ]);
+
+  const handleToggleEdit = () => {
+    setEditError(null);
+    if (!editing) {
+      syncFormFromBook(book);
+      setEditing(true);
+    } else {
+      setEditing(false);
+    }
+  };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -226,78 +252,133 @@ export function TrackedBookDetailView({
     <MissingBookDetailShell
       backTo={backTo}
       backLabel={backLabel}
-      topActions={
+      manageMenu={
         isAdmin ? (
-          <>
+          <ToolbarMenu
+            open={manageMenuOpen}
+            onOpenChange={setManageMenuOpen}
+            label="Manage"
+            ariaLabel="Manage tracked book"
+            menuAriaLabel={`Manage ${book.title}`}
+            title="Manage tracked book (Edit, Unmonitor, Remove)"
+            busy={isTogglingUnmonitor || deleting}
+            active={editing}
+            panelClassName="w-64 max-w-[90vw]"
+          >
+            <ToolbarMenuSection label="Metadata & Tracking" first />
             <button
               type="button"
+              role="menuitem"
               disabled={!isOnline}
-              aria-label={editing ? 'Cancel' : 'Edit'}
-              title={editing ? 'Cancel' : 'Edit'}
               onClick={() => {
-                setEditError(null);
-                if (!editing) {
-                  syncFormFromBook(book);
-                  setEditing(true);
-                } else {
-                  setEditing(false);
-                }
+                setManageMenuOpen(false);
+                handleToggleEdit();
               }}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200 disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
+              className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
+                editing
+                  ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                  : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
+              }`}
             >
-              {editing ? (
-                <>
-                  <X className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Cancel</span>
-                </>
-              ) : (
-                <>
-                  <Pencil className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Edit</span>
-                </>
+              <span
+                aria-hidden="true"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                  editing
+                    ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                    : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+                }`}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span
+                  className={`block truncate text-xs font-medium transition ${
+                    editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+                  }`}
+                >
+                  {editing ? 'Close Editor' : 'Edit Metadata'}
+                </span>
+                <span className="block truncate text-[11px] text-stone-400">
+                  {editing
+                    ? 'Close the inline metadata editor'
+                    : 'Edit title, authors, series, and release date'}
+                </span>
+              </span>
+              {editing && (
+                <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                  Open
+                </span>
               )}
             </button>
+
             <button
               type="button"
+              role="menuitem"
               disabled={!isOnline || isTogglingUnmonitor}
-              aria-label={isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
-              title={isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
-              onClick={() =>
+              onClick={() => {
+                setManageMenuOpen(false);
                 void toggleUnmonitor(missingItem, {
                   seriesId: book.existingSeriesId,
                   seriesName: book.seriesName,
-                })
-              }
-              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-medium transition disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
-                isUnmonitored
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
-                  : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-500/50 hover:text-amber-200'
-              }`}
+                });
+              }}
+              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {isTogglingUnmonitor ? (
-                <Loader2
-                  className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5"
-                  aria-hidden="true"
-                />
-              ) : isUnmonitored ? (
-                <Eye className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-              ) : (
-                <EyeOff className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">{isUnmonitored ? 'Re-monitor' : 'Unmonitor'}</span>
+              <span
+                aria-hidden="true"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                  isUnmonitored
+                    ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                    : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+                }`}
+              >
+                {isTogglingUnmonitor ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isUnmonitored ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                  {isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
+                </span>
+                <span className="block truncate text-[11px] text-stone-400">
+                  {isUnmonitored
+                    ? 'Show again in missing & upcoming lists'
+                    : 'Hide from missing & upcoming lists'}
+                </span>
+              </span>
             </button>
+
+            <ToolbarMenuSection label="Danger Zone" danger />
             <button
               type="button"
+              role="menuitem"
               disabled={!isOnline || deleting}
-              aria-label="Remove"
-              title="Remove"
-              onClick={() => setConfirmDeleteOpen(true)}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/10 text-xs font-medium text-rose-300 transition hover:border-rose-400/60 hover:bg-rose-500/20 disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
+              onClick={() => {
+                setManageMenuOpen(false);
+                setConfirmDeleteOpen(true);
+              }}
+              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Trash2 className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Remove</span>
+              <span
+                aria-hidden="true"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 ring-1 ring-rose-500/25"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
+                  Remove Tracked Book
+                </span>
+                <span className="block truncate text-[11px] text-stone-400">
+                  Stop tracking this audiobook
+                </span>
+              </span>
             </button>
-          </>
+          </ToolbarMenu>
         ) : undefined
       }
       title={book.title}
@@ -308,7 +389,11 @@ export function TrackedBookDetailView({
       coverFallbackLabel={book.isUpcoming ? 'Upcoming release' : 'Tracked audiobook'}
       isUpcoming={book.isUpcoming}
       sourceLabel={sourceLabel}
-      libraryLabels={libraryName ? [libraryName] : []}
+      libraries={
+        assignedLibrary
+          ? [{ id: assignedLibrary.id, name: assignedLibrary.name, icon: assignedLibrary.icon }]
+          : []
+      }
       authors={book.authors.map((name) => ({ id: null, name }))}
       narrators={book.narrators}
       series={
@@ -330,7 +415,10 @@ export function TrackedBookDetailView({
       ratingCount={book.ratingCount}
       asin={book.asin}
       isbn={book.isbn}
+      region={audibleRegion}
+      onRegionChange={handleAudibleRegionChange}
       externalLinks={externalLinks}
+      customSearchLinks={customSearchLinks}
       description={book.description}
       descriptionResetKey={book.id}
       hideDescription={editing}

@@ -43,7 +43,7 @@ const DEFAULT_RELEASE_VIEW_SETTINGS: ReleaseViewSettings = {
   pastDays: 30,
   futureDays: 90,
   sourceFilter: 'all',
-  libraryScope: 'current',
+  libraryScope: 'all',
   activeTab: 'recent',
   groupBySeries: false,
 };

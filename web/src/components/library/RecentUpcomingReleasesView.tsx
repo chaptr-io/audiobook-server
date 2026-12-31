@@ -344,15 +344,6 @@ function ReleaseSectionContent({
                       seriesHref={entry.seriesHref ?? undefined}
                       libraryLabel={libraryLabel}
                       trackedBookId={entry.trackedBookId ?? null}
-                      removingTrackedBook={
-                        Boolean(entry.trackedBookId) &&
-                        removingTrackedBookId === entry.trackedBookId
-                      }
-                      onRemoveTrackedBook={
-                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
-                          ? onRemoveTrackedBook
-                          : undefined
-                      }
                       isUnmonitored={entry.isUnmonitored}
                     />
                   );

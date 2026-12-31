@@ -14,7 +14,7 @@ export const queryKeys = {
     all: ['books'] as const,
     list: (libraryId: string | null, includeOrgStatus: boolean) =>
       ['books', 'list', libraryId ?? 'all', includeOrgStatus] as const,
-    orgStatus: (libraryId: string) => ['books', 'org-status', libraryId] as const,
+    orgStatus: (libraryId: string | null) => ['books', 'org-status', libraryId ?? 'all'] as const,
     detail: (bookId: string, versionId?: string | null) =>
       ['books', 'detail', bookId, versionId ?? null] as const,
     detailPrefix: (bookId: string) => ['books', 'detail', bookId] as const,

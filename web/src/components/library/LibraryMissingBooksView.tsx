@@ -53,8 +53,6 @@ export interface LibraryMissingBooksViewProps {
   ) => 'none' | 'some' | 'all';
   activeBookId: string | null;
   isPlaying: boolean;
-  removingTrackedBookId: string | null;
-  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
 }
 
 export function LibraryMissingBooksView({
@@ -81,8 +79,6 @@ export function LibraryMissingBooksView({
   getSeriesSelectionState,
   activeBookId,
   isPlaying,
-  removingTrackedBookId,
-  onRemoveTrackedBook,
 }: LibraryMissingBooksViewProps) {
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const groupedListContainerRef = useRef<HTMLTableSectionElement | null>(null);
@@ -256,15 +252,6 @@ export function LibraryMissingBooksView({
                         seriesHref={entry.seriesHref ?? undefined}
                         libraryId={libraryId}
                         trackedBookId={entry.trackedBookId ?? null}
-                        removingTrackedBook={
-                          Boolean(entry.trackedBookId) &&
-                          removingTrackedBookId === entry.trackedBookId
-                        }
-                        onRemoveTrackedBook={
-                          isAdmin && onRemoveTrackedBook && entry.trackedBookId
-                            ? () => void onRemoveTrackedBook(entry.trackedBookId!)
-                            : undefined
-                        }
                         isUnmonitored={Boolean(entry.missing.isUnmonitored)}
                       />
                     );

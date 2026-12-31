@@ -3,6 +3,7 @@ import type { BookSummary, SeriesSummary, TrackedBookSummary } from '../types/ap
 const DB_NAME = 'audiobook_library_cache_v1';
 const DB_VERSION = 1;
 const STORE_SNAPSHOTS = 'snapshots';
+export const ALL_LIBRARIES_SNAPSHOT_ID = '__all__';
 
 export interface FullLibrarySnapshotRecord {
   libraryId: string;
@@ -13,6 +14,15 @@ export interface FullLibrarySnapshotRecord {
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
+let memoryAllLibrariesSnapshot: FullLibrarySnapshotRecord | null = null;
+
+export function getMemoryAllLibrariesSnapshot(): FullLibrarySnapshotRecord | null {
+  return memoryAllLibrariesSnapshot;
+}
+
+export function setMemoryAllLibrariesSnapshot(snapshot: FullLibrarySnapshotRecord | null): void {
+  memoryAllLibrariesSnapshot = snapshot;
+}
 
 function openCacheDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
@@ -134,6 +144,7 @@ export async function writeCachedFullLibrarySnapshot(
 }
 
 export async function clearCachedFullLibrarySnapshots(): Promise<void> {
+  memoryAllLibrariesSnapshot = null;
   if (typeof indexedDB === 'undefined') return;
   try {
     const db = await openCacheDb();

@@ -324,8 +324,10 @@ export function WorkspaceRoutes({
             onRemoveTrackedBook={onRemoveTrackedBook}
             libraryId={activeLibraryId}
             libraryName={activeLibrary?.name ?? null}
+            libraries={libraries}
             isAdmin={isAdmin}
             allowMissingInLibrary
+            allowAllLibraries
             onBatchJobStarted={onBatchJobStarted}
             coverVersions={coverVersions}
             activeBookId={player.book?.id ?? null}
@@ -366,7 +368,6 @@ export function WorkspaceRoutes({
             authorsList={authorsList}
             narratorsList={narratorsList}
             trackedBooks={trackedBooks}
-            onRemoveTrackedBook={onRemoveTrackedBook}
             coverVersions={coverVersions}
           />
         }
@@ -603,7 +604,6 @@ export function WorkspaceRoutes({
             coverVersions={coverVersions}
             refreshKey={refreshKey}
             onEntityUpdated={onEntityUpdated}
-            onRemoveTrackedBook={onRemoveTrackedBook}
             selection={bookSelection}
             selectionBatchActions={selectionBatchActions}
             runningQuickMatchSeriesIds={runningQuickMatchSeriesIds}

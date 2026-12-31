@@ -80,31 +80,61 @@ describe('library-filters persistence', () => {
     expect(next.get('genre')).toBe('Sci-Fi');
   });
 
-  it('saves, loads, scopes per library, and removes storage key when cleared', () => {
+  it('saves, loads, shares across all libraries, and removes storage key when cleared', () => {
     const storage = createMemoryStorage();
+
+    expect(getLibraryFiltersStorageKey('lib-a')).toBe(getLibraryFiltersStorageKey('lib-b'));
 
     savePersistedLibraryFilters(
       'lib-a',
       { organized: 'unorganized', author: 'Andy Weir' },
       storage
     );
-    savePersistedLibraryFilters('lib-b', { matched: 'matched' }, storage);
 
+    // Every library reads the same shared filter settings
     expect(loadPersistedLibraryFilters('lib-a', true, storage)).toEqual({
       organized: 'unorganized',
       author: 'Andy Weir',
     });
-    expect(loadPersistedLibraryFilters('lib-a', false, storage)).toEqual({
+    expect(loadPersistedLibraryFilters('lib-b', true, storage)).toEqual({
+      organized: 'unorganized',
       author: 'Andy Weir',
     });
-    expect(loadPersistedLibraryFilters('lib-b', true, storage)).toEqual({
+    expect(loadPersistedLibraryFilters('lib-b', false, storage)).toEqual({
+      author: 'Andy Weir',
+    });
+
+    // Updating filters from another library updates the shared settings for all libraries
+    savePersistedLibraryFilters('lib-b', { matched: 'matched' }, storage);
+    expect(loadPersistedLibraryFilters('lib-a', true, storage)).toEqual({
       matched: 'matched',
     });
 
-    // Clearing all filters removes the storage entry cleanly
+    // Clearing all filters removes the shared storage entry for all libraries
     savePersistedLibraryFilters('lib-a', {}, storage);
     expect(storage.map.has(getLibraryFiltersStorageKey('lib-a'))).toBe(false);
     expect(loadPersistedLibraryFilters('lib-a', true, storage)).toEqual({});
+    expect(loadPersistedLibraryFilters('lib-b', true, storage)).toEqual({});
+  });
+
+  it('falls back to legacy per-library filter key until shared filters are saved', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      'audiobook_library_filters:lib-legacy',
+      JSON.stringify({ genre: 'Sci-Fi', filter: 'unread' })
+    );
+
+    expect(loadPersistedLibraryFilters('lib-legacy', true, storage)).toEqual({
+      genre: 'Sci-Fi',
+      filter: 'unread',
+    });
+
+    // Saving migrates to shared storage and cleans up the legacy key
+    savePersistedLibraryFilters('lib-legacy', { genre: 'Fantasy' }, storage);
+    expect(storage.map.has('audiobook_library_filters:lib-legacy')).toBe(false);
+    expect(loadPersistedLibraryFilters('lib-other', true, storage)).toEqual({
+      genre: 'Fantasy',
+    });
   });
 
   it('matches books against rating filter buckets and persists rating filter', () => {

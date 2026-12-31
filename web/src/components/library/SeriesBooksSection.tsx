@@ -73,9 +73,6 @@ export interface SeriesBooksSectionProps {
   coverVersions: Record<string, number>;
   selection?: BookSelectionProps;
   onBookToggleSelect: (e: MouseEvent, book: BookSummary) => void;
-  isAdmin: boolean;
-  isOnline: boolean;
-  onRemoveTrackedBook?: (trackedBookId: string) => Promise<void> | void;
 }
 
 export function SeriesBooksSection({
@@ -87,9 +84,6 @@ export function SeriesBooksSection({
   coverVersions,
   selection,
   onBookToggleSelect,
-  isAdmin,
-  isOnline,
-  onRemoveTrackedBook,
 }: SeriesBooksSectionProps) {
   const navigate = useNavigate();
 
@@ -148,11 +142,6 @@ export function SeriesBooksSection({
                           seriesName={seriesName}
                           bookHref={trackedBookId ? `/tracked-books/${trackedBookId}` : undefined}
                           trackedBookId={trackedBookId}
-                          onRemoveTrackedBook={
-                            isAdmin && isOnline && trackedBookId && onRemoveTrackedBook
-                              ? () => void onRemoveTrackedBook(trackedBookId)
-                              : undefined
-                          }
                           isUnmonitored={Boolean(item.missing.isUnmonitored)}
                         />
                       );

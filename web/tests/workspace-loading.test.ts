@@ -138,6 +138,48 @@ describe('computeIsWorkspaceLoading', () => {
     ).toBe(true);
   });
 
+  it('does not block /library/:id/books when All Libraries mode is enabled and libraries are known', () => {
+    expect(
+      computeIsWorkspaceLoading(
+        baseParams({
+          pathname: '/library/litrpg/books',
+          loading: true,
+          loadedLibraryId: null,
+          hasFullLibraryData: false,
+          hasActiveLibrary: true,
+          librariesLoaded: false,
+          isAllLibrariesBooksRoute: true,
+        })
+      )
+    ).toBe(false);
+    expect(
+      computeIsWorkspaceLoading(
+        baseParams({
+          pathname: '/library/litrpg/books',
+          loading: true,
+          loadedLibraryId: null,
+          hasFullLibraryData: false,
+          hasActiveLibrary: false,
+          librariesLoaded: false,
+          isAllLibrariesBooksRoute: true,
+        })
+      )
+    ).toBe(true);
+    expect(
+      computeIsWorkspaceLoading(
+        baseParams({
+          pathname: '/library/litrpg/search',
+          loading: true,
+          loadedLibraryId: null,
+          hasFullLibraryData: false,
+          hasActiveLibrary: true,
+          librariesLoaded: true,
+          isAllLibrariesBooksRoute: true,
+        })
+      )
+    ).toBe(true);
+  });
+
   it('never blocks when an error is present', () => {
     expect(
       computeIsWorkspaceLoading(

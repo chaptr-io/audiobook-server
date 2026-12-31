@@ -487,6 +487,129 @@ describe('Tracked Series Discovery & Lifecycle', () => {
     expect(missingLibBody.error).toBe('Library not found');
   });
 
+  it('keeps matching tracked_books in sync when a series trackedLibraryId or name changes via PATCH /api/series/:id', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    const litrpgLibId = '00000000-0000-4000-8000-000000000961';
+    const fantasyLibId = '00000000-0000-4000-8000-000000000962';
+    const seriesId = '00000000-0000-4000-8000-000000000963';
+    const trackedBookId = '00000000-0000-4000-8000-000000000964';
+    const otherTrackedBookId = '00000000-0000-4000-8000-000000000965';
+
+    ctx.deps.db
+      .insert(libraries)
+      .values([
+        { id: litrpgLibId, name: 'litrpg', displayOrder: 0, createdAt: now, updatedAt: now },
+        { id: fantasyLibId, name: 'fantasy', displayOrder: 1, createdAt: now, updatedAt: now },
+      ])
+      .run();
+
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Cool series',
+        nameLower: 'cool series',
+        tracked: true,
+        trackedLibraryId: litrpgLibId,
+        trackedAuthorHint: 'Cool author',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    ctx.deps.db
+      .insert(trackedBooks)
+      .values([
+        {
+          id: trackedBookId,
+          libraryId: litrpgLibId,
+          title: 'Cool title',
+          authorsJson: JSON.stringify(['Cool author']),
+          narratorsJson: JSON.stringify([]),
+          seriesName: 'Cool series',
+          seriesSequence: '1',
+          region: 'us',
+          source: 'manual',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: otherTrackedBookId,
+          libraryId: litrpgLibId,
+          title: 'Unrelated book',
+          authorsJson: JSON.stringify(['Other author']),
+          narratorsJson: JSON.stringify([]),
+          seriesName: 'Other series',
+          seriesSequence: '1',
+          region: 'us',
+          source: 'manual',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 1. Move series from litrpg -> fantasy; matching tracked book should move too
+    const moveRes = await ctx.app.request(`/api/series/${seriesId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ trackedLibraryId: fantasyLibId }),
+    });
+    expect(moveRes.status).toBe(200);
+
+    const movedBook = ctx.deps.db
+      .select()
+      .from(trackedBooks)
+      .where(eq(trackedBooks.id, trackedBookId))
+      .get();
+    expect(movedBook?.libraryId).toBe(fantasyLibId);
+
+    const unrelatedBook = ctx.deps.db
+      .select()
+      .from(trackedBooks)
+      .where(eq(trackedBooks.id, otherTrackedBookId))
+      .get();
+    expect(unrelatedBook?.libraryId).toBe(litrpgLibId);
+
+    // Verify litrpg no longer returns the orphaned tracked book, while fantasy returns both series and book
+    const litrpgTrackedRes = await ctx.app.request(`/api/tracked-books?libraryId=${litrpgLibId}`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    const litrpgTracked = (await litrpgTrackedRes.json()) as { items: Array<{ id: string }> };
+    expect(litrpgTracked.items.some((b) => b.id === trackedBookId)).toBe(false);
+
+    const fantasyTrackedRes = await ctx.app.request(
+      `/api/tracked-books?libraryId=${fantasyLibId}`,
+      { headers: { Authorization: `Bearer ${admin.body.accessToken}` } }
+    );
+    const fantasyTracked = (await fantasyTrackedRes.json()) as { items: Array<{ id: string }> };
+    expect(fantasyTracked.items.some((b) => b.id === trackedBookId)).toBe(true);
+
+    // 2. Rename series and clear library to null in one PATCH; tracked book updates both fields
+    const renameRes = await ctx.app.request(`/api/series/${seriesId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ name: 'Cooler series', trackedLibraryId: null }),
+    });
+    expect(renameRes.status).toBe(200);
+
+    const renamedBook = ctx.deps.db
+      .select()
+      .from(trackedBooks)
+      .where(eq(trackedBooks.id, trackedBookId))
+      .get();
+    expect(renamedBook?.seriesName).toBe('Cooler series');
+    expect(renamedBook?.libraryId).toBeNull();
+  });
+
   it('persists Hardcover-only upcoming discoveredBooks as tracked books without duplicating Audible results', async () => {
     const fetchFn: FetchLike = async () =>
       mockAudibleProductsResponse([

@@ -88,18 +88,18 @@ describe('detail library scope storage', () => {
     });
   });
 
-  it('defaults to current when unset or invalid and persists all/current', () => {
+  it('defaults to all when unset or invalid and persists current/all', () => {
     const key = 'audiobook_narrator_library_scope';
-    expect(readStoredDetailLibraryScope(key)).toBe('current');
+    expect(readStoredDetailLibraryScope(key)).toBe('all');
 
     storage.set(key, 'unexpected');
-    expect(readStoredDetailLibraryScope(key)).toBe('current');
-
-    writeStoredDetailLibraryScope(key, 'all');
     expect(readStoredDetailLibraryScope(key)).toBe('all');
 
     writeStoredDetailLibraryScope(key, 'current');
     expect(readStoredDetailLibraryScope(key)).toBe('current');
+
+    writeStoredDetailLibraryScope(key, 'all');
+    expect(readStoredDetailLibraryScope(key)).toBe('all');
   });
 });
 

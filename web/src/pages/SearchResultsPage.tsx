@@ -219,7 +219,6 @@ export interface SearchResultsPageProps {
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
   trackedBooks?: TrackedBookSummary[];
-  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   coverVersions: Record<string, number>;
 }
 
@@ -235,7 +234,6 @@ export function SearchResultsPage({
   authorsList,
   narratorsList,
   trackedBooks = [],
-  onRemoveTrackedBook,
   coverVersions,
 }: SearchResultsPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -642,11 +640,6 @@ export function SearchResultsPage({
                     seriesId={entry.seriesId}
                     authorId={entry.authorId}
                     trackedBookId={entry.trackedBookId ?? null}
-                    onRemoveTrackedBook={
-                      isAdmin && onRemoveTrackedBook && entry.trackedBookId
-                        ? () => void onRemoveTrackedBook(entry.trackedBookId!)
-                        : undefined
-                    }
                     seriesName={entry.seriesName ?? undefined}
                     seriesHref={
                       entry.seriesId
@@ -698,11 +691,6 @@ export function SearchResultsPage({
                     seriesId={entry.seriesId}
                     authorId={entry.authorId}
                     trackedBookId={entry.trackedBookId ?? null}
-                    onRemoveTrackedBook={
-                      isAdmin && onRemoveTrackedBook && entry.trackedBookId
-                        ? () => void onRemoveTrackedBook(entry.trackedBookId!)
-                        : undefined
-                    }
                     seriesName={entry.seriesName ?? undefined}
                     seriesHref={
                       entry.seriesId

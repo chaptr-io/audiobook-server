@@ -305,6 +305,12 @@ export type LibraryFilterQueryKey = (typeof LIBRARY_FILTER_QUERY_KEYS)[number];
 
 const LIBRARY_FILTER_KEY_SET = new Set<string>(LIBRARY_FILTER_QUERY_KEYS);
 const LIBRARY_FILTERS_STORAGE_PREFIX = 'audiobook_library_filters:';
+export const SHARED_LIBRARY_FILTERS_STORAGE_KEY = 'audiobook_library_filters:shared';
+
+function getLegacyLibraryFiltersStorageKey(libraryId: string | null | undefined): string | null {
+  const trimmed = libraryId?.trim();
+  return trimmed ? `${LIBRARY_FILTERS_STORAGE_PREFIX}${trimmed}` : null;
+}
 
 export interface PersistedLibraryFilters {
   type?: Exclude<LibraryTypeFilter, 'all'>;
@@ -327,8 +333,8 @@ export function isLibraryFilterQueryKey(key: string): key is LibraryFilterQueryK
   return LIBRARY_FILTER_KEY_SET.has(key);
 }
 
-export function getLibraryFiltersStorageKey(libraryId: string | null | undefined): string {
-  return `${LIBRARY_FILTERS_STORAGE_PREFIX}${libraryId || 'default'}`;
+export function getLibraryFiltersStorageKey(_libraryId?: string | null): string {
+  return SHARED_LIBRARY_FILTERS_STORAGE_KEY;
 }
 
 export function hasExplicitLibraryFilterParams(searchParams: URLSearchParams): boolean {
@@ -469,9 +475,14 @@ export function loadPersistedLibraryFilters(
 ): PersistedLibraryFilters {
   if (!storage) return {};
   try {
-    const raw = storage.getItem(getLibraryFiltersStorageKey(libraryId));
-    if (!raw) return {};
-    return sanitizePersistedLibraryFilters(JSON.parse(raw), isAdmin);
+    const sharedRaw = storage.getItem(SHARED_LIBRARY_FILTERS_STORAGE_KEY);
+    if (sharedRaw !== null) {
+      return sanitizePersistedLibraryFilters(JSON.parse(sharedRaw), isAdmin);
+    }
+    const legacyKey = getLegacyLibraryFiltersStorageKey(libraryId);
+    const legacyRaw = legacyKey ? storage.getItem(legacyKey) : null;
+    if (!legacyRaw) return {};
+    return sanitizePersistedLibraryFilters(JSON.parse(legacyRaw), isAdmin);
   } catch {
     return {};
   }
@@ -480,17 +491,33 @@ export function loadPersistedLibraryFilters(
 export function savePersistedLibraryFilters(
   libraryId: string | null | undefined,
   filters: PersistedLibraryFilters,
-  storage: Pick<Storage, 'setItem' | 'removeItem'> | null = typeof localStorage !== 'undefined'
-    ? localStorage
-    : null
+  storage:
+    | (Pick<Storage, 'setItem' | 'removeItem'> & Partial<Pick<Storage, 'length' | 'key'>>)
+    | null = typeof localStorage !== 'undefined' ? localStorage : null
 ): void {
   if (!storage) return;
-  const key = getLibraryFiltersStorageKey(libraryId);
+  const key = SHARED_LIBRARY_FILTERS_STORAGE_KEY;
+  const legacyKey = getLegacyLibraryFiltersStorageKey(libraryId);
   try {
     if (hasAnyPersistedLibraryFilters(filters)) {
       storage.setItem(key, JSON.stringify(filters));
     } else {
       storage.removeItem(key);
+    }
+    if (legacyKey && legacyKey !== key) {
+      storage.removeItem(legacyKey);
+    }
+    if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+      const legacyKeysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (k && k !== key && k.startsWith(LIBRARY_FILTERS_STORAGE_PREFIX)) {
+          legacyKeysToRemove.push(k);
+        }
+      }
+      for (const k of legacyKeysToRemove) {
+        storage.removeItem(k);
+      }
     }
   } catch {
     // ignore storage errors

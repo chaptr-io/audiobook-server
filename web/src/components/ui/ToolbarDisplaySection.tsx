@@ -1,5 +1,5 @@
 import { Switch } from '@base-ui/react/switch';
-import { BookDashed, Layers } from 'lucide-react';
+import { BookDashed, Layers, LibraryBig, Loader2 } from 'lucide-react';
 import { CardSizeStepper } from './CardSizeStepper';
 import { ViewModeToggle } from './ViewModeToggle';
 
@@ -20,6 +20,11 @@ interface ToolbarDisplaySectionProps {
     enabled: boolean;
     onToggle: () => void;
   };
+  allLibraries?: {
+    enabled: boolean;
+    loading?: boolean;
+    onToggle: () => void;
+  };
 }
 
 export function ToolbarDisplaySection({
@@ -33,6 +38,7 @@ export function ToolbarDisplaySection({
   itemLabel,
   groupSeries,
   showMissing,
+  allLibraries,
 }: ToolbarDisplaySectionProps) {
   return (
     <div className="space-y-1.5 px-3 py-1.5">
@@ -111,6 +117,47 @@ export function ToolbarDisplaySection({
             <Switch.Thumb
               className={`inline-block h-3 w-3 transform rounded-full transition-transform ${
                 showMissing.enabled ? 'translate-x-4 bg-stone-950' : 'translate-x-0.5 bg-stone-400'
+              }`}
+            />
+          </span>
+        </Switch.Root>
+      )}
+      {allLibraries && (
+        <Switch.Root
+          checked={allLibraries.enabled}
+          onCheckedChange={() => allLibraries.onToggle()}
+          aria-label="All Libraries"
+          title={
+            allLibraries.enabled
+              ? 'Showing books from all libraries (click to show current library only)'
+              : 'Showing current library only (click to show books from all libraries)'
+          }
+          render={<button type="button" />}
+          nativeButton
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg py-1 text-left text-xs text-stone-300 transition hover:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            {allLibraries.loading ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-400" />
+            ) : (
+              <LibraryBig
+                className={`h-3.5 w-3.5 shrink-0 ${allLibraries.enabled ? 'text-amber-400' : 'text-stone-500'}`}
+              />
+            )}
+            <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+              All Libraries
+            </span>
+          </span>
+          <span
+            className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full border transition-colors ${
+              allLibraries.enabled
+                ? 'border-amber-400/60 bg-amber-500'
+                : 'border-stone-700 bg-stone-800'
+            }`}
+          >
+            <Switch.Thumb
+              className={`inline-block h-3 w-3 transform rounded-full transition-transform ${
+                allLibraries.enabled ? 'translate-x-4 bg-stone-950' : 'translate-x-0.5 bg-stone-400'
               }`}
             />
           </span>

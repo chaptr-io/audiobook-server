@@ -122,7 +122,7 @@ describe('Tracked Standalone & Single Series Books Web UI', () => {
     expect(results.upcomingBooks[0]?.trackedBookId).toBe('tb-2');
   });
 
-  it('renders Tracked badge, bookHref detail link, seriesHref link, and Remove button on MissingSeriesBookCard', () => {
+  it('renders Tracked badge, bookHref detail link, and seriesHref link without an inline delete button on MissingSeriesBookCard', () => {
     const tracked = makeTrackedBook({
       seriesName: 'Storm Saga',
       seriesSequence: '3',
@@ -136,7 +136,6 @@ describe('Tracked Standalone & Single Series Books Web UI', () => {
           seriesName="Storm Saga"
           seriesHref="/library/lib-1/series/series-1"
           trackedBookId={tracked.id}
-          onRemoveTrackedBook={() => {}}
         />
       </MemoryRouter>
     );
@@ -144,7 +143,7 @@ describe('Tracked Standalone & Single Series Books Web UI', () => {
     expect(html).toContain('Tracked');
     expect(html).toContain(`href="/tracked-books/${tracked.id}"`);
     expect(html).toContain('href="/library/lib-1/series/series-1"');
-    expect(html).toContain('Remove tracked book Project Hail Mary');
+    expect(html).not.toContain('Remove tracked book');
   });
 
   it('links tracked books and tracked series to their detail pages on SearchResultsPage', () => {
@@ -264,7 +263,8 @@ describe('Tracked Standalone & Single Series Books Web UI', () => {
         </PlayerProvider>
       );
 
-      fireEvent.click(getByRole('button', { name: /Edit/i }));
+      fireEvent.click(getByRole('button', { name: /Manage tracked book/i }));
+      fireEvent.click(await findByRole('menuitem', { name: /Edit Metadata/i }));
 
       const libTrigger = container.querySelector('#tracked-book-edit-library');
       expect(libTrigger).not.toBeNull();

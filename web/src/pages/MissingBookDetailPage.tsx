@@ -1,8 +1,9 @@
 import { ArrowLeft, BookmarkPlus, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MissingBookDetailShell } from '../components/book-detail/MissingBookDetailShell';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
+import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useAuth } from '../context/AuthContext';
 import { useIsOnline } from '../context/DownloadsContext';
 import { usePlayerShallow } from '../context/PlayerContext';
@@ -14,6 +15,7 @@ import {
   cleanShortBookTitle,
   getAudibleTldForRegion,
   readStoredAudibleRegion,
+  writeStoredAudibleRegion,
 } from '../lib/external-links';
 import { libraryPaths } from '../lib/library-routes';
 import {
@@ -69,17 +71,23 @@ export function MissingBookDetailPage({
   const preview = navState?.missingPreview ?? null;
 
   const queryClient = useAppQueryClient();
-  const storedRegion = useMemo(() => readStoredAudibleRegion(), []);
+  const [audibleRegion, setAudibleRegion] = useState<AudibleRegion>(() =>
+    readStoredAudibleRegion()
+  );
+  const handleAudibleRegionChange = useCallback((nextRegion: AudibleRegion) => {
+    setAudibleRegion(nextRegion);
+    writeStoredAudibleRegion(nextRegion);
+  }, []);
   const querySpec = useMemo(
     () =>
       mode === 'audible'
         ? missingAudibleBookQueryOptions(asin ?? '', {
             seriesId: querySeriesId,
             authorId: queryAuthorId,
-            region: storedRegion,
+            region: audibleRegion,
           })
         : missingGapBookQueryOptions(gapSeriesId ?? '', gapSequence ?? ''),
-    [asin, gapSequence, gapSeriesId, mode, queryAuthorId, querySeriesId, storedRegion]
+    [asin, audibleRegion, gapSequence, gapSeriesId, mode, queryAuthorId, querySeriesId]
   );
   const canFetch = mode === 'audible' ? Boolean(asin) : Boolean(gapSeriesId && gapSequence);
 
@@ -100,6 +108,7 @@ export function MissingBookDetailPage({
         : 'Missing book not found'
       : null;
 
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
   const [togglingUnmonitor, setTogglingUnmonitor] = useState(false);
   const [trackingBook, setTrackingBook] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -119,6 +128,7 @@ export function MissingBookDetailPage({
   }, [queryClient]);
 
   useEffect(() => {
+    setManageMenuOpen(false);
     setActionError(null);
     setTogglingUnmonitor(false);
     setTrackingBook(false);
@@ -132,7 +142,7 @@ export function MissingBookDetailPage({
   }, [detail?.trackedBookId, navigate, querySpec.queryKey]);
 
   const effectiveTitle = detail?.title ?? preview?.title ?? '';
-  const effectiveRegion: AudibleRegion = detail?.region ?? readStoredAudibleRegion();
+  const effectiveRegion: AudibleRegion = detail?.region ?? audibleRegion;
   const effectiveSeriesName = detail?.series[0]?.name ?? preview?.seriesName ?? null;
   const effectiveSeriesId = detail?.series[0]?.id ?? preview?.seriesId ?? querySeriesId ?? null;
   const effectiveSequence = detail?.series[0]?.sequence ?? preview?.sequence ?? gapSequence ?? null;
@@ -237,6 +247,16 @@ export function MissingBookDetailPage({
 
   const targetLibraryId = detail?.libraries[0]?.id ?? activeLibraryId;
   const paths = useMemo(() => libraryPaths(targetLibraryId), [targetLibraryId]);
+  const libraryById = useMemo(() => new Map(libraries.map((l) => [l.id, l])), [libraries]);
+  const resolvedLibraries = useMemo(
+    () =>
+      (detail?.libraries ?? []).map((l) => ({
+        id: l.id,
+        name: l.name,
+        icon: libraryById.get(l.id)?.icon ?? null,
+      })),
+    [detail?.libraries, libraryById]
+  );
 
   const backTo = effectiveSeriesId
     ? paths.seriesDetail(effectiveSeriesId)
@@ -369,56 +389,105 @@ export function MissingBookDetailPage({
     <MissingBookDetailShell
       backTo={backTo}
       backLabel={backLabel}
-      topActions={
+      manageMenu={
         isAdmin && detail ? (
-          <>
+          <ToolbarMenu
+            open={manageMenuOpen}
+            onOpenChange={setManageMenuOpen}
+            label="Manage"
+            ariaLabel="Manage missing book"
+            menuAriaLabel={`Manage ${effectiveTitle}`}
+            title="Manage missing book"
+            busy={trackingBook || togglingUnmonitor}
+            panelClassName="w-64 max-w-[90vw]"
+          >
+            <ToolbarMenuSection label="Tracking" first />
             {canTrackStandalone && (
               <button
                 type="button"
+                role="menuitem"
                 disabled={!isOnline || trackingBook}
-                aria-label="Track Book"
-                title="Track Book"
-                onClick={() => void handleTrackBook()}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-xs font-medium text-amber-200 transition hover:border-amber-400/70 hover:bg-amber-500/25 disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
+                onClick={() => {
+                  setManageMenuOpen(false);
+                  void handleTrackBook();
+                }}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {trackingBook ? (
-                  <Loader2
-                    className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <BookmarkPlus className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-                )}
-                <span className="hidden sm:inline">Track Book</span>
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                >
+                  {trackingBook ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <BookmarkPlus className="h-3.5 w-3.5" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                    Track Book
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    Add to tracked missing &amp; upcoming books
+                  </span>
+                </span>
               </button>
             )}
             <button
               type="button"
+              role="menuitem"
               disabled={!isOnline || togglingUnmonitor}
-              aria-label={detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
-              title={detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
-              onClick={() => void handleToggleUnmonitor()}
-              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-medium transition disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3 ${
-                detail.isUnmonitored
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
-                  : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-500/50 hover:text-amber-200'
-              }`}
+              onClick={() => {
+                setManageMenuOpen(false);
+                void handleToggleUnmonitor();
+              }}
+              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {togglingUnmonitor ? (
-                <Loader2
-                  className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5"
-                  aria-hidden="true"
-                />
-              ) : detail.isUnmonitored ? (
-                <Eye className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-              ) : (
-                <EyeOff className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">
-                {detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
+              <span
+                aria-hidden="true"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                  detail.isUnmonitored
+                    ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                    : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+                }`}
+              >
+                {togglingUnmonitor ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : detail.isUnmonitored ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                  {detail.isUnmonitored ? 'Re-monitor' : 'Unmonitor'}
+                </span>
+                <span className="block truncate text-[11px] text-stone-400">
+                  {detail.isUnmonitored
+                    ? 'Show again in missing & upcoming lists'
+                    : 'Hide from missing & upcoming lists'}
+                </span>
               </span>
             </button>
-          </>
+          </ToolbarMenu>
+        ) : undefined
+      }
+      heroActions={
+        isAdmin && detail && canTrackStandalone ? (
+          <button
+            type="button"
+            disabled={!isOnline || trackingBook}
+            onClick={() => void handleTrackBook()}
+            className="m3-btn-morph inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-4 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50 sm:h-12"
+          >
+            {trackingBook ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            ) : (
+              <BookmarkPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>Track Book</span>
+          </button>
         ) : undefined
       }
       banner={
@@ -445,18 +514,24 @@ export function MissingBookDetailPage({
       coverFallbackLabel={isUpcoming ? 'Upcoming release' : 'Not in library'}
       isUpcoming={isUpcoming}
       sourceLabel={sourceLabel}
-      libraryLabels={detail?.libraries.map((l) => l.name) ?? []}
+      libraries={resolvedLibraries}
       authors={effectiveAuthors}
       narrators={effectiveNarrators}
       series={effectiveSeries}
       publishedDate={detail?.publishedDate ?? preview?.publishedDate ?? null}
       publishedYear={detail?.publishedYear ?? preview?.publishedYear ?? null}
+      publisher={detail?.publisher ?? null}
+      language={detail?.language ?? null}
+      genres={detail?.genres ?? []}
       durationSec={detail?.durationSec ?? preview?.durationSec ?? null}
       rating={detail?.rating ?? preview?.rating ?? null}
       ratingCount={detail?.ratingCount ?? preview?.ratingCount ?? null}
       asin={effectiveAsin}
       isbn={detail?.isbn ?? null}
+      region={effectiveRegion}
+      onRegionChange={handleAudibleRegionChange}
       externalLinks={externalLinks}
+      customSearchLinks={customSearchLinks}
       description={detail?.description ?? null}
       descriptionResetKey={querySpec.queryKey.join(':')}
       descriptionLoading={loading && mode === 'audible'}

@@ -9,6 +9,7 @@ import {
   libraryFolders,
   progress,
   series,
+  trackedBooks,
   unmonitoredMissingBooks,
 } from '../../db/schema';
 import {
@@ -402,6 +403,45 @@ const deleteSeriesRoute = createRoute({
     },
   },
 });
+
+function syncSeriesTrackedBooks(
+  db: AppDependencies['db'],
+  params: {
+    matchSeriesNameLower: string;
+    nextSeriesName?: string;
+    nextLibraryId?: string | null;
+    updateLibraryId: boolean;
+    nowIso: string;
+  }
+): void {
+  if (!params.nextSeriesName && !params.updateLibraryId) return;
+  const rows = db
+    .select({
+      id: trackedBooks.id,
+      seriesName: trackedBooks.seriesName,
+      libraryId: trackedBooks.libraryId,
+    })
+    .from(trackedBooks)
+    .all();
+
+  for (const row of rows) {
+    if (!row.seriesName) continue;
+    if (normalizeEntityTypography(row.seriesName).toLowerCase() !== params.matchSeriesNameLower) {
+      continue;
+    }
+    const updates: Partial<typeof trackedBooks.$inferInsert> = {};
+    if (params.nextSeriesName && row.seriesName !== params.nextSeriesName) {
+      updates.seriesName = params.nextSeriesName;
+    }
+    if (params.updateLibraryId && (row.libraryId ?? null) !== (params.nextLibraryId ?? null)) {
+      updates.libraryId = params.nextLibraryId ?? null;
+    }
+    if (Object.keys(updates).length > 0) {
+      updates.updatedAt = params.nowIso;
+      db.update(trackedBooks).set(updates).where(eq(trackedBooks.id, row.id)).run();
+    }
+  }
+}
 
 export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   // ── Series Handlers ─────────────────────────────────────────────────────────
@@ -858,6 +898,16 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           updatedAt: nowIso,
         })
         .run();
+    }
+
+    const syncedTrackedLibraryId = targetLibraryId ?? existing?.trackedLibraryId ?? null;
+    if (syncedTrackedLibraryId !== null) {
+      syncSeriesTrackedBooks(deps.db, {
+        matchSeriesNameLower: nameLower,
+        nextLibraryId: syncedTrackedLibraryId,
+        updateLibraryId: true,
+        nowIso,
+      });
     }
 
     const ownedRows = deps.db
@@ -1545,6 +1595,14 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           summary: `Renamed series "${existing.name}" → "${nextName}"`,
         });
       }
+
+      syncSeriesTrackedBooks(deps.db, {
+        matchSeriesNameLower: existing.nameLower,
+        nextSeriesName: nextName !== existing.name ? nextName : undefined,
+        nextLibraryId: nextTrackedLibraryId,
+        updateLibraryId: body.trackedLibraryId !== undefined,
+        nowIso,
+      });
     });
     tx();
 

@@ -69,6 +69,7 @@ import {
   computeIsWorkspaceLoading,
   extractLibrarySection,
   libraryPaths,
+  readStoredLibraryAllLibraries,
 } from './lib/library-routes';
 import {
   addNativeAccountForCurrentServer,
@@ -760,6 +761,7 @@ function LibraryWorkspace() {
     hasCachedAuthors: authorsList.length > 0,
     hasCachedNarrators: narratorsList.length > 0,
     hasError: Boolean(error),
+    isAllLibrariesBooksRoute: libraries.length > 1 && readStoredLibraryAllLibraries(),
   });
 
   const isPendingHomeRedirect = location.pathname === '/' && activeLibraryId !== null;
@@ -1150,7 +1152,6 @@ function LibraryWorkspace() {
       books={books}
       seriesList={seriesList}
       trackedBooks={trackedBooks}
-      onRemoveTrackedBook={isAdmin ? handleRemoveTrackedBook : undefined}
       missingCount={issuesCount}
       isAdmin={isAdmin}
       quickScanning={quickScanning}

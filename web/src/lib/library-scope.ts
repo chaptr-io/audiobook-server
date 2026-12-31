@@ -2,9 +2,9 @@ export type DetailLibraryScope = 'current' | 'all';
 
 export function readStoredDetailLibraryScope(storageKey: string): DetailLibraryScope {
   try {
-    return localStorage.getItem(storageKey) === 'all' ? 'all' : 'current';
+    return localStorage.getItem(storageKey) === 'current' ? 'current' : 'all';
   } catch {
-    return 'current';
+    return 'all';
   }
 }
 

@@ -1,6 +1,9 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { matchesBookFileMetadataFilter } from '../../lib/file-metadata-status';
+import {
+  bookSupportsEmbeddedFileMetadata,
+  matchesBookFileMetadataFilter,
+} from '../../lib/file-metadata-status';
 import {
   groupAndSortMissingBooksBySeries,
   LIBRARY_SORT_OPTIONS,
@@ -765,9 +768,11 @@ export function useLibraryFiltering({
       else unmatchedCount++;
       if (b.isOrganized === true) organizedCount++;
       else if (b.isOrganized === false) unorganizedCount++;
-      if (b.fileMetadataSynced === false) fileMetaOutOfSyncCount++;
-      else if (b.fileMetadataSynced === true) fileMetaInSyncCount++;
-      else fileMetaUncheckedCount++;
+      if (bookSupportsEmbeddedFileMetadata(b)) {
+        if (b.fileMetadataSynced === false) fileMetaOutOfSyncCount++;
+        else if (b.fileMetadataSynced === true) fileMetaInSyncCount++;
+        else fileMetaUncheckedCount++;
+      }
       const codecKey = normalizeLibraryCodecKey(b.audioCodec);
       codecMap.set(codecKey, (codecMap.get(codecKey) ?? 0) + 1);
       if (!b.hasCover) missingCover++;

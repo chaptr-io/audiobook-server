@@ -57,7 +57,7 @@ export const booksApi = {
     signal?: AbortSignal,
     onFirstPage?: (page: { total: number; items: BookSummary[] }) => void
   ) => {
-    const pageSize = 2000;
+    const pageSize = 5000;
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }

@@ -107,7 +107,7 @@ describe('MissingBookDetailPage', () => {
     });
 
     try {
-      const { findByText, findByRole } = render(
+      const { findByText, findByRole, findAllByText } = render(
         <MemoryRouter initialEntries={['/missing-books/B01DXD8S72?seriesId=series-1']}>
           <AuthProvider>
             <DownloadsProvider>
@@ -153,12 +153,15 @@ describe('MissingBookDetailPage', () => {
         </MemoryRouter>
       );
 
-      expect(await findByText('A Court of Mist and Fury')).toBeTruthy();
+      expect((await findAllByText('A Court of Mist and Fury')).length).toBeGreaterThanOrEqual(1);
       expect(
         await findByText('Feyre has undergone more trials than one human woman can carry.')
       ).toBeTruthy();
       expect(await findByText('Maasverse #2')).toBeTruthy();
-      expect(await findByText('ASIN: B01DXD8S72')).toBeTruthy();
+      expect(await findByText('B01DXD8S72')).toBeTruthy();
+      expect(await findByText('Recorded Books')).toBeTruthy();
+      expect(await findByRole('button', { name: /External links/i })).toBeTruthy();
+      expect(await findByRole('button', { name: /Manage missing book/i })).toBeTruthy();
 
       const viewAudible = await findByRole('link', { name: /View on Audible/i });
       expect(viewAudible.getAttribute('href')).toBe('https://www.audible.com/pd/B01DXD8S72');

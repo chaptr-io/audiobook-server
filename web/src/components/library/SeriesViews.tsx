@@ -284,7 +284,6 @@ export function SeriesDetailView({
   coverVersions,
   refreshKey: _refreshKey,
   onEntityUpdated,
-  onRemoveTrackedBook,
   selection,
   selectionBatchActions,
   runningQuickMatchSeriesIds,
@@ -303,7 +302,6 @@ export function SeriesDetailView({
   coverVersions: Record<string, number>;
   refreshKey: number;
   onEntityUpdated: () => void;
-  onRemoveTrackedBook?: (id: string) => Promise<void> | void;
   selection?: BookSelectionProps;
   selectionBatchActions?: SelectionBatchActions;
   runningQuickMatchSeriesIds?: Set<string>;
@@ -940,25 +938,6 @@ export function SeriesDetailView({
         coverVersions={coverVersions}
         selection={selection}
         onBookToggleSelect={handleBookToggleSelect}
-        isAdmin={isAdmin}
-        isOnline={downloads.isOnline}
-        onRemoveTrackedBook={
-          isAdmin && onRemoveTrackedBook
-            ? async (trackedBookId) => {
-                await onRemoveTrackedBook(trackedBookId);
-                setDetail((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        trackedBooks: (prev.trackedBooks ?? []).filter(
-                          (tb) => tb.id !== trackedBookId
-                        ),
-                      }
-                    : prev
-                );
-              }
-            : undefined
-        }
       />
 
       {canDownload && showDownloadModal && (
