@@ -17,6 +17,13 @@ export const inboxApi = {
     const qs = new URLSearchParams({ path: sourceRelativePath });
     return `/api/inbox/ebook?${qs.toString()}`;
   },
+  getInboxCoverUrl: (sourceRelativePath: string, trackRelativePath?: string | null): string => {
+    const qs = new URLSearchParams({ sourceRelativePath });
+    if (trackRelativePath) {
+      qs.set('trackRelativePath', trackRelativePath);
+    }
+    return `/api/inbox/cover?${qs.toString()}`;
+  },
   getInboxFileMetadata: (relativePath: string, options?: { signal?: AbortSignal }) =>
     typedRequest('get', '/api/inbox/file-metadata', {
       query: { path: relativePath },
@@ -40,12 +47,14 @@ export const inboxApi = {
     force?: boolean;
     skipMatched?: boolean;
   }) => typedRequest('post', '/api/inbox/scan/start', { body: options ?? {} }),
-  getInboxScanResult: async (jobId?: string): Promise<InboxScanResponse | null> => {
-    const result = await typedRequest(
-      'get',
-      '/api/inbox/scan/result',
-      jobId ? { query: { jobId } } : undefined
-    );
+  getInboxScanResult: async (
+    jobId?: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<InboxScanResponse | null> => {
+    const result = await typedRequest('get', '/api/inbox/scan/result', {
+      ...(jobId ? { query: { jobId } } : {}),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
     return (result as InboxScanResponse | undefined) ?? null;
   },
   previewInbox: async (

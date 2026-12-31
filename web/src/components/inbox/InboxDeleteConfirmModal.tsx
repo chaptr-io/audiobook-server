@@ -29,7 +29,8 @@ export function InboxDeleteConfirmModal({
       onClose={onClose}
       disableClose={deleting}
       ariaLabelledBy="inbox-delete-modal-title"
-      panelClassName="max-w-lg rounded-2xl border border-stone-700 bg-stone-900 shadow-2xl"
+      backdropClassName="animate-backdrop-in"
+      panelClassName="animate-modal-in max-w-lg rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"
     >
       <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
         <div className="flex items-center gap-2.5">

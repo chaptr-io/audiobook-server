@@ -254,4 +254,37 @@ describe('deleteInboxItems', () => {
       sqlite.close();
     }
   });
+
+  test('deleteInboxItemsAsync records binRelativePath including item basename matching sync delete', async () => {
+    const { db, sqlite, config, inboxDir } = createTestEnv();
+    try {
+      const singleFile = join(inboxDir, 'Solo Book.m4b');
+      writeFileSync(singleFile, 'audio-bytes');
+
+      const res = await deleteInboxItemsAsync(
+        { config, db },
+        [{ sourceRelativePath: 'Solo Book.m4b', sourceKind: 'file', title: 'Solo Book' }],
+        {
+          mode: 'recycle_bin',
+          preValidatedContext: {
+            inboxRoot: inboxDir,
+            libraryNormNames: new Set(),
+          },
+        }
+      );
+
+      expect(res.deletedCount).toBe(1);
+      expect(res.recycledIds.length).toBe(1);
+      const row = db
+        .select()
+        .from(recycledInboxItems)
+        .all()
+        .find((r) => r.id === res.recycledIds[0]);
+      expect(row).toBeTruthy();
+      expect(row!.binRelativePath).toBe(`.recycle-bin/${res.recycledIds[0]!}/Solo Book.m4b`);
+      expect(existsSync(join(inboxDir, row!.binRelativePath))).toBe(true);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

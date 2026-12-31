@@ -9,6 +9,7 @@ import type {
 
 export interface InboxItemSharedProps {
   allItems: InboxStagedItem[];
+  getLinkedSeriesIds?: (itemId: string, groupMode: InboxGroupMode) => string[];
   groupMode: InboxGroupMode;
   libraries: LibrarySummary[];
   libraryById: Map<string, LibrarySummary>;

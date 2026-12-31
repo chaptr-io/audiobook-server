@@ -177,55 +177,60 @@ function computeInboxPathSizeBytes(targetPath: string): number {
   return total;
 }
 
-export function deleteInboxItems(
+interface ValidatedDeleteTarget {
+  relPath: string;
+  targetAbs: string;
+  sourceKind: 'folder' | 'file';
+  title?: string;
+  author?: string | null;
+  durationSec?: number;
+}
+
+function resolveInboxDeleteContext(
   deps: InboxDeps,
-  items: InboxDeleteItemInput[],
-  options: InboxDeleteOptions = {}
-): InboxDeleteResult {
-  const mode: InboxDeleteMode = options.mode ?? 'recycle_bin';
-  let inboxRoot: string;
-  let libraryNormNames: Set<string>;
+  options: InboxDeleteOptions
+): { inboxRoot: string; libraryNormNames: Set<string> } {
   if (options.preValidatedContext) {
-    inboxRoot = options.preValidatedContext.inboxRoot;
-    libraryNormNames = options.preValidatedContext.libraryNormNames;
-  } else {
-    const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, [
-      deps.config.DATA_DIR,
-      deps.config.coversDir,
-      deps.config.backupsDir,
-    ]);
-    if (!validation.valid || !validation.normalizedPath) {
-      throw new InboxValidationError(
-        validation.error ?? 'Inbox folder is not configured or invalid',
-        400
-      );
-    }
-    inboxRoot = resolve(validation.normalizedPath);
-    libraryNormNames = new Set(
-      deps.db
-        .select({ name: libraries.name })
-        .from(libraries)
-        .all()
-        .map((l) => normalizeForMatch(l.name))
-        .filter(Boolean)
+    return {
+      inboxRoot: options.preValidatedContext.inboxRoot,
+      libraryNormNames: options.preValidatedContext.libraryNormNames,
+    };
+  }
+  const inboxConfig = getInboxConfig(deps.db, deps.config);
+  const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, [
+    deps.config.DATA_DIR,
+    deps.config.coversDir,
+    deps.config.backupsDir,
+  ]);
+  if (!validation.valid || !validation.normalizedPath) {
+    throw new InboxValidationError(
+      validation.error ?? 'Inbox folder is not configured or invalid',
+      400
     );
   }
+  const inboxRoot = resolve(validation.normalizedPath);
+  const libraryNormNames = new Set(
+    deps.db
+      .select({ name: libraries.name })
+      .from(libraries)
+      .all()
+      .map((l) => normalizeForMatch(l.name))
+      .filter(Boolean)
+  );
+  return { inboxRoot, libraryNormNames };
+}
 
-  // Pre-validate all paths before mutating anything on disk
-  const validated: Array<{
-    relPath: string;
-    targetAbs: string;
-    sourceKind: 'folder' | 'file';
-    title?: string;
-    author?: string | null;
-    durationSec?: number;
-  }> = [];
+function validateInboxDeleteTargets(
+  inboxRoot: string,
+  items: InboxDeleteItemInput[],
+  strictKind: boolean
+): ValidatedDeleteTarget[] {
+  const validated: ValidatedDeleteTarget[] = [];
   const seenPaths = new Set<string>();
 
   for (const item of items) {
     const relPath = normalizeRelPosix(item.sourceRelativePath);
-    if (!relPath) {
+    if (!relPath || relPath.includes('\0')) {
       throw new InboxValidationError('Invalid inbox item path', 400);
     }
     const segments = relPath.split('/');
@@ -251,28 +256,45 @@ export function deleteInboxItems(
     if (seenPaths.has(dedupeKey)) continue;
     seenPaths.add(dedupeKey);
 
+    let resolvedKind: 'folder' | 'file' = item.sourceKind;
     if (existsSync(targetAbs)) {
       const st = lstatSync(targetAbs);
       if (st.isSymbolicLink()) {
         throw new InboxValidationError(`Refusing to follow symlink at inbox path: ${relPath}`, 400);
       }
-      if (item.sourceKind === 'folder' && !st.isDirectory()) {
-        throw new InboxValidationError(`Expected folder at inbox path: ${relPath}`, 400);
-      }
-      if (item.sourceKind === 'file' && !st.isFile()) {
-        throw new InboxValidationError(`Expected file at inbox path: ${relPath}`, 400);
+      if (strictKind) {
+        if (item.sourceKind === 'folder' && !st.isDirectory()) {
+          throw new InboxValidationError(`Expected folder at inbox path: ${relPath}`, 400);
+        }
+        if (item.sourceKind === 'file' && !st.isFile()) {
+          throw new InboxValidationError(`Expected file at inbox path: ${relPath}`, 400);
+        }
+      } else {
+        resolvedKind = st.isDirectory() ? 'folder' : 'file';
       }
     }
 
     validated.push({
       relPath,
       targetAbs,
-      sourceKind: item.sourceKind,
+      sourceKind: resolvedKind,
       title: item.title,
       author: item.author,
       durationSec: item.durationSec,
     });
   }
+
+  return validated;
+}
+
+export function deleteInboxItems(
+  deps: InboxDeps,
+  items: InboxDeleteItemInput[],
+  options: InboxDeleteOptions = {}
+): InboxDeleteResult {
+  const mode: InboxDeleteMode = options.mode ?? 'recycle_bin';
+  const { inboxRoot, libraryNormNames } = resolveInboxDeleteContext(deps, options);
+  const validated = validateInboxDeleteTargets(inboxRoot, items, true);
 
   const deletedPaths: string[] = [];
   const recycledIds: string[] = [];
@@ -491,96 +513,8 @@ export async function deleteInboxItemsAsync(
   options: InboxDeleteOptions & { signal?: AbortSignal } = {}
 ): Promise<InboxDeleteResult> {
   const mode: InboxDeleteMode = options.mode ?? 'recycle_bin';
-  let inboxRoot: string;
-  let libraryNormNames: Set<string>;
-  if (options.preValidatedContext) {
-    inboxRoot = options.preValidatedContext.inboxRoot;
-    libraryNormNames = options.preValidatedContext.libraryNormNames;
-  } else {
-    const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath, [
-      deps.config.DATA_DIR,
-      deps.config.coversDir,
-      deps.config.backupsDir,
-    ]);
-    if (!validation.valid || !validation.normalizedPath) {
-      throw new InboxValidationError(
-        validation.error ?? 'Inbox folder is not configured or invalid',
-        400
-      );
-    }
-    inboxRoot = resolve(validation.normalizedPath);
-    libraryNormNames = new Set(
-      deps.db
-        .select({ name: libraries.name })
-        .from(libraries)
-        .all()
-        .map((l) => normalizeForMatch(l.name))
-        .filter(Boolean)
-    );
-  }
-
-  const validated: Array<{
-    relPath: string;
-    targetAbs: string;
-    sourceKind: 'folder' | 'file';
-    title?: string;
-    author?: string | null;
-    durationSec?: number;
-  }> = [];
-  const seen = new Set<string>();
-
-  for (const item of items) {
-    const relPath = normalizeRelPosix(item.sourceRelativePath);
-    if (!relPath || relPath === '.' || relPath === '..' || relPath.includes('\0')) {
-      throw new InboxValidationError(
-        `Invalid inbox relative path: ${item.sourceRelativePath}`,
-        400
-      );
-    }
-    if (relPath.split('/')[0]?.toLowerCase() === '.recycle-bin') {
-      throw new InboxValidationError(
-        `Cannot delete internal recycle bin path: ${item.sourceRelativePath}`,
-        400
-      );
-    }
-    const targetAbs = resolve(inboxRoot, relPath);
-    if (!isStrictlyInsideRoot(inboxRoot, targetAbs)) {
-      throw new InboxValidationError(
-        `Inbox item path escapes inbox root: ${item.sourceRelativePath}`,
-        400
-      );
-    }
-    if (seen.has(targetAbs.toLowerCase())) continue;
-    seen.add(targetAbs.toLowerCase());
-
-    if (!existsSync(targetAbs)) continue;
-
-    if (!isRealPathInsideAnyRoot([inboxRoot], targetAbs)) {
-      throw new InboxValidationError(
-        `Inbox item symlink resolves outside inbox root: ${item.sourceRelativePath}`,
-        400
-      );
-    }
-
-    const lstat = lstatSync(targetAbs);
-    if (lstat.isSymbolicLink()) {
-      throw new InboxValidationError(
-        `Refusing to delete symbolic link in inbox: ${item.sourceRelativePath}`,
-        400
-      );
-    }
-
-    const actualKind: 'folder' | 'file' = lstat.isDirectory() ? 'folder' : 'file';
-    validated.push({
-      relPath,
-      targetAbs,
-      sourceKind: actualKind,
-      title: item.title,
-      author: item.author,
-      durationSec: item.durationSec,
-    });
-  }
+  const { inboxRoot, libraryNormNames } = resolveInboxDeleteContext(deps, options);
+  const validated = validateInboxDeleteTargets(inboxRoot, items, false);
 
   const deletedPaths: string[] = [];
   const recycledIds: string[] = [];
@@ -592,7 +526,8 @@ export async function deleteInboxItemsAsync(
     if (mode === 'recycle_bin') {
       const recycledId = generateId();
       const nowIso = new Date().toISOString();
-      const binRelativePath = posix.join('.recycle-bin', recycledId);
+      const itemName = basename(entry.targetAbs);
+      const binRelativePath = posix.join('.recycle-bin', recycledId, itemName);
       const binItemAbsDir = join(recycleBinAbsRoot, recycledId);
       const movedEntries: Array<{ src: string; dest: string }> = [];
 

@@ -172,7 +172,7 @@ const InboxConflictTargetSchema = z
 
 const InboxDuplicateWarningSchema = z
   .object({
-    bookId: z.string().uuid(),
+    bookId: z.union([z.string().uuid(), z.literal('')]),
     peerItemId: z.string().uuid().nullable().optional(),
     libraryId: z.string().uuid().nullable(),
     libraryName: z.string().nullable(),
@@ -324,7 +324,7 @@ const InboxStagedItemSchema = z
     matchedAt: z.string().nullable(),
     audioTranscript: z.string().nullable().optional(),
     suggestedLibraryId: z.string().uuid(),
-    suggestedFolderId: z.string().uuid(),
+    suggestedFolderId: z.string(),
     suggestionReason: z.string(),
     suggestionMatchType: z.enum(['subfolder', 'rule', 'series', 'author', 'genre', 'default']),
     targetLibraryId: z.string().uuid(),
@@ -1027,6 +1027,7 @@ export function createInboxRoutes(deps: AppDependencies) {
           force: body.force,
           skipMatched: body.skipMatched,
           hardcoverToken,
+          signal: c.req.raw.signal,
         }
       );
       return c.json(result, 200);
@@ -1157,6 +1158,7 @@ export function createInboxRoutes(deps: AppDependencies) {
           signal: c.req.raw.signal,
         }
       );
+      deps.batchJobs.replaceInboxScanItem(body.sourceRelativePath, items);
       return c.json({ items }, 200);
     } catch (err) {
       if (err instanceof InboxValidationError) {
@@ -1470,6 +1472,25 @@ export function createInboxRoutes(deps: AppDependencies) {
       allowRegionFallback: provider === 'auto',
       fetchFn,
       signal: requestSignal,
+    }).catch((err) => {
+      if (provider === 'auto') {
+        return {
+          items: [] as AudibleBookMatch[],
+          info: {
+            originalTitle: cleanTitle ?? '',
+            originalAuthor: cleanAuthor ?? '',
+            appliedTitle: cleanTitle ?? '',
+            appliedAuthor: cleanAuthor ?? '',
+            mode: 'title' as const,
+            fallbackUsed: true,
+            reason: 'exact_match' as const,
+            note: err instanceof Error ? err.message : String(err),
+            attempts: 0,
+            requests: [] as ProviderSearchRequestTrace[],
+          },
+        };
+      }
+      throw err;
     });
     const rankedAudible = scoreItems(res.items);
     const allRequests: ProviderSearchRequestTrace[] = [...(res.info.requests ?? [])];
@@ -1648,8 +1669,20 @@ export function createInboxRoutes(deps: AppDependencies) {
         description: 'Inbox delete job started',
         content: { 'application/json': { schema: BatchJobSchema } },
       },
+      400: {
+        description: 'Invalid inbox delete request',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       409: {
-        description: 'Inbox scan or import is currently running',
+        description: 'Inbox scan, import, or delete is currently running',
         content: { 'application/json': { schema: ErrorSchema } },
       },
     },
@@ -1658,21 +1691,33 @@ export function createInboxRoutes(deps: AppDependencies) {
   router.openapi(startInboxDeleteRoute, (c) => {
     const body = c.req.valid('json');
     for (const activeJob of deps.batchJobs.getActiveJobs()) {
-      if (activeJob.kind === 'import' || activeJob.kind === 'inbox_scan') {
+      if (
+        activeJob.kind === 'import' ||
+        activeJob.kind === 'inbox_scan' ||
+        activeJob.kind === 'inbox_delete'
+      ) {
         return c.json(
-          { error: 'Cannot delete inbox items while an inbox scan or import is running' },
+          { error: 'Cannot delete inbox items while an inbox scan, import, or delete is running' },
           409
         );
       }
     }
-    const auth = c.get('auth');
-    const job = deps.batchJobs.startInboxDeleteJob(body.items, {
-      mode: body.mode ?? 'recycle_bin',
-      actorUserId: auth?.userId ?? null,
-      batchLabel: body.batchLabel ?? null,
-      onDeletedPaths: (deletedPaths) => deps.batchJobs.pruneInboxScanResults(deletedPaths),
-    });
-    return c.json(job, 202);
+    try {
+      const auth = c.get('auth');
+      const job = deps.batchJobs.startInboxDeleteJob(body.items, {
+        mode: body.mode ?? 'recycle_bin',
+        actorUserId: auth?.userId ?? null,
+        batchLabel: body.batchLabel ?? null,
+        onDeletedPaths: (deletedPaths) => deps.batchJobs.pruneInboxScanResults(deletedPaths),
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        if (err.statusCode === 409) return c.json({ error: err.message }, 409);
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
   });
 
   const getInboxHistoryRoute = createRoute({
@@ -1805,12 +1850,12 @@ export function createInboxRoutes(deps: AppDependencies) {
     if (!cleanedRel || cleanedRel.includes('\0')) {
       return c.json({ error: 'Invalid audio file path' }, 400);
     }
-    const firstSegment = cleanedRel.split(/[\\/]/)[0];
+    const firstSegment = cleanedRel.split(/[\\/]/)[0]?.toLowerCase();
     if (firstSegment === '.recycle-bin') {
       return c.json({ error: 'Invalid audio file path' }, 400);
     }
 
-    const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
+    const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel, { strict: true });
     if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) {
       return c.json({ error: 'Invalid audio file path' }, 400);
     }
@@ -1896,12 +1941,12 @@ export function createInboxRoutes(deps: AppDependencies) {
     if (!cleanedRel || cleanedRel.includes('\0')) {
       return c.json({ error: 'Invalid ebook file path' }, 400);
     }
-    const firstSegment = cleanedRel.split(/[\\/]/)[0];
+    const firstSegment = cleanedRel.split(/[\\/]/)[0]?.toLowerCase();
     if (firstSegment === '.recycle-bin') {
       return c.json({ error: 'Invalid ebook file path' }, 400);
     }
 
-    const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
+    const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel, { strict: true });
     if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) {
       return c.json({ error: 'Invalid ebook file path' }, 400);
     }
@@ -2222,11 +2267,17 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     const { sourceRelativePath, trackRelativePath } = c.req.valid('query');
     const rawSourceRel = (sourceRelativePath ?? '').replace(/^\/+/, '');
-    if (!rawSourceRel || rawSourceRel.includes('\0')) {
+    if (
+      !rawSourceRel ||
+      rawSourceRel.includes('\0') ||
+      rawSourceRel.split(/[\\/]/)[0]?.toLowerCase() === '.recycle-bin'
+    ) {
       return c.json({ error: 'Invalid sourceRelativePath' }, 400);
     }
 
-    const sourceAbsPath = resolvePathInsideRoot(inboxConfig.inboxPath, rawSourceRel);
+    const sourceAbsPath = resolvePathInsideRoot(inboxConfig.inboxPath, rawSourceRel, {
+      strict: true,
+    });
     if (!sourceAbsPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], sourceAbsPath)) {
       return c.json({ error: 'Path is outside inbox' }, 400);
     }
@@ -2263,7 +2314,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       // Fallback: check for an EPUB cover inside an ebook-only inbox folder
       if (!trackRelativePath) {
         const folderEpubs = findEbooksInBookDir(sourceAbsPath);
-        if (folderEpubs[0]) {
+        if (folderEpubs[0] && isRealPathInsideAnyRoot([inboxConfig.inboxPath], folderEpubs[0])) {
           const parsed = extractEpubMetadataFromFile(folderEpubs[0], { includeCover: true });
           if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
             return sendImageBytes(parsed.cover.bytes);
@@ -2289,6 +2340,9 @@ export function createInboxRoutes(deps: AppDependencies) {
         if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
           return sendImageBytes(parsed.cover.bytes);
         }
+        return c.json({ error: 'No local cover found' }, 404);
+      }
+      if (!INBOX_AUDIO_MIME_TYPES[extname(sourceAbsPath).toLowerCase()]) {
         return c.json({ error: 'No local cover found' }, 404);
       }
       const embedded = await extractEmbeddedCoverBytes(sourceAbsPath, c.req.raw.signal);
@@ -2376,11 +2430,15 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     const { path: rawPath } = c.req.valid('query');
     const relPath = rawPath.replace(/^\/+/, '');
-    if (!relPath || relPath.includes('\0')) {
+    if (
+      !relPath ||
+      relPath.includes('\0') ||
+      relPath.split(/[\\/]/)[0]?.toLowerCase() === '.recycle-bin'
+    ) {
       return c.json({ error: 'Invalid file path' }, 400);
     }
 
-    const absPath = resolvePathInsideRoot(inboxConfig.inboxPath, relPath);
+    const absPath = resolvePathInsideRoot(inboxConfig.inboxPath, relPath, { strict: true });
     if (!absPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], absPath)) {
       return c.json({ error: 'Path is outside inbox' }, 400);
     }

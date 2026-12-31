@@ -27,6 +27,7 @@ import { normalizeForMatch } from '../../lib/path-metadata';
 import {
   getPathOverlapRelation,
   isEmptyDir,
+  isRealPathInsideAnyRoot,
   isStrictlyInsideRoot,
   normalizeRelPosix,
   type PathOverlapRelation,
@@ -1312,14 +1313,18 @@ export function previewInboxItems(
       candidateKey !== null &&
       (candidateKey === 'unknown' || (fingerprintCandidateCounts.get(candidateKey) ?? 0) >= 2);
     if (shouldComputeFingerprint && previewInboxRoot && item.tracks.length > 0) {
-      const primaryTrackAbs = resolve(
-        previewInboxRoot,
-        normalizeRelPosix(item.tracks[0]!.sourceRelativePath)
-      );
-      if (isStrictlyInsideRoot(previewInboxRoot, primaryTrackAbs)) {
-        const fp = computeQuickFileFingerprint(primaryTrackAbs);
-        if (fp) {
-          fingerprint = `${item.tracks.length}::${fp}`;
+      const primaryTrackRel = normalizeRelPosix(item.tracks[0]!.sourceRelativePath);
+      const firstSeg = primaryTrackRel.split('/')[0]?.toLowerCase();
+      if (primaryTrackRel && firstSeg !== '.recycle-bin') {
+        const primaryTrackAbs = resolve(previewInboxRoot, primaryTrackRel);
+        if (
+          isStrictlyInsideRoot(previewInboxRoot, primaryTrackAbs) &&
+          isRealPathInsideAnyRoot([previewInboxRoot], primaryTrackAbs)
+        ) {
+          const fp = computeQuickFileFingerprint(primaryTrackAbs);
+          if (fp) {
+            fingerprint = `${item.tracks.length}::${fp}`;
+          }
         }
       }
     }

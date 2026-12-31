@@ -229,6 +229,13 @@ export async function saveInboxUploadStream(
 
   const parentDir = dirname(targetAbsPath);
   mkdirSync(parentDir, { recursive: true });
+  if (!isRealPathInsideAnyRoot([inboxRoot], parentDir)) {
+    activeInboxUploads.delete(reservationKey);
+    throw new InboxValidationError(
+      `Upload path escapes inbox root: ${normalizedRelativePath}`,
+      400
+    );
+  }
 
   const tmpPath = join(parentDir, `${INBOX_UPLOAD_TMP_PREFIX}${generateId()}.tmp`);
   const ws = createWriteStream(tmpPath);

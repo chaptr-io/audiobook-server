@@ -158,7 +158,8 @@ export function renderInboxStagedItemCard(
     <InboxStagedItemCard
       key={item.id}
       item={item}
-      allItems={shared.allItems}
+      allItems={shared.getLinkedSeriesIds ? undefined : shared.allItems}
+      getLinkedSeriesIds={shared.getLinkedSeriesIds}
       groupMode={shared.groupMode}
       libraries={shared.libraries}
       libraryById={shared.libraryById}

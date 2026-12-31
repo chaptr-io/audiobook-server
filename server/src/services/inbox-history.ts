@@ -19,6 +19,7 @@ export interface RecordInboxHistoryParams {
   actorUsername?: string | null;
   error?: string | null;
   createdAt?: string;
+  skipActivityLog?: boolean;
 }
 
 export function recordInboxHistory(
@@ -51,33 +52,37 @@ export function recordInboxHistory(
     createdAt: params.createdAt ?? new Date().toISOString(),
   };
 
-  db.insert(inboxHistory).values(row).run();
-
   const isUpload = params.action === 'uploaded';
-  recordActivity(db, {
-    category: isUpload ? 'transfer' : 'inbox',
-    action: `inbox_${params.action}`,
-    status: params.action === 'failed' ? 'failed' : 'completed',
-    summary:
-      params.action === 'uploaded'
-        ? `Uploaded to inbox: ${params.title}`
-        : params.action === 'imported'
-          ? `Imported from inbox: ${params.title}${resolvedLibraryName ? ` → ${resolvedLibraryName}` : ''}`
-          : `Inbox import failed: ${params.title}${params.error ? ` (${params.error})` : ''}`,
-    actorUserId: row.actorUserId,
-    actorUsername: row.actorUsername,
-    targetType: row.bookId ? 'book' : 'inbox',
-    targetId: row.bookId ?? row.id,
-    targetLabel: params.title,
-    details: {
-      sourcePath: params.sourcePath,
-      author: params.author ?? undefined,
-      libraryId: row.libraryId ?? undefined,
-      libraryName: resolvedLibraryName ?? undefined,
-      audibleMatched: row.audibleMatched,
-      error: params.error ?? undefined,
-    },
-    createdAt: row.createdAt,
+  db.transaction((tx) => {
+    tx.insert(inboxHistory).values(row).run();
+
+    if (!params.skipActivityLog) {
+      recordActivity(tx as unknown as AppDatabase, {
+        category: isUpload ? 'transfer' : 'inbox',
+        action: `inbox_${params.action}`,
+        status: params.action === 'failed' ? 'failed' : 'completed',
+        summary:
+          params.action === 'uploaded'
+            ? `Uploaded to inbox: ${params.title}`
+            : params.action === 'imported'
+              ? `Imported from inbox: ${params.title}${resolvedLibraryName ? ` → ${resolvedLibraryName}` : ''}`
+              : `Inbox import failed: ${params.title}${params.error ? ` (${params.error})` : ''}`,
+        actorUserId: row.actorUserId,
+        actorUsername: row.actorUsername,
+        targetType: row.bookId ? 'book' : 'inbox',
+        targetId: row.bookId ?? row.id,
+        targetLabel: params.title,
+        details: {
+          sourcePath: params.sourcePath,
+          author: params.author ?? undefined,
+          libraryId: row.libraryId ?? undefined,
+          libraryName: resolvedLibraryName ?? undefined,
+          audibleMatched: row.audibleMatched,
+          error: params.error ?? undefined,
+        },
+        createdAt: row.createdAt,
+      });
+    }
   });
 
   return row;

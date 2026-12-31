@@ -400,6 +400,12 @@ export type EventListener = (event: ServerEvent) => void;
 
 export const MAX_LIVE_BATCH_RESULTS = 25;
 
+let globalLibraryRevision = 0;
+
+export function getGlobalLibraryRevision(): number {
+  return globalLibraryRevision;
+}
+
 export class EventBus {
   private readonly listeners = new Set<EventListener>();
 
@@ -465,7 +471,15 @@ export class EventBus {
     });
   }
 
+  private libraryRevision = 0;
+
+  getLibraryRevision(): number {
+    return this.libraryRevision;
+  }
+
   emitLibraryUpdated(reason: LibraryUpdateReason, bookId?: string, libraryId?: string): void {
+    this.libraryRevision += 1;
+    globalLibraryRevision += 1;
     this.emit({
       type: 'library_updated',
       reason,

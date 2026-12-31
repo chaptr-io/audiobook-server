@@ -11,13 +11,25 @@ export interface UseInboxUploadOptions {
   onBatchJobStarted: (job: BatchJob) => void;
 }
 
+function sanitizeHydratedUploadItems(items: InboxUploadFileEntry[]): InboxUploadFileEntry[] {
+  return items.map((item) =>
+    item.status === 'uploading' || item.status === 'queued'
+      ? {
+          ...item,
+          status: 'failed',
+          error: item.error ?? 'Upload interrupted by page reload',
+        }
+      : item
+  );
+}
+
 export function useInboxUpload({
   initialUpload = null,
   onInboxCountChanged,
   onBatchJobStarted,
 }: UseInboxUploadOptions) {
-  const [inboxUploadItems, setInboxUploadItems] = useState<InboxUploadFileEntry[]>(
-    () => initialUpload?.items ?? []
+  const [inboxUploadItems, setInboxUploadItems] = useState<InboxUploadFileEntry[]>(() =>
+    sanitizeHydratedUploadItems(initialUpload?.items ?? [])
   );
   const [inboxUploadStartedAtMs, setInboxUploadStartedAtMs] = useState<number>(
     () => initialUpload?.startedAtMs ?? 0
@@ -31,7 +43,7 @@ export function useInboxUpload({
       inboxUploadAbortRef.current = null;
     }
     inboxUploadSpeedRef.current.clearAll();
-    setInboxUploadItems(state?.items ?? []);
+    setInboxUploadItems(sanitizeHydratedUploadItems(state?.items ?? []));
     setInboxUploadStartedAtMs(state?.startedAtMs ?? 0);
   }, []);
 
@@ -41,7 +53,17 @@ export function useInboxUpload({
   );
 
   const handleCancelInboxUpload = useCallback(() => {
-    inboxUploadAbortRef.current?.abort();
+    if (inboxUploadAbortRef.current) {
+      inboxUploadAbortRef.current.abort();
+    } else {
+      setInboxUploadItems((prev) =>
+        prev.map((item) =>
+          item.status === 'uploading' || item.status === 'queued'
+            ? { ...item, status: 'cancelled', error: 'Cancelled' }
+            : item
+        )
+      );
+    }
   }, []);
 
   const handleDismissInboxUpload = useCallback(() => {

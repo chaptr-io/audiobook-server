@@ -689,7 +689,8 @@ describe('InboxPage import, delete, & scan lockdown', () => {
         expect(searchCount).toBe(1);
       });
 
-      // Trigger a second search before the first resolves
+      // Trigger a second search before the first resolves (re-expand Search Fields first since searching collapses them)
+      fireEvent.click(getByText('Search Fields'));
       fireEvent.change(getByLabelText('Search title'), { target: { value: 'The Final Empire' } });
       fireEvent.submit(getByLabelText('Search title').closest('form')!);
 

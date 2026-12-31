@@ -708,6 +708,7 @@ export function InboxEmbeddedMetadataModal({
                         <input
                           id="inbox-embedded-raw-tags-filter"
                           name="rawTagsFilter"
+                          aria-label="Filter raw tags"
                           type="text"
                           value={tagFilter}
                           onChange={(e) => setTagFilter(e.target.value)}

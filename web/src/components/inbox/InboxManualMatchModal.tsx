@@ -191,7 +191,15 @@ function AutoResizeTextarea({
     }
   }, [value]);
 
-  return <textarea ref={ref} value={value} className={className} {...props} />;
+  return (
+    <textarea
+      ref={ref}
+      name={props.name ?? 'match-textarea'}
+      value={value}
+      className={className}
+      {...props}
+    />
+  );
 }
 
 interface ManualMatchFieldPreview {
@@ -1193,6 +1201,8 @@ export function InboxManualMatchModal({
                                 ) : stagedDraft && field.key === 'series' ? (
                                   <div className="flex items-center gap-1">
                                     <input
+                                      id="inbox-match-draft-series"
+                                      name="matchDraftSeries"
                                       type="text"
                                       aria-label="New Series"
                                       value={stagedDraft.series}
@@ -1203,6 +1213,8 @@ export function InboxManualMatchModal({
                                       className="min-w-0 flex-1 rounded border border-stone-800 bg-stone-900/80 px-1.5 py-0.5 text-[11px] text-stone-100 focus:border-amber-500 focus:outline-none"
                                     />
                                     <input
+                                      id="inbox-match-draft-series-index"
+                                      name="matchDraftSeriesIndex"
                                       type="text"
                                       aria-label="New Series number"
                                       value={stagedDraft.seriesIndex}
@@ -1239,6 +1251,8 @@ export function InboxManualMatchModal({
                                   </button>
                                 ) : stagedDraft && field.key === 'description' ? (
                                   <AutoResizeTextarea
+                                    id="inbox-match-draft-description"
+                                    name="matchDraftDescription"
                                     rows={3}
                                     aria-label="New Description"
                                     value={stagedDraft.description}
@@ -1250,6 +1264,8 @@ export function InboxManualMatchModal({
                                   />
                                 ) : stagedDraft ? (
                                   <input
+                                    id={`inbox-match-draft-${field.key}`}
+                                    name={`matchDraft-${field.key}`}
                                     type="text"
                                     aria-label={`New ${field.label}`}
                                     value={

@@ -180,6 +180,12 @@ export function useInboxAudioPreview({
     [previewItemId]
   );
 
+  useEffect(() => {
+    if (isMainPlayerPlaying && previewAudioRef.current && !previewAudioRef.current.paused) {
+      previewAudioRef.current.pause();
+    }
+  }, [isMainPlayerPlaying]);
+
   return {
     previewItemId,
     previewPlaying,

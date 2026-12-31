@@ -1556,6 +1556,23 @@ export class BatchJobManager {
     this.inboxScanResults.set(targetId, { ...cached, items });
   }
 
+  replaceInboxScanItem(sourceRelativePath: string, replacementItems: InboxStagedItem[]): void {
+    const targetId = this.latestInboxScanJobId;
+    if (!targetId) return;
+    const cached = this.inboxScanResults.get(targetId);
+    if (!cached) return;
+    const normalizePath = (p: string) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const targetRel = normalizePath(sourceRelativePath);
+    const idx = cached.items.findIndex((it) => normalizePath(it.sourceRelativePath) === targetRel);
+    if (idx === -1) return;
+    const nextItems = [
+      ...cached.items.slice(0, idx),
+      ...replacementItems,
+      ...cached.items.slice(idx + 1),
+    ];
+    this.inboxScanResults.set(targetId, { ...cached, items: nextItems });
+  }
+
   pruneInboxScanResults(sourceRelativePaths: string[]): void {
     pruneInboxScanResultsFromCache(this.inboxScanResults, sourceRelativePaths);
     prunePersistedInboxScanCache(this.db, sourceRelativePaths);

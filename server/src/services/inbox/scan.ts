@@ -178,6 +178,12 @@ async function resolveCanonicalPathAsync(
   }
 }
 
+function pathIsSameOrInsideCaseInsensitive(child: string, parent: string): boolean {
+  const c = child.toLowerCase();
+  const p = parent.toLowerCase();
+  return c === p || c.startsWith(p + sep);
+}
+
 function validateInboxPathOverlaps(
   normalizedPath: string,
   inboxResolved: string,
@@ -197,7 +203,7 @@ function validateInboxPathOverlaps(
 
   // Reject sensitive OS / application directories (exact match or nested inside)
   for (const { raw: sysDir, resolved: sysResolved } of resolvedSystemDirs) {
-    if (inboxResolved === sysResolved || inboxResolved.startsWith(sysResolved + sep)) {
+    if (pathIsSameOrInsideCaseInsensitive(inboxResolved, sysResolved)) {
       return {
         valid: false,
         normalizedPath,
@@ -210,9 +216,8 @@ function validateInboxPathOverlaps(
   // Reject server data/covers/backups directories (exact, inside, or containing them)
   for (const { raw: dir, resolved: protectedResolved } of resolvedProtectedDirs) {
     if (
-      inboxResolved === protectedResolved ||
-      inboxResolved.startsWith(protectedResolved + sep) ||
-      protectedResolved.startsWith(inboxResolved + sep)
+      pathIsSameOrInsideCaseInsensitive(inboxResolved, protectedResolved) ||
+      pathIsSameOrInsideCaseInsensitive(protectedResolved, inboxResolved)
     ) {
       return {
         valid: false,
@@ -224,7 +229,7 @@ function validateInboxPathOverlaps(
   }
 
   for (const { raw: fullPath, resolved: libResolved } of resolvedLibraryFolders) {
-    if (inboxResolved === libResolved) {
+    if (inboxResolved.toLowerCase() === libResolved.toLowerCase()) {
       return {
         valid: false,
         normalizedPath,
@@ -232,7 +237,7 @@ function validateInboxPathOverlaps(
         error: `Inbox folder cannot be the same as library folder "${fullPath}"`,
       };
     }
-    if (inboxResolved.startsWith(libResolved + sep)) {
+    if (pathIsSameOrInsideCaseInsensitive(inboxResolved, libResolved)) {
       return {
         valid: false,
         normalizedPath,
@@ -240,7 +245,7 @@ function validateInboxPathOverlaps(
         error: `Inbox folder cannot be inside library folder "${fullPath}"`,
       };
     }
-    if (libResolved.startsWith(inboxResolved + sep)) {
+    if (pathIsSameOrInsideCaseInsensitive(libResolved, inboxResolved)) {
       return {
         valid: false,
         normalizedPath,

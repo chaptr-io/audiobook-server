@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { recycledInboxItems } from '../../db/schema';
+import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { findEbooksInBookDir } from '../../lib/ebook-files';
 import { getEbookMimeType, isEbookFilename } from '../../lib/ebook-formats';
 import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
@@ -195,21 +196,17 @@ function collectAudioFilesRecursive(dirPath: string, out: RecycledInboxAudioFile
   }
 }
 
-export function listRecycledInboxAudioFiles(
-  deps: Pick<AppDependencies, 'db'>,
-  itemId: string
+function listRecycledInboxAudioFilesForItem(
+  item: typeof recycledInboxItems.$inferSelect
 ): RecycledInboxAudioFile[] {
-  const item = deps.db
-    .select()
-    .from(recycledInboxItems)
-    .where(eq(recycledInboxItems.id, itemId))
-    .get();
-
-  if (!item?.filesMoved) return [];
+  if (!item.filesMoved) return [];
 
   const storedInboxRoot = resolve(item.inboxRootPath);
   const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
-  if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs)) {
+  if (
+    !isStrictlyInsideRoot(storedInboxRoot, currentAbs) ||
+    !isRealPathInsideAnyRoot([storedInboxRoot], currentAbs)
+  ) {
     return [];
   }
   if (!existsSync(currentAbs)) return [];
@@ -231,12 +228,26 @@ export function listRecycledInboxAudioFiles(
     if (st.isDirectory()) {
       const files: RecycledInboxAudioFile[] = [];
       collectAudioFilesRecursive(currentAbs, files);
-      return files;
+      return files.filter((f) => isRealPathInsideAnyRoot([storedInboxRoot], f.filePath));
     }
   } catch {
     return [];
   }
   return [];
+}
+
+export function listRecycledInboxAudioFiles(
+  deps: Pick<AppDependencies, 'db'>,
+  itemId: string
+): RecycledInboxAudioFile[] {
+  const item = deps.db
+    .select()
+    .from(recycledInboxItems)
+    .where(eq(recycledInboxItems.id, itemId))
+    .get();
+
+  if (!item) return [];
+  return listRecycledInboxAudioFilesForItem(item);
 }
 
 export function resolveRecycledInboxPreviewFile(
@@ -263,7 +274,7 @@ export async function getRecycledInboxPlaybackDetail(
 
   if (!item?.filesMoved) return null;
 
-  const audioFiles = listRecycledInboxAudioFiles(deps, itemId);
+  const audioFiles = listRecycledInboxAudioFilesForItem(item);
   if (audioFiles.length === 0) return null;
 
   const encodedId = encodeURIComponent(item.id);
@@ -275,14 +286,17 @@ export async function getRecycledInboxPlaybackDetail(
   let totalSizeBytes = 0;
   let chapterIdx = 0;
 
+  const limitProbe = createConcurrencyLimiter(4);
   const probedResults = await Promise.all(
-    audioFiles.map(async (file) => {
-      try {
-        return await probeAudioFileFast(file.filePath);
-      } catch {
-        return null;
-      }
-    })
+    audioFiles.map((file) =>
+      limitProbe.run(async () => {
+        try {
+          return await probeAudioFileFast(file.filePath);
+        } catch {
+          return null;
+        }
+      })
+    )
   );
 
   for (let i = 0; i < audioFiles.length; i++) {
@@ -433,7 +447,10 @@ export async function resolveRecycledInboxCover(
 
   const storedInboxRoot = resolve(item.inboxRootPath);
   const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
-  if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs)) {
+  if (
+    !isStrictlyInsideRoot(storedInboxRoot, currentAbs) ||
+    !isRealPathInsideAnyRoot([storedInboxRoot], currentAbs)
+  ) {
     return null;
   }
   if (!existsSync(currentAbs)) return null;
@@ -445,7 +462,11 @@ export async function resolveRecycledInboxCover(
   }
 
   let bytes: Uint8Array | null = null;
-  if (coverFilePath && existsSync(coverFilePath)) {
+  if (
+    coverFilePath &&
+    existsSync(coverFilePath) &&
+    isRealPathInsideAnyRoot([storedInboxRoot], coverFilePath)
+  ) {
     try {
       bytes = new Uint8Array(readFileSync(coverFilePath));
     } catch {
@@ -474,7 +495,7 @@ export async function resolveRecycledInboxCover(
             ? currentAbs
             : null
           : (findEbooksInBookDir(currentAbs)[0] ?? null);
-      if (epubPath) {
+      if (epubPath && isRealPathInsideAnyRoot([storedInboxRoot], epubPath)) {
         const parsed = extractEpubMetadataFromFile(epubPath, { includeCover: true });
         if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
           bytes = parsed.cover.bytes;

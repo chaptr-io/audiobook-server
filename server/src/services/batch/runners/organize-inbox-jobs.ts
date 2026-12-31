@@ -320,7 +320,6 @@ export function startInboxImportJob(
           host.events.emitBatchProgress(current);
 
           let itemResult: BatchJobItemResult;
-          let cancelledAfterImport = false;
           try {
             let importedBookId: string | undefined;
             const outcome = await executeInboxImportItem(
@@ -422,6 +421,7 @@ export function startInboxImportJob(
                 audibleMatched: Boolean(item.asin),
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
+                skipActivityLog: items.length > 1,
               });
             } else {
               recordInboxHistory(host.db, {
@@ -436,6 +436,7 @@ export function startInboxImportJob(
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
                 error: outcome.message ?? 'Import failed',
+                skipActivityLog: items.length > 1,
               });
             }
             const importDetails = buildItemDetails([
@@ -534,7 +535,7 @@ export function startInboxImportJob(
           next.percent = Math.round((next.completedBooks / Math.max(1, total)) * 100);
           host.events.emitBatchProgress(next);
 
-          if (cancelledAfterImport || (signal.aborted && next.completedBooks < items.length)) {
+          if (signal.aborted && next.completedBooks < items.length) {
             cancelled = true;
             break;
           }

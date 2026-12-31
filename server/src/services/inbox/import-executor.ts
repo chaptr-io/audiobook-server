@@ -226,6 +226,8 @@ export async function executeInboxImportItem(
     const bookDirAbs = resolveBookFolderDirForSidecar(targetRoot, targetBook.relativePath);
     const movedBackups: Array<{ backupAbs: string; origAbs: string }> = [];
     let movedToLibraryAbs: string | null = null;
+    let managedSaved = false;
+    let dbMutated = false;
 
     try {
       if (bookDirAbs && isRealPathInsideAnyRoot([targetRoot], bookDirAbs)) {
@@ -255,6 +257,7 @@ export async function executeInboxImportItem(
 
         if (existingEbookRow?.storageKind === 'managed') {
           db.delete(bookEbooks).where(eq(bookEbooks.bookId, targetBook.id)).run();
+          dbMutated = true;
         }
         await syncScannedBookEbook(
           db,
@@ -266,6 +269,7 @@ export async function executeInboxImportItem(
           [dstEpubAbs],
           deps.config
         );
+        dbMutated = true;
       } else {
         // Standalone single-file audiobook or read-only folder: store in managed ebooks dir
         const fullEbookBytes = await readFileAsync(epubSrcAbs);
@@ -277,7 +281,8 @@ export async function executeInboxImportItem(
           item.ebook.targetFilename,
           'upload'
         );
-        rmSync(epubSrcAbs, { force: true });
+        managedSaved = true;
+        dbMutated = true;
       }
 
       if (onAfterMove) {
@@ -287,7 +292,23 @@ export async function executeInboxImportItem(
           existingBookId: targetBook.id,
         });
       }
+
+      if (managedSaved && existsSync(epubSrcAbs)) {
+        rmSync(epubSrcAbs, { force: true });
+      }
     } catch (err) {
+      if (dbMutated) {
+        try {
+          db.transaction((tx) => {
+            tx.delete(bookEbooks).where(eq(bookEbooks.bookId, targetBook.id)).run();
+            if (existingEbookRow) {
+              tx.insert(bookEbooks).values(existingEbookRow).run();
+            }
+          });
+        } catch {
+          // best-effort DB rollback
+        }
+      }
       if (movedToLibraryAbs && existsSync(movedToLibraryAbs) && !existsSync(epubSrcAbs)) {
         try {
           await movePathSafe(movedToLibraryAbs, epubSrcAbs);
@@ -527,6 +548,11 @@ export async function executeInboxImportItem(
   const deferredDeleteMetadataPaths: string[] = [];
   const deferredDeleteCoverPaths: string[] = [];
   let completedBytes = 0;
+  let promotedMergeTarget: {
+    bookId: string;
+    oldBookRelativePath: string;
+    oldEbookRelativePath: string | null;
+  } | null = null;
 
   try {
     // If merging audio into a standalone single-file `.epub` book, promote that `.epub` into `targetAbs` first
@@ -541,22 +567,36 @@ export async function executeInboxImportItem(
         const promotedEpubName = basename(oldEpubAbs);
         const promotedEpubAbs = join(targetAbs, promotedEpubName);
         if (existsSync(oldEpubAbs) && isStrictlyInsideRoot(targetRoot, oldEpubAbs)) {
-          await movePathSafe(oldEpubAbs, promotedEpubAbs, { signal });
-          movedFiles.push({ srcAbs: oldEpubAbs, dstAbs: promotedEpubAbs });
-          const nowIso = new Date().toISOString();
-          db.update(books)
-            .set({ relativePath: cleanTargetRel, updatedAt: nowIso })
-            .where(eq(books.id, mergeTarget.id))
-            .run();
-          db.update(bookEbooks)
-            .set({
-              relativePath: `${cleanTargetRel}/${promotedEpubName}`,
-              updatedAt: nowIso,
-            })
+          const existingLibraryEbook = db
+            .select({ relativePath: bookEbooks.relativePath })
+            .from(bookEbooks)
             .where(
               and(eq(bookEbooks.bookId, mergeTarget.id), eq(bookEbooks.storageKind, 'library'))
             )
-            .run();
+            .get();
+          await movePathSafe(oldEpubAbs, promotedEpubAbs, { signal });
+          movedFiles.push({ srcAbs: oldEpubAbs, dstAbs: promotedEpubAbs });
+          const nowIso = new Date().toISOString();
+          db.transaction((tx) => {
+            tx.update(books)
+              .set({ relativePath: cleanTargetRel, updatedAt: nowIso })
+              .where(eq(books.id, mergeTarget.id))
+              .run();
+            tx.update(bookEbooks)
+              .set({
+                relativePath: `${cleanTargetRel}/${promotedEpubName}`,
+                updatedAt: nowIso,
+              })
+              .where(
+                and(eq(bookEbooks.bookId, mergeTarget.id), eq(bookEbooks.storageKind, 'library'))
+              )
+              .run();
+          });
+          promotedMergeTarget = {
+            bookId: mergeTarget.id,
+            oldBookRelativePath: mergeTarget.relativePath,
+            oldEbookRelativePath: existingLibraryEbook?.relativePath ?? null,
+          };
         }
       }
     }
@@ -824,7 +864,29 @@ export async function executeInboxImportItem(
       }
     }
   } catch (err) {
-    // Best-effort rollback of rewritten CUE contents, newly written sidecars, and moved files
+    // Best-effort rollback of DB promotion, rewritten CUE contents, newly written sidecars, and moved files
+    if (promotedMergeTarget) {
+      try {
+        const rollbackIso = new Date().toISOString();
+        const target = promotedMergeTarget;
+        db.transaction((tx) => {
+          tx.update(books)
+            .set({ relativePath: target.oldBookRelativePath, updatedAt: rollbackIso })
+            .where(eq(books.id, target.bookId))
+            .run();
+          if (target.oldEbookRelativePath !== null) {
+            tx.update(bookEbooks)
+              .set({ relativePath: target.oldEbookRelativePath, updatedAt: rollbackIso })
+              .where(
+                and(eq(bookEbooks.bookId, target.bookId), eq(bookEbooks.storageKind, 'library'))
+              )
+              .run();
+          }
+        });
+      } catch {
+        // best-effort DB rollback
+      }
+    }
     restoreCueFileSnapshots(cueSnapshots);
     for (const sidecarPath of createdSidecars) {
       try {

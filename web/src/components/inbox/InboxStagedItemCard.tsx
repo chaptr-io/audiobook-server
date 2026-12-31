@@ -31,6 +31,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router-dom';
+import { inboxApi } from '../../lib/api/inbox';
 import { buildRemoteCoverThumbUrl } from '../../lib/cover-url';
 import { buildBookMatchedProviderLink } from '../../lib/external-links';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
@@ -72,7 +73,8 @@ function formatConflictRelationVerb(relation?: 'same' | 'ancestor' | 'descendant
 
 interface InboxStagedItemCardProps {
   item: InboxStagedItem;
-  allItems: InboxStagedItem[];
+  allItems?: InboxStagedItem[];
+  getLinkedSeriesIds?: (itemId: string, groupMode: InboxGroupMode) => string[];
   groupMode?: InboxGroupMode;
   libraries: LibrarySummary[];
   libraryById: Map<string, LibrarySummary>;
@@ -119,6 +121,7 @@ interface InboxStagedItemCardProps {
 export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   item,
   allItems,
+  getLinkedSeriesIds,
   groupMode = 'author_series',
   libraries,
   libraryById,
@@ -193,8 +196,13 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   ]);
 
   const linkedSeriesIds = useMemo(
-    () => (metadataExpanded && !locked ? findSeriesSyncItemIds(allItems, item.id, groupMode) : []),
-    [allItems, groupMode, item.id, locked, metadataExpanded]
+    () =>
+      metadataExpanded && !locked
+        ? getLinkedSeriesIds
+          ? getLinkedSeriesIds(item.id, groupMode)
+          : findSeriesSyncItemIds(allItems ?? [], item.id, groupMode)
+        : [],
+    [allItems, getLinkedSeriesIds, groupMode, item.id, locked, metadataExpanded]
   );
 
   const librarySelectOptions = useMemo(
@@ -498,8 +506,23 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             },
           }}
           cover={{
-            thumbSrc: buildRemoteCoverThumbUrl(item.coverUrl, 240) ?? item.coverUrl,
-            fullSrc: item.coverUrl,
+            thumbSrc:
+              buildRemoteCoverThumbUrl(item.coverUrl, 240) ??
+              item.coverUrl ??
+              (item.hasLocalCover
+                ? inboxApi.getInboxCoverUrl(
+                    item.sourceRelativePath,
+                    item.tracks[0]?.sourceRelativePath
+                  )
+                : null),
+            fullSrc:
+              item.coverUrl ??
+              (item.hasLocalCover
+                ? inboxApi.getInboxCoverUrl(
+                    item.sourceRelativePath,
+                    item.tracks[0]?.sourceRelativePath
+                  )
+                : null),
             alt: displayTitle,
             subtitle: displayAuthors || null,
             fallbackLabel: item.hasLocalCover ? 'Local cover' : 'No cover',
@@ -852,7 +875,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                 disabled={disableDelete || locked}
                 title="Delete from inbox"
                 aria-label={`Delete ${displayTitle} from inbox`}
-                className="inline-flex h-[26px] w-[26px] items-center justify-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 text-[11px] font-medium whitespace-nowrap text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1 sm:text-xs"
+                className="inline-flex h-8 w-8 items-center justify-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 text-[11px] font-medium whitespace-nowrap text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1 sm:text-xs"
               >
                 <Trash2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 <span className="hidden sm:inline">Delete</span>

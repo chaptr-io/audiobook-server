@@ -227,6 +227,73 @@ export function InboxUploadModal({
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
+
+    const items = e.dataTransfer?.items;
+    if (items && items.length > 0 && typeof items[0]?.webkitGetAsEntry === 'function') {
+      const entries: FileSystemEntry[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i]?.webkitGetAsEntry();
+        if (entry) entries.push(entry);
+      }
+      if (entries.some((entry) => entry.isDirectory)) {
+        const readEntry = async (entry: FileSystemEntry, prefix = ''): Promise<File[]> => {
+          if (entry.isFile) {
+            return new Promise<File[]>((resolve) => {
+              (entry as FileSystemFileEntry).file(
+                (file) => {
+                  if (prefix) {
+                    try {
+                      Object.defineProperty(file, 'webkitRelativePath', {
+                        value: `${prefix}${file.name}`,
+                        configurable: true,
+                      });
+                    } catch {
+                      // ignore read-only property
+                    }
+                  }
+                  resolve([file]);
+                },
+                () => resolve([])
+              );
+            });
+          }
+          if (entry.isDirectory) {
+            const reader = (entry as FileSystemDirectoryEntry).createReader();
+            const children: FileSystemEntry[] = [];
+            await new Promise<void>((resolve) => {
+              const readBatch = () => {
+                reader.readEntries(
+                  (batch) => {
+                    if (batch.length === 0) {
+                      resolve();
+                      return;
+                    }
+                    children.push(...batch);
+                    readBatch();
+                  },
+                  () => resolve()
+                );
+              };
+              readBatch();
+            });
+            const nested = await Promise.all(
+              children.map((child) => readEntry(child, `${prefix}${entry.name}/`))
+            );
+            return nested.flat();
+          }
+          return [];
+        };
+
+        void Promise.all(entries.map((entry) => readEntry(entry))).then((nested) => {
+          const files = nested.flat();
+          if (files.length > 0) {
+            addFiles(files);
+          }
+        });
+        return;
+      }
+    }
+
     if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
       addFiles(e.dataTransfer.files);
     }
@@ -259,7 +326,8 @@ export function InboxUploadModal({
       variant="dialog"
       onClose={handleClose}
       ariaLabel="Upload Books to Inbox"
-      panelClassName="max-w-xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+      backdropClassName="animate-backdrop-in"
+      panelClassName="animate-modal-in max-w-xl rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"
     >
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
@@ -474,10 +542,7 @@ export function InboxUploadModal({
       </div>
 
       {/* Footer */}
-      <div
-        className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 bg-stone-900/60 px-5 py-3.5"
-        style={{ paddingBottom: 'max(0.875rem, var(--safe-inset-bottom, 0px))' }}
-      >
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 bg-stone-900/60 px-5 py-3.5">
         <button
           type="button"
           onClick={handleClose}

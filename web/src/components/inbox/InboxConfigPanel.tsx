@@ -22,6 +22,7 @@ interface InboxConfigPanelProps {
   analyzeLoudnessInput: boolean;
   routingRulesInput: InboxRoutingRule[];
   savingConfig: boolean;
+  isDirty?: boolean;
   configError: string | null;
   onInboxPathChange: (val: string) => void;
   onDefaultLibraryIdChange: (val: string) => void;
@@ -46,6 +47,7 @@ export function InboxConfigPanel({
   analyzeLoudnessInput,
   routingRulesInput,
   savingConfig,
+  isDirty = true,
   configError,
   onInboxPathChange,
   onDefaultLibraryIdChange,
@@ -61,7 +63,7 @@ export function InboxConfigPanel({
   return (
     <form
       onSubmit={onSaveConfig}
-      className="rounded-2xl border border-stone-800 bg-stone-900/70 p-5 shadow-lg"
+      className="rounded-2xl border border-stone-800 bg-stone-900/70 p-5 theme-card-elevation"
     >
       <div className="mb-4 flex items-center justify-between gap-2">
         <div>
@@ -215,7 +217,7 @@ export function InboxConfigPanel({
 
         <button
           type="submit"
-          disabled={savingConfig}
+          disabled={savingConfig || !isDirty}
           className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
         >
           {savingConfig && <Loader2 className="h-4 w-4 animate-spin" />}

@@ -60,6 +60,7 @@ import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerShallow } from '../context/PlayerContext';
+import { releaseActivePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { useQuickMatchProviderOptions } from '../hooks/useQuickMatchProviderOptions';
 import { ApiError } from '../lib/api/client';
 import { inboxApi } from '../lib/api/inbox';
@@ -75,6 +76,7 @@ import {
   findSameFolderItemIds,
   findSameNarratorStandaloneItemIds,
   findSameSeriesItemIds,
+  findSeriesSyncItemIds,
   groupInboxItems,
   reconcileInboxPreviewItems,
   sortInboxDisplayGroups,
@@ -668,11 +670,13 @@ export function InboxPage({
 
   // Kick off cached scan result fetch in parallel with config on mount to avoid a waterfall
   const initialScanResultPromiseRef = useRef<Promise<InboxScanResponse | null> | null>(null);
-  if (initialScanResultPromiseRef.current === null) {
-    initialScanResultPromiseRef.current = inboxApi.getInboxScanResult().catch(() => null);
-  }
+  const initialScanPrefetchedRef = useRef(false);
 
   useEffect(() => {
+    if (!initialScanPrefetchedRef.current) {
+      initialScanPrefetchedRef.current = true;
+      initialScanResultPromiseRef.current = inboxApi.getInboxScanResult().catch(() => null);
+    }
     void loadConfig();
   }, [loadConfig]);
 
@@ -788,6 +792,7 @@ export function InboxPage({
       previewTimerRef.current = null;
     }
     pendingPreviewItemsRef.current = null;
+    pendingPreviewPatchesRef.current.clear();
     cancelInFlightPreview();
     if (previewItemId) {
       stopItemPreview();
@@ -796,6 +801,8 @@ export function InboxPage({
     setUploadModalOpen(false);
     setScanConfirmOpen(false);
     setBrowsing(false);
+    setEmbeddedMetadataItem(null);
+    setEbookPreviewItem(null);
     cancelInFlightMatchSearch();
     setMatchingItem(null);
     if (!importing) {
@@ -830,6 +837,7 @@ export function InboxPage({
         previewTimerRef.current = null;
       }
       pendingPreviewItemsRef.current = null;
+      pendingPreviewPatchesRef.current.clear();
       cancelInFlightPreview();
       if (previewItemId) {
         stopItemPreview();
@@ -866,9 +874,12 @@ export function InboxPage({
   // Stream partial scan results into the UI while an inbox scan job is running
   const lastPartialFetchRef = useRef<number>(0);
   const partialFetchInFlightRef = useRef(false);
+  const partialFetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!activeScanJob) {
+      partialFetchAbortRef.current?.abort();
+      partialFetchAbortRef.current = null;
       lastPartialFetchRef.current = 0;
       partialFetchInFlightRef.current = false;
       return;
@@ -886,10 +897,15 @@ export function InboxPage({
     lastPartialFetchRef.current = now;
     partialFetchInFlightRef.current = true;
     const jobId = activeScanJob.jobId;
+    const gen = scanGenerationRef.current;
+    partialFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    partialFetchAbortRef.current = controller;
 
     void inboxApi
-      .getInboxScanResult(jobId)
+      .getInboxScanResult(jobId, { signal: controller.signal })
       .then((res) => {
+        if (controller.signal.aborted || scanGenerationRef.current !== gen) return;
         if (!res || res.items.length === 0) return;
         setItems(sortInboxStagedItems(res.items));
         setLiveInboxCount(res.items.length);
@@ -898,6 +914,9 @@ export function InboxPage({
         // Partial snapshot may not be ready yet (404) — ignore until next progress tick
       })
       .finally(() => {
+        if (partialFetchAbortRef.current === controller) {
+          partialFetchAbortRef.current = null;
+        }
         partialFetchInFlightRef.current = false;
       });
   }, [
@@ -957,12 +976,16 @@ export function InboxPage({
           job.results.filter((r) => r.status === 'succeeded').map((r) => r.bookId)
         );
         if (deletedPaths.size > 0) {
-          setItems((prev) => {
-            const remaining = prev.filter((it) => !deletedPaths.has(it.sourceRelativePath));
-            setLiveInboxCount(remaining.length);
-            onInboxCountChanged?.(remaining.length);
-            return remaining;
-          });
+          const remaining = itemsRef.current.filter(
+            (it) => !deletedPaths.has(it.sourceRelativePath)
+          );
+          itemsRef.current = remaining;
+          setItems(remaining);
+          setLiveInboxCount(remaining.length);
+          onInboxCountChanged?.(remaining.length);
+          if (remaining.length > 0) {
+            void runPreview(remaining);
+          }
         }
         continue;
       }
@@ -971,10 +994,15 @@ export function InboxPage({
         job.results.filter((r) => r.status === 'succeeded').map((r) => r.bookId)
       );
       if (succeededIds.size > 0) {
-        setItems((prev) => prev.filter((it) => !succeededIds.has(it.id)));
-        setLiveInboxCount((prev) => Math.max(0, prev - succeededIds.size));
+        const remaining = itemsRef.current.filter((it) => !succeededIds.has(it.id));
+        itemsRef.current = remaining;
+        setItems(remaining);
+        setLiveInboxCount(remaining.length);
         onLibrariesChanged?.();
-        onInboxCountChanged?.();
+        onInboxCountChanged?.(remaining.length);
+        if (remaining.length > 0) {
+          void runPreview(remaining);
+        }
       }
     }
   }, [batchJobs, onInboxCountChanged, onLibrariesChanged, restorePreScanSnapshot]);
@@ -1074,8 +1102,8 @@ export function InboxPage({
     setScanning(true);
     try {
       const job = await inboxApi.startInboxScan({
-        region: regionInput,
-        autoQuickMatch: autoQuickMatchInput,
+        region: config?.audibleRegion ?? regionInput,
+        autoQuickMatch: config?.autoQuickMatch ?? autoQuickMatchInput,
         force: true,
         skipMatched: options.skipMatched,
       });
@@ -1092,7 +1120,8 @@ export function InboxPage({
   const runPreview = useCallback(
     async (
       nextItems: InboxStagedItem[],
-      changedPatches?: Array<Partial<InboxStagedItem> & { id: string }>
+      changedPatches?: Array<Partial<InboxStagedItem> & { id: string }>,
+      acknowledgedPatchRefs?: Map<string, InboxStagedItem>
     ) => {
       if (nextItems.length === 0) return;
       const gen = scanGenerationRef.current;
@@ -1126,6 +1155,13 @@ export function InboxPage({
           !Array.isArray(res.items)
         ) {
           return;
+        }
+        if (acknowledgedPatchRefs) {
+          for (const [id, sentItem] of acknowledgedPatchRefs) {
+            if (pendingPreviewPatchesRef.current.get(id) === sentItem) {
+              pendingPreviewPatchesRef.current.delete(id);
+            }
+          }
         }
         setItems((prev) => reconcileInboxPreviewItems(prev, res.items));
       } catch (err) {
@@ -1171,16 +1207,20 @@ export function InboxPage({
         pendingPreviewPatchesRef.current.clear();
       }
 
-      const buildPatches = (): Array<Partial<InboxStagedItem> & { id: string }> | undefined => {
-        if (pendingPreviewPatchesRef.current.size === 0) return undefined;
+      const buildPatches = (): {
+        patches?: Array<Partial<InboxStagedItem> & { id: string }>;
+        snapshot?: Map<string, InboxStagedItem>;
+      } => {
+        if (pendingPreviewPatchesRef.current.size === 0) return {};
         const patches: Array<Partial<InboxStagedItem> & { id: string }> = [];
-        for (const item of pendingPreviewPatchesRef.current.values()) {
+        const snapshot = new Map<string, InboxStagedItem>();
+        for (const [id, item] of pendingPreviewPatchesRef.current.entries()) {
           // Omit heavy read-only fields (`embeddedMetadata`, `tracks`) when sending delta patches
           const { embeddedMetadata: _em, tracks: _tr, ...lightweight } = item;
           patches.push(lightweight);
+          snapshot.set(id, item);
         }
-        pendingPreviewPatchesRef.current.clear();
-        return patches;
+        return { patches, snapshot };
       };
 
       if (previewTimerRef.current !== null) {
@@ -1192,11 +1232,13 @@ export function InboxPage({
         previewTimerRef.current = window.setTimeout(() => {
           previewTimerRef.current = null;
           pendingPreviewItemsRef.current = null;
-          void runPreview(next, buildPatches());
+          const { patches, snapshot } = buildPatches();
+          void runPreview(next, patches, snapshot);
         }, debounceMs);
       } else {
         pendingPreviewItemsRef.current = null;
-        void runPreview(next, buildPatches());
+        const { patches, snapshot } = buildPatches();
+        void runPreview(next, patches, snapshot);
       }
     },
     [cancelInFlightPreview, isInboxLocked, runPreview]
@@ -1222,8 +1264,8 @@ export function InboxPage({
         const res = await inboxApi.splitInboxItem({
           sourceRelativePath: item.sourceRelativePath,
           trackRelativePaths: item.tracks.map((t) => t.sourceRelativePath),
-          region: regionInput,
-          autoQuickMatch: autoQuickMatchInput,
+          region: config?.audibleRegion ?? regionInput,
+          autoQuickMatch: config?.autoQuickMatch ?? autoQuickMatchInput,
         });
         if (res.items.length > 0) {
           updateItemsAndPreview((prev) => {
@@ -1270,15 +1312,25 @@ export function InboxPage({
       previewTimerRef.current = null;
     }
     pendingPreviewItemsRef.current = null;
+    pendingPreviewPatchesRef.current.clear();
     cancelInFlightPreview();
     setImporting(true);
     setScanError(null);
     try {
+      const targetBookIds = selectedReadyItems
+        .map((it) => it.targetBookId)
+        .filter((id): id is string => Boolean(id));
+      if (targetBookIds.length > 0) {
+        await releaseActivePlayerIfTargetingBooks(targetBookIds);
+      }
       if (previewItemId && selectedReadyItems.some((it) => it.id === previewItemId)) {
         stopItemPreview();
         await new Promise((r) => window.setTimeout(r, 150));
       }
-      const job = await inboxApi.executeInboxImport(selectedReadyItems, analyzeLoudnessInput);
+      const job = await inboxApi.executeInboxImport(
+        selectedReadyItems,
+        config?.analyzeLoudness ?? analyzeLoudnessInput
+      );
       onBatchJobStarted?.(job);
       setImportConfirmOpen(false);
     } catch (err) {
@@ -1295,7 +1347,7 @@ export function InboxPage({
       setMatchingItem(item);
       setMatchMediaType(item.mediaKind === 'ebook' ? 'ebook' : 'audiobook');
       setMatchProvider('auto');
-      setMatchRegion(regionInput);
+      setMatchRegion(config?.audibleRegion ?? regionInput);
       setMatchQueryTitle(item.title);
       setMatchQueryAuthor(item.authors[0] ?? '');
       setMatchQueryNarrator(initialNarrator);
@@ -1359,6 +1411,7 @@ export function InboxPage({
           series: series.trim() || undefined,
           seriesIndex: seriesIndex.trim() || undefined,
           asin: asin.trim() || undefined,
+          isbn: itemContext?.isbn?.trim() || undefined,
           durationSec: isEbookSearch ? undefined : itemContext?.durationSec,
           narrators: parsedNarrators.length > 0 ? parsedNarrators : undefined,
           explicitNarrator: parsedNarrators.length > 0,
@@ -1394,35 +1447,28 @@ export function InboxPage({
     const targetId = matchingItem.id;
     const useField = (key: InboxManualMatchFieldKey) => !selectedFields || selectedFields.has(key);
     closeAudibleSearchModal();
+    const useExcludeTranslators = config?.excludeTranslators ?? excludeTranslatorsInput;
     updateItemAndPreview(targetId, (item) => ({
       ...item,
       title: useField('title') ? match.title || item.title : item.title,
       subtitle: useField('subtitle') ? match.subtitle : item.subtitle,
-      authors:
-        useField('authors') && match.authors.length > 0
-          ? excludeTranslatorsInput
-            ? filterTranslatorAuthors(normalizeAuthorNames(match.authors))
-            : normalizeAuthorNames(match.authors)
-          : item.authors,
-      narrators:
-        useField('narrators') && match.narrators.length > 0 ? match.narrators : item.narrators,
+      authors: useField('authors')
+        ? useExcludeTranslators
+          ? filterTranslatorAuthors(normalizeAuthorNames(match.authors))
+          : normalizeAuthorNames(match.authors)
+        : item.authors,
+      narrators: useField('narrators') ? match.narrators : item.narrators,
       series: useField('series') ? (match.seriesList[0]?.name ?? null) : item.series,
       seriesIndex: useField('series') ? (match.seriesList[0]?.sequence ?? null) : item.seriesIndex,
-      publishedYear: useField('published')
-        ? (match.publishedYear ?? item.publishedYear)
-        : item.publishedYear,
-      publishedDate: useField('published')
-        ? (match.publishedDate ?? item.publishedDate)
-        : item.publishedDate,
-      publisher: useField('publisher') ? (match.publisher ?? item.publisher) : item.publisher,
-      description: useField('description')
-        ? (match.description ?? item.description)
-        : item.description,
-      genres: useField('genres') && match.genres.length > 0 ? match.genres : item.genres,
-      tags: useField('tags') && match.tags.length > 0 ? match.tags : item.tags,
-      language: useField('language') ? (match.language ?? item.language) : item.language,
-      asin: useField('asin') ? match.asin || item.asin : item.asin,
-      isbn: useField('isbn') ? (match.isbn ?? item.isbn) : item.isbn,
+      publishedYear: useField('published') ? match.publishedYear : item.publishedYear,
+      publishedDate: useField('published') ? match.publishedDate : item.publishedDate,
+      publisher: useField('publisher') ? match.publisher : item.publisher,
+      description: useField('description') ? match.description : item.description,
+      genres: useField('genres') ? match.genres : item.genres,
+      tags: useField('tags') ? match.tags : item.tags,
+      language: useField('language') ? match.language : item.language,
+      asin: useField('asin') ? match.asin || null : item.asin,
+      isbn: useField('isbn') ? match.isbn : item.isbn,
       explicit: useField('explicit') ? match.explicit : item.explicit,
       abridged: useField('abridged') ? match.abridged : item.abridged,
       dramatized: useField('dramatized') ? Boolean(match.dramatized) : item.dramatized,
@@ -1591,6 +1637,11 @@ export function InboxPage({
       }));
     },
     [updateItemAndPreview]
+  );
+
+  const getLinkedSeriesIds = useCallback(
+    (itemId: string, mode: InboxGroupMode) => findSeriesSyncItemIds(itemsRef.current, itemId, mode),
+    []
   );
 
   const handleCustomSearchLinksChange = useCallback(
@@ -2042,6 +2093,7 @@ export function InboxPage({
           (() => {
             const sharedItemProps: InboxItemSharedProps = {
               allItems: items,
+              getLinkedSeriesIds,
               groupMode,
               libraries,
               libraryById,

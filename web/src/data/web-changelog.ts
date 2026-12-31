@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.102.9',
+    date: '2026-12-31',
+    title: 'Inbox Reliability, Security & UX Fixes',
+    changes: [
+      'Fixed async Recycle Bin delete paths, transactional import rollbacks, path safety, and OpenAPI schema validation',
+      'Fixed delta preview patch races, local cover previews, folder drag-and-drop uploads, modal chrome, and card memoization',
+    ],
+  },
+  {
     version: '1.102.8',
     date: '2026-12-31',
     title: 'Separate Inbox Audiobook & Ebook Cards',
