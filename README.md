@@ -211,6 +211,7 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev build [web|android|android-release|all]
 ./dev analyze [web]          # Generate web bundle treemap & Rolldown stats in web/.bundle-stats/
 ./dev gen-api-types [--check] # Generate (or verify) web/src/types/api.generated.ts from server OpenAPI
+./dev pack --include "<globs>" # Pack a codebase slice + project rules via Repomix into tmp/repomix-output.xml
 ./dev restart [api|web|all]  # Restart running container(s)
 ./dev logs [api|web]         # Tail Docker container logs
 ./dev install-hooks          # Install repository git hooks

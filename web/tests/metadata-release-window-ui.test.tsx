@@ -304,10 +304,9 @@ describe('metadata inspector, release window, and series missing UI', () => {
     expect(queryByText('Missing')).toBeNull();
   });
 
-  it('RecentUpcomingReleasesView targets only monitorable series missing items when unmonitoring grouped cards', () => {
+  it('RecentUpcomingReleasesView does not render per-card unmonitor buttons on grouped series cards', () => {
     activeDom = setupDomEnvironment();
     saveReleaseViewSettings({ groupBySeries: true, activeTab: 'recent', sourceFilter: 'all' });
-    const unmonitorCalls: string[] = [];
     const todayIso = new Date().toISOString().slice(0, 10);
     render(
       <MemoryRouter>
@@ -386,15 +385,11 @@ describe('metadata inspector, release window, and series missing UI', () => {
           viewMode="grid"
           cardSizePx={180}
           isCompactCard={false}
-          togglingKey={null}
-          onToggleUnmonitor={(item) => unmonitorCalls.push(item.title)}
         />
       </MemoryRouter>
     );
-    const btn = document.querySelector('button[aria-label="Unmonitor Monitorable Missing"]');
-    expect(btn).not.toBeNull();
-    fireEvent.click(btn!);
-    expect(unmonitorCalls).toEqual(['Monitorable Missing']);
+    expect(document.querySelector('button[aria-label*="Unmonitor"]')).toBeNull();
+    expect(document.querySelector('button[aria-label*="Re-monitor"]')).toBeNull();
   });
 
   it('MetadataInspectorAccordion passes AbortSignal and discards stale book response when bookId changes', async () => {
@@ -633,8 +628,6 @@ describe('metadata inspector, release window, and series missing UI', () => {
           viewMode="grid"
           cardSizePx={180}
           isCompactCard={false}
-          togglingKey={null}
-          onToggleUnmonitor={() => {}}
           libraryNamesById={{ 'lib-1': 'Main' }}
         />
       </MemoryRouter>

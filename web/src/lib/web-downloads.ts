@@ -476,7 +476,11 @@ export async function downloadBookToWeb(
         const epubBlob = await epubRes.blob();
         await saveOfflineEbook(
           detail.id,
-          { sha256: detail.ebook.sha256, filename: detail.ebook.filename },
+          {
+            sha256: detail.ebook.sha256,
+            filename: detail.ebook.filename,
+            mimeType: detail.ebook.mimeType,
+          },
           epubBlob
         );
         bytesDownloaded += epubBlob.size || Math.max(detail.ebook.sizeBytes, 0);

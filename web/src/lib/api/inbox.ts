@@ -13,6 +13,10 @@ export const inboxApi = {
     const qs = new URLSearchParams({ path: sourceRelativePath });
     return `/api/inbox/stream?${qs.toString()}`;
   },
+  getInboxEbookUrl: (sourceRelativePath: string): string => {
+    const qs = new URLSearchParams({ path: sourceRelativePath });
+    return `/api/inbox/ebook?${qs.toString()}`;
+  },
   getInboxFileMetadata: (relativePath: string, options?: { signal?: AbortSignal }) =>
     typedRequest('get', '/api/inbox/file-metadata', {
       query: { path: relativePath },
@@ -44,11 +48,34 @@ export const inboxApi = {
     );
     return (result as InboxScanResponse | undefined) ?? null;
   },
-  previewInbox: (items: InboxStagedItem[], options?: { signal?: AbortSignal }) =>
-    typedRequest('post', '/api/inbox/preview', {
+  previewInbox: async (
+    items: InboxStagedItem[],
+    options?: {
+      signal?: AbortSignal;
+      patches?: Array<Partial<InboxStagedItem> & { id: string }>;
+    }
+  ) => {
+    if (options?.patches && options.patches.length > 0 && options.patches.length < items.length) {
+      try {
+        return await typedRequest('post', '/api/inbox/preview', {
+          body: { patches: options.patches } as unknown as { items: InboxStagedItem[] },
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          return typedRequest('post', '/api/inbox/preview', {
+            body: { items },
+            ...(options.signal ? { signal: options.signal } : {}),
+          });
+        }
+        throw err;
+      }
+    }
+    return typedRequest('post', '/api/inbox/preview', {
       body: { items },
       ...(options?.signal ? { signal: options.signal } : {}),
-    }),
+    });
+  },
   splitInboxItem: (
     params: {
       sourceRelativePath: string;

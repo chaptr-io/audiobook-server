@@ -1,4 +1,5 @@
 import { extname } from 'node:path';
+import { getEbookExtension, stripEbookExtension } from './ebook-formats';
 import { isStandaloneBookFileRelativePath } from './series-folder';
 
 export const BOOK_NUMBER_PADDING_VALUES = ['auto', '2', '3', 'none'] as const;
@@ -1314,7 +1315,9 @@ export function renderEbookFilename(
   const effectiveTemplate = config.useCustomEbookSchema
     ? config.ebookFileTemplate || config.singleFileTemplate
     : config.singleFileTemplate;
-  return renderTrackFilename(
+  const ebookExt = getEbookExtension(options.originalFilename) ?? '.epub';
+  const stem = stripEbookExtension(options.originalFilename) || 'book';
+  const rendered = renderTrackFilename(
     {
       ...config,
       singleFileTemplate: effectiveTemplate,
@@ -1323,12 +1326,14 @@ export function renderEbookFilename(
     {
       trackIndex: 0,
       totalTracks: 1,
-      originalFilename: options.originalFilename.toLowerCase().endsWith('.epub')
-        ? options.originalFilename
-        : `${options.originalFilename}.epub`,
+      originalFilename: `${stem}.epub`,
       folderName: options.folderName,
     }
   );
+  const filename = rendered.filename.toLowerCase().endsWith('.epub')
+    ? `${rendered.filename.slice(0, -5)}${ebookExt}`
+    : `${rendered.filename}${ebookExt}`;
+  return { filename, warnings: rendered.warnings };
 }
 
 export interface RenderedTrackFilenameResult {

@@ -19,8 +19,8 @@ import {
   resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
   saveBookEbookBytes,
-  validateEpubBuffer,
 } from '../lib/ebook-files';
+import { detectEbookFormat, isEpubFormat, validateEbookBuffer } from '../lib/ebook-formats';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
 import { canAccessBook } from '../lib/permissions';
 import { buildContentDisposition } from '../lib/range';
@@ -46,10 +46,13 @@ export const BookEbookAlignmentSummarySchema = z.object({
 
 export type SerializedBookEbookAlignmentSummary = z.infer<typeof BookEbookAlignmentSummarySchema>;
 
+export const BookEbookFormatSchema = z.enum(['epub', 'azw3', 'mobi', 'fb2', 'cbz', 'pdf']);
+
 export const BookEbookSummarySchema = z.object({
   bookId: z.string(),
   filename: z.string(),
   mimeType: z.string(),
+  format: BookEbookFormatSchema.optional(),
   sizeBytes: z.number().int().min(0),
   sha256: z.string(),
   storageKind: z.enum(['library', 'managed']),
@@ -82,10 +85,12 @@ export function serializeBookEbook(
   alignment?: BookEbookAlignmentRow | null
 ): SerializedBookEbook {
   const versionToken = row.sha256.slice(0, 12);
+  const format = detectEbookFormat({ filename: row.filename, mimeType: row.mimeType });
   return {
     bookId: row.bookId,
     filename: row.filename,
     mimeType: row.mimeType,
+    format,
     sizeBytes: row.sizeBytes,
     sha256: row.sha256,
     storageKind: row.storageKind,
@@ -496,10 +501,12 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       );
     }
 
-    const validation = validateEpubBuffer(bytes);
+    const validation = validateEbookBuffer(bytes, rawFilename);
     if (!validation.ok) {
       return c.json({ error: validation.error }, 400);
     }
+
+    const effectiveFilename = rawFilename || `${book.title || 'book'}${validation.extension}`;
 
     const lock = deps.batchJobs.tryAcquireSyncMutation({
       kind: 'ebook_upload',
@@ -513,12 +520,19 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     }
 
     try {
-      const saved = saveBookEbookBytes(deps.db, deps.config, book, bytes, rawFilename, 'upload');
+      const saved = saveBookEbookBytes(
+        deps.db,
+        deps.config,
+        book,
+        bytes,
+        effectiveFilename,
+        'upload'
+      );
       recordActivity(deps.db, {
         category: 'book',
         action: 'ebook_uploaded',
         status: 'completed',
-        summary: `Attached companion EPUB "${saved.ebook.filename}" to "${book.title}"`,
+        summary: `Attached companion ebook "${saved.ebook.filename}" to "${book.title}"`,
         actorUserId: auth.userId,
         actorUsername: auth.username,
         targetType: 'book',
@@ -650,6 +664,9 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, id)).get();
     if (!ebook) {
       return c.json({ error: 'Attach a companion EPUB before aligning.' }, 400);
+    }
+    if (!isEpubFormat({ filename: ebook.filename, mimeType: ebook.mimeType })) {
+      return c.json({ error: 'Audio alignment is currently supported for EPUB ebooks only.' }, 400);
     }
     const activeTrack = deps.db
       .select({ id: tracks.id })

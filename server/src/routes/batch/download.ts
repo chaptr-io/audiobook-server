@@ -253,9 +253,12 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       if (bookEbook) {
         const ebookAbsPath = resolveBookEbookAbsPath(deps.db, deps.config, book, bookEbook);
         if (ebookAbsPath) {
+          const fallbackExt = bookEbook.filename.toLowerCase().endsWith('.fb2.zip')
+            ? '.fb2.zip'
+            : extname(bookEbook.filename) || '.epub';
           candidates.push({
             folderName,
-            safeName: sanitizeZipSegment(bookEbook.filename, `${baseFolder}.epub`),
+            safeName: sanitizeZipSegment(bookEbook.filename, `${baseFolder}${fallbackExt}`),
             absPath: ebookAbsPath,
           });
         }

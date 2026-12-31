@@ -4,6 +4,7 @@ import type {
   InboxStagedItem,
   InboxSuggestionMatchType,
 } from '../types/api';
+import { isEbookFilename } from './ebook-formats';
 import { isValidAudibleRegion } from './external-links';
 import { compareSeriesSequence, naturalCompare } from './sort';
 
@@ -113,6 +114,8 @@ export function getSourceDisplayInfo(
 }
 
 export type InboxGroupMode = 'author_series' | 'series_narrator' | 'folder';
+export type InboxSortBy = 'author' | 'title_series' | 'match_confidence';
+export type InboxSortDirection = 'asc' | 'desc';
 
 function normalizeSourceRelativePath(sourceRelativePath: string | null | undefined): string {
   return (sourceRelativePath ?? '')
@@ -373,6 +376,8 @@ export function applySeriesEditToItems(
       ? {
           ...item,
           series: nextSeries,
+          existingSeriesId: null,
+          existingSeriesLibraryId: null,
         }
       : item
   );
@@ -632,6 +637,137 @@ export function groupInboxItemsBySeries<T extends Pick<InboxStagedItem, 'id' | '
   return groupInboxItems(items, 'author_series');
 }
 
+type SortableInboxGroupItem = Pick<InboxStagedItem, 'id' | 'authors' | 'series' | 'title'> & {
+  matchConfidence?: number | null;
+  matchStatus?: InboxStagedItem['matchStatus'];
+};
+
+function getInboxGroupItems<T>(group: InboxDisplayGroup<T>): ReadonlyArray<T> {
+  return group.kind === 'standalone' ? [group.item] : group.items;
+}
+
+function getInboxItemMatchConfidenceScore(item: SortableInboxGroupItem): number {
+  if (item.matchStatus === 'unmatched') return -1;
+  if (item.matchStatus === 'manual') return 101;
+  if (typeof item.matchConfidence === 'number' && Number.isFinite(item.matchConfidence)) {
+    return item.matchConfidence;
+  }
+  return item.matchStatus === 'low_confidence' ? 0 : 100;
+}
+
+function getInboxGroupPrimaryAuthor<T extends SortableInboxGroupItem>(
+  group: InboxDisplayGroup<T>
+): string {
+  for (const item of getInboxGroupItems(group)) {
+    const author = item.authors[0]?.trim();
+    if (author) return author;
+  }
+  return '';
+}
+
+function getInboxGroupPrimaryTitle<T extends SortableInboxGroupItem>(
+  group: InboxDisplayGroup<T>
+): string {
+  const first = getInboxGroupItems(group)[0];
+  return first?.title?.trim() ?? '';
+}
+
+function getInboxGroupSeriesName<T extends SortableInboxGroupItem>(
+  group: InboxDisplayGroup<T>
+): string {
+  if (group.kind === 'series') return group.seriesName.trim();
+  for (const item of getInboxGroupItems(group)) {
+    const series = item.series?.trim();
+    if (series) return series;
+  }
+  return '';
+}
+
+function getInboxGroupMinMatchConfidence<T extends SortableInboxGroupItem>(
+  group: InboxDisplayGroup<T>
+): number {
+  let minScore = Number.POSITIVE_INFINITY;
+  for (const item of getInboxGroupItems(group)) {
+    const score = getInboxItemMatchConfidenceScore(item);
+    if (score < minScore) minScore = score;
+  }
+  return Number.isFinite(minScore) ? minScore : 100;
+}
+
+function compareOptionalText(a: string, b: string): number {
+  if (a && !b) return -1;
+  if (!a && b) return 1;
+  if (a && b) return naturalCompare(a, b);
+  return 0;
+}
+
+export function sortInboxDisplayGroups<T extends SortableInboxGroupItem>(
+  groups: ReadonlyArray<InboxDisplayGroup<T>>,
+  sortBy: InboxSortBy,
+  sortDir: InboxSortDirection = 'asc'
+): InboxDisplayGroup<T>[] {
+  if (groups.length <= 1) return [...groups];
+  const dir = sortDir === 'desc' ? -1 : 1;
+  const decorated = groups.map((group) => {
+    const author = getInboxGroupPrimaryAuthor(group);
+    const series = getInboxGroupSeriesName(group);
+    const title = getInboxGroupPrimaryTitle(group);
+    const displayName = series || title;
+    const minConfidence =
+      sortBy === 'match_confidence' ? getInboxGroupMinMatchConfidence(group) : 0;
+    return { group, author, displayName, minConfidence };
+  });
+
+  decorated.sort((a, b) => {
+    if (sortBy === 'match_confidence') {
+      const scoreDiff = a.minConfidence - b.minConfidence;
+      if (scoreDiff !== 0) return scoreDiff * dir;
+    } else if (sortBy === 'title_series') {
+      const nameCmp = compareOptionalText(a.displayName, b.displayName);
+      if (nameCmp !== 0) return nameCmp * dir;
+    } else {
+      const authorCmp = compareOptionalText(a.author, b.author);
+      if (authorCmp !== 0) return authorCmp * dir;
+      const nameCmp = compareOptionalText(a.displayName, b.displayName);
+      if (nameCmp !== 0) return nameCmp * dir;
+    }
+
+    const authorFallback = compareOptionalText(a.author, b.author);
+    if (authorFallback !== 0) return authorFallback;
+    const nameFallback = compareOptionalText(a.displayName, b.displayName);
+    if (nameFallback !== 0) return nameFallback;
+    return a.group.key.localeCompare(b.group.key);
+  });
+
+  return decorated.map((entry) => entry.group);
+}
+
+/**
+ * Reconciles fresh preview results against existing staged items so unchanged items
+ * keep their exact object reference and React.memo skips re-rendering unaffected cards.
+ */
+export function reconcileInboxPreviewItems(
+  prevItems: ReadonlyArray<InboxStagedItem>,
+  nextItems: ReadonlyArray<InboxStagedItem>
+): InboxStagedItem[] {
+  if (prevItems.length === 0) return [...nextItems];
+  const prevById = new Map<string, InboxStagedItem>();
+  for (const item of prevItems) {
+    prevById.set(item.id, item);
+  }
+  let anyChanged = prevItems.length !== nextItems.length;
+  const reconciled = nextItems.map((next, idx) => {
+    const prev = prevById.get(next.id);
+    if (prev && JSON.stringify(prev) === JSON.stringify(next)) {
+      if (prevItems[idx] !== prev) anyChanged = true;
+      return prev;
+    }
+    anyChanged = true;
+    return next;
+  });
+  return anyChanged ? reconciled : (prevItems as InboxStagedItem[]);
+}
+
 export function getInboxPreviewTrackPath(
   item: Pick<InboxStagedItem, 'sourceKind' | 'sourceRelativePath' | 'tracks' | 'mediaKind'>
 ): string | null {
@@ -641,8 +777,19 @@ export function getInboxPreviewTrackPath(
   if (
     item.sourceKind === 'file' &&
     item.sourceRelativePath.trim() &&
-    !item.sourceRelativePath.trim().toLowerCase().endsWith('.epub')
+    !isEbookFilename(item.sourceRelativePath)
   ) {
+    return item.sourceRelativePath.trim();
+  }
+  return null;
+}
+
+export function getInboxPreviewEbookPath(
+  item: Pick<InboxStagedItem, 'sourceKind' | 'sourceRelativePath' | 'ebook' | 'mediaKind'>
+): string | null {
+  const ebookPath = item.ebook?.sourceRelativePath?.trim();
+  if (ebookPath) return ebookPath;
+  if (item.sourceKind === 'file' && isEbookFilename(item.sourceRelativePath)) {
     return item.sourceRelativePath.trim();
   }
   return null;
@@ -775,6 +922,11 @@ type SearchableInboxItem = Pick<
   | 'tracks'
 >;
 
+const searchHaystackCache = new WeakMap<
+  SearchableInboxItem,
+  { libraryName: string; haystack: string }
+>();
+
 export function filterInboxStagedItems<T extends SearchableInboxItem>(
   items: ReadonlyArray<T>,
   query: string,
@@ -789,27 +941,32 @@ export function filterInboxStagedItems<T extends SearchableInboxItem>(
 
   return items.filter((item) => {
     const libraryName = libraryNameById?.get(item.targetLibraryId) ?? '';
-    const haystack = [
-      item.title,
-      item.subtitle ?? '',
-      ...item.authors,
-      ...item.narrators,
-      item.series ?? '',
-      item.seriesIndex ?? '',
-      item.publisher ?? '',
-      ...item.genres,
-      ...item.tags,
-      item.asin ?? '',
-      item.isbn ?? '',
-      item.sourceRelativePath,
-      item.targetRelativePath,
-      libraryName,
-      ...item.tracks.map((tr) => tr.filename),
-    ]
-      .join(' ')
-      .toLowerCase();
+    let cached = searchHaystackCache.get(item);
+    if (!cached || cached.libraryName !== libraryName) {
+      const haystack = [
+        item.title,
+        item.subtitle ?? '',
+        ...item.authors,
+        ...item.narrators,
+        item.series ?? '',
+        item.seriesIndex ?? '',
+        item.publisher ?? '',
+        ...item.genres,
+        ...item.tags,
+        item.asin ?? '',
+        item.isbn ?? '',
+        item.sourceRelativePath,
+        item.targetRelativePath,
+        libraryName,
+        ...item.tracks.map((tr) => tr.filename),
+      ]
+        .join(' ')
+        .toLowerCase();
+      cached = { libraryName, haystack };
+      searchHaystackCache.set(item, cached);
+    }
 
-    return tokens.every((token) => haystack.includes(token));
+    return tokens.every((token) => cached.haystack.includes(token));
   });
 }
 

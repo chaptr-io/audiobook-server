@@ -82,14 +82,24 @@ export function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext
   }
 
   const activeBooks = db
-    .select()
+    .select({
+      id: books.id,
+      libraryId: books.libraryId,
+      series: books.series,
+      author: books.author,
+      genresJson: books.genresJson,
+      tagsJson: books.tagsJson,
+    })
     .from(books)
     .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
     .all();
-  const relMap = loadBookRelationsMap(
-    db,
-    activeBooks.map((b) => b.id)
-  );
+  const relMap =
+    activeBooks.length > 0
+      ? loadBookRelationsMap(db, undefined, { includeMediaStats: false })
+      : new Map<
+          string,
+          ReturnType<typeof loadBookRelationsMap> extends Map<string, infer V> ? V : never
+        >();
 
   const trackedSeriesRows = db
     .select({ name: series.name, trackedLibraryId: series.trackedLibraryId })

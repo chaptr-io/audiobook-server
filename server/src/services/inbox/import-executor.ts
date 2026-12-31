@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { open as openAsync, readFile as readFileAsync } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { bookEbooks, books, libraries, libraryFolders } from '../../db/schema';
@@ -8,8 +9,8 @@ import {
   resolveBookFolderDirForSidecar,
   saveBookEbookBytes,
   syncScannedBookEbook,
-  validateEpubBuffer,
 } from '../../lib/ebook-files';
+import { isEbookFilename, validateEbookBuffer } from '../../lib/ebook-formats';
 import { createAbortError, isAbortError } from '../../lib/ffprobe';
 import type { FileTransferProgress } from '../../lib/file-transfer';
 import { validateAndNormalizeManualFolderPath } from '../../lib/organizer-template';
@@ -47,6 +48,29 @@ import {
   PREFERRED_COVER_NAMES,
 } from './types';
 
+function resolveInboxCleanupFloor(
+  db: InboxDeps['db'],
+  inboxRoot: string,
+  relativePath: string
+): string {
+  const topSubfolder = getTopLevelInboxSubfolder(relativePath);
+  if (topSubfolder) {
+    const normTop = normalizeForMatch(topSubfolder);
+    const matchesLibraryName = db
+      .select({ name: libraries.name })
+      .from(libraries)
+      .all()
+      .some((l) => normalizeForMatch(l.name) === normTop);
+    if (matchesLibraryName) {
+      const candidateRoot = resolve(inboxRoot, topSubfolder);
+      if (isStrictlyInsideRoot(inboxRoot, candidateRoot)) {
+        return candidateRoot;
+      }
+    }
+  }
+  return inboxRoot;
+}
+
 export function collectCompanionFilesRecursive(
   rootBookAbs: string,
   currentDirAbs: string,
@@ -67,7 +91,7 @@ export function collectCompanionFilesRecursive(
       collectCompanionFilesRecursive(rootBookAbs, absPath, out);
     } else if (entry.isFile()) {
       const ext = extname(entry.name).toLowerCase();
-      if (AUDIO_EXTENSIONS.has(ext)) continue;
+      if (AUDIO_EXTENSIONS.has(ext) || isEbookFilename(entry.name)) continue;
       const rel = absPath.slice(rootBookAbs.length + 1);
       out.push({ absPath, relFromBook: rel, ext });
     }
@@ -80,6 +104,7 @@ export async function executeInboxImportItem(
     inboxPath: string;
     item: InboxStagedItem;
     signal?: AbortSignal;
+    prefetchedCover?: Promise<{ bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null>;
     onProgress?: (update: InboxImportItemProgressUpdate) => void;
     /** Optional hook invoked after files & sidecars are moved, before deleting superseded inbox files.
      *  Throwing here triggers full rollback of moved files back into the inbox. */
@@ -97,7 +122,7 @@ export async function executeInboxImportItem(
 }> {
   const { db } = deps;
   const fetchFn = deps.fetchFn ?? fetch;
-  const { inboxPath, item, signal, onProgress, onAfterMove } = options;
+  const { inboxPath, item, signal, prefetchedCover, onProgress, onAfterMove } = options;
   const writeSidecarMeta = getWriteSidecarMetadata(db);
   const writeSidecarImg = getWriteSidecarCover(db);
 
@@ -178,8 +203,17 @@ export async function executeInboxImportItem(
       };
     }
 
-    const epubBytes = readFileSync(epubSrcAbs);
-    const valid = validateEpubBuffer(epubBytes);
+    // Validate magic header asynchronously without loading large PDF/CBZ/EPUB files into RAM up front
+    const headBuf = Buffer.alloc(4096);
+    let headLen = 0;
+    const fh = await openAsync(epubSrcAbs, 'r');
+    try {
+      const readRes = await fh.read(headBuf, 0, headBuf.length, 0);
+      headLen = readRes.bytesRead;
+    } finally {
+      await fh.close();
+    }
+    const valid = validateEbookBuffer(headBuf.subarray(0, headLen), item.ebook.filename);
     if (!valid.ok) {
       return {
         status: 'failed',
@@ -234,11 +268,12 @@ export async function executeInboxImportItem(
         );
       } else {
         // Standalone single-file audiobook or read-only folder: store in managed ebooks dir
+        const fullEbookBytes = await readFileAsync(epubSrcAbs);
         saveBookEbookBytes(
           db,
           deps.config,
           targetBook,
-          epubBytes,
+          fullEbookBytes,
           item.ebook.targetFilename,
           'upload'
         );
@@ -286,11 +321,8 @@ export async function executeInboxImportItem(
       }
     }
 
-    // Clean up empty inbox source directory (preserving top-level library drop folder)
-    const preserveTopSubfolder = getTopLevelInboxSubfolder(item.sourceRelativePath);
-    const cleanupFloor = preserveTopSubfolder
-      ? resolve(inboxRoot, preserveTopSubfolder)
-      : inboxRoot;
+    // Clean up empty inbox source directory (preserving top-level library-named drop folder)
+    const cleanupFloor = resolveInboxCleanupFloor(db, inboxRoot, item.sourceRelativePath);
     cleanupEmptyAncestorDirs(dirname(epubSrcAbs), cleanupFloor);
 
     return {
@@ -426,28 +458,39 @@ export async function executeInboxImportItem(
   // Always pre-fetch remote Audible cover BEFORE moving any files so a sidecar cover is written
   let remoteCover: { bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null = null;
   if (item.coverUrl) {
-    onProgress?.({
-      stage: 'Downloading cover',
-      currentFile: null,
-      transferredBytes: 0,
-      totalBytes: itemTotalBytes > 0 ? itemTotalBytes : null,
-      transferBytesPerSec: null,
-      bookFraction: 0.02,
-    });
-    try {
-      const isAudibleSource =
-        !item.matchedSource ||
-        item.matchedSource.startsWith('audible') ||
-        item.matchedSource === 'audnexus';
-      remoteCover = isAudibleSource
-        ? await fetchAudibleCoverImage(item.coverUrl, fetchFn, signal)
-        : await fetchRemoteImage(item.coverUrl, fetchFn, signal);
-    } catch (err) {
-      if (isAbortError(err) || signal?.aborted) {
-        throw createAbortError('Inbox import cancelled');
+    if (prefetchedCover) {
+      try {
+        remoteCover = await prefetchedCover;
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) {
+          throw createAbortError('Inbox import cancelled');
+        }
+        remoteCover = null;
       }
-      // Non-fatal: continue import without remote cover if download fails
-      remoteCover = null;
+    } else {
+      onProgress?.({
+        stage: 'Downloading cover',
+        currentFile: null,
+        transferredBytes: 0,
+        totalBytes: itemTotalBytes > 0 ? itemTotalBytes : null,
+        transferBytesPerSec: null,
+        bookFraction: 0.02,
+      });
+      try {
+        const isAudibleSource =
+          !item.matchedSource ||
+          item.matchedSource.startsWith('audible') ||
+          item.matchedSource === 'audnexus';
+        remoteCover = isAudibleSource
+          ? await fetchAudibleCoverImage(item.coverUrl, fetchFn, signal)
+          : await fetchRemoteImage(item.coverUrl, fetchFn, signal);
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) {
+          throw createAbortError('Inbox import cancelled');
+        }
+        // Non-fatal: continue import without remote cover if download fails
+        remoteCover = null;
+      }
     }
   }
 
@@ -811,24 +854,11 @@ export async function executeInboxImportItem(
 
   // Clean up empty source folders strictly inside inboxRoot, preserving any top-level
   // library-named drop subfolder (e.g. inbox/Sci-Fi/) for future drops.
-  let cleanupRootAbs = inboxRoot;
-  const topSubfolder = getTopLevelInboxSubfolder(
+  const cleanupRootAbs = resolveInboxCleanupFloor(
+    db,
+    inboxRoot,
     item.tracks[0]?.sourceRelativePath ?? item.sourceRelativePath
   );
-  if (topSubfolder) {
-    const normTop = normalizeForMatch(topSubfolder);
-    const matchesLibraryName = db
-      .select({ name: libraries.name })
-      .from(libraries)
-      .all()
-      .some((l) => normalizeForMatch(l.name) === normTop);
-    if (matchesLibraryName) {
-      const candidateRoot = resolve(inboxRoot, topSubfolder);
-      if (isStrictlyInsideRoot(inboxRoot, candidateRoot)) {
-        cleanupRootAbs = candidateRoot;
-      }
-    }
-  }
 
   for (const parentDir of movedTrackParents) {
     cleanupEmptyAncestorDirs(parentDir, cleanupRootAbs);

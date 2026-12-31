@@ -271,4 +271,143 @@ describe('discoverSeriesFromProviders', () => {
     const hcBook = series.books.find((b) => b.source === 'hardcover');
     expect(hcBook?.hardcoverUrl).toBe('https://hardcover.app/books/not-till-we-are-lost');
   });
+
+  test('excludes decimal sequence books from series coverUrls and prefers Audible covers', async () => {
+    const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('api.audible.')) {
+        return makeJsonResponse({
+          products: [
+            {
+              asin: 'B0001',
+              title: 'Spellmonger',
+              authors: [{ name: 'Terry Mancour' }],
+              language: 'english',
+              release_date: '2017-02-07',
+              product_images: { '500': 'https://audible.example/book1.jpg' },
+              series: [{ title: 'Spellmonger', sequence: '1' }],
+            },
+            {
+              asin: 'B0002',
+              title: 'Warmage',
+              authors: [{ name: 'Terry Mancour' }],
+              language: 'english',
+              release_date: '2017-05-09',
+              product_images: { '500': 'https://audible.example/book2.jpg' },
+              series: [{ title: 'Spellmonger', sequence: '2' }],
+            },
+            {
+              asin: 'B0025',
+              title: 'The Spellmonger Honeymoon',
+              authors: [{ name: 'Terry Mancour' }],
+              language: 'english',
+              release_date: '2019-10-01',
+              product_images: { '500': 'https://audible.example/book2-5.jpg' },
+              series: [{ title: 'Spellmonger', sequence: '2.5' }],
+            },
+            {
+              asin: 'B0003',
+              title: 'Magelord',
+              authors: [{ name: 'Terry Mancour' }],
+              language: 'english',
+              release_date: '2017-07-25',
+              product_images: { '500': 'https://audible.example/book3.jpg' },
+              series: [{ title: 'Spellmonger', sequence: '3' }],
+            },
+            {
+              asin: 'B0004',
+              title: 'Knights Magi',
+              authors: [{ name: 'Terry Mancour' }],
+              language: 'english',
+              release_date: '2017-11-07',
+              product_images: { '500': 'https://audible.example/book4.jpg' },
+              series: [{ title: 'Spellmonger', sequence: '4' }],
+            },
+          ],
+        });
+      }
+      const rawBody = typeof init?.body === 'string' ? init.body : '';
+      if (rawBody.includes('BooksWithEditions')) {
+        return makeJsonResponse({
+          data: {
+            books: [
+              {
+                id: 901,
+                title: 'Spellmonger Short Story',
+                slug: 'spellmonger-short-story',
+                cached_contributors: [{ author: { name: 'Terry Mancour' } }],
+                release_year: 2018,
+                image: { url: 'https://hardcover.example/novella-1-5.jpg' },
+                book_series: [
+                  { position: 1.5, series: { name: 'Spellmonger', slug: 'spellmonger' } },
+                ],
+                editions: [],
+              },
+            ],
+          },
+        });
+      }
+      return makeJsonResponse({
+        data: {
+          search: {
+            results: {
+              hits: [
+                {
+                  document: {
+                    id: 901,
+                    title: 'Spellmonger Short Story',
+                    author_names: ['Terry Mancour'],
+                    release_year: 2018,
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+    };
+
+    const result = await discoverSeriesFromProviders({
+      query: 'Spellmonger',
+      region: 'us',
+      providers: ['audible', 'hardcover'],
+      hardcoverToken: 'test-token',
+      todayIso: '2026-12-18',
+      fetchFn: fetchFn as FetchLike,
+    });
+
+    expect(result.candidates).toHaveLength(1);
+    const series = result.candidates[0]!;
+    expect(series.coverUrls).toEqual([
+      'https://audible.example/book1.jpg',
+      'https://audible.example/book2.jpg',
+      'https://audible.example/book3.jpg',
+      'https://audible.example/book4.jpg',
+    ]);
+  });
+
+  test('returns all discovered books without capping at 25', async () => {
+    const products = Array.from({ length: 30 }, (_, idx) => ({
+      asin: `B00000${String(idx + 1).padStart(4, '0')}`,
+      title: `Long Series Book ${idx + 1}`,
+      authors: [{ name: 'Prolific Author' }],
+      language: 'english',
+      release_date: '2020-01-01',
+      series: [{ title: 'Long Series', sequence: String(idx + 1) }],
+    }));
+
+    const fetchFn = async () => makeJsonResponse({ products });
+
+    const result = await discoverSeriesFromProviders({
+      query: 'Long Series',
+      providers: ['audible'],
+      todayIso: '2026-12-18',
+      fetchFn: fetchFn as FetchLike,
+    });
+
+    expect(result.candidates).toHaveLength(1);
+    const series = result.candidates[0]!;
+    expect(series.bookCount).toBe(30);
+    expect(series.books).toHaveLength(30);
+  });
 });

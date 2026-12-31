@@ -5,6 +5,7 @@ import { type Book, chapters } from '../../db/schema';
 import { mapBookChaptersToTracks } from '../../lib/chapters';
 import { resolveCueChaptersForTracks } from '../../lib/cue';
 import { detectDramatizedMetadata } from '../../lib/dramatized';
+import { isEbookFilename, stripEbookExtension } from '../../lib/ebook-formats';
 import type { EpubParsedMetadata } from '../../lib/epub-metadata';
 import type { ProbedChapter, ProbeResult } from '../../lib/ffprobe';
 import { parseStringListJson, serializeStringListJson } from '../../lib/metadata-utils';
@@ -280,7 +281,7 @@ export async function resolveEffectiveChaptersForBook(params: {
 }
 
 export function getGroupEpubPaths(group: BookGroup): string[] {
-  if (group.epubFiles && group.epubFiles.length > 0) {
+  if (group.epubFiles !== undefined) {
     return group.epubFiles;
   }
   return group.epubsByDir?.get(group.bookRelPath) ?? [];
@@ -304,7 +305,7 @@ export function findExternalCover(
       const epubBase = basename(epubs[0]!);
       const epubDirRel = dirname(group.bookRelPath) === '.' ? '' : dirname(group.bookRelPath);
       const imgs = imagesByDir.get(epubDirRel) ?? [];
-      const expectedStem = basename(epubBase, extname(epubBase)).toLowerCase();
+      const expectedStem = stripEbookExtension(epubBase).toLowerCase();
       const match = imgs.find((p) => basename(p, extname(p)).toLowerCase() === expectedStem);
       return match ?? null;
     }
@@ -327,8 +328,11 @@ export function findExternalCover(
 
 export function getRawFallbackTitle(bookRelPath: string): string {
   const base = basename(bookRelPath);
+  if (isEbookFilename(base)) {
+    return stripEbookExtension(base) || 'Untitled';
+  }
   const ext = extname(base).toLowerCase();
-  if ((AUDIO_EXTENSIONS.has(ext) || ext === '.epub') && base.length > ext.length) {
+  if (AUDIO_EXTENSIONS.has(ext) && base.length > ext.length) {
     return base.slice(0, -ext.length);
   }
   return base || 'Untitled';

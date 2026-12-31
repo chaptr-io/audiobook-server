@@ -3,7 +3,8 @@ import { basename, relative, resolve, sep } from 'node:path';
 import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
-import { extractEpubMetadataFromFile } from './epub-metadata';
+import { detectEbookFormat } from './ebook-formats';
+import { extractEbookMetadataFromFile } from './ebook-metadata';
 import { probeTrackWithId3FastPath } from './fast-probe';
 import {
   buildDatabaseMetadataSnapshot,
@@ -291,7 +292,8 @@ export async function inspectBookMetadataSources(params: {
     file.fullPath = ebook.absPath;
     if (existsSync(ebook.absPath)) {
       file.exists = true;
-      const parsed = extractEpubMetadataFromFile(ebook.absPath, { includeCover: true });
+      const parsed = extractEbookMetadataFromFile(ebook.absPath, { includeCover: true });
+      const ebookFormat = detectEbookFormat({ filename: ebook.filename });
       if (parsed) {
         let fileCover: CoverImageInfo | null = null;
         if (parsed.cover && parsed.cover.bytes.byteLength > 0) {
@@ -313,7 +315,7 @@ export async function inspectBookMetadataSources(params: {
           : [];
         file = {
           ...file,
-          codec: 'epub',
+          codec: ebookFormat,
           cover: fileCover,
           metadata: {
             title: parsed.title,
@@ -336,7 +338,11 @@ export async function inspectBookMetadataSources(params: {
           },
         };
       } else {
-        file.error = 'EPUB file exists but OPF metadata could not be parsed.';
+        file = {
+          ...file,
+          codec: ebookFormat,
+          error: `Ebook (${ebookFormat.toUpperCase()}) exists but embedded metadata could not be parsed.`,
+        };
       }
     } else {
       file.error = 'EPUB file not found on disk.';

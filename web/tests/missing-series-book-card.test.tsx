@@ -94,6 +94,33 @@ describe('MissingSeriesBookCard navigation links', () => {
     expect(anchors[0]).toContain('The War of the Progenitors');
     expect(anchors[0]).not.toContain('<img');
   });
+
+  it('does not render an inline Unmonitor or Re-monitor button on the card', () => {
+    const monitoredHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <MissingSeriesBookCard
+          item={sampleMissing}
+          seriesId="series-42"
+          seriesName="The Rise of the Winter Wolf"
+        />
+      </MemoryRouter>
+    );
+    expect(monitoredHtml).not.toContain('Unmonitor ');
+    expect(monitoredHtml).not.toContain('Re-monitor ');
+
+    const unmonitoredHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <MissingSeriesBookCard
+          item={{ ...sampleMissing, isUnmonitored: true }}
+          isUnmonitored={true}
+          seriesId="series-42"
+          seriesName="The Rise of the Winter Wolf"
+        />
+      </MemoryRouter>
+    );
+    expect(unmonitoredHtml).not.toContain('Unmonitor ');
+    expect(unmonitoredHtml).not.toContain('Re-monitor ');
+  });
 });
 
 describe('MissingSeriesBookCard search links popover', () => {

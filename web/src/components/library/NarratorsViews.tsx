@@ -1242,7 +1242,7 @@ export function NarratorDetailView({
           >
             <div className="min-w-[240px] flex-1">
               <label htmlFor="narrator-edit-name" className="mb-1 block text-xs text-stone-400">
-                Narrator Name (renames globally)
+                Narrator Name
               </label>
               <ClearableInput
                 id="narrator-edit-name"

@@ -1,4 +1,4 @@
-import { BookDashed, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { BookDashed, EyeOff } from 'lucide-react';
 import { type CSSProperties, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
@@ -6,8 +6,6 @@ import { getMissingSeriesMetaLine, type MissingSeriesGroupItem } from '../../lib
 import {
   buildMissingBookDetailHref,
   buildMissingBookDetailPreview,
-  getMissingBookUnmonitorKey,
-  type MissingSeriesBookItem,
 } from '../../lib/series-missing';
 import type { LibrarySort, SortDirection } from '../../lib/sort';
 import {
@@ -55,11 +53,6 @@ export interface LibraryMissingBooksViewProps {
   ) => 'none' | 'some' | 'all';
   activeBookId: string | null;
   isPlaying: boolean;
-  togglingKey: string | null;
-  onToggleUnmonitor: (
-    item: MissingSeriesBookItem,
-    meta: { seriesId: string | null; seriesName: string | null }
-  ) => Promise<void> | void;
   removingTrackedBookId: string | null;
   onRemoveTrackedBook?: (id: string) => Promise<void> | void;
 }
@@ -88,8 +81,6 @@ export function LibraryMissingBooksView({
   getSeriesSelectionState,
   activeBookId,
   isPlaying,
-  togglingKey,
-  onToggleUnmonitor,
   removingTrackedBookId,
   onRemoveTrackedBook,
 }: LibraryMissingBooksViewProps) {
@@ -253,7 +244,6 @@ export function LibraryMissingBooksView({
                     }
 
                     const entry = gridItem.entry;
-                    const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
                     return (
                       <MissingSeriesBookCard
                         key={entry.key}
@@ -276,16 +266,6 @@ export function LibraryMissingBooksView({
                             : undefined
                         }
                         isUnmonitored={Boolean(entry.missing.isUnmonitored)}
-                        togglingUnmonitor={togglingKey === unmonitorKey}
-                        onToggleUnmonitor={
-                          isAdmin && !entry.trackedBookId
-                            ? () =>
-                                void onToggleUnmonitor(entry.missing, {
-                                  seriesId: entry.seriesId,
-                                  seriesName: entry.seriesName,
-                                })
-                            : undefined
-                        }
                       />
                     );
                   })}
@@ -510,48 +490,6 @@ export function LibraryMissingBooksView({
                         seriesName={entry.seriesName}
                         align="end"
                       />
-                      {isAdmin &&
-                        !entry.trackedBookId &&
-                        (() => {
-                          const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
-                          const isUnmonitored = Boolean(missing.isUnmonitored);
-                          const isBusy = togglingKey === unmonitorKey;
-                          return (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                void onToggleUnmonitor(missing, {
-                                  seriesId: entry.seriesId,
-                                  seriesName: entry.seriesName,
-                                })
-                              }
-                              aria-label={
-                                isUnmonitored
-                                  ? `Re-monitor ${missing.title}`
-                                  : `Unmonitor ${missing.title}`
-                              }
-                              title={
-                                isUnmonitored
-                                  ? 'Re-monitor this missing book'
-                                  : 'Unmonitor this missing book'
-                              }
-                              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
-                                isUnmonitored
-                                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70'
-                                  : 'border-stone-700 bg-stone-950/80 text-stone-400 hover:border-stone-500 hover:text-stone-100'
-                              }`}
-                            >
-                              {isBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : isUnmonitored ? (
-                                <Eye className="h-3.5 w-3.5" />
-                              ) : (
-                                <EyeOff className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          );
-                        })()}
                     </div>
                   </td>
                 </tr>

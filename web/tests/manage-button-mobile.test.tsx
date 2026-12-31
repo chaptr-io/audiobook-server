@@ -297,9 +297,9 @@ describe('Manage menu item labels', () => {
 
     expect(titles).toContain('Remove Offline Download');
     expect(titles).toContain('Add to Collection');
-    expect(titles).toContain('Replace Companion EPUB');
+    expect(titles).toContain('Replace Companion Ebook');
     expect(titles).toContain('Align Audio & EPUB');
-    expect(titles).toContain('Remove Companion EPUB');
+    expect(titles).toContain('Remove Companion Ebook');
     expect(menu.textContent).toContain('Re-align · 99% matched');
     for (const title of titles) {
       expect(title).not.toMatch(/(?:…|\.\.\.)$/);

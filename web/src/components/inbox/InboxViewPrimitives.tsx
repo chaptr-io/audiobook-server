@@ -1,8 +1,111 @@
-import { useEffect, useRef } from 'react';
-import type { InboxSelectionState } from '../../lib/inbox-helpers';
-import type { InboxStagedItem } from '../../types/api';
+import { Fragment, useEffect, useRef } from 'react';
+import {
+  type InboxSelectionState,
+  type summarizeSeriesLibraryState,
+} from '../../lib/inbox-helpers';
+import type { InboxStagedItem, LibrarySummary } from '../../types/api';
+import { LibrarySuggestionBadge } from '../ui/LibrarySuggestionBadge';
+import { Select } from '../ui/Select';
 import { InboxStagedItemCard } from './InboxStagedItemCard';
 import type { InboxItemSharedProps } from './inbox-view-types';
+
+export interface InboxGroupDetailRow {
+  label: string;
+  value: string;
+}
+
+export function InboxGroupDetails({
+  countLabel,
+  metadataRows,
+  libraries,
+  librarySummary,
+  targetFolders,
+  librarySelectId,
+  folderSelectId,
+  libraryAriaLabel,
+  folderAriaLabel,
+  locked = false,
+  onLibraryChange,
+  onFolderChange,
+}: {
+  countLabel: string;
+  metadataRows: InboxGroupDetailRow[];
+  libraries: LibrarySummary[];
+  librarySummary: ReturnType<typeof summarizeSeriesLibraryState>;
+  targetFolders: LibrarySummary['folders'];
+  librarySelectId: string;
+  folderSelectId: string;
+  libraryAriaLabel: string;
+  folderAriaLabel: string;
+  locked?: boolean;
+  onLibraryChange: (nextLibId: string) => void;
+  onFolderChange: (nextFolderId: string) => void;
+}) {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1.5 border-t border-stone-800/60 pt-2 text-xs">
+      <dt className="shrink-0 text-[11px] font-medium text-stone-400">Books:</dt>
+      <dd className="min-w-0">
+        <span className="inline-flex rounded-full bg-stone-800/90 px-2 py-0.5 text-[11px] font-medium text-stone-300">
+          {countLabel}
+        </span>
+      </dd>
+
+      {metadataRows.map((row) => (
+        <Fragment key={row.label}>
+          <dt className="shrink-0 text-[11px] font-medium text-stone-400">{row.label}:</dt>
+          <dd className="min-w-0 truncate text-stone-300" title={row.value}>
+            {row.value}
+          </dd>
+        </Fragment>
+      ))}
+
+      {libraries.length > 0 && (
+        <>
+          <dt className="shrink-0 text-[11px] font-medium text-stone-400">Library:</dt>
+          <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <label htmlFor={librarySelectId} className="sr-only">
+              {libraryAriaLabel}
+            </label>
+            <Select
+              id={librarySelectId}
+              ariaLabel={libraryAriaLabel}
+              value={librarySummary.sharedLibraryId ?? ''}
+              placeholder="Mixed libraries"
+              disabled={locked}
+              onChange={onLibraryChange}
+              size="sm"
+              triggerClassName="font-medium"
+              menuHeader={
+                librarySummary.sharedSuggestion ? (
+                  <LibrarySuggestionBadge
+                    matchType={librarySummary.sharedSuggestion.matchType}
+                    reason={librarySummary.sharedSuggestion.reason}
+                  />
+                ) : undefined
+              }
+              options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+            />
+
+            {!librarySummary.isMixedLibrary && targetFolders.length > 1 && (
+              <Select
+                id={folderSelectId}
+                ariaLabel={folderAriaLabel}
+                value={librarySummary.sharedFolderId ?? ''}
+                placeholder="Mixed folders"
+                disabled={locked}
+                onChange={onFolderChange}
+                size="xs"
+                className="max-w-full"
+                triggerClassName="rounded-lg font-mono text-stone-300"
+                options={targetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
+              />
+            )}
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}
 
 export function InboxTriStateCheckbox({
   id,
@@ -65,11 +168,11 @@ export function renderInboxStagedItemCard(
       customSearchLinks={shared.customSearchLinks}
       searchLinksLayout={shared.searchLinksLayout}
       tracksExpanded={shared.expandedTracksById.has(item.id)}
-      previewItemId={shared.previewItemId}
-      previewPlaying={shared.previewPlaying}
-      previewLoading={shared.previewLoading}
+      previewItemId={item.id === shared.previewItemId ? shared.previewItemId : null}
+      previewPlaying={item.id === shared.previewItemId && shared.previewPlaying}
+      previewLoading={item.id === shared.previewItemId && shared.previewLoading}
       previewTimeSec={item.id === shared.previewItemId ? shared.previewTimeSec : 0}
-      previewError={shared.previewError}
+      previewError={shared.previewError?.itemId === item.id ? shared.previewError : null}
       disableDelete={shared.disableDelete}
       locked={shared.locked}
       isHighlighted={shared.highlightedItemId === item.id}
@@ -85,6 +188,7 @@ export function renderInboxStagedItemCard(
       onSeekItemPreview={shared.onSeekItemPreview}
       onOpenAudibleSearchModal={shared.onOpenAudibleSearchModal}
       onOpenEmbeddedMetadataModal={shared.onOpenEmbeddedMetadataModal}
+      onOpenEbookPreview={shared.onOpenEbookPreview}
       onOpenDeleteModal={shared.onOpenDeleteModal}
       onOpenCoverLightbox={shared.onOpenCoverLightbox}
       onLinksRegionChange={shared.onLinksRegionChange}

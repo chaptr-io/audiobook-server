@@ -105,6 +105,55 @@ describe('hardcover helpers', () => {
     expect(pickBestEdition(audioIsbnEditions, { isbn: '978-0441172719' })?.id).toBe(4);
   });
 
+  it('prefers ASIN-matched and ebook/Kindle editions over print paperbacks when preferEbookEdition is true', () => {
+    const editions: HardcoverEdition[] = [
+      {
+        id: 101,
+        bookId: 50,
+        title: 'Accidental Champion 7',
+        editionFormat: 'Paperback',
+        isbn10: null,
+        isbn13: '9798243151818',
+        asin: null,
+        audioSeconds: null,
+        pages: 512,
+        publisher: 'Independently Published',
+      },
+      {
+        id: 102,
+        bookId: 50,
+        title: 'Accidental Champion 7',
+        editionFormat: 'Kindle Edition',
+        isbn10: null,
+        isbn13: null,
+        asin: 'B0FQK4J6CX',
+        audioSeconds: null,
+        pages: null,
+        publisher: 'Aethon Books',
+      },
+      {
+        id: 103,
+        bookId: 50,
+        title: 'Accidental Champion 7',
+        editionFormat: 'Audiobook',
+        isbn10: null,
+        isbn13: null,
+        asin: 'B0AUDIO999',
+        audioSeconds: 42000,
+        pages: null,
+        publisher: 'Podium Audio',
+      },
+    ];
+
+    // Exact ASIN match selects the Kindle edition over KDP paperback
+    expect(pickBestEdition(editions, { asin: 'B0FQK4J6CX', preferEbookEdition: true })?.id).toBe(
+      102
+    );
+
+    // Even without an ASIN or ISBN, preferEbookEdition prefers the Kindle/ebook edition over paperback
+    expect(pickBestEdition(editions, { preferEbookEdition: true })?.id).toBe(102);
+  });
+
   it('scores strict Title + Author matches accurately and rejects mismatches', () => {
     expect(
       scoreBookMatch(

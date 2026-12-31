@@ -54,6 +54,7 @@ export interface OrganizeBookPlanItem {
   title: string;
   author: string | null;
   series: string | null;
+  seriesId?: string | null;
   seriesIndex: string | null;
   status: 'move' | 'unchanged' | 'conflict' | 'skipped';
   reason: string | null;

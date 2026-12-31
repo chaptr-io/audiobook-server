@@ -600,7 +600,7 @@ export function AuthorDetailPage({
 
           <div>
             <label htmlFor="author-edit-name" className="mb-1 block text-xs text-stone-400">
-              Author Name (renames globally)
+              Author Name
             </label>
             <ClearableInput
               id="author-edit-name"

@@ -941,6 +941,7 @@ export async function planOrganization(
       title: book.title,
       author: book.author,
       series: primarySeries?.name ?? null,
+      seriesId: primarySeries?.id || null,
       seriesIndex: primarySeries?.sequence ?? null,
       status,
       reason,

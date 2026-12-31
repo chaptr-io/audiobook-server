@@ -1,12 +1,13 @@
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { desc, eq, isNotNull } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { books, bookVersions, users } from '../db/schema';
+import { bookEbooks, books, bookVersions, users } from '../db/schema';
 import { MAX_RECYCLE_BIN_RETENTION_DAYS, setRecycleBinRetentionDays } from '../lib/app-settings';
+import { EBOOK_MIME_TYPE, resolveBookEbookAbsPath } from '../lib/ebook-files';
 import { safeClientError } from '../lib/error-response';
-import { serveAudioFile } from '../lib/range';
+import { buildContentDisposition, serveAudioFile } from '../lib/range';
 import { purgeBookVersion, restoreBookVersion } from '../services/book-versions';
 import {
   emptyRecycleBin,
@@ -16,6 +17,7 @@ import {
   permanentlyDeleteRecycledBooks,
   resolveRecycleBatchItemIds,
   resolveRecycledInboxCover,
+  resolveRecycledInboxEbookFile,
   resolveRecycledInboxPreviewFile,
   resolveRecycledVersionPreviewFile,
   restoreRecycledBooks,
@@ -33,6 +35,7 @@ const RecycledBookItemSchema = z.object({
   source: z.enum(['library', 'inbox', 'version']),
   sourceKind: z.enum(['folder', 'file']).nullable(),
   mediaKind: z.enum(['audiobook', 'ebook']).optional(),
+  hasEbook: z.boolean().optional(),
   libraryId: z.string().uuid().nullable(),
   libraryName: z.string().nullable(),
   bookId: z.string().uuid().nullable().optional(),
@@ -343,6 +346,43 @@ const recycledInboxCoverRoute = createRoute({
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
+});
+
+const recycledEbookResponses = {
+  200: { description: 'EPUB file bytes' },
+  304: { description: 'Not Modified' },
+  401: {
+    description: 'Unauthorized',
+    content: { 'application/json': { schema: ErrorSchema } },
+  },
+  403: {
+    description: 'Admin privileges required',
+    content: { 'application/json': { schema: ErrorSchema } },
+  },
+  404: {
+    description: 'Recycled EPUB not found',
+    content: { 'application/json': { schema: ErrorSchema } },
+  },
+};
+
+const recycledInboxEbookRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin/inbox/{id}/ebook',
+  tags: ['Admin'],
+  summary: 'Serve the EPUB file for a recycled inbox item for in-browser preview (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams },
+  responses: recycledEbookResponses,
+});
+
+const recycledBookEbookRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin/books/{id}/ebook',
+  tags: ['Admin'],
+  summary: 'Serve the EPUB file for a recycled library book for in-browser preview (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams },
+  responses: recycledEbookResponses,
 });
 
 const streamRecycledVersionGetRoute = createRoute({
@@ -699,6 +739,75 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       ETag: cover.etag,
       'Cache-Control': 'private, max-age=3600',
     });
+  });
+
+  const serveRecycledEbookFile = (
+    c: Context<HonoEnv>,
+    filePath: string,
+    filename: string,
+    etag: string,
+    mimeType: string = EBOOK_MIME_TYPE
+  ) => {
+    const ifNoneMatch = c.req.header('if-none-match');
+    if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === `W/${etag}`)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': 'private, no-cache',
+        },
+      });
+    }
+
+    let st;
+    try {
+      st = statSync(filePath);
+    } catch {
+      return c.json({ error: 'Recycled EPUB file not found' }, 404);
+    }
+    if (!st.isFile()) {
+      return c.json({ error: 'Recycled EPUB file not found' }, 404);
+    }
+
+    const file = Bun.file(filePath);
+    return new Response(file, {
+      status: 200,
+      headers: {
+        'Content-Type': mimeType || EBOOK_MIME_TYPE,
+        'Content-Length': String(st.size),
+        ETag: etag,
+        'Cache-Control': 'private, no-cache',
+        'Content-Disposition': buildContentDisposition('inline', filename),
+      },
+    });
+  };
+
+  router.openapi(recycledInboxEbookRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const resolved = resolveRecycledInboxEbookFile(deps, id);
+    if (!resolved) {
+      return c.json({ error: 'Recycled ebook not found' }, 404);
+    }
+    const etag = `"recycled-inbox-ebook-${id}-${resolved.sizeBytes}-${Math.floor(resolved.mtimeMs)}"`;
+    return serveRecycledEbookFile(c, resolved.filePath, resolved.filename, etag, resolved.mimeType);
+  });
+
+  router.openapi(recycledBookEbookRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book?.trashedAt) {
+      return c.json({ error: 'Recycled book not found' }, 404);
+    }
+    const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, id)).get();
+    if (!ebook) {
+      return c.json({ error: 'Recycled book EPUB not found' }, 404);
+    }
+    const absPath = resolveBookEbookAbsPath(deps.db, deps.config, book, ebook);
+    if (!absPath || !existsSync(absPath)) {
+      return c.json({ error: 'Recycled EPUB file not found on disk' }, 404);
+    }
+    const etag = `"recycled-book-ebook-${ebook.sha256}"`;
+    return serveRecycledEbookFile(c, absPath, ebook.filename, etag, ebook.mimeType);
   });
 
   // Recycled audio versions (from conversions or manual version deletion)

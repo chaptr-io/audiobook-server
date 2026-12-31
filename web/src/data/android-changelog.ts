@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.22.0',
+    date: '2026-12-31',
+    title: 'Multi-Format Ebook Offline Support',
+    changes: [
+      'Preserved native ebook file extensions (PDF, AZW3, MOBI, FB2, FB2.ZIP, CBZ, EPUB) and MIME types for offline downloads and WebView playback',
+    ],
+  },
+  {
     version: '1.21.3',
     date: '2026-12-30',
     title: 'Offline Ebook Reader & Sync Hardening',

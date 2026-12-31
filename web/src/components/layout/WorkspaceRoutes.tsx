@@ -179,7 +179,6 @@ export interface WorkspaceRoutesProps {
   onSetEmbedSeriesTarget: (target: EmbedSeriesTarget | null) => void;
   onOpenOrganize: (target: OrganizeTarget) => void;
   onOpenConvert: (target: ConvertTarget) => void;
-  onEditLibrarySchema: (library: LibrarySummary) => void;
   onOrganizeLibraryUpdated: (saved: LibrarySummary) => void;
   onOrganizeBooksChanged: () => void;
   onOrganizeStarted: (job: BatchJob, wasSelection: boolean) => void;
@@ -267,7 +266,6 @@ export function WorkspaceRoutes({
   onSetEmbedSeriesTarget,
   onOpenOrganize,
   onOpenConvert,
-  onEditLibrarySchema,
   onOrganizeLibraryUpdated,
   onOrganizeBooksChanged,
   onOrganizeStarted,
@@ -809,6 +807,7 @@ export function WorkspaceRoutes({
           isAdmin ? (
             <InboxPage
               libraries={libraries}
+              librariesLoaded={librariesLoaded}
               batchJobs={batchJobs}
               inboxCount={inboxCount}
               isUploading={isUploadingInbox}
@@ -923,7 +922,6 @@ export function WorkspaceRoutes({
             <OrganizeFilesPage
               libraries={libraries}
               activeLibraryId={activeLibraryId}
-              onEditLibrarySchema={onEditLibrarySchema}
               onLibraryUpdated={onOrganizeLibraryUpdated}
               onBooksChanged={onOrganizeBooksChanged}
               onStarted={onOrganizeStarted}

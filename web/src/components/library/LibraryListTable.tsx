@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  EyeOff,
   Layers,
   Loader2,
   Minus,
@@ -27,8 +26,6 @@ import { getBookProgressPct, isBookFinished, isBookInProgress } from '../../lib/
 import {
   buildMissingBookDetailHref,
   buildMissingBookDetailPreview,
-  getMissingBookUnmonitorKey,
-  type MissingSeriesBookItem,
 } from '../../lib/series-missing';
 import { getBookPrimarySeries, type LibrarySort, type SortDirection } from '../../lib/sort';
 import { useLongPress } from '../../lib/useLongPress';
@@ -66,13 +63,8 @@ interface LibraryListTableProps {
   onToggleSelectBooks: (books: BookSummary[]) => void;
   onToggleSeriesExpanded: (seriesKey: string) => void;
   isAdmin?: boolean;
-  togglingKey?: string | null;
   removingTrackedBookId?: string | null;
   libraryNameMap?: ReadonlyMap<string, string>;
-  onToggleUnmonitor?: (
-    item: MissingSeriesBookItem,
-    meta: { seriesId: string | null; seriesName: string | null }
-  ) => void;
   onRemoveTrackedBook?: (id: string) => void;
 }
 
@@ -342,9 +334,7 @@ function LibraryListMissingBookRow({
   checkboxCellClass,
   indented,
   isAdmin,
-  togglingKey,
   removingTrackedBookId,
-  onToggleUnmonitor,
   onRemoveTrackedBook,
 }: {
   entry: MissingBookEntry;
@@ -352,20 +342,13 @@ function LibraryListMissingBookRow({
   checkboxCellClass: string;
   indented: boolean;
   isAdmin?: boolean;
-  togglingKey?: string | null;
   removingTrackedBookId?: string | null;
-  onToggleUnmonitor?: (
-    item: MissingSeriesBookItem,
-    meta: { seriesId: string | null; seriesName: string | null }
-  ) => void;
   onRemoveTrackedBook?: (id: string) => void;
 }) {
   const { missing } = entry;
   const isUpcoming = missing.isUpcoming;
   const trackedBookId = entry.trackedBookId ?? missing.trackedBookId ?? null;
   const statusLabel = isUpcoming ? 'Upcoming' : trackedBookId ? 'Tracked' : 'Missing';
-  const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
-  const isTogglingUnmonitor = togglingKey === unmonitorKey;
   const isRemoving = Boolean(trackedBookId) && removingTrackedBookId === trackedBookId;
   const detailHref = buildMissingBookDetailHref({
     trackedBookId,
@@ -561,27 +544,6 @@ function LibraryListMissingBookRow({
                 <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
                 <Trash2 className="h-3 w-3" />
-              )}
-            </button>
-          ) : isAdmin && !trackedBookId && onToggleUnmonitor ? (
-            <button
-              type="button"
-              disabled={isTogglingUnmonitor}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleUnmonitor(missing, {
-                  seriesId: entry.seriesId,
-                  seriesName: entry.seriesName,
-                });
-              }}
-              aria-label={`Unmonitor ${missing.title}`}
-              title="Unmonitor this missing book"
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-stone-700/70 bg-stone-900/80 text-stone-400 transition hover:border-stone-500 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-            >
-              {isTogglingUnmonitor ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <EyeOff className="h-3 w-3" />
               )}
             </button>
           ) : null}
@@ -864,10 +826,8 @@ export function LibraryListTable({
   onToggleSelectBooks,
   onToggleSeriesExpanded,
   isAdmin = false,
-  togglingKey = null,
   removingTrackedBookId = null,
   libraryNameMap,
-  onToggleUnmonitor,
   onRemoveTrackedBook,
 }: LibraryListTableProps) {
   const checkboxCellClass = selectionMode
@@ -996,9 +956,7 @@ export function LibraryListTable({
                   checkboxCellClass={checkboxCellClass}
                   indented={row.indented}
                   isAdmin={isAdmin}
-                  togglingKey={togglingKey}
                   removingTrackedBookId={removingTrackedBookId}
-                  onToggleUnmonitor={onToggleUnmonitor}
                   onRemoveTrackedBook={onRemoveTrackedBook}
                 />
               );

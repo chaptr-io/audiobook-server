@@ -54,7 +54,7 @@ export function ReaderTocModal({
       <div className="min-h-0 flex-1 divide-y divide-stone-800/70 overflow-y-auto">
         {chapters.length === 0 ? (
           <p className="p-6 text-center text-sm text-stone-400">
-            No table of contents entries found in this EPUB.
+            No table of contents entries found in this ebook.
           </p>
         ) : (
           chapters.map((chapter) => {

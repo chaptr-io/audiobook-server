@@ -257,6 +257,11 @@ function clusterHits(hits: RawSeriesHit[]): MutableCluster[] {
   return allClusters;
 }
 
+function isDecimalSequence(sequence: string | null): boolean {
+  const num = parseSequenceSortValue(sequence);
+  return Number.isFinite(num) && !Number.isInteger(num);
+}
+
 function finalizeCluster(
   cluster: MutableCluster,
   todayIso: string,
@@ -357,11 +362,20 @@ function finalizeCluster(
 
   const coverUrls: string[] = [];
   const seenCovers = new Set<string>();
-  for (const b of books) {
-    if (!b.coverUrl || seenCovers.has(b.coverUrl)) continue;
-    seenCovers.add(b.coverUrl);
-    coverUrls.push(b.coverUrl);
-    if (coverUrls.length >= 4) break;
+  const pushCovers = (candidates: DiscoveredSeriesBook[]) => {
+    for (const b of candidates) {
+      if (coverUrls.length >= 4) break;
+      if (!b.coverUrl || seenCovers.has(b.coverUrl)) continue;
+      seenCovers.add(b.coverUrl);
+      coverUrls.push(b.coverUrl);
+    }
+  };
+  const mainBooks = books.filter((b) => !isDecimalSequence(b.sequence));
+  pushCovers(mainBooks.filter((b) => b.source === 'audible'));
+  pushCovers(mainBooks.filter((b) => b.source !== 'audible'));
+  if (coverUrls.length === 0) {
+    pushCovers(books.filter((b) => b.source === 'audible'));
+    pushCovers(books.filter((b) => b.source !== 'audible'));
   }
 
   const providers: SeriesDiscoveryProvider[] = [];
@@ -396,7 +410,7 @@ function finalizeCluster(
     releasedCount,
     upcomingCount,
     coverUrls,
-    books: books.slice(0, 25),
+    books,
     genres: sortedGenres.slice(0, 8),
     tags: sortedTags.slice(0, 12),
     publisher: sortedPublishers[0] ?? null,

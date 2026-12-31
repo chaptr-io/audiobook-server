@@ -1,6 +1,63 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { splitFilePath } from '../../lib/format';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
+
+const VIRTUALIZE_TRACKS_THRESHOLD = 50;
+
+function VirtualizedTrackPreviewList({ tracks }: { tracks: FileTrackPreviewItem[] }) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { virtualItems, totalSize, measureElement } = useScrollVirtualizer({
+    count: tracks.length,
+    estimateSize: () => 24,
+    scrollElementRef: scrollRef,
+    overscan: 8,
+    gap: 6,
+    getItemKey: (index) => tracks[index]?.key ?? index,
+  });
+
+  return (
+    <div
+      ref={scrollRef}
+      className="mt-1.5 max-h-48 overflow-y-auto rounded-lg border border-stone-800 bg-stone-900/70 p-2 font-mono text-[11px] leading-relaxed"
+    >
+      <div className="relative" style={{ height: totalSize }}>
+        {virtualItems.map((virtualRow) => {
+          const tr = tracks[virtualRow.index];
+          if (!tr) return null;
+          return (
+            <div
+              key={virtualRow.key}
+              ref={measureElement}
+              data-index={virtualRow.index}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                transform: `translateY(${virtualRow.start}px)`,
+              }}
+              className="flex flex-wrap items-center gap-1.5 text-stone-400"
+            >
+              <span className="break-all">{tr.currentFilename}</span>
+              {tr.currentFilename !== tr.targetFilename && (
+                <>
+                  <span className="text-stone-600">→</span>
+                  <span className="break-all theme-accent-2-text">{tr.targetFilename}</span>
+                </>
+              )}
+              {tr.isManual && (
+                <span className="rounded theme-accent-2-pill px-1 py-0.2 font-sans text-[9px] font-semibold">
+                  manual
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 const AUDIO_FILENAME_EXT_RE = /\.(?:mp3|m4b|m4a|mp4|flac|ogg|opus|aac|wav|wma|aax|aaxc)$/i;
 
@@ -185,26 +242,29 @@ export function FilePathsPreviewPanel({
             Track filenames ({tracks.length})
           </button>
 
-          {tracksExpanded && (
-            <div className="mt-1.5 max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-stone-800 bg-stone-900/70 p-2 font-mono text-[11px] leading-relaxed">
-              {tracks.map((tr) => (
-                <div key={tr.key} className="flex flex-wrap items-center gap-1.5 text-stone-400">
-                  <span className="break-all">{tr.currentFilename}</span>
-                  {tr.currentFilename !== tr.targetFilename && (
-                    <>
-                      <span className="text-stone-600">→</span>
-                      <span className="break-all theme-accent-2-text">{tr.targetFilename}</span>
-                    </>
-                  )}
-                  {tr.isManual && (
-                    <span className="rounded theme-accent-2-pill px-1 py-0.2 font-sans text-[9px] font-semibold">
-                      manual
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          {tracksExpanded &&
+            (tracks.length > VIRTUALIZE_TRACKS_THRESHOLD ? (
+              <VirtualizedTrackPreviewList tracks={tracks} />
+            ) : (
+              <div className="mt-1.5 max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-stone-800 bg-stone-900/70 p-2 font-mono text-[11px] leading-relaxed">
+                {tracks.map((tr) => (
+                  <div key={tr.key} className="flex flex-wrap items-center gap-1.5 text-stone-400">
+                    <span className="break-all">{tr.currentFilename}</span>
+                    {tr.currentFilename !== tr.targetFilename && (
+                      <>
+                        <span className="text-stone-600">→</span>
+                        <span className="break-all theme-accent-2-text">{tr.targetFilename}</span>
+                      </>
+                    )}
+                    {tr.isManual && (
+                      <span className="rounded theme-accent-2-pill px-1 py-0.2 font-sans text-[9px] font-semibold">
+                        manual
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
         </div>
       )}
     </div>

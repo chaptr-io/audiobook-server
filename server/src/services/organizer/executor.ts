@@ -25,7 +25,10 @@ import {
   pathsOverlapCaseInsensitive,
   resolveCoverPath,
 } from '../../lib/path-safety';
-import { isStandaloneAudioRelativePath } from '../../lib/series-folder';
+import {
+  isStandaloneAudioRelativePath,
+  isStandaloneEbookRelativePath,
+} from '../../lib/series-folder';
 
 async function moveTrashedBookVersionsAcrossFolders(
   db: AppDatabase,
@@ -261,7 +264,7 @@ function updateBookAndTracksInDb(
     ) {
       const existingEbook = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
       if (existingEbook && existingEbook.storageKind === 'library') {
-        const nextEbookRelPath = targetBookRelPath.toLowerCase().endsWith('.epub')
+        const nextEbookRelPath = isStandaloneEbookRelativePath(targetBookRelPath)
           ? targetBookRelPath
           : `${targetBookRelPath}/${
               existingEbook.relativePath.startsWith(`${beforeBook.relativePath}/`)

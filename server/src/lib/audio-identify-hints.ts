@@ -283,14 +283,12 @@ export function buildWhisperHintsPrompt(params: {
   return combined.slice(combined.length - MAX_WHISPER_PROMPT_CHARS).trim();
 }
 
-/**
- * Loads library narrator/author names from SQLite (ordered by book count) for
- * both Whisper prompt seeding and post-parse phonetic canonicalization.
- */
-export function loadAudioIdentifyLibraryHints(
-  db: AppDatabase,
-  bookContext?: AudioIdentifyBookContext
-): AudioIdentifyLibraryHints {
+export interface AudioIdentifyLibraryNames {
+  knownNarrators: string[];
+  knownAuthors: string[];
+}
+
+export function loadAudioIdentifyLibraryNames(db: AppDatabase): AudioIdentifyLibraryNames {
   const narratorRows = db
     .select({
       name: narrators.name,
@@ -313,18 +311,36 @@ export function loadAudioIdentifyLibraryHints(
     .orderBy(desc(sql`count(${bookAuthors.bookId})`))
     .all();
 
-  const knownNarrators = dedupeCleanStrings(narratorRows.map((r) => r.name));
-  const knownAuthors = dedupeCleanStrings(authorRows.map((r) => r.name));
+  return {
+    knownNarrators: dedupeCleanStrings(narratorRows.map((r) => r.name)),
+    knownAuthors: dedupeCleanStrings(authorRows.map((r) => r.name)),
+  };
+}
 
+export function buildAudioIdentifyLibraryHints(
+  names: AudioIdentifyLibraryNames,
+  bookContext?: AudioIdentifyBookContext
+): AudioIdentifyLibraryHints {
   const prompt = buildWhisperHintsPrompt({
-    topNarrators: knownNarrators.slice(0, 30),
-    topAuthors: knownAuthors.slice(0, 12),
+    topNarrators: names.knownNarrators.slice(0, 30),
+    topAuthors: names.knownAuthors.slice(0, 12),
     bookContext,
   });
 
   return {
     prompt,
-    knownNarrators,
-    knownAuthors,
+    knownNarrators: names.knownNarrators,
+    knownAuthors: names.knownAuthors,
   };
+}
+
+/**
+ * Loads library narrator/author names from SQLite (ordered by book count) for
+ * both Whisper prompt seeding and post-parse phonetic canonicalization.
+ */
+export function loadAudioIdentifyLibraryHints(
+  db: AppDatabase,
+  bookContext?: AudioIdentifyBookContext
+): AudioIdentifyLibraryHints {
+  return buildAudioIdentifyLibraryHints(loadAudioIdentifyLibraryNames(db), bookContext);
 }

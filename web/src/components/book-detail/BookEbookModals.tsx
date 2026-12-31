@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { EBOOK_FILE_INPUT_ACCEPT } from '../../lib/ebook-formats';
 import { deleteOfflineEbook } from '../../lib/offline-db';
 import type { BookDetail } from '../../types/api';
 
@@ -200,7 +201,7 @@ export function BookEbookModals({
         id={`ebook-upload-${bookId}`}
         name="ebookFile"
         type="file"
-        accept=".epub,application/epub+zip"
+        accept={EBOOK_FILE_INPUT_ACCEPT}
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];

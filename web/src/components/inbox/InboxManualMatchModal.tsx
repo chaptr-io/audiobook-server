@@ -1,15 +1,37 @@
-import { BookOpen, Check, Loader2, Maximize2, Search, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Headphones,
+  Loader2,
+  Maximize2,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  type TextareaHTMLAttributes,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { showFeedbackSonnerToast } from '../ui/AppToaster';
 import { api } from '../../lib/api';
 import { buildRemoteCoverThumbUrl } from '../../lib/cover-url';
 import { formatDuration } from '../../lib/format';
-import { AUDIBLE_REGION_LABELS, getInboxPreviewTrackPath } from '../../lib/inbox-helpers';
+import {
+  AUDIBLE_REGION_LABELS,
+  getInboxPreviewEbookPath,
+  getInboxPreviewTrackPath,
+} from '../../lib/inbox-helpers';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import {
   buildQuickMatchProviderOptions,
   providerSupportsRegion,
 } from '../../lib/metadata-providers';
+import { QUICK_MATCH_FIELD_OPTIONS } from '../../lib/quick-match-fields';
 import type {
   AudibleBookMatch,
   AudibleMatchConfidence,
@@ -17,6 +39,7 @@ import type {
   AudibleSearchInfo,
   BatchJob,
   InboxStagedItem,
+  QuickMatchOverwriteField,
   QuickMatchProvider,
 } from '../../types/api';
 import {
@@ -32,10 +55,13 @@ import { ExpandableRichText } from '../ui/RichText';
 import { Select } from '../ui/Select';
 import { InboxAudioPreviewControls } from './InboxAudioPreviewControls';
 
+export type InboxManualMatchFieldKey = QuickMatchOverwriteField | 'cover';
+
 export interface InboxManualMatchModalProps {
   matchingItem: InboxStagedItem;
   matchProvider: QuickMatchProvider;
   matchRegion?: AudibleRegion;
+  matchMediaType?: 'audiobook' | 'ebook';
   providerOptions?: Array<{ value: QuickMatchProvider; label: string }>;
   matchQueryTitle: string;
   matchQueryAuthor: string;
@@ -52,6 +78,7 @@ export interface InboxManualMatchModalProps {
   matchSearchInfo?: AudibleSearchInfo | null;
   onProviderChange: (val: QuickMatchProvider) => void;
   onRegionChange?: (val: AudibleRegion) => void;
+  onMediaTypeChange?: (val: 'audiobook' | 'ebook') => void;
   onTitleChange: (val: string) => void;
   onAuthorChange: (val: string) => void;
   onNarratorChange?: (val: string) => void;
@@ -68,7 +95,7 @@ export interface InboxManualMatchModalProps {
     seriesIndex?: string;
     asin?: string;
   }) => void;
-  onApplyMatch: (cand: AudibleBookMatch) => void;
+  onApplyMatch: (cand: AudibleBookMatch, selectedFields?: Set<InboxManualMatchFieldKey>) => void;
   onApplyAudioCredits?: (selection: SelectedAudioMetadata) => void;
   onAudioTranscriptDetected?: (transcript: string) => void;
   onBatchJobStarted?: (job: BatchJob) => void;
@@ -80,20 +107,313 @@ export interface InboxManualMatchModalProps {
   previewError?: string | null;
   onTogglePreview?: () => void;
   onSeekPreview?: (deltaSec: number) => void;
+  onOpenEbookPreview?: () => void;
   onClose: () => void;
+}
+
+interface StagedMatchDraft {
+  title: string;
+  subtitle: string;
+  authors: string;
+  narrators: string;
+  series: string;
+  seriesIndex: string;
+  publisher: string;
+  published: string;
+  genres: string;
+  tags: string;
+  language: string;
+  asin: string;
+  isbn: string;
+  description: string;
+  explicit: boolean;
+  abridged: boolean;
+  dramatized: boolean;
 }
 
 interface StagedInboxMatch {
   key: string;
   match: AudibleBookMatch;
   sourceLabel: string;
+  initialDescription: string;
 }
 
-function splitPeopleList(value: string): string[] {
+function buildInitialDraft(cand: AudibleBookMatch): {
+  draft: StagedMatchDraft;
+  initialDescription: string;
+} {
+  const initialDescription = stripHtmlToText(cand.description);
+  return {
+    initialDescription,
+    draft: {
+      title: cand.title.trim(),
+      subtitle: (cand.subtitle ?? '').trim(),
+      authors: cand.authors.join(', '),
+      narrators: cand.narrators.join(', '),
+      series: (cand.seriesList[0]?.name ?? '').trim(),
+      seriesIndex: (cand.seriesList[0]?.sequence ?? '').trim(),
+      publisher: (cand.publisher ?? '').trim(),
+      published:
+        cand.publishedDate?.trim() || (cand.publishedYear ? String(cand.publishedYear) : ''),
+      genres: cand.genres.join(', '),
+      tags: cand.tags.join(', '),
+      language: (cand.language ?? '').trim(),
+      asin: (cand.asin ?? '').trim(),
+      isbn: (cand.isbn ?? '').trim(),
+      description: initialDescription,
+      explicit: Boolean(cand.explicit),
+      abridged: Boolean(cand.abridged),
+      dramatized: Boolean(cand.dramatized),
+    },
+  };
+}
+
+function splitCommaList(value: string): string[] {
   return value
     .split(/[,;]+/)
     .map((entry) => entry.trim())
     .filter(Boolean);
+}
+
+function AutoResizeTextarea({
+  value,
+  className,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [value]);
+
+  return <textarea ref={ref} value={value} className={className} {...props} />;
+}
+
+interface ManualMatchFieldPreview {
+  key: InboxManualMatchFieldKey;
+  label: string;
+  current: string;
+  incoming: string;
+  differs: boolean;
+  mono?: boolean;
+  multiline?: boolean;
+}
+
+function normalizeFieldCompare(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function stripHtmlToText(value: string | null | undefined): string {
+  return (
+    value
+      ?.replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() ?? ''
+  );
+}
+
+function formatSeriesSummary(
+  name: string | null | undefined,
+  idx: string | null | undefined
+): string {
+  const s = (name ?? '').trim();
+  if (!s) return '';
+  const n = (idx ?? '').trim();
+  return n ? `${s} #${n}` : s;
+}
+
+function buildManualMatchFieldPreviews(
+  item: InboxStagedItem,
+  cand: AudibleBookMatch,
+  draft: StagedMatchDraft
+): ManualMatchFieldPreview[] {
+  const rows: ManualMatchFieldPreview[] = [];
+
+  const titleVal = draft.title.trim();
+  const subtitleVal = draft.subtitle.trim();
+  const authorsVal = draft.authors.trim();
+  const narratorsVal = draft.narrators.trim();
+  const seriesVal = formatSeriesSummary(draft.series, draft.seriesIndex);
+  const publisherVal = draft.publisher.trim();
+  const publishedVal = draft.published.trim();
+  const genresVal = draft.genres.trim();
+  const tagsVal = draft.tags.trim();
+  const languageVal = draft.language.trim();
+  const asinVal = draft.asin.trim();
+  const isbnVal = draft.isbn.trim();
+  const descriptionVal = draft.description.trim();
+
+  const pushIf = (
+    key: InboxManualMatchFieldKey,
+    label: string,
+    include: boolean,
+    current: string,
+    incoming: string,
+    opts?: { mono?: boolean; multiline?: boolean }
+  ) => {
+    if (!include) return;
+    const trimmedCurrent = current.trim();
+    const trimmedIncoming = incoming.trim();
+    rows.push({
+      key,
+      label,
+      current: trimmedCurrent,
+      incoming: trimmedIncoming,
+      differs: normalizeFieldCompare(trimmedCurrent) !== normalizeFieldCompare(trimmedIncoming),
+      mono: opts?.mono,
+      multiline: opts?.multiline,
+    });
+  };
+
+  for (const opt of QUICK_MATCH_FIELD_OPTIONS) {
+    switch (opt.key) {
+      case 'title':
+        pushIf('title', opt.label, Boolean(cand.title.trim() || titleVal), item.title, titleVal);
+        break;
+      case 'subtitle':
+        pushIf(
+          'subtitle',
+          opt.label,
+          Boolean(cand.subtitle?.trim() || item.subtitle?.trim() || subtitleVal),
+          item.subtitle ?? '',
+          subtitleVal
+        );
+        break;
+      case 'authors':
+        pushIf(
+          'authors',
+          opt.label,
+          Boolean(cand.authors.length > 0 || authorsVal),
+          (item.authors ?? []).join(', '),
+          authorsVal
+        );
+        break;
+      case 'narrators':
+        pushIf(
+          'narrators',
+          opt.label,
+          Boolean(cand.narrators.length > 0 || narratorsVal),
+          (item.narrators ?? []).join(', '),
+          narratorsVal
+        );
+        break;
+      case 'series':
+        pushIf(
+          'series',
+          opt.label,
+          Boolean(cand.seriesList[0]?.name || seriesVal || item.series?.trim()),
+          formatSeriesSummary(item.series, item.seriesIndex),
+          seriesVal
+        );
+        break;
+      case 'publisher':
+        pushIf(
+          'publisher',
+          opt.label,
+          Boolean(cand.publisher?.trim() || publisherVal),
+          item.publisher ?? '',
+          publisherVal
+        );
+        break;
+      case 'published':
+        pushIf(
+          'published',
+          opt.label,
+          Boolean(cand.publishedDate?.trim() || cand.publishedYear || publishedVal),
+          item.publishedDate?.trim() || (item.publishedYear ? String(item.publishedYear) : ''),
+          publishedVal
+        );
+        break;
+      case 'genres':
+        pushIf(
+          'genres',
+          opt.label,
+          Boolean(cand.genres.length > 0 || genresVal),
+          (item.genres ?? []).join(', '),
+          genresVal
+        );
+        break;
+      case 'tags':
+        pushIf(
+          'tags',
+          opt.label,
+          Boolean(cand.tags.length > 0 || tagsVal),
+          (item.tags ?? []).join(', '),
+          tagsVal
+        );
+        break;
+      case 'language':
+        pushIf(
+          'language',
+          opt.label,
+          Boolean(cand.language?.trim() || languageVal),
+          item.language ?? '',
+          languageVal
+        );
+        break;
+      case 'asin':
+        pushIf('asin', opt.label, Boolean(cand.asin?.trim() || asinVal), item.asin ?? '', asinVal, {
+          mono: true,
+        });
+        break;
+      case 'isbn':
+        pushIf('isbn', opt.label, Boolean(cand.isbn?.trim() || isbnVal), item.isbn ?? '', isbnVal, {
+          mono: true,
+        });
+        break;
+      case 'explicit':
+        pushIf(
+          'explicit',
+          opt.label,
+          Boolean(cand.explicit) !== Boolean(item.explicit) ||
+            draft.explicit !== Boolean(item.explicit),
+          item.explicit ? 'Yes' : 'No',
+          draft.explicit ? 'Yes' : 'No'
+        );
+        break;
+      case 'abridged':
+        pushIf(
+          'abridged',
+          opt.label,
+          Boolean(cand.abridged) !== Boolean(item.abridged) ||
+            draft.abridged !== Boolean(item.abridged),
+          item.abridged ? 'Yes' : 'No',
+          draft.abridged ? 'Yes' : 'No'
+        );
+        break;
+      case 'dramatized':
+        pushIf(
+          'dramatized',
+          opt.label,
+          Boolean(cand.dramatized) !== Boolean(item.dramatized) ||
+            draft.dramatized !== Boolean(item.dramatized),
+          item.dramatized ? 'Yes' : 'No',
+          draft.dramatized ? 'Yes' : 'No'
+        );
+        break;
+      case 'description':
+        pushIf(
+          'description',
+          opt.label,
+          Boolean(cand.description?.trim() || descriptionVal),
+          stripHtmlToText(item.description),
+          descriptionVal,
+          { multiline: true }
+        );
+        break;
+    }
+  }
+
+  if (cand.coverUrl?.trim()) {
+    pushIf('cover', 'Cover', true, item.coverUrl ?? '', cand.coverUrl);
+  }
+
+  return rows;
 }
 
 function getCandidateKey(cand: AudibleBookMatch, idx: number): string {
@@ -104,6 +424,7 @@ export function InboxManualMatchModal({
   matchingItem,
   matchProvider,
   matchRegion = 'us',
+  matchMediaType,
   providerOptions: providerOptionsProp,
   matchQueryTitle,
   matchQueryAuthor,
@@ -120,6 +441,7 @@ export function InboxManualMatchModal({
   matchSearchInfo = null,
   onProviderChange,
   onRegionChange,
+  onMediaTypeChange,
   onTitleChange,
   onAuthorChange,
   onNarratorChange,
@@ -140,15 +462,24 @@ export function InboxManualMatchModal({
   previewError = null,
   onTogglePreview,
   onSeekPreview,
+  onOpenEbookPreview,
   onClose,
 }: InboxManualMatchModalProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const selectedMatchPanelRef = useRef<HTMLDivElement | null>(null);
+  const [selectionScrollSeq, setSelectionScrollSeq] = useState(0);
   const [localSeriesInput, setLocalSeriesInput] = useState(matchingItem.series ?? '');
   const [localSeriesIndexInput, setLocalSeriesIndexInput] = useState(
     matchingItem.seriesIndex ?? ''
   );
   const [localPublisherInput, setLocalPublisherInput] = useState(matchingItem.publisher ?? '');
   const [selectedMatch, setSelectedMatch] = useState<StagedInboxMatch | null>(null);
+  const [stagedDraft, setStagedDraft] = useState<StagedMatchDraft | null>(null);
+  const [selectedFields, setSelectedFields] = useState<Set<InboxManualMatchFieldKey>>(
+    () => new Set()
+  );
+  const [searchFieldsExpanded, setSearchFieldsExpanded] = useState(true);
+  const wasSearchingRef = useRef(false);
 
   const seriesInput = matchQuerySeries !== undefined ? matchQuerySeries : localSeriesInput;
   const setSeriesInput = (val: string) => {
@@ -182,28 +513,85 @@ export function InboxManualMatchModal({
     setLocalSeriesIndexInput(matchingItem.seriesIndex ?? '');
     setLocalPublisherInput(matchingItem.publisher ?? '');
     setSelectedMatch(null);
+    setStagedDraft(null);
+    setSelectedFields(new Set());
+    setSearchFieldsExpanded(true);
+    wasSearchingRef.current = false;
   }, [matchingItem.id, matchingItem.series, matchingItem.seriesIndex, matchingItem.publisher]);
 
-  const scrollToTop = () => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    if (typeof el.scrollTo === 'function') {
-      el.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      el.scrollTop = 0;
+  useEffect(() => {
+    if (wasSearchingRef.current && !matchSearching && matchHasSearched && !matchSearchError) {
+      setSearchFieldsExpanded(false);
     }
+    wasSearchingRef.current = matchSearching;
+  }, [matchSearching, matchHasSearched, matchSearchError]);
+
+  const fieldPreviews = useMemo<ManualMatchFieldPreview[]>(() => {
+    if (!selectedMatch || !stagedDraft) return [];
+    return buildManualMatchFieldPreviews(matchingItem, selectedMatch.match, stagedDraft);
+  }, [matchingItem, selectedMatch, stagedDraft]);
+
+  const updateDraftField = <K extends keyof StagedMatchDraft>(
+    draftKey: K,
+    fieldKey: InboxManualMatchFieldKey,
+    value: StagedMatchDraft[K]
+  ) => {
+    setStagedDraft((prev) => (prev ? { ...prev, [draftKey]: value } : prev));
+    setSelectedFields((prev) => {
+      if (prev.has(fieldKey)) return prev;
+      const next = new Set(prev);
+      next.add(fieldKey);
+      return next;
+    });
   };
 
+  const activeSelectedCount = useMemo(
+    () => fieldPreviews.filter((f) => selectedFields.has(f.key)).length,
+    [fieldPreviews, selectedFields]
+  );
+
+  const changedFieldCount = useMemo(
+    () => fieldPreviews.filter((f) => f.differs).length,
+    [fieldPreviews]
+  );
+
+  const toggleSelectedField = (key: InboxManualMatchFieldKey) => {
+    setSelectedFields((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!selectedMatch) return;
+    const container = scrollContainerRef.current;
+    const panel = selectedMatchPanelRef.current;
+    if (!container || !panel) return;
+    const containerRect = container.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const targetTop = Math.max(0, container.scrollTop + (panelRect.top - containerRect.top) - 12);
+    if (typeof container.scrollTo === 'function') {
+      container.scrollTo({ top: targetTop, behavior: 'smooth' });
+    } else {
+      container.scrollTop = targetTop;
+    }
+  }, [selectedMatch, selectionScrollSeq]);
+
   const handleSelectCandidate = (cand: AudibleBookMatch, key: string, sourceLabel: string) => {
-    setSelectedMatch({ key, match: cand, sourceLabel });
-    onTitleChange(cand.title);
-    onAuthorChange(cand.authors.join(', '));
-    onNarratorChange?.(cand.narrators.join(', '));
-    setSeriesInput(cand.seriesList[0]?.name ?? '');
-    setSeriesIndexInput(cand.seriesList[0]?.sequence ?? '');
-    setPublisherValue(cand.publisher ?? '');
-    onAsinChange(cand.asin ?? '');
-    scrollToTop();
+    const { draft, initialDescription } = buildInitialDraft(cand);
+    const initialPreviews = buildManualMatchFieldPreviews(matchingItem, cand, draft);
+    setSelectedMatch({ key, match: cand, sourceLabel, initialDescription });
+    setStagedDraft(draft);
+    setSelectedFields(new Set(initialPreviews.filter((f) => f.differs).map((f) => f.key)));
+    setSelectionScrollSeq((seq) => seq + 1);
+  };
+
+  const handleCancelSelectedMatch = () => {
+    setSelectedMatch(null);
+    setStagedDraft(null);
+    setSelectedFields(new Set());
   };
 
   const handleApplySelectedAudio = (selection: SelectedAudioMetadata) => {
@@ -234,44 +622,77 @@ export function InboxManualMatchModal({
   };
 
   const handleSaveSelectedMatch = () => {
-    if (!selectedMatch) return;
-    const trimmedTitle = matchQueryTitle.trim();
-    const parsedAuthors = splitPeopleList(matchQueryAuthor);
-    const parsedNarrators = splitPeopleList(matchQueryNarrator);
-    const trimmedSeries = seriesInput.trim();
-    const trimmedSeriesIndex = seriesIndexInput.trim();
-    const trimmedPublisher = publisherInput.trim();
-    const trimmedAsin = matchQueryAsin.trim();
-
+    if (!selectedMatch || !stagedDraft) return;
     const base = selectedMatch.match;
+    const trimmedSeries = stagedDraft.series.trim();
+    const trimmedSeriesIndex = stagedDraft.seriesIndex.trim();
     const nextSeriesList = trimmedSeries
       ? [{ name: trimmedSeries, sequence: trimmedSeriesIndex || null }, ...base.seriesList.slice(1)]
       : [];
-    onApplyMatch({
-      ...base,
-      title: trimmedTitle || base.title,
-      authors: parsedAuthors.length > 0 ? parsedAuthors : base.authors,
-      narrators: parsedNarrators.length > 0 ? parsedNarrators : base.narrators,
-      seriesList: nextSeriesList,
-      publisher: trimmedPublisher || null,
-      asin: trimmedAsin,
-    });
+    const trimmedPublished = stagedDraft.published.trim();
+    const yearMatch = trimmedPublished.match(/^(\d{4})/);
+    const publishedYear = yearMatch ? Number(yearMatch[1]) : null;
+    const publishedDate =
+      trimmedPublished && /^\d{4}-\d{2}(?:-\d{2})?$/.test(trimmedPublished)
+        ? trimmedPublished
+        : null;
+    const descriptionEdited = stagedDraft.description !== selectedMatch.initialDescription;
+
+    onApplyMatch(
+      {
+        ...base,
+        title: stagedDraft.title.trim() || base.title,
+        subtitle: stagedDraft.subtitle.trim() || null,
+        authors: splitCommaList(stagedDraft.authors),
+        narrators: splitCommaList(stagedDraft.narrators),
+        seriesList: nextSeriesList,
+        publisher: stagedDraft.publisher.trim() || null,
+        publishedYear,
+        publishedDate,
+        genres: splitCommaList(stagedDraft.genres),
+        tags: splitCommaList(stagedDraft.tags),
+        language: stagedDraft.language.trim() || null,
+        asin: stagedDraft.asin.trim(),
+        isbn: stagedDraft.isbn.trim() || null,
+        description: descriptionEdited ? stagedDraft.description.trim() || null : base.description,
+        explicit: stagedDraft.explicit,
+        abridged: stagedDraft.abridged,
+        dramatized: stagedDraft.dramatized,
+      },
+      new Set(selectedFields)
+    );
   };
 
   const isEbookOnly = matchingItem.mediaKind === 'ebook';
+  const isCombo = !isEbookOnly && Boolean(matchingItem.ebook);
+  const effectiveMediaType: 'audiobook' | 'ebook' = isEbookOnly
+    ? 'ebook'
+    : (matchMediaType ?? 'audiobook');
+  const isEbookMode = effectiveMediaType === 'ebook';
   const hasAudioTracks =
     !isEbookOnly && (!Array.isArray(matchingItem.tracks) || matchingItem.tracks.length > 0);
   const providerOptions =
     providerOptionsProp ??
     buildQuickMatchProviderOptions(undefined, {
-      mediaType: isEbookOnly ? 'ebook' : 'audiobook',
+      mediaType: effectiveMediaType,
     });
 
   const activeProviderLabel =
     providerOptions.find((opt) => opt.value === matchProvider)?.label ?? 'Auto';
 
   const hasPreviewTrack = Boolean(getInboxPreviewTrackPath(matchingItem));
+  const hasPreviewEbook = Boolean(getInboxPreviewEbookPath(matchingItem));
+  const showAudioPreview = Boolean(onTogglePreview && hasPreviewTrack);
+  const showEbookPreview = Boolean(onOpenEbookPreview && hasPreviewEbook);
   const previewDisplayTitle = matchingItem.title.trim() || matchingItem.sourceRelativePath;
+  const searchSummary = [
+    matchQueryTitle.trim(),
+    matchQueryAuthor.trim(),
+    !isEbookMode ? matchQueryNarrator.trim() : '',
+    matchQueryAsin.trim(),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <Modal
@@ -292,19 +713,33 @@ export function InboxManualMatchModal({
         >
           <X className="h-4 w-4" />
         </button>
-        {onTogglePreview && hasPreviewTrack && (
-          <div className="order-3 flex w-full items-center gap-2 sm:order-2 sm:w-auto">
-            <InboxAudioPreviewControls
-              displayTitle={previewDisplayTitle}
-              hasPreviewTrack={hasPreviewTrack}
-              isThisPreview={previewActive}
-              isThisPlaying={previewActive && previewPlaying}
-              isThisLoading={previewActive && previewLoading}
-              previewTimeSec={previewActive ? previewTimeSec : 0}
-              errorMessage={previewError}
-              onToggle={onTogglePreview}
-              onSeek={onSeekPreview}
-            />
+        {(showAudioPreview || showEbookPreview) && (
+          <div className="order-3 flex w-full flex-wrap items-center gap-2 sm:order-2 sm:w-auto">
+            {showAudioPreview && onTogglePreview && (
+              <InboxAudioPreviewControls
+                displayTitle={previewDisplayTitle}
+                hasPreviewTrack={hasPreviewTrack}
+                isThisPreview={previewActive}
+                isThisPlaying={previewActive && previewPlaying}
+                isThisLoading={previewActive && previewLoading}
+                previewTimeSec={previewActive ? previewTimeSec : 0}
+                errorMessage={previewError}
+                onToggle={onTogglePreview}
+                onSeek={onSeekPreview}
+              />
+            )}
+            {showEbookPreview && onOpenEbookPreview && (
+              <button
+                type="button"
+                onClick={onOpenEbookPreview}
+                title="Preview ebook"
+                aria-label={`Read preview of ${previewDisplayTitle}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-stone-200 transition hover:bg-stone-800 sm:gap-1.5 sm:px-3 sm:text-xs"
+              >
+                <BookOpen className="h-3 w-3 text-amber-400 sm:h-3.5 sm:w-3.5" />
+                <span>Read</span>
+              </button>
+            )}
             {previewError && (
               <span className="truncate text-[11px] text-rose-300">{previewError}</span>
             )}
@@ -316,194 +751,545 @@ export function InboxManualMatchModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            setSearchFieldsExpanded(false);
             onSearch({
               series: seriesInput,
               seriesIndex: seriesIndexInput,
             });
           }}
-          className="grid gap-2.5 border-b border-stone-800 bg-stone-950/60 p-4 sm:grid-cols-12"
+          className="grid grid-cols-1 gap-2.5 border-b border-stone-800 bg-stone-950/60 p-4 sm:grid-cols-12"
         >
-          <div className={isEbookOnly ? 'min-w-0 sm:col-span-12' : 'min-w-0 sm:col-span-7'}>
-            <label htmlFor="inbox-match-provider" className="sr-only">
-              Metadata provider
-            </label>
-            <Select
-              id="inbox-match-provider"
-              value={matchProvider}
-              onChange={(val) => onProviderChange(val as QuickMatchProvider)}
-              options={providerOptions}
-              size="sm"
-              className="w-full min-w-0 max-w-full truncate"
-            />
-          </div>
-          {!isEbookOnly && (
-            <div className="min-w-0 sm:col-span-5">
-              <label htmlFor="inbox-match-region" className="sr-only">
-                Audible region
-              </label>
-              <Select
-                id="inbox-match-region"
-                value={matchRegion}
-                disabled={!providerSupportsRegion(matchProvider) || !onRegionChange}
-                onChange={(val) => onRegionChange?.(val as AudibleRegion)}
-                options={AUDIBLE_REGION_LABELS}
-                size="sm"
-                className="w-full min-w-0 max-w-full truncate"
-              />
+          {isCombo && onMediaTypeChange && (
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">
+              <div
+                role="group"
+                aria-label="Match media type"
+                className="inline-flex rounded-lg border border-stone-800 bg-stone-900 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={!isEbookMode}
+                  onClick={() => {
+                    if (isEbookMode) onMediaTypeChange('audiobook');
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    !isEbookMode
+                      ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <Headphones className="h-3.5 w-3.5" />
+                  Audiobook
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isEbookMode}
+                  onClick={() => {
+                    if (!isEbookMode) onMediaTypeChange('ebook');
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    isEbookMode
+                      ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/35'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  Ebook
+                </button>
+              </div>
+              <span className="text-[11px] text-stone-400">
+                {isEbookMode
+                  ? 'Search ebook providers (cherry-pick cover, ISBN, or description)'
+                  : 'Search audiobook providers (narrator, duration, Audible)'}
+              </span>
             </div>
           )}
-          <div className={isEbookOnly ? 'min-w-0 sm:col-span-6' : 'min-w-0 sm:col-span-4'}>
-            <ClearableInput
-              id="inbox-audible-search-title"
-              name="searchTitle"
-              aria-label="Search title"
-              type="text"
-              clearSize="sm"
-              value={matchQueryTitle}
-              onChange={(e) => onTitleChange(e.target.value)}
-              onClear={() => onTitleChange('')}
-              clearLabel="Clear title"
-              placeholder="Book title"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-          <div className={isEbookOnly ? 'min-w-0 sm:col-span-6' : 'min-w-0 sm:col-span-4'}>
-            <ClearableInput
-              id="inbox-audible-search-author"
-              name="searchAuthor"
-              aria-label="Search author"
-              type="text"
-              clearSize="sm"
-              value={matchQueryAuthor}
-              onChange={(e) => onAuthorChange(e.target.value)}
-              onClear={() => onAuthorChange('')}
-              clearLabel="Clear author"
-              placeholder="Author"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-          {!isEbookOnly && (
-            <div className="min-w-0 sm:col-span-4">
-              <ClearableInput
-                id="inbox-audible-search-narrator"
-                name="searchNarrator"
-                aria-label="Search narrator"
-                type="text"
-                clearSize="sm"
-                value={matchQueryNarrator}
-                onChange={(e) => onNarratorChange?.(e.target.value)}
-                onClear={() => onNarratorChange?.('')}
-                clearLabel="Clear narrator"
-                placeholder="Narrator"
-                className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-              />
-            </div>
-          )}
-          <div className="min-w-0 sm:col-span-3">
-            <ClearableInput
-              id="inbox-audible-search-series"
-              name="searchSeries"
-              aria-label="Series"
-              type="text"
-              clearSize="sm"
-              value={seriesInput}
-              onChange={(e) => setSeriesInput(e.target.value)}
-              onClear={() => setSeriesInput('')}
-              clearLabel="Clear series"
-              placeholder="Series"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-          <div className="min-w-0 sm:col-span-2">
-            <ClearableInput
-              id="inbox-audible-search-series-index"
-              name="searchSeriesIndex"
-              aria-label="Series number"
-              type="text"
-              clearSize="sm"
-              value={seriesIndexInput}
-              onChange={(e) => setSeriesIndexInput(e.target.value)}
-              onClear={() => setSeriesIndexInput('')}
-              clearLabel="Clear series number"
-              placeholder="Series #"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-          <div className="min-w-0 sm:col-span-3">
-            <ClearableInput
-              id="inbox-audible-search-publisher"
-              name="searchPublisher"
-              aria-label="Search publisher"
-              type="text"
-              clearSize="sm"
-              value={publisherInput}
-              onChange={(e) => setPublisherValue(e.target.value)}
-              onClear={() => setPublisherValue('')}
-              clearLabel="Clear publisher"
-              placeholder="Publisher"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-          <div className="min-w-0 sm:col-span-4 flex gap-2">
-            <ClearableInput
-              id="inbox-audible-search-asin"
-              name="searchAsin"
-              aria-label="Search ASIN"
-              type="text"
-              clearSize="sm"
-              value={matchQueryAsin}
-              onChange={(e) => onAsinChange(e.target.value)}
-              onClear={() => onAsinChange('')}
-              clearLabel="Clear ASIN"
-              placeholder="ASIN"
-              wrapperClassName="min-w-0 flex-1"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-            />
+          <div className="sm:col-span-12">
             <button
-              type="submit"
-              disabled={matchSearching}
-              aria-label="Search metadata"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+              type="button"
+              aria-expanded={searchFieldsExpanded}
+              onClick={() => setSearchFieldsExpanded((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-stone-800 bg-stone-900/70 px-3 py-1.5 text-left text-xs font-medium text-stone-200 transition hover:border-stone-700 hover:bg-stone-900"
             >
-              {matchSearching ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Search className="h-4 w-4" />
+              <span className="flex min-w-0 items-center gap-1.5">
+                {searchFieldsExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                )}
+                <Search className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span className="shrink-0">Search Fields</span>
+                {!searchFieldsExpanded && searchSummary && (
+                  <span className="truncate font-normal text-stone-400">— {searchSummary}</span>
+                )}
+              </span>
+              {!searchFieldsExpanded && matchSearching && (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-400" />
               )}
             </button>
           </div>
-          {selectedMatch && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 sm:col-span-12">
-              <div className="flex min-w-0 items-center gap-2.5">
-                {selectedMatch.match.coverUrl && (
-                  <img
-                    src={selectedMatch.match.coverUrl}
-                    alt=""
-                    className="h-8 w-8 shrink-0 rounded object-cover ring-1 ring-stone-700"
+          {searchFieldsExpanded && (
+            <>
+              <div className={isEbookMode ? 'min-w-0 sm:col-span-12' : 'min-w-0 sm:col-span-7'}>
+                <label htmlFor="inbox-match-provider" className="sr-only">
+                  Metadata provider
+                </label>
+                <Select
+                  id="inbox-match-provider"
+                  value={matchProvider}
+                  onChange={(val) => onProviderChange(val as QuickMatchProvider)}
+                  options={providerOptions}
+                  size="sm"
+                  className="w-full min-w-0 max-w-full truncate"
+                />
+              </div>
+              {!isEbookMode && (
+                <div className="min-w-0 sm:col-span-5">
+                  <label htmlFor="inbox-match-region" className="sr-only">
+                    Audible region
+                  </label>
+                  <Select
+                    id="inbox-match-region"
+                    value={matchRegion}
+                    disabled={!providerSupportsRegion(matchProvider) || !onRegionChange}
+                    onChange={(val) => onRegionChange?.(val as AudibleRegion)}
+                    options={AUDIBLE_REGION_LABELS}
+                    size="sm"
+                    className="w-full min-w-0 max-w-full truncate"
                   />
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-medium text-amber-200">
-                    Selected from {selectedMatch.sourceLabel}
-                  </p>
-                  <p className="truncate text-[11px] text-stone-400">
-                    Review or edit the fields above, then save to commit.
-                  </p>
+                </div>
+              )}
+              <div className={isEbookMode ? 'min-w-0 sm:col-span-6' : 'min-w-0 sm:col-span-4'}>
+                <ClearableInput
+                  id="inbox-audible-search-title"
+                  name="searchTitle"
+                  aria-label="Search title"
+                  type="text"
+                  clearSize="sm"
+                  value={matchQueryTitle}
+                  onChange={(e) => onTitleChange(e.target.value)}
+                  onClear={() => onTitleChange('')}
+                  clearLabel="Clear title"
+                  placeholder="Book title"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div className={isEbookMode ? 'min-w-0 sm:col-span-6' : 'min-w-0 sm:col-span-4'}>
+                <ClearableInput
+                  id="inbox-audible-search-author"
+                  name="searchAuthor"
+                  aria-label="Search author"
+                  type="text"
+                  clearSize="sm"
+                  value={matchQueryAuthor}
+                  onChange={(e) => onAuthorChange(e.target.value)}
+                  onClear={() => onAuthorChange('')}
+                  clearLabel="Clear author"
+                  placeholder="Author"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              {!isEbookMode && (
+                <div className="min-w-0 sm:col-span-4">
+                  <ClearableInput
+                    id="inbox-audible-search-narrator"
+                    name="searchNarrator"
+                    aria-label="Search narrator"
+                    type="text"
+                    clearSize="sm"
+                    value={matchQueryNarrator}
+                    onChange={(e) => onNarratorChange?.(e.target.value)}
+                    onClear={() => onNarratorChange?.('')}
+                    clearLabel="Clear narrator"
+                    placeholder="Narrator"
+                    className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+              )}
+              <div className="min-w-0 sm:col-span-3">
+                <ClearableInput
+                  id="inbox-audible-search-series"
+                  name="searchSeries"
+                  aria-label="Series"
+                  type="text"
+                  clearSize="sm"
+                  value={seriesInput}
+                  onChange={(e) => setSeriesInput(e.target.value)}
+                  onClear={() => setSeriesInput('')}
+                  clearLabel="Clear series"
+                  placeholder="Series"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div className="min-w-0 sm:col-span-2">
+                <ClearableInput
+                  id="inbox-audible-search-series-index"
+                  name="searchSeriesIndex"
+                  aria-label="Series number"
+                  type="text"
+                  clearSize="sm"
+                  value={seriesIndexInput}
+                  onChange={(e) => setSeriesIndexInput(e.target.value)}
+                  onClear={() => setSeriesIndexInput('')}
+                  clearLabel="Clear series number"
+                  placeholder="Series #"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div className="min-w-0 sm:col-span-3">
+                <ClearableInput
+                  id="inbox-audible-search-publisher"
+                  name="searchPublisher"
+                  aria-label="Search publisher"
+                  type="text"
+                  clearSize="sm"
+                  value={publisherInput}
+                  onChange={(e) => setPublisherValue(e.target.value)}
+                  onClear={() => setPublisherValue('')}
+                  clearLabel="Clear publisher"
+                  placeholder="Publisher"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div className="min-w-0 sm:col-span-4 flex gap-2">
+                <ClearableInput
+                  id="inbox-audible-search-asin"
+                  name="searchAsin"
+                  aria-label="Search ASIN"
+                  type="text"
+                  clearSize="sm"
+                  value={matchQueryAsin}
+                  onChange={(e) => onAsinChange(e.target.value)}
+                  onClear={() => onAsinChange('')}
+                  clearLabel="Clear ASIN"
+                  placeholder="ASIN"
+                  wrapperClassName="min-w-0 flex-1"
+                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={matchSearching}
+                  aria-label="Search metadata"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {matchSearching ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Search className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </>
+          )}
+          {selectedMatch && (
+            <div
+              ref={selectedMatchPanelRef}
+              data-testid="inbox-selected-match-panel"
+              className="min-w-0 space-y-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 sm:col-span-12"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {selectedMatch.match.coverUrl && (
+                    <img
+                      src={
+                        buildRemoteCoverThumbUrl(selectedMatch.match.coverUrl, 120) ??
+                        selectedMatch.match.coverUrl
+                      }
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className="h-8 w-8 shrink-0 rounded object-cover ring-1 ring-stone-700"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium text-amber-200">
+                      Selected from {selectedMatch.sourceLabel}
+                    </p>
+                    <p className="text-[11px] text-stone-400">
+                      Review or edit any New Staged values below, then save.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelSelectedMatch}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={changedFieldCount > 0 && activeSelectedCount === 0}
+                    onClick={handleSaveSelectedMatch}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    Save
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleSaveSelectedMatch}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 hover:bg-emerald-400"
-              >
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                Save
-              </button>
+              {fieldPreviews.length > 0 && (
+                <div className="border-t border-amber-500/20 pt-2">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-stone-300">
+                      Fields to apply ({activeSelectedCount}/{fieldPreviews.length})
+                      <span className="ml-1.5 text-[10px] font-normal text-stone-400">
+                        {changedFieldCount > 0 ? `• ${changedFieldCount} changed` : '• No changes'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeSelectedCount === fieldPreviews.length) {
+                          setSelectedFields(new Set());
+                        } else {
+                          setSelectedFields(new Set(fieldPreviews.map((f) => f.key)));
+                        }
+                      }}
+                      className="text-amber-300 hover:text-amber-200 underline-offset-2 hover:underline"
+                    >
+                      {activeSelectedCount === fieldPreviews.length ? 'Uncheck all' : 'Check all'}
+                    </button>
+                  </div>
+                  <div
+                    className="overflow-hidden rounded-lg border border-stone-800/90 bg-stone-950/60"
+                    data-testid="inbox-match-diff-list"
+                  >
+                    <div className="grid grid-cols-2 divide-x divide-stone-800/90 border-b border-stone-800/90 border-l-2 border-l-transparent bg-stone-950/90 text-[10px] font-semibold uppercase tracking-wider">
+                      <span className="min-w-0 px-2.5 py-1.5 text-stone-400">Current Staged</span>
+                      <span className="min-w-0 px-2.5 py-1.5 text-amber-300">New Staged</span>
+                    </div>
+                    <div className="divide-y divide-stone-800/70">
+                      {fieldPreviews.map((field) => {
+                        const checked = selectedFields.has(field.key);
+                        const isCover = field.key === 'cover';
+                        const beforeCoverSrc = isCover
+                          ? (buildRemoteCoverThumbUrl(field.current, 160) ??
+                            (field.current || null))
+                          : null;
+                        const afterCoverSrc = isCover
+                          ? (buildRemoteCoverThumbUrl(field.incoming, 160) ??
+                            (field.incoming || null))
+                          : null;
+
+                        return (
+                          <div
+                            key={field.key}
+                            data-differs={field.differs ? 'true' : 'false'}
+                            className={`border-l-2 text-[11px] transition ${
+                              checked
+                                ? field.differs
+                                  ? 'border-l-amber-400 bg-amber-500/[0.06]'
+                                  : 'border-l-transparent bg-stone-900/30'
+                                : 'border-l-transparent bg-stone-950/40 opacity-55'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 border-b border-stone-800/40 px-2.5 py-1.5">
+                              <label
+                                htmlFor={`inbox-match-field-${field.key}`}
+                                className="flex min-w-0 cursor-pointer items-center gap-1.5 select-none"
+                              >
+                                <input
+                                  id={`inbox-match-field-${field.key}`}
+                                  name={`inboxMatchField.${field.key}`}
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleSelectedField(field.key)}
+                                  aria-label={`Apply ${field.label}`}
+                                  className="h-3.5 w-3.5 shrink-0 accent-amber-500"
+                                />
+                                <span
+                                  className={`truncate font-medium ${
+                                    checked
+                                      ? field.differs
+                                        ? 'text-stone-100'
+                                        : 'text-stone-300'
+                                      : 'text-stone-500'
+                                  }`}
+                                >
+                                  {field.label}
+                                </span>
+                              </label>
+                              <span
+                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                                  field.differs
+                                    ? 'bg-amber-500/20 font-semibold text-amber-300 ring-1 ring-amber-500/35'
+                                    : 'bg-stone-800/80 font-medium text-stone-400'
+                                }`}
+                              >
+                                {field.differs ? 'Changed' : 'Same'}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 divide-x divide-stone-800/70">
+                              <div
+                                className={`min-w-0 px-2.5 py-1.5 ${
+                                  field.mono ? 'font-mono text-[10px]' : ''
+                                } text-stone-400`}
+                              >
+                                {isCover ? (
+                                  beforeCoverSrc ? (
+                                    <img
+                                      src={beforeCoverSrc}
+                                      alt="Before cover"
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="h-12 w-12 rounded border border-stone-700/80 bg-stone-900 object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-12 w-12 items-center justify-center rounded border border-stone-800 bg-stone-900/80 px-1 text-center text-[9px] leading-tight text-stone-500">
+                                      {matchingItem.hasLocalCover ? 'Local cover' : 'No cover'}
+                                    </div>
+                                  )
+                                ) : field.current ? (
+                                  <span
+                                    className={`block break-words ${
+                                      field.multiline ? 'whitespace-pre-wrap leading-relaxed' : ''
+                                    }`}
+                                    title={field.current}
+                                  >
+                                    {field.current}
+                                  </span>
+                                ) : (
+                                  <span className="text-stone-600">—</span>
+                                )}
+                              </div>
+
+                              <div
+                                className={`flex min-w-0 flex-col ${
+                                  checked && !isCover ? 'px-2 py-1' : 'px-2.5 py-1.5'
+                                } ${field.mono ? 'font-mono text-[10px]' : ''}`}
+                              >
+                                {isCover ? (
+                                  afterCoverSrc ? (
+                                    <img
+                                      src={afterCoverSrc}
+                                      alt="After cover"
+                                      loading="lazy"
+                                      decoding="async"
+                                      className={`h-12 w-12 rounded border object-cover ${
+                                        checked
+                                          ? 'border-amber-500/40 bg-stone-900'
+                                          : 'border-stone-800 bg-stone-900 opacity-50'
+                                      }`}
+                                    />
+                                  ) : (
+                                    <span className="text-stone-600">—</span>
+                                  )
+                                ) : !checked ? (
+                                  field.incoming ? (
+                                    <span
+                                      className={`block break-words text-stone-500 ${
+                                        field.multiline ? 'whitespace-pre-wrap leading-relaxed' : ''
+                                      }`}
+                                      title={field.incoming}
+                                    >
+                                      {field.incoming}
+                                    </span>
+                                  ) : (
+                                    <span className="text-stone-600">—</span>
+                                  )
+                                ) : stagedDraft && field.key === 'series' ? (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      aria-label="New Series"
+                                      value={stagedDraft.series}
+                                      onChange={(e) =>
+                                        updateDraftField('series', 'series', e.target.value)
+                                      }
+                                      placeholder="Series"
+                                      className="min-w-0 flex-1 rounded border border-stone-800 bg-stone-900/80 px-1.5 py-0.5 text-[11px] text-stone-100 focus:border-amber-500 focus:outline-none"
+                                    />
+                                    <input
+                                      type="text"
+                                      aria-label="New Series number"
+                                      value={stagedDraft.seriesIndex}
+                                      onChange={(e) =>
+                                        updateDraftField('seriesIndex', 'series', e.target.value)
+                                      }
+                                      placeholder="#"
+                                      className="w-12 shrink-0 rounded border border-stone-800 bg-stone-900/80 px-1.5 py-0.5 text-[11px] text-stone-100 focus:border-amber-500 focus:outline-none"
+                                    />
+                                  </div>
+                                ) : stagedDraft &&
+                                  (field.key === 'explicit' ||
+                                    field.key === 'abridged' ||
+                                    field.key === 'dramatized') ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`New ${field.label}`}
+                                    onClick={() =>
+                                      updateDraftField(
+                                        field.key as 'explicit' | 'abridged' | 'dramatized',
+                                        field.key,
+                                        !stagedDraft[
+                                          field.key as 'explicit' | 'abridged' | 'dramatized'
+                                        ]
+                                      )
+                                    }
+                                    className="w-fit rounded border border-stone-700 bg-stone-900 px-2 py-0.5 text-[11px] font-medium text-stone-100 transition hover:border-amber-500/60"
+                                  >
+                                    {stagedDraft[
+                                      field.key as 'explicit' | 'abridged' | 'dramatized'
+                                    ]
+                                      ? 'Yes'
+                                      : 'No'}
+                                  </button>
+                                ) : stagedDraft && field.key === 'description' ? (
+                                  <AutoResizeTextarea
+                                    rows={3}
+                                    aria-label="New Description"
+                                    value={stagedDraft.description}
+                                    onChange={(e) =>
+                                      updateDraftField('description', 'description', e.target.value)
+                                    }
+                                    placeholder="Description"
+                                    className="min-h-full w-full flex-1 resize-none overflow-hidden rounded border border-stone-800 bg-stone-900/80 px-1.5 py-1 text-[11px] leading-relaxed text-stone-100 focus:border-amber-500 focus:outline-none"
+                                  />
+                                ) : stagedDraft ? (
+                                  <input
+                                    type="text"
+                                    aria-label={`New ${field.label}`}
+                                    value={
+                                      stagedDraft[
+                                        field.key as Exclude<
+                                          keyof StagedMatchDraft,
+                                          'seriesIndex' | 'explicit' | 'abridged' | 'dramatized'
+                                        >
+                                      ]
+                                    }
+                                    onChange={(e) =>
+                                      updateDraftField(
+                                        field.key as Exclude<
+                                          keyof StagedMatchDraft,
+                                          'seriesIndex' | 'explicit' | 'abridged' | 'dramatized'
+                                        >,
+                                        field.key,
+                                        e.target.value
+                                      )
+                                    }
+                                    placeholder={field.label}
+                                    className={`w-full rounded border border-stone-800 bg-stone-900/80 px-1.5 py-0.5 text-[11px] text-stone-100 focus:border-amber-500 focus:outline-none ${
+                                      field.mono ? 'font-mono text-[10px]' : ''
+                                    }`}
+                                  />
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </form>
 
-        {hasAudioTracks && (
+        {!isEbookMode && hasAudioTracks && (
           <div className="border-b border-stone-800 bg-stone-950/40 px-4 py-2.5">
             <AudioIdentifyPanel
               initialTranscript={matchingItem.audioTranscript}
@@ -543,6 +1329,7 @@ export function InboxManualMatchModal({
                 setSeriesIndexInput(params.seriesIndex);
                 setPublisherValue(params.publisher);
                 onAsinChange('');
+                setSearchFieldsExpanded(false);
                 onSearch({
                   title: params.title,
                   author: params.author,

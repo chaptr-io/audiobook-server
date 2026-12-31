@@ -228,7 +228,23 @@ class DownloadStore(
         }
     }
 
-    fun ebookFileFor(bookId: String): File = File(bookDir(bookId), "book.epub")
+    fun ebookFileFor(bookId: String, filename: String? = null): File {
+        val ext = extractSafeEbookExtension(filename)
+        return File(bookDir(bookId), "book$ext")
+    }
+
+    private fun extractSafeEbookExtension(filename: String?): String {
+        val lower = filename?.trim()?.lowercase().orEmpty()
+        if (lower.endsWith(".fb2.zip")) return ".fb2.zip"
+        val dot = lower.lastIndexOf('.')
+        if (dot > 0) {
+            val ext = lower.substring(dot)
+            if (ext in setOf(".epub", ".pdf", ".azw3", ".mobi", ".azw", ".fb2", ".fbz", ".cbz")) {
+                return ext
+            }
+        }
+        return ".epub"
+    }
 
     fun alignmentFileFor(bookId: String): File = File(bookDir(bookId), "alignment.json")
 

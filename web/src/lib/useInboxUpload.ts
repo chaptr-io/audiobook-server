@@ -80,85 +80,104 @@ export function useInboxUpload({
       let uploadedCount = 0;
       let cancelled = false;
       const { inboxApi } = await import('./api/inbox');
+      const UPLOAD_CONCURRENCY = 3;
+      const PROGRESS_THROTTLE_MS = 150;
+      let nextIndex = 0;
 
-      for (let i = 0; i < files.length; i++) {
-        const prepared = files[i]!;
-        const entryId = entries[i]!.id;
-
-        if (controller.signal.aborted) {
-          cancelled = true;
-          setInboxUploadItems((prev) =>
-            prev.map((item) =>
-              item.status === 'queued' || item.status === 'uploading'
-                ? { ...item, status: 'cancelled', bytesPerSec: null }
-                : item
-            )
-          );
-          break;
-        }
-
-        setInboxUploadItems((prev) =>
-          prev.map((item) =>
-            item.id === entryId ? { ...item, status: 'uploading', error: null } : item
-          )
-        );
-
-        try {
-          await inboxApi.uploadInboxFile(prepared.file, prepared.relativePath, {
-            signal: controller.signal,
-            onProgress: (loaded, total) => {
-              const speed = inboxUploadSpeedRef.current.record(entryId, loaded);
-              setInboxUploadItems((prev) =>
-                prev.map((item) =>
-                  item.id === entryId
-                    ? {
-                        ...item,
-                        bytesUploaded: loaded,
-                        totalBytes: total > 0 ? total : item.totalBytes,
-                        bytesPerSec: speed,
-                      }
-                    : item
-                )
-              );
-            },
-          });
-
-          uploadedCount += 1;
-          inboxUploadSpeedRef.current.clear(entryId);
-          setInboxUploadItems((prev) =>
-            prev.map((item) =>
-              item.id === entryId
-                ? {
-                    ...item,
-                    status: 'uploaded',
-                    bytesUploaded: item.totalBytes,
-                    bytesPerSec: null,
-                  }
-                : item
-            )
-          );
-        } catch (err) {
-          inboxUploadSpeedRef.current.clear(entryId);
-          if (err instanceof DOMException && err.name === 'AbortError') {
+      const runWorker = async () => {
+        while (true) {
+          if (controller.signal.aborted) {
             cancelled = true;
+            return;
+          }
+          const i = nextIndex++;
+          if (i >= files.length) return;
+          const prepared = files[i]!;
+          const entryId = entries[i]!.id;
+
+          setInboxUploadItems((prev) =>
+            prev.map((item) =>
+              item.id === entryId ? { ...item, status: 'uploading', error: null } : item
+            )
+          );
+
+          let lastProgressEmitMs = 0;
+          try {
+            await inboxApi.uploadInboxFile(prepared.file, prepared.relativePath, {
+              signal: controller.signal,
+              onProgress: (loaded, total) => {
+                const now = Date.now();
+                if (loaded < total && now - lastProgressEmitMs < PROGRESS_THROTTLE_MS) {
+                  return;
+                }
+                lastProgressEmitMs = now;
+                const speed = inboxUploadSpeedRef.current.record(entryId, loaded);
+                setInboxUploadItems((prev) =>
+                  prev.map((item) =>
+                    item.id === entryId
+                      ? {
+                          ...item,
+                          bytesUploaded: loaded,
+                          totalBytes: total > 0 ? total : item.totalBytes,
+                          bytesPerSec: speed,
+                        }
+                      : item
+                  )
+                );
+              },
+            });
+
+            uploadedCount += 1;
+            inboxUploadSpeedRef.current.clear(entryId);
             setInboxUploadItems((prev) =>
               prev.map((item) =>
-                item.id === entryId || item.status === 'queued'
-                  ? { ...item, status: 'cancelled', bytesPerSec: null }
+                item.id === entryId
+                  ? {
+                      ...item,
+                      status: 'uploaded',
+                      bytesUploaded: item.totalBytes,
+                      bytesPerSec: null,
+                    }
                   : item
               )
             );
-            break;
+          } catch (err) {
+            inboxUploadSpeedRef.current.clear(entryId);
+            if (err instanceof DOMException && err.name === 'AbortError') {
+              cancelled = true;
+              setInboxUploadItems((prev) =>
+                prev.map((item) =>
+                  item.id === entryId || item.status === 'queued'
+                    ? { ...item, status: 'cancelled', bytesPerSec: null }
+                    : item
+                )
+              );
+              return;
+            }
+            const message = err instanceof Error ? err.message : 'Upload failed';
+            setInboxUploadItems((prev) =>
+              prev.map((item) =>
+                item.id === entryId
+                  ? { ...item, status: 'failed', bytesPerSec: null, error: message }
+                  : item
+              )
+            );
           }
-          const message = err instanceof Error ? err.message : 'Upload failed';
-          setInboxUploadItems((prev) =>
-            prev.map((item) =>
-              item.id === entryId
-                ? { ...item, status: 'failed', bytesPerSec: null, error: message }
-                : item
-            )
-          );
         }
+      };
+
+      const workerCount = Math.min(UPLOAD_CONCURRENCY, files.length);
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+      if (cancelled || controller.signal.aborted) {
+        cancelled = true;
+        setInboxUploadItems((prev) =>
+          prev.map((item) =>
+            item.status === 'queued' || item.status === 'uploading'
+              ? { ...item, status: 'cancelled', bytesPerSec: null }
+              : item
+          )
+        );
       }
 
       if (inboxUploadAbortRef.current === controller) {

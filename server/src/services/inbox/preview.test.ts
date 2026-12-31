@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../../db';
-import { books, libraries, libraryFolders, tracks } from '../../db/schema';
-import { previewInboxItems } from './preview';
+import { books, bookSeries, libraries, libraryFolders, series, tracks } from '../../db/schema';
+import { buildPreviewLibrarySnapshot, previewInboxItems } from './preview';
 import type { InboxDeps, InboxPreviewInput } from './types';
 import { computeQuickFileFingerprint } from './upload';
 
@@ -1021,5 +1021,138 @@ describe('previewInboxItems duplicate detection', () => {
         relativePath: "John Scalzi/The Android's Dream",
       },
     ]);
+  });
+
+  test('resolves existingSeriesId and existingSeriesLibraryId for active and tracked library series only', () => {
+    const now = new Date().toISOString();
+    const ACTIVE_SERIES_ID = '33333333-3333-4333-8333-333333333333';
+    const TRACKED_SERIES_ID = '44444444-4444-4444-8444-444444444444';
+    const ORPHAN_SERIES_ID = '55555555-5555-4555-8555-555555555555';
+
+    conn.db
+      .insert(series)
+      .values([
+        {
+          id: ACTIVE_SERIES_ID,
+          name: "The Hunter's Code",
+          nameLower: "the hunter's code",
+          tracked: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: TRACKED_SERIES_ID,
+          name: 'Tracked Quest',
+          nameLower: 'tracked quest',
+          tracked: true,
+          trackedLibraryId: LIB_ID,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: ORPHAN_SERIES_ID,
+          name: 'Orphaned Chronicles',
+          nameLower: 'orphaned chronicles',
+          tracked: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    seedBook({
+      id: 'book-active-series',
+      title: "The Hunter's Code 1",
+      series: "The Hunter's Code",
+      seriesIndex: '1',
+    });
+    conn.db
+      .insert(bookSeries)
+      .values({
+        bookId: 'book-active-series',
+        seriesId: ACTIVE_SERIES_ID,
+        sequence: '1',
+        position: 0,
+      })
+      .run();
+
+    const [activeMatch, trackedMatch, orphanMatch, newSeriesMatch] = previewInboxItems(makeDeps(), [
+      makePreviewInput({
+        id: 'staged-active',
+        sourceRelativePath: 'active',
+        title: "The Hunter's Code 2",
+        series: "The Hunter's Code",
+        seriesIndex: '2',
+      }),
+      makePreviewInput({
+        id: 'staged-tracked',
+        sourceRelativePath: 'tracked',
+        title: 'Tracked Quest 1',
+        series: 'Tracked Quest',
+        seriesIndex: '1',
+      }),
+      makePreviewInput({
+        id: 'staged-orphan',
+        sourceRelativePath: 'orphan',
+        title: 'Orphaned Chronicles 1',
+        series: 'Orphaned Chronicles',
+        seriesIndex: '1',
+      }),
+      makePreviewInput({
+        id: 'staged-brand-new',
+        sourceRelativePath: 'brand-new',
+        title: 'Brand New Saga 1',
+        series: 'Brand New Saga',
+        seriesIndex: '1',
+      }),
+    ]);
+
+    expect(activeMatch?.existingSeriesId).toBe(ACTIVE_SERIES_ID);
+    expect(activeMatch?.existingSeriesLibraryId).toBe(LIB_ID);
+    expect(trackedMatch?.existingSeriesId).toBe(TRACKED_SERIES_ID);
+    expect(trackedMatch?.existingSeriesLibraryId).toBe(LIB_ID);
+    expect(orphanMatch?.existingSeriesId).toBeNull();
+    expect(orphanMatch?.existingSeriesLibraryId).toBeNull();
+    expect(newSeriesMatch?.existingSeriesId).toBeNull();
+    expect(newSeriesMatch?.existingSeriesLibraryId).toBeNull();
+  });
+
+  test('O(N log N) sorted-path sweep catches ancestor/descendant collisions across hyphenated siblings without false positives', () => {
+    const snapshot = buildPreviewLibrarySnapshot(conn.db);
+    const parent = makePreviewInput({
+      id: 'sweep-parent',
+      sourceRelativePath: 'parent',
+      selected: true,
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      manualTargetRelativePath: 'Frank Herbert/Dune',
+    });
+    const hyphenSibling = makePreviewInput({
+      id: 'sweep-hyphen',
+      sourceRelativePath: 'hyphen',
+      selected: true,
+      title: 'Dune-Messiah',
+      authors: ['Frank Herbert'],
+      manualTargetRelativePath: 'Frank Herbert/Dune-Messiah',
+    });
+    const nestedChild = makePreviewInput({
+      id: 'sweep-child',
+      sourceRelativePath: 'child',
+      selected: true,
+      title: 'Dune Bonus',
+      authors: ['Frank Herbert'],
+      manualTargetRelativePath: 'Frank Herbert/Dune/Bonus',
+    });
+
+    const [resParent, resHyphen, resChild] = previewInboxItems(
+      makeDeps(),
+      [parent, hyphenSibling, nestedChild],
+      { snapshot, skipDiskConflictCheck: true }
+    );
+
+    expect(resParent?.status).toBe('conflict');
+    expect(resChild?.status).toBe('conflict');
+    expect(resHyphen?.status).toBe('ready');
+    expect(resHyphen?.conflictTarget).toBeNull();
   });
 });

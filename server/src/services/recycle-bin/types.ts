@@ -50,6 +50,7 @@ export interface RecycledBookItem {
   source: RecycleBinSource;
   sourceKind: 'folder' | 'file' | null;
   mediaKind?: RecycleBinMediaKind;
+  hasEbook?: boolean;
   libraryId: string | null;
   libraryName: string | null;
   bookId?: string | null;

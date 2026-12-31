@@ -345,6 +345,7 @@ export const booksApi = {
       isbn?: string;
       region?: AudibleRegion;
       provider?: QuickMatchProvider;
+      mediaType?: 'audiobook' | 'ebook';
     }
   ) =>
     typedRequest('get', '/api/books/{id}/audible/search', {
@@ -361,6 +362,7 @@ export const booksApi = {
         ...(params.isbn?.trim() ? { isbn: params.isbn.trim() } : {}),
         ...(params.region ? { region: params.region } : {}),
         ...(params.provider ? { provider: params.provider } : {}),
+        ...(params.mediaType ? { mediaType: params.mediaType } : {}),
       },
     }),
   importBookCoverFromUrl: (id: string, url: string, writeSidecar = true) =>

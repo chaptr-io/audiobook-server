@@ -423,7 +423,9 @@ export function BookExternalLinksMenu({
     mounted: s.mounted,
     searchLinksLayout: s.searchLinksLayout,
   }));
-  const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
+  const [localCustomLinks] = useState<CustomSearchLink[]>(() =>
+    controlledCustomSearchLinks !== undefined ? [] : readStoredCustomSearchLinks()
+  );
 
   const customSearchLinks =
     controlledCustomSearchLinks !== undefined
@@ -487,7 +489,9 @@ export function SeriesExternalLinksMenu({
     mounted: s.mounted,
     searchLinksLayout: s.searchLinksLayout,
   }));
-  const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
+  const [localCustomLinks] = useState<CustomSearchLink[]>(() =>
+    controlledCustomSearchLinks !== undefined ? [] : readStoredCustomSearchLinks()
+  );
 
   const customSearchLinks =
     controlledCustomSearchLinks !== undefined

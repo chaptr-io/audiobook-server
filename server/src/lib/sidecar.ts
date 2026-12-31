@@ -15,6 +15,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { AUDIO_EXTENSIONS } from './audio-formats';
+import { stripBookFileExtension } from './ebook-formats';
 import { imageExtFromMime, inspectImageBytes } from './image-info';
 import {
   type MatchMethod,
@@ -123,7 +124,7 @@ export function resolveSidecarMetadataPath(
 
   if (isFileBook) {
     const dir = dirname(absBookPath);
-    const stem = basename(absBookPath, extname(absBookPath));
+    const stem = stripBookFileExtension(absBookPath);
     const candidate = join(dir, `${stem}.metadata.json`);
     return isInsideRoot(audiobooksDir, candidate) ? candidate : null;
   }
@@ -187,7 +188,7 @@ export function resolveSidecarCoverPath(
 
   if (isFileBook) {
     const dir = dirname(absBookPath);
-    const stem = basename(absBookPath, extname(absBookPath));
+    const stem = stripBookFileExtension(absBookPath);
     const candidate = join(dir, `${stem}${imageExt}`);
     return isInsideRoot(audiobooksDir, candidate) ? candidate : null;
   }

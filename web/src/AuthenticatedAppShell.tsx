@@ -1509,9 +1509,6 @@ function LibraryWorkspace() {
                         onSetEmbedSeriesTarget={setEmbedSeriesTarget}
                         onOpenOrganize={openOrganize}
                         onOpenConvert={openConvert}
-                        onEditLibrarySchema={(lib) =>
-                          navigate(`/libraries/${encodeURIComponent(lib.id)}/edit?section=schema`)
-                        }
                         onOrganizeLibraryUpdated={(saved) => {
                           invalidatePendingLibrariesLoad();
                           setLibraries((prev) => {

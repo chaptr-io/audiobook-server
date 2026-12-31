@@ -204,7 +204,7 @@ describe('SearchResultsPage ordering', () => {
     expect(extractSectionHeadings(html)).toEqual(['Series (1)']);
   });
 
-  it('hides the admin-only Unmonitor button on missing and upcoming cards for non-admins', () => {
+  it('does not render Unmonitor buttons on missing or upcoming search result cards', () => {
     const nonAdminHtml = renderToStaticMarkup(
       <MemoryRouter initialEntries={['/library/lib-1/search?q=Reborn']}>
         <SearchResultsPage
@@ -236,7 +236,7 @@ describe('SearchResultsPage ordering', () => {
       </MemoryRouter>
     );
 
-    expect(adminHtml).toContain('Unmonitor Reborn Future');
-    expect(adminHtml).toContain('Unmonitor Reborn Past');
+    expect(adminHtml).not.toContain('Unmonitor Reborn Future');
+    expect(adminHtml).not.toContain('Unmonitor Reborn Past');
   });
 });

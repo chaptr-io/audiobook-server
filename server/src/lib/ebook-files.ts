@@ -24,6 +24,17 @@ import {
 } from '../db/schema';
 import { getBookRootDir } from '../services/libraries';
 import {
+  EBOOK_MIME_TYPE,
+  getEbookExtension,
+  getEbookFormatPriority,
+  getEbookMimeType,
+  isEbookFilename,
+  MAX_EBOOK_BYTES,
+  stripBookFileExtension,
+  stripEbookExtension,
+  validateEbookBuffer,
+} from './ebook-formats';
+import {
   isEmptyDir,
   isInsideRoot,
   isRealPathInsideAnyRoot,
@@ -32,13 +43,9 @@ import {
 } from './path-safety';
 import { isStandaloneFileBook } from './series-folder';
 
-export const EBOOK_MIME_TYPE = 'application/epub+zip';
-export const MAX_EBOOK_BYTES = 150 * 1024 * 1024; // 150 MiB
+export { EBOOK_MIME_TYPE, MAX_EBOOK_BYTES };
 export const ALIGNMENT_SIDECAR_FILENAME = 'alignment.json';
 const MAX_ALIGNMENT_SIDECAR_BYTES = 50 * 1024 * 1024; // 50 MiB
-
-const ZIP_LOCAL_FILE_HEADER = [0x50, 0x4b, 0x03, 0x04] as const;
-const CONTAINER_XML_MARKER = Buffer.from('META-INF/container.xml', 'utf8');
 
 function isReadOnlyFsError(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException | null)?.code;
@@ -47,10 +54,13 @@ function isReadOnlyFsError(err: unknown): boolean {
 
 export function sanitizeEbookFilename(
   rawFilename: string | null | undefined,
-  fallbackStem: string
+  fallbackStem: string,
+  preferredExt?: string | null
 ): string {
   const base = basename((rawFilename ?? '').trim().replace(/\\/g, '/'));
-  const stem = base.toLowerCase().endsWith('.epub') ? base.slice(0, -5) : base;
+  const detectedExt = getEbookExtension(base);
+  const ext = (preferredExt && getEbookExtension(`book${preferredExt}`)) || detectedExt || '.epub';
+  const stem = detectedExt ? base.slice(0, base.length - detectedExt.length) : base;
   const cleaned = stem
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -65,42 +75,18 @@ export function sanitizeEbookFilename(
       .trim()
       .slice(0, 120) ||
     'book';
-  return `${safeStem}.epub`;
+  return `${safeStem}${ext}`;
 }
 
 /**
- * Validates that a buffer is a plausible EPUB archive:
- * - non-empty and within MAX_EBOOK_BYTES
- * - starts with a ZIP local file header (`PK\x03\x04`)
- * - contains the standard `META-INF/container.xml` entry name in its ZIP headers
+ * Validates that a buffer is a plausible EPUB archive.
+ * Retained for backward compatibility; prefer `validateEbookBuffer` for multi-format ebooks.
  */
 export function validateEpubBuffer(
   buffer: Uint8Array
 ): { ok: true } | { ok: false; error: string } {
-  if (buffer.byteLength < 30) {
-    return { ok: false, error: 'EPUB file is empty or truncated.' };
-  }
-  if (buffer.byteLength > MAX_EBOOK_BYTES) {
-    return {
-      ok: false,
-      error: `EPUB file exceeds the ${Math.round(MAX_EBOOK_BYTES / (1024 * 1024))} MB size limit.`,
-    };
-  }
-  for (let i = 0; i < ZIP_LOCAL_FILE_HEADER.length; i++) {
-    if (buffer[i] !== ZIP_LOCAL_FILE_HEADER[i]) {
-      return { ok: false, error: 'File is not a valid EPUB (invalid ZIP header).' };
-    }
-  }
-  const buf = Buffer.isBuffer(buffer)
-    ? buffer
-    : Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-  if (buf.indexOf(CONTAINER_XML_MARKER) === -1) {
-    return {
-      ok: false,
-      error: 'File is not a valid EPUB (missing META-INF/container.xml).',
-    };
-  }
-  return { ok: true };
+  const res = validateEbookBuffer(buffer, 'book.epub');
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
 export function computeBufferSha256(buffer: Uint8Array): string {
@@ -228,6 +214,7 @@ export function resolveCanonicalEbookFilename(
   book: Pick<Book, 'id' | 'title' | 'relativePath'>,
   fallbackFilename?: string | null
 ): string {
+  const preferredExt = getEbookExtension(fallbackFilename) ?? '.epub';
   const nonPrimaryVersionIds = new Set(
     db
       .select({ id: bookVersions.id })
@@ -248,20 +235,20 @@ export function resolveCanonicalEbookFilename(
     const trackName = activePrimaryTracks[0]!.filename;
     const stem = basename(trackName, extname(trackName));
     if (stem.trim()) {
-      return sanitizeEbookFilename(stem, book.title);
+      return sanitizeEbookFilename(stem, book.title, preferredExt);
     }
   }
 
   const normalizedRel = normalizeRelPosix(book.relativePath);
   if (normalizedRel) {
     const base = basename(normalizedRel);
-    const stem = isStandaloneFileBook(normalizedRel) ? basename(base, extname(base)) : base;
+    const stem = isStandaloneFileBook(normalizedRel) ? stripBookFileExtension(base) : base;
     if (stem.trim()) {
-      return sanitizeEbookFilename(stem, book.title);
+      return sanitizeEbookFilename(stem, book.title, preferredExt);
     }
   }
 
-  return sanitizeEbookFilename(fallbackFilename, book.title);
+  return sanitizeEbookFilename(fallbackFilename, book.title, preferredExt);
 }
 
 /**
@@ -420,7 +407,7 @@ export function saveBookEbookBytes(
     folderId,
     relativePath,
     filename: safeFilename,
-    mimeType: EBOOK_MIME_TYPE,
+    mimeType: getEbookMimeType(safeFilename),
     sizeBytes,
     mtimeMs,
     sha256,
@@ -490,8 +477,9 @@ export function deleteBookEbook(
 }
 
 /**
- * Deterministically picks the best `.epub` candidate from a book directory:
- * prefers a stem matching the book title or folder name, then alphabetical.
+ * Deterministically picks the best ebook candidate from a book directory:
+ * prefers higher-priority formats (`.epub` > `.azw3` > `.mobi`/`.azw` > `.fb2` > `.cbz` > `.pdf`),
+ * then a stem matching the book title or folder name, then alphabetical.
  */
 export function pickPrimaryEpubFile(
   epubAbsPaths: readonly string[],
@@ -510,16 +498,23 @@ export function pickPrimaryEpubFile(
   const folderNorm = normalize(folderName);
 
   const scored = epubAbsPaths.map((absPath) => {
-    const stem = basename(absPath, extname(absPath));
+    const stem = stripEbookExtension(absPath);
     const stemNorm = normalize(stem);
     let score = 0;
     if (titleNorm && stemNorm === titleNorm) score = 3;
     else if (folderNorm && stemNorm === folderNorm) score = 2;
     else if (titleNorm && (stemNorm.includes(titleNorm) || titleNorm.includes(stemNorm))) score = 1;
-    return { absPath, name: basename(absPath).toLowerCase(), score };
+    return {
+      absPath,
+      name: basename(absPath).toLowerCase(),
+      priority: getEbookFormatPriority(absPath),
+      score,
+    };
   });
 
-  scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  scored.sort(
+    (a, b) => a.priority - b.priority || b.score - a.score || a.name.localeCompare(b.name)
+  );
   return scored[0]!.absPath;
 }
 
@@ -557,7 +552,7 @@ export async function syncScannedBookEbook(
   let st: ReturnType<typeof statSync>;
   try {
     st = statSync(chosen);
-    if (!st.isFile() || st.size > MAX_EBOOK_BYTES || st.size < 30) {
+    if (!st.isFile() || st.size > MAX_EBOOK_BYTES || st.size < 20) {
       return;
     }
   } catch {
@@ -568,6 +563,7 @@ export async function syncScannedBookEbook(
   const mtimeMs = Math.trunc(st.mtimeMs);
   const sizeBytes = st.size;
   const filename = basename(chosen);
+  const mimeType = getEbookMimeType(filename);
 
   if (
     existing &&
@@ -575,7 +571,8 @@ export async function syncScannedBookEbook(
     existing.folderId === folderId &&
     existing.relativePath === relPath &&
     existing.sizeBytes === sizeBytes &&
-    existing.mtimeMs === mtimeMs
+    existing.mtimeMs === mtimeMs &&
+    existing.mimeType === mimeType
   ) {
     syncScannedBookAlignmentSidecar(db, config, bookId, dirname(chosen), existing.sha256);
     return;
@@ -591,7 +588,7 @@ export async function syncScannedBookEbook(
         folderId,
         relativePath: relPath,
         filename,
-        mimeType: EBOOK_MIME_TYPE,
+        mimeType,
         sizeBytes,
         mtimeMs,
         sha256,
@@ -609,7 +606,7 @@ export async function syncScannedBookEbook(
         folderId,
         relativePath: relPath,
         filename,
-        mimeType: EBOOK_MIME_TYPE,
+        mimeType,
         sizeBytes,
         mtimeMs,
         sha256,
@@ -721,15 +718,15 @@ export function syncScannedBookAlignmentSidecar(
 }
 
 /**
- * Finds `.epub` files directly inside a folder-based book directory (non-recursive).
+ * Finds supported ebook files directly inside a folder-based book directory (non-recursive).
  */
-export function findEpubsInBookDir(bookDirAbs: string): string[] {
+export function findEbooksInBookDir(bookDirAbs: string): string[] {
   try {
     const entries = readdirSync(bookDirAbs, { withFileTypes: true });
     const results: string[] = [];
     for (const entry of entries) {
       if (entry.name.startsWith('.')) continue;
-      if (entry.isFile() && extname(entry.name).toLowerCase() === '.epub') {
+      if (entry.isFile() && isEbookFilename(entry.name)) {
         results.push(join(bookDirAbs, entry.name));
       }
     }

@@ -3,7 +3,6 @@ import {
   closeSync,
   createWriteStream,
   existsSync,
-  fsyncSync,
   linkSync,
   mkdirSync,
   openSync,
@@ -13,8 +12,10 @@ import {
   statSync,
   unlinkSync,
 } from 'node:fs';
+import { open as openAsync } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { generateId } from '../../lib/crypto';
+import { isEbookFilename } from '../../lib/ebook-formats';
 import { isRealPathInsideAnyRoot, isStrictlyInsideRoot } from '../../lib/path-safety';
 import { INBOX_UPLOAD_TMP_PREFIX } from '../../lib/temp-names';
 import { cleanupEmptyAncestorDirs } from '../organizer/fs-ops';
@@ -180,9 +181,9 @@ export function resolveInboxUploadTarget(
 
   const normalizedRelativePath = canonicalSegments.join('/');
   const ext = extname(filename).toLowerCase();
-  if (!ALLOWED_INBOX_UPLOAD_EXTENSIONS.has(ext)) {
+  if (!ALLOWED_INBOX_UPLOAD_EXTENSIONS.has(ext) && !isEbookFilename(filename)) {
     throw new InboxValidationError(
-      `Unsupported file type "${ext || filename}". Allowed: .m4b, .mp3, .m4a, .mp4, .ogg, .opus, cover images, and sidecar files.`,
+      `Unsupported file type "${ext || filename}". Allowed: audio files (.m4b, .mp3, .m4a, .mp4, .ogg, .opus), ebooks (.epub, .pdf, .azw3, .mobi, .azw, .fb2, .fb2.zip, .cbz), cover images, and sidecar files.`,
       400
     );
   }
@@ -267,13 +268,13 @@ export async function saveInboxUploadStream(
       throw new InboxValidationError('Uploaded file is empty (0 bytes)', 400);
     }
 
-    // Flush uploaded temp file to storage before linking/renaming into place
+    // Flush uploaded temp file to storage asynchronously before linking/renaming into place
     try {
-      const fd = openSync(tmpPath, 'r');
+      const fh = await openAsync(tmpPath, 'r');
       try {
-        fsyncSync(fd);
+        await fh.sync();
       } finally {
-        closeSync(fd);
+        await fh.close();
       }
     } catch {
       // Best-effort fsync (some virtual/network filesystems reject fsync on read-only fd)

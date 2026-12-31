@@ -1,13 +1,5 @@
 import { Tabs } from '@base-ui/react/tabs';
-import {
-  BookDashed,
-  CalendarCheck2,
-  CalendarClock,
-  Eye,
-  EyeOff,
-  Loader2,
-  Trash2,
-} from 'lucide-react';
+import { BookDashed, CalendarCheck2, CalendarClock, EyeOff, Loader2, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
@@ -31,8 +23,6 @@ import {
 import {
   buildMissingBookDetailHref,
   buildMissingBookDetailPreview,
-  getMissingBookUnmonitorKey,
-  type MissingSeriesBookItem,
 } from '../../lib/series-missing';
 import {
   computeGridColumnCount,
@@ -70,11 +60,6 @@ interface RecentUpcomingReleasesViewProps {
   unmonitoredKeys: ReadonlySet<string>;
   showUnmonitoredMissing: boolean;
   onToggleShowUnmonitored: () => void;
-  togglingKey: string | null;
-  onToggleUnmonitor: (
-    item: MissingSeriesBookItem,
-    meta: { seriesId: string | null; seriesName: string | null }
-  ) => void;
 }
 
 const SOURCE_FILTER_OPTIONS: Array<{ value: ReleaseSourceFilter; label: string }> = [
@@ -97,19 +82,12 @@ interface GroupedReleaseSeriesCardProps {
   group: ReleaseSeriesGroup;
   coverVersions: Record<string, number>;
   libraryLabel?: string;
-  togglingKey: string | null;
-  onToggleUnmonitor?: (
-    item: MissingSeriesBookItem,
-    meta: { seriesId: string | null; seriesName: string | null }
-  ) => void;
 }
 
 function GroupedReleaseSeriesCard({
   group,
   coverVersions,
   libraryLabel,
-  togglingKey,
-  onToggleUnmonitor,
 }: GroupedReleaseSeriesCardProps) {
   const allMissing = group.missingCount > 0 && group.ownedCount === 0;
   const mixed = group.missingCount > 0 && group.ownedCount > 0;
@@ -121,14 +99,8 @@ function GroupedReleaseSeriesCard({
   );
   const monitorableMissing = missingEntries.filter((e) => !e.trackedBookId);
   const firstMissing = missingEntries[0] ?? null;
-  const unmonitorTarget =
-    monitorableMissing.find((e) => !e.isUnmonitored) ?? monitorableMissing[0] ?? null;
   const allUnmonitored =
     monitorableMissing.length > 0 && monitorableMissing.every((e) => e.isUnmonitored);
-  const firstUnmonitorKey = unmonitorTarget
-    ? getMissingBookUnmonitorKey(unmonitorTarget.missing, unmonitorTarget.seriesId)
-    : null;
-  const isTogglingUnmonitor = Boolean(firstUnmonitorKey && togglingKey === firstUnmonitorKey);
 
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -228,39 +200,6 @@ function GroupedReleaseSeriesCard({
           >
             {dateLabel} · {group.entries.length} releases
           </p>
-          {onToggleUnmonitor && unmonitorTarget && (
-            <button
-              type="button"
-              onClick={() =>
-                onToggleUnmonitor(unmonitorTarget.missing, {
-                  seriesId: unmonitorTarget.seriesId,
-                  seriesName: unmonitorTarget.seriesName,
-                })
-              }
-              disabled={isTogglingUnmonitor}
-              aria-label={
-                allUnmonitored
-                  ? `Re-monitor ${unmonitorTarget.missing.title}`
-                  : `Unmonitor ${unmonitorTarget.missing.title}`
-              }
-              title={
-                allUnmonitored ? 'Re-monitor missing release' : 'Unmonitor latest missing release'
-              }
-              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${
-                allUnmonitored
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
-                  : 'border-stone-700/70 bg-stone-900/80 text-stone-400 hover:border-stone-500 hover:bg-stone-800 hover:text-stone-100'
-              }`}
-            >
-              {isTogglingUnmonitor ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : allUnmonitored ? (
-                <Eye className="h-3.5 w-3.5" />
-              ) : (
-                <EyeOff className="h-3.5 w-3.5" />
-              )}
-            </button>
-          )}
         </div>
       </div>
     </div>
@@ -277,11 +216,6 @@ interface ReleaseSectionContentProps {
   isCompactCard: boolean;
   coverVersions: Record<string, number>;
   isAdmin: boolean;
-  togglingKey: string | null;
-  onToggleUnmonitor: (
-    item: MissingSeriesBookItem,
-    meta: { seriesId: string | null; seriesName: string | null }
-  ) => void;
   removingTrackedBookId?: string | null;
   onRemoveTrackedBook?: (id: string) => void;
 }
@@ -296,8 +230,6 @@ function ReleaseSectionContent({
   isCompactCard,
   coverVersions,
   isAdmin,
-  togglingKey,
-  onToggleUnmonitor,
   removingTrackedBookId = null,
   onRemoveTrackedBook,
 }: ReleaseSectionContentProps) {
@@ -378,8 +310,6 @@ function ReleaseSectionContent({
                         group={group}
                         coverVersions={coverVersions}
                         libraryLabel={libraryLabel}
-                        togglingKey={togglingKey}
-                        onToggleUnmonitor={isAdmin ? onToggleUnmonitor : undefined}
                       />
                     );
                   }
@@ -402,7 +332,6 @@ function ReleaseSectionContent({
                       />
                     );
                   }
-                  const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
                   return (
                     <MissingSeriesBookCard
                       key={entry.key}
@@ -425,10 +354,6 @@ function ReleaseSectionContent({
                           : undefined
                       }
                       isUnmonitored={entry.isUnmonitored}
-                      togglingUnmonitor={togglingKey === unmonitorKey}
-                      onToggleUnmonitor={
-                        isAdmin && !entry.trackedBookId ? onToggleUnmonitor : undefined
-                      }
                     />
                   );
                 })}
@@ -600,8 +525,6 @@ function ReleaseSectionContent({
                 missing.publishedDate,
                 missing.publishedYear
               );
-              const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
-              const isToggling = togglingKey === unmonitorKey;
 
               const detailHref = buildMissingBookDetailHref({
                 trackedBookId: entry.trackedBookId,
@@ -698,27 +621,6 @@ function ReleaseSectionContent({
                             <Trash2 className="h-3.5 w-3.5" />
                           )}
                         </button>
-                      ) : isAdmin ? (
-                        <button
-                          type="button"
-                          disabled={isToggling}
-                          onClick={() =>
-                            onToggleUnmonitor(missing, {
-                              seriesId: entry.seriesId,
-                              seriesName: entry.seriesName,
-                            })
-                          }
-                          title={entry.isUnmonitored ? 'Monitor book' : 'Ignore / unmonitor book'}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-700/80 bg-stone-900/80 text-stone-400 transition hover:border-stone-500 hover:text-stone-100 disabled:opacity-50"
-                        >
-                          {isToggling ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : entry.isUnmonitored ? (
-                            <Eye className="h-3.5 w-3.5" />
-                          ) : (
-                            <EyeOff className="h-3.5 w-3.5" />
-                          )}
-                        </button>
                       ) : null}
                     </div>
                   </td>
@@ -783,8 +685,6 @@ export function RecentUpcomingReleasesView({
   unmonitoredKeys,
   showUnmonitoredMissing,
   onToggleShowUnmonitored,
-  togglingKey,
-  onToggleUnmonitor,
 }: RecentUpcomingReleasesViewProps) {
   const [sourceFilter, setSourceFilter] = useState<ReleaseSourceFilter>(
     () => loadReleaseViewSettings().sourceFilter
@@ -1062,8 +962,6 @@ export function RecentUpcomingReleasesView({
             isCompactCard={isCompactCard}
             coverVersions={coverVersions}
             isAdmin={isAdmin}
-            togglingKey={togglingKey}
-            onToggleUnmonitor={onToggleUnmonitor}
             removingTrackedBookId={removingTrackedBookId}
             onRemoveTrackedBook={onRemoveTrackedBook}
           />
@@ -1083,8 +981,6 @@ export function RecentUpcomingReleasesView({
             isCompactCard={isCompactCard}
             coverVersions={coverVersions}
             isAdmin={isAdmin}
-            togglingKey={togglingKey}
-            onToggleUnmonitor={onToggleUnmonitor}
             removingTrackedBookId={removingTrackedBookId}
             onRemoveTrackedBook={onRemoveTrackedBook}
           />

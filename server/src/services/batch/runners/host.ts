@@ -71,6 +71,7 @@ export interface BatchJobHost {
   readonly serverSyncResults: Map<string, ServerSyncJobResultEntry>;
   getFetchFn(): FetchLike;
   setLatestInboxScanJobId(jobId: string | null): void;
+  enqueueAnalyzeLoudness?(bookIds: string[]): void;
   getJobRef(jobId: string): BatchJobState | undefined;
   cloneJob(job: BatchJobState): BatchJobState;
   getActiveJobs(): BatchJobState[];

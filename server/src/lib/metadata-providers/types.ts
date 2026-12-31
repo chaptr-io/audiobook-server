@@ -38,6 +38,7 @@ export interface ProviderSearchOptions {
   title?: string;
   author?: string;
   isbn?: string;
+  asin?: string;
   durationSec?: number | null;
   region?: AudibleRegion;
   limit?: number;

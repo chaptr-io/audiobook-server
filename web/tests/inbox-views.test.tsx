@@ -327,6 +327,68 @@ describe('InboxSeriesGroup', () => {
       ['mk-1', 'lib-fantasy', 'folder-1'],
     ]);
   });
+
+  it('links the series heading to the library series page when existingSeriesId is present without toggling selection', () => {
+    const SERIES_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const linkedBook = makeItem({
+      id: 'b-linked',
+      title: 'Mistborn 1',
+      series: 'Mistborn',
+      selected: true,
+      existingSeriesId: SERIES_ID,
+      existingSeriesLibraryId: 'lib-fantasy',
+    });
+    let allItems = [linkedBook];
+
+    const linkedView = render(
+      <MemoryRouter>
+        <InboxSeriesGroup
+          seriesName="Mistborn"
+          items={[linkedBook]}
+          allItems={allItems}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={(updater) => {
+            allItems = updater(allItems);
+          }}
+        >
+          <div>Child card</div>
+        </InboxSeriesGroup>
+      </MemoryRouter>
+    );
+
+    const seriesLink = linkedView.getByRole('link', { name: 'Mistborn' });
+    expect(seriesLink.getAttribute('href')).toBe(`/library/lib-fantasy/series/${SERIES_ID}`);
+
+    fireEvent.click(seriesLink);
+    expect(allItems[0]?.selected).toBe(true);
+    linkedView.unmount();
+
+    const unlinkedBook = makeItem({
+      id: 'b-unlinked',
+      title: 'New Series 1',
+      series: 'New Series',
+      existingSeriesId: null,
+      existingSeriesLibraryId: null,
+    });
+    const unlinkedView = render(
+      <MemoryRouter>
+        <InboxSeriesGroup
+          seriesName="New Series"
+          items={[unlinkedBook]}
+          allItems={[unlinkedBook]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={() => {}}
+        >
+          <div>Child card</div>
+        </InboxSeriesGroup>
+      </MemoryRouter>
+    );
+
+    expect(unlinkedView.queryByRole('link', { name: 'New Series' })).toBeNull();
+    expect(unlinkedView.getByText('New Series')).toBeTruthy();
+  });
 });
 
 describe('InboxNarratorGroup', () => {
@@ -573,5 +635,42 @@ describe('InboxFolderGroup', () => {
       ['f2', ['Unknown'], 'The Dresden Files', ['James Marsters']],
       ['outside', ['Other Author'], 'Other Series', ['Other Narrator']],
     ]);
+  });
+
+  it('shows the library suggestion reason only when the library dropdown is opened', () => {
+    const item = makeItem({
+      id: 'f1',
+      selected: false,
+      sourceRelativePath: 'Undying Mercenaries 01 - Steel World/book.m4b',
+      series: 'Undying Mercenaries',
+      suggestionMatchType: 'series',
+      suggestionReason: 'Matches existing series "Undying Mercenaries"',
+    });
+    let selectionUpdates = 0;
+
+    const { getByLabelText, getByText, queryByText } = render(
+      <MemoryRouter>
+        <InboxFolderGroup
+          folderPath="Undying Mercenaries 01 - Steel World"
+          items={[item]}
+          allItems={[item]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          onUpdateItemsAndPreview={() => {
+            selectionUpdates += 1;
+          }}
+        >
+          <div>Child cards</div>
+        </InboxFolderGroup>
+      </MemoryRouter>
+    );
+
+    expect(queryByText('Matches existing series "Undying Mercenaries"')).toBeNull();
+
+    fireEvent.click(
+      getByLabelText(/^Target library for folder Undying Mercenaries 01 - Steel World/)
+    );
+    expect(getByText('Matches existing series "Undying Mercenaries"')).toBeTruthy();
+    expect(selectionUpdates).toBe(0);
   });
 });

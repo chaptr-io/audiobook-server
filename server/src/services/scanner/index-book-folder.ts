@@ -10,7 +10,7 @@ import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { syncScannedBookEbook } from '../../lib/ebook-files';
-import { extractEpubMetadataFromFile } from '../../lib/epub-metadata';
+import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { extractAndResizeCover, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {

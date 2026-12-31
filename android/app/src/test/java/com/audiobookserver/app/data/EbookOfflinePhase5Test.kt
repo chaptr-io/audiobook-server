@@ -70,6 +70,16 @@ class EbookOfflinePhase5Test {
     }
 
     @Test
+    fun `DownloadStore preserves non-EPUB extensions including compound fb2 zip`() {
+        val store = DownloadStore(tempFolder.newFolder("downloads-multi"))
+        assertEquals("book.pdf", store.ebookFileFor("b1", "Manual.PDF").name)
+        assertEquals("book.azw3", store.ebookFileFor("b2", "Kindle.azw3").name)
+        assertEquals("book.fb2.zip", store.ebookFileFor("b3", "Solaris.FB2.ZIP").name)
+        assertEquals("book.cbz", store.ebookFileFor("b4", "Sandman.cbz").name)
+        assertEquals("book.epub", store.ebookFileFor("b5", "unknown.bin").name)
+    }
+
+    @Test
     fun `OfflineSyncStore queues and reconciles reading progress by timestamp`() {
         val syncStore = OfflineSyncStore(tempFolder.newFolder("sync"))
         val bookId = "ebook-2"

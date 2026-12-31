@@ -8,7 +8,7 @@ import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { resolveBookEbookAbsPath } from '../lib/ebook-files';
-import { extractEpubMetadataFromFile } from '../lib/epub-metadata';
+import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../lib/ebook-metadata';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshot,

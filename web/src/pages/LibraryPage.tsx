@@ -60,7 +60,7 @@ import {
 } from '../lib/release-window';
 import { useAppQuery } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
-import { type AuthorMissingBookEntry, getMissingBookUnmonitorKey } from '../lib/series-missing';
+import type { AuthorMissingBookEntry } from '../lib/series-missing';
 import { compareSeriesSequence, getAlphabetBucket, getBookPrimarySeries } from '../lib/sort';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import {
@@ -223,7 +223,7 @@ export function LibraryPage({
   const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
 
   const [showUnmonitoredMissing, setShowUnmonitoredMissing] = useState(false);
-  const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks();
+  const { unmonitoredKeys } = useUnmonitoredMissingBooks();
 
   const [viewMode, setViewMode] = useState<LibraryViewMode>(() => {
     try {
@@ -496,13 +496,6 @@ export function LibraryPage({
   const handleToggleShowUnmonitored = useCallback(() => {
     setShowUnmonitoredMissing((prev) => !prev);
   }, []);
-
-  const handleToggleUnmonitorRelease = useCallback(
-    (item: Parameters<typeof toggleUnmonitor>[0], meta: Parameters<typeof toggleUnmonitor>[1]) => {
-      void toggleUnmonitor(item, meta);
-    },
-    [toggleUnmonitor]
-  );
 
   const filteredBooksRef = useRef(filteredBooks);
   filteredBooksRef.current = filteredBooks;
@@ -990,8 +983,6 @@ export function LibraryPage({
             unmonitoredKeys={unmonitoredKeys}
             showUnmonitoredMissing={showUnmonitoredMissing}
             onToggleShowUnmonitored={handleToggleShowUnmonitored}
-            togglingKey={togglingKey}
-            onToggleUnmonitor={handleToggleUnmonitorRelease}
           />
         </Suspense>
       ) : isShowingMissingBooks ? (
@@ -1020,8 +1011,6 @@ export function LibraryPage({
             getSeriesSelectionState={getSeriesSelectionState}
             activeBookId={activeBookId}
             isPlaying={isPlaying}
-            togglingKey={togglingKey}
-            onToggleUnmonitor={toggleUnmonitor}
             removingTrackedBookId={removingTrackedBookId}
             onRemoveTrackedBook={onRemoveTrackedBook ? handleRemoveTrackedBook : undefined}
           />
@@ -1097,10 +1086,6 @@ export function LibraryPage({
                           }
 
                           if (entry.kind === 'missing') {
-                            const unmonitorKey = getMissingBookUnmonitorKey(
-                              entry.missing,
-                              entry.seriesId
-                            );
                             return (
                               <MissingSeriesBookCard
                                 key={entry.key}
@@ -1125,16 +1110,6 @@ export function LibraryPage({
                                     : undefined
                                 }
                                 isUnmonitored={Boolean(entry.missing.isUnmonitored)}
-                                togglingUnmonitor={togglingKey === unmonitorKey}
-                                onToggleUnmonitor={
-                                  isAdmin && !entry.trackedBookId
-                                    ? () =>
-                                        void toggleUnmonitor(entry.missing, {
-                                          seriesId: entry.seriesId,
-                                          seriesName: entry.seriesName,
-                                        })
-                                    : undefined
-                                }
                               />
                             );
                           }
@@ -1191,16 +1166,8 @@ export function LibraryPage({
                 onToggleSelectBooks={onToggleSelectBooks}
                 onToggleSeriesExpanded={handleToggleSeriesExpanded}
                 isAdmin={isAdmin}
-                togglingKey={togglingKey}
                 removingTrackedBookId={removingTrackedBookId}
                 libraryNameMap={libraryNameMap}
-                onToggleUnmonitor={
-                  isAdmin
-                    ? (item, meta) => {
-                        void toggleUnmonitor(item, meta);
-                      }
-                    : undefined
-                }
                 onRemoveTrackedBook={
                   isAdmin && onRemoveTrackedBook
                     ? (id) => {
@@ -1236,13 +1203,10 @@ export function LibraryPage({
             viewMode={viewMode}
             gridStyle={gridStyle}
             paths={paths}
-            isAdmin={isAdmin}
             allowUnmonitor={allowUnmonitorMissing}
             enableDiscoveryControls={enableMissingDiscoveryControls}
             showUnmonitoredMissing={showUnmonitoredMissing}
             onToggleShowUnmonitored={() => setShowUnmonitoredMissing((prev) => !prev)}
-            togglingKey={togglingKey}
-            onToggleUnmonitor={toggleUnmonitor}
           />
         </Suspense>
       )}

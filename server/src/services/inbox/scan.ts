@@ -13,7 +13,11 @@ import {
   getInboxConfig,
 } from '../../lib/app-settings';
 import { identifyAudiobookFromAudio } from '../../lib/audio-identify';
-import { loadAudioIdentifyLibraryHints } from '../../lib/audio-identify-hints';
+import {
+  type AudioIdentifyLibraryNames,
+  buildAudioIdentifyLibraryHints,
+  loadAudioIdentifyLibraryNames,
+} from '../../lib/audio-identify-hints';
 import {
   type AudibleBookMatch,
   type AudibleRateLimitGate,
@@ -26,7 +30,11 @@ import type { QuickMatchBookInput } from '../../lib/audible-match';
 import { runAutoMatchForBook } from '../../lib/auto-match';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
-import { extractEpubMetadataFromFile, type EpubParsedMetadata } from '../../lib/epub-metadata';
+import { isEbookFilename, stripEbookExtension } from '../../lib/ebook-formats';
+import {
+  extractEbookMetadataFromFile as extractEpubMetadataFromFile,
+  type EbookParsedMetadata as EpubParsedMetadata,
+} from '../../lib/ebook-metadata';
 import { probeAudioFileFast } from '../../lib/fast-probe';
 import {
   createAbortError,
@@ -52,7 +60,7 @@ import { normalizeFolderPath } from '../libraries';
 import { type SeriesEntryInput, splitNames } from '../relations';
 import { type BookGroup, groupFilesIntoBooks, walkAudioFiles } from '../scanner';
 import { getGroupEpubPaths } from '../scanner/metadata-resolver';
-import { previewInboxItems } from './preview';
+import { buildPreviewLibrarySnapshot, previewInboxItems } from './preview';
 import { buildLibraryLookupContext, suggestTargetLibrary } from './routing';
 import {
   AUDIO_EXTENSIONS,
@@ -309,6 +317,22 @@ export function validateInboxPath(
   );
 }
 
+const INBOX_PATH_VALIDATION_TTL_MS = 10_000;
+const inboxPathValidationCacheByDb = new WeakMap<
+  AppDatabase,
+  Map<string, { expiresAt: number; result: InboxPathValidation }>
+>();
+const resolvedForbiddenSystemInboxDirs = FORBIDDEN_SYSTEM_INBOX_DIRS.map((raw) => ({
+  raw,
+  resolved: resolveCanonicalPath(raw),
+}));
+
+export function invalidateInboxPathValidationCache(db?: AppDatabase): void {
+  if (db) {
+    inboxPathValidationCacheByDb.delete(db);
+  }
+}
+
 export async function validateInboxPathAsync(
   db: AppDatabase,
   rawPath: string | null | undefined,
@@ -317,6 +341,7 @@ export async function validateInboxPathAsync(
     timeoutMs?: number;
     signal?: AbortSignal;
     fsOps?: InboxPathFsOps;
+    bypassCache?: boolean;
   }
 ): Promise<InboxPathValidation> {
   if (!rawPath?.trim()) {
@@ -332,6 +357,21 @@ export async function validateInboxPathAsync(
   const fsOps = options?.fsOps ?? DEFAULT_INBOX_PATH_FS_OPS;
   const signal = options?.signal;
   const normalizedPath = normalizeFolderPath(rawPath);
+  const effectiveProtected = (
+    protectedDirs && protectedDirs.length > 0
+      ? protectedDirs
+      : [process.env.DATA_DIR?.trim() || '/data']
+  ).filter((d): d is string => Boolean(d?.trim()));
+
+  const useCache = !options?.fsOps && !options?.bypassCache;
+  const cacheKey = `${normalizedPath}\0${effectiveProtected.join('\0')}`;
+  if (useCache) {
+    const dbCache = inboxPathValidationCacheByDb.get(db);
+    const hit = dbCache?.get(cacheKey);
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.result;
+    }
+  }
 
   try {
     const st = await withFsProbeTimeout(fsOps.stat(normalizedPath), timeoutMs, signal);
@@ -371,20 +411,17 @@ export async function validateInboxPathAsync(
   }
 
   const inboxResolved = await resolveCanonicalPathAsync(normalizedPath, timeoutMs, fsOps, signal);
-  const effectiveProtected = (
-    protectedDirs && protectedDirs.length > 0
-      ? protectedDirs
-      : [process.env.DATA_DIR?.trim() || '/data']
-  ).filter((d): d is string => Boolean(d?.trim()));
   const allFolders = db.select().from(libraryFolders).all();
 
   const [resolvedSystemDirs, resolvedProtectedDirs, resolvedLibraryFolders] = await Promise.all([
-    Promise.all(
-      FORBIDDEN_SYSTEM_INBOX_DIRS.map(async (raw) => ({
-        raw,
-        resolved: await resolveCanonicalPathAsync(raw, timeoutMs, fsOps, signal),
-      }))
-    ),
+    options?.fsOps
+      ? Promise.all(
+          FORBIDDEN_SYSTEM_INBOX_DIRS.map(async (raw) => ({
+            raw,
+            resolved: await resolveCanonicalPathAsync(raw, timeoutMs, fsOps, signal),
+          }))
+        )
+      : Promise.resolve(resolvedForbiddenSystemInboxDirs),
     Promise.all(
       effectiveProtected.map(async (raw) => ({
         raw,
@@ -399,19 +436,33 @@ export async function validateInboxPathAsync(
     ),
   ]);
 
-  return validateInboxPathOverlaps(
+  const result = validateInboxPathOverlaps(
     normalizedPath,
     inboxResolved,
     resolvedSystemDirs,
     resolvedProtectedDirs,
     resolvedLibraryFolders
   );
+
+  if (useCache) {
+    let dbCache = inboxPathValidationCacheByDb.get(db);
+    if (!dbCache) {
+      dbCache = new Map();
+      inboxPathValidationCacheByDb.set(db, dbCache);
+    }
+    dbCache.set(cacheKey, { expiresAt: Date.now() + INBOX_PATH_VALIDATION_TTL_MS, result });
+  }
+
+  return result;
 }
 
 function getRawFallbackTitle(bookRelPath: string): string {
   const base = basename(bookRelPath);
+  if (isEbookFilename(base)) {
+    return stripEbookExtension(base) || 'Untitled';
+  }
   const ext = extname(base).toLowerCase();
-  if ((AUDIO_EXTENSIONS.has(ext) || ext === '.epub') && base.length > ext.length) {
+  if (AUDIO_EXTENSIONS.has(ext) && base.length > ext.length) {
     return base.slice(0, -ext.length);
   }
   return base || 'Untitled';
@@ -618,7 +669,55 @@ export function invalidateInboxListingCache(inboxPath?: string): void {
   inboxListingInFlight.clear();
 }
 
+const PERSISTED_INBOX_CACHE_FLUSH_DELAY_MS = 1_500;
+const persistedInboxScanCacheMem = new WeakMap<AppDatabase, PersistedInboxScanCache | null>();
+const persistedInboxScanFlushTimers = new Map<
+  AppDatabase,
+  { timer: ReturnType<typeof setTimeout>; cache: PersistedInboxScanCache }
+>();
+
+function writePersistedInboxScanCacheNow(db: AppDatabase, cache: PersistedInboxScanCache): void {
+  const valueJson = JSON.stringify(cache);
+  db.insert(appSettings)
+    .values({
+      key: INBOX_SCAN_CACHE_KEY,
+      valueJson,
+      updatedAt: new Date().toISOString(),
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    .run();
+}
+
+export function flushPersistedInboxScanCache(db?: AppDatabase): void {
+  if (db) {
+    const pending = persistedInboxScanFlushTimers.get(db);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    persistedInboxScanFlushTimers.delete(db);
+    writePersistedInboxScanCacheNow(db, pending.cache);
+    return;
+  }
+  for (const [targetDb, pending] of persistedInboxScanFlushTimers.entries()) {
+    clearTimeout(pending.timer);
+    persistedInboxScanFlushTimers.delete(targetDb);
+    try {
+      writePersistedInboxScanCacheNow(targetDb, pending.cache);
+    } catch {
+      // Ignore shutdown flush errors on closed DB handles
+    }
+  }
+}
+
 export function loadPersistedInboxScanCache(db: AppDatabase): PersistedInboxScanCache | null {
+  if (persistedInboxScanCacheMem.has(db)) {
+    return persistedInboxScanCacheMem.get(db) ?? null;
+  }
   try {
     const row = db
       .select({ valueJson: appSettings.valueJson })
@@ -637,28 +736,25 @@ export function loadPersistedInboxScanCache(db: AppDatabase): PersistedInboxScan
     ) {
       return null;
     }
-    return parsed as PersistedInboxScanCache;
+    if (parsed.items.some((it) => it && it.mediaKind !== 'ebook' && Boolean(it.ebook))) {
+      return null;
+    }
+    const cache = parsed as PersistedInboxScanCache;
+    persistedInboxScanCacheMem.set(db, cache);
+    return cache;
   } catch {
     return null;
   }
 }
 
 export function savePersistedInboxScanCache(db: AppDatabase, cache: PersistedInboxScanCache): void {
-  const valueJson = JSON.stringify(cache);
-  db.insert(appSettings)
-    .values({
-      key: INBOX_SCAN_CACHE_KEY,
-      valueJson,
-      updatedAt: new Date().toISOString(),
-    })
-    .onConflictDoUpdate({
-      target: appSettings.key,
-      set: {
-        valueJson,
-        updatedAt: new Date().toISOString(),
-      },
-    })
-    .run();
+  const pending = persistedInboxScanFlushTimers.get(db);
+  if (pending) {
+    clearTimeout(pending.timer);
+    persistedInboxScanFlushTimers.delete(db);
+  }
+  persistedInboxScanCacheMem.set(db, cache);
+  writePersistedInboxScanCacheNow(db, cache);
 }
 
 export function updatePersistedInboxScanItems(db: AppDatabase, items: InboxStagedItem[]): void {
@@ -672,7 +768,22 @@ export function updatePersistedInboxScanItems(db: AppDatabase, items: InboxStage
   ) {
     return;
   }
-  savePersistedInboxScanCache(db, { ...cached, items });
+  const nextCache: PersistedInboxScanCache = { ...cached, items };
+  persistedInboxScanCacheMem.set(db, nextCache);
+  const existing = persistedInboxScanFlushTimers.get(db);
+  if (existing) {
+    clearTimeout(existing.timer);
+  }
+  const timer = setTimeout(() => {
+    persistedInboxScanFlushTimers.delete(db);
+    try {
+      writePersistedInboxScanCacheNow(db, nextCache);
+    } catch {
+      // Ignore flush errors if DB was closed (e.g. in tests or shutdown)
+    }
+  }, PERSISTED_INBOX_CACHE_FLUSH_DELAY_MS);
+  timer.unref?.();
+  persistedInboxScanFlushTimers.set(db, { timer, cache: nextCache });
 }
 
 export function prunePersistedInboxScanCache(db: AppDatabase, sourceRelativePaths: string[]): void {
@@ -697,20 +808,21 @@ export function prunePersistedInboxScanCache(db: AppDatabase, sourceRelativePath
   });
 }
 
-function computeBookGroupFingerprint(group: BookGroup): string {
+async function computeBookGroupFingerprintAsync(group: BookGroup): Promise<string> {
   const fileParts = [...group.files]
     .sort((a, b) => a.relPath.localeCompare(b.relPath))
     .map((f) => `${normalizeRelPosix(f.relPath)}:${f.sizeBytes}:${Math.trunc(f.mtimeMs)}`);
-  const epubParts = [...getGroupEpubPaths(group)]
-    .sort((a, b) => a.localeCompare(b))
-    .map((absPath) => {
+  const sortedEpubs = [...getGroupEpubPaths(group)].sort((a, b) => a.localeCompare(b));
+  const epubParts = await Promise.all(
+    sortedEpubs.map(async (absPath) => {
       try {
-        const st = statSync(absPath);
+        const st = await statAsync(absPath);
         return `epub:${basename(absPath)}:${st.size}:${Math.trunc(st.mtimeMs)}`;
       } catch {
         return `epub:${basename(absPath)}:0:0`;
       }
-    });
+    })
+  );
   return [...fileParts, ...epubParts].join('|');
 }
 
@@ -776,7 +888,8 @@ export async function listInboxBookRelativePaths(
         walk.metadataDirs,
         walk.sidecarPathByLower,
         walk.cueFilesByDir,
-        walk.epubsByDir
+        walk.epubsByDir,
+        { separateEbooks: true }
       );
       const result: InboxBookPathListResult = {
         inboxPath: validatedPath,
@@ -918,7 +1031,8 @@ export async function scanInbox(
     walk.metadataDirs,
     walk.sidecarPathByLower,
     walk.cueFilesByDir,
-    walk.epubsByDir
+    walk.epubsByDir,
+    { separateEbooks: true }
   );
 
   // Refresh the short-TTL listing cache from the walk we just performed
@@ -934,6 +1048,8 @@ export async function scanInbox(
 
   const nextFingerprints: Record<string, string> = {};
   const lookupCtx = buildLibraryLookupContext(db);
+  const previewSnapshot = buildPreviewLibrarySnapshot(db);
+  let cachedAudioIdentifyLibraryNames: AudioIdentifyLibraryNames | null = null;
   const probeLimiter = createConcurrencyLimiter(config.SCAN_CONCURRENCY);
   const audibleLimiter = createConcurrencyLimiter(4);
   const audibleRateLimitGate = createAudibleRateLimitGate();
@@ -947,7 +1063,10 @@ export async function scanInbox(
     const sorted = Array.from(partialInputsByPath.values()).sort((a, b) =>
       naturalCompare(a.sourceRelativePath, b.sourceRelativePath)
     );
-    const previewedPartial = previewInboxItems(deps, sorted);
+    const previewedPartial = previewInboxItems(deps, sorted, {
+      snapshot: previewSnapshot,
+      skipDiskConflictCheck: true,
+    });
     onPartialResult({
       scannedAt: new Date().toISOString(),
       inboxPath,
@@ -958,9 +1077,16 @@ export async function scanInbox(
   const reusedItems: InboxPreviewInput[] = [];
   const groupsToScan: Array<{ group: BookGroup; relPath: string }> = [];
 
-  for (const group of groups) {
+  const fingerprintsList = await Promise.all(
+    groups.map((group) =>
+      probeLimiter.run(() => computeBookGroupFingerprintAsync(group), options.signal)
+    )
+  );
+
+  for (let gi = 0; gi < groups.length; gi++) {
+    const group = groups[gi]!;
     const relPath = normalizeRelPosix(group.bookRelPath);
-    const fingerprint = computeBookGroupFingerprint(group);
+    const fingerprint = fingerprintsList[gi]!;
     nextFingerprints[relPath] = fingerprint;
 
     if (
@@ -1472,7 +1598,8 @@ export async function scanInbox(
                 percent: 55 + Math.round((matchedCount / workTotal) * 35),
               });
               try {
-                const hints = loadAudioIdentifyLibraryHints(db, {
+                cachedAudioIdentifyLibraryNames ??= loadAudioIdentifyLibraryNames(db);
+                const hints = buildAudioIdentifyLibraryHints(cachedAudioIdentifyLibraryNames, {
                   title: localMeta.title,
                   authors: localMeta.authors,
                   narrators: localMeta.narrators,
@@ -1634,7 +1761,7 @@ export async function scanInbox(
     });
   }
 
-  const previewed = previewInboxItems(deps, stagedInputs);
+  const previewed = previewInboxItems(deps, stagedInputs, { snapshot: previewSnapshot });
   const scannedAt = new Date().toISOString();
 
   savePersistedInboxScanCache(db, {

@@ -86,7 +86,6 @@ import {
 } from '../lib/release-window';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
-import { getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { computeUpNextInSeries, type UpNextSeriesBook } from '../lib/up-next';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type {
@@ -255,11 +254,7 @@ export function HomePage({
   const { subscribeProgress } = usePlayerActions();
   const audibleRegion = useMemo(() => readStoredAudibleRegion(), []);
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
-  const {
-    unmonitoredKeys,
-    togglingKey: togglingUnmonitorKey,
-    toggleUnmonitor,
-  } = useUnmonitoredMissingBooks(startupReady);
+  const { unmonitoredKeys } = useUnmonitoredMissingBooks(startupReady);
 
   const libraryNamesById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -849,7 +844,6 @@ export function HomePage({
         </div>
       );
     }
-    const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
     return (
       <div key={entry.key} data-shelf-item className="shrink-0" style={shelfCardStyle}>
         <MissingSeriesBookCard
@@ -865,16 +859,6 @@ export function HomePage({
               ? (id) => void onRemoveTrackedBook(id)
               : undefined
           }
-          onToggleUnmonitor={
-            isAdmin && !entry.trackedBookId
-              ? () =>
-                  void toggleUnmonitor(entry.missing, {
-                    seriesId: entry.seriesId,
-                    seriesName: entry.seriesName,
-                  })
-              : undefined
-          }
-          togglingUnmonitor={togglingUnmonitorKey === unmonitorKey}
         />
       </div>
     );

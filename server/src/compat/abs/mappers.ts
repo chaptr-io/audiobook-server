@@ -8,6 +8,7 @@ import type {
   Track,
   User,
 } from '../../db/schema';
+import { detectEbookFormat, getEbookExtension } from '../../lib/ebook-formats';
 import type { AuthContext } from '../../types';
 
 export const ABS_SERVER_VERSION = '2.26.0';
@@ -406,7 +407,7 @@ export function mapAbsLibraryItem(params: {
               ino: `${book.id}-ebook`,
               metadata: {
                 filename: params.ebook.filename,
-                ext: '.epub',
+                ext: getEbookExtension(params.ebook.filename) ?? '.epub',
                 path: params.ebook.relativePath,
                 relPath: params.ebook.relativePath,
                 size: params.ebook.sizeBytes,
@@ -414,7 +415,7 @@ export function mapAbsLibraryItem(params: {
                 ctimeMs: params.ebook.mtimeMs,
                 birthtimeMs: params.ebook.mtimeMs,
               },
-              ebookFormat: 'epub',
+              ebookFormat: detectEbookFormat({ filename: params.ebook.filename }),
               addedAt: toUnixMs(book.createdAt),
               updatedAt: toUnixMs(book.updatedAt),
             }
@@ -430,7 +431,7 @@ export function mapAbsLibraryItem(params: {
         numChapters,
         duration: totalDuration,
         size: totalSize,
-        ebookFormat: params.ebook ? 'epub' : null,
+        ebookFormat: params.ebook ? detectEbookFormat({ filename: params.ebook.filename }) : null,
       };
 
   const item: Record<string, unknown> = {

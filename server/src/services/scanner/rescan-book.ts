@@ -25,8 +25,9 @@ import {
   type SidecarMetadata,
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
-import { findEpubsInBookDir, syncScannedBookEbook } from '../../lib/ebook-files';
-import { extractEpubMetadataFromFile } from '../../lib/epub-metadata';
+import { findEbooksInBookDir, syncScannedBookEbook } from '../../lib/ebook-files';
+import { isEbookFilename } from '../../lib/ebook-formats';
+import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
 import {
   type BookChapterSnapshot,
   type BookHistoryChange,
@@ -134,8 +135,7 @@ export async function rescanSingleBook(
       trackRelativePaths: existingTracks.map((t) => t.relativePath),
       absBookPath,
     });
-  const isStandaloneEpubFile =
-    isStandaloneFile && extname(book.relativePath).toLowerCase() === '.epub';
+  const isStandaloneEpubFile = isStandaloneFile && isEbookFilename(book.relativePath);
 
   const markBookMissing = (): RescanBookResult => {
     const tx = ctx.sqlite.transaction(() => {
@@ -788,7 +788,7 @@ export async function rescanSingleBook(
   const epubsToSync = isStandaloneEpubFile
     ? [absBookPath]
     : !isStandaloneFile
-      ? findEpubsInBookDir(absBookPath)
+      ? findEbooksInBookDir(absBookPath)
       : [];
   if (isStandaloneEpubFile || !isStandaloneFile) {
     await syncScannedBookEbook(

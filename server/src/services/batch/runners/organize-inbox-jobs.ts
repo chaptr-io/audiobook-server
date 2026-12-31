@@ -1,12 +1,9 @@
-import { basename } from 'node:path';
-import { and, asc, eq, isNull } from 'drizzle-orm';
-import { books, tracks } from '../../../db/schema';
-import { getInboxConfig, getWriteSidecarMetadata } from '../../../lib/app-settings';
-import type { AudibleRegion } from '../../../lib/audible';
+import { libraries } from '../../../db/schema';
+import { getInboxConfig } from '../../../lib/app-settings';
+import { type AudibleRegion, fetchAudibleCoverImage, fetchRemoteImage } from '../../../lib/audible';
+import { createConcurrencyLimiter } from '../../../lib/concurrency';
 import { isAbortError } from '../../../lib/ffprobe';
-import { analyzeBookLoudness, type LoudnessMeasurement } from '../../../lib/loudness';
-import { resolvePathInsideRoot } from '../../../lib/path-safety';
-import { resolveSidecarMetadataPath, writeSidecarLoudness } from '../../../lib/sidecar';
+import { normalizeRelPosix } from '../../../lib/path-safety';
 import { recordBookHistory } from '../../book-history';
 import type { BatchJobItemResult, BatchJobKind, BatchJobState } from '../../events';
 import {
@@ -18,7 +15,6 @@ import {
   validateInboxPath,
 } from '../../inbox';
 import { recordInboxHistory } from '../../inbox-history';
-import { getBookRootDir, getTrackRootDir } from '../../libraries';
 import { executeOrganizePlan, type InternalOrganizePlan } from '../../organizer';
 import { buildItemDetails, formatBatchBytes, formatBatchDuration } from '../result-details';
 import { type BatchJobHost, type InboxScanResult, MAX_RETAINED_INBOX_SCANS } from './host';
@@ -234,15 +230,89 @@ export function startInboxImportJob(
         }
 
         const affectedLibraryIds = new Set<string>();
+        const importedAudioBookIds: string[] = [];
+        const libraryNameById = new Map(
+          host.db
+            .select({ id: libraries.id, name: libraries.name })
+            .from(libraries)
+            .all()
+            .map((l) => [l.id, l.name])
+        );
         let cancelled = false;
 
-        for (let i = 0; i < items.length; i++) {
+        // Pre-fetch remote covers concurrently (up to 4 in flight) while items move/index
+        const coverLimiter = createConcurrencyLimiter(4);
+        const fetchFn = host.getFetchFn();
+        const prefetchedCoverByItemId = new Map<
+          string,
+          Promise<{ bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null>
+        >();
+        for (const staged of items) {
+          if (!staged.coverUrl) continue;
+          const coverUrl = staged.coverUrl;
+          const isAudibleSource =
+            !staged.matchedSource ||
+            staged.matchedSource.startsWith('audible') ||
+            staged.matchedSource === 'audnexus';
+          const p = coverLimiter
+            .run(
+              () =>
+                isAudibleSource
+                  ? fetchAudibleCoverImage(coverUrl, fetchFn, signal)
+                  : fetchRemoteImage(coverUrl, fetchFn, signal),
+              signal
+            )
+            .catch(() => null);
+          prefetchedCoverByItemId.set(staged.id, p);
+        }
+
+        const getDestKey = (it: InboxStagedItem): string | null => {
+          if (!it.targetFolderId || !it.targetRelativePath) return null;
+          const rel = normalizeRelPosix(it.targetRelativePath).toLowerCase();
+          return rel ? `${it.targetFolderId}::${rel}` : null;
+        };
+        const audioCreateDestKeys = new Set<string>();
+        for (const staged of items) {
+          if (staged.mediaKind !== 'ebook' && (staged.importAction ?? 'create') === 'create') {
+            const key = getDestKey(staged);
+            if (key) audioCreateDestKeys.add(key);
+          }
+        }
+        // When both an audiobook and an ebook in this batch target the exact same destination
+        // folder, import the audiobook first so the ebook can cleanly attach to the created book.
+        const orderedItems = [
+          ...items.filter((staged) => {
+            if (staged.mediaKind !== 'ebook' || (staged.importAction ?? 'create') !== 'create') {
+              return true;
+            }
+            const key = getDestKey(staged);
+            return !key || !audioCreateDestKeys.has(key);
+          }),
+          ...items.filter((staged) => {
+            if (staged.mediaKind !== 'ebook' || (staged.importAction ?? 'create') !== 'create') {
+              return false;
+            }
+            const key = getDestKey(staged);
+            return Boolean(key && audioCreateDestKeys.has(key));
+          }),
+        ];
+        const createdBookIdByDestKey = new Map<string, string>();
+
+        for (let i = 0; i < orderedItems.length; i++) {
           if (signal.aborted) {
             cancelled = true;
             break;
           }
 
-          const item = items[i]!;
+          const item = orderedItems[i]!;
+          const destKey = getDestKey(item);
+          const pairedCreatedBookId =
+            item.mediaKind === 'ebook' && (item.importAction ?? 'create') === 'create' && destKey
+              ? createdBookIdByDestKey.get(destKey)
+              : undefined;
+          const effectiveItem: InboxStagedItem = pairedCreatedBookId
+            ? { ...item, importAction: 'attach_ebook', targetBookId: pairedCreatedBookId }
+            : item;
           const current = host.getJobRef(jobId)!;
           current.currentBookId = item.id;
           current.currentBookTitle = item.title;
@@ -254,11 +324,12 @@ export function startInboxImportJob(
           try {
             let importedBookId: string | undefined;
             const outcome = await executeInboxImportItem(
-              { config: host.config, db: host.db, fetchFn: host.getFetchFn() },
+              { config: host.config, db: host.db, fetchFn },
               {
                 inboxPath: options.inboxPath,
-                item,
+                item: effectiveItem,
                 signal,
+                prefetchedCover: prefetchedCoverByItemId.get(item.id),
                 onProgress: (update) => {
                   const active = host.getJobRef(jobId);
                   if (!active || active.currentBookId !== item.id) return;
@@ -293,10 +364,17 @@ export function startInboxImportJob(
                 },
               }
             );
-            let analyzedLoudness: LoudnessMeasurement | null = null;
             const finalOutcomeStatus = outcome.status;
             const finalOutcomeMessage = outcome.message;
+            let loudnessQueued = false;
             if (outcome.status === 'succeeded' && importedBookId) {
+              if (
+                destKey &&
+                effectiveItem.mediaKind !== 'ebook' &&
+                (effectiveItem.importAction ?? 'create') === 'create'
+              ) {
+                createdBookIdByDestKey.set(destKey, importedBookId);
+              }
               affectedLibraryIds.add(outcome.libraryId);
               recordBookHistory(host.db, {
                 bookId: importedBookId,
@@ -329,109 +407,9 @@ export function startInboxImportJob(
 
               const itemHasImportedAudio =
                 item.mediaKind !== 'ebook' && item.importAction !== 'attach_ebook';
-              if (options.analyzeLoudness !== false && itemHasImportedAudio && !signal.aborted) {
-                try {
-                  const activeTracks = host.db
-                    .select()
-                    .from(tracks)
-                    .where(and(eq(tracks.bookId, importedBookId), isNull(tracks.missingAt)))
-                    .orderBy(asc(tracks.trackIndex))
-                    .all();
-
-                  const trackInputs: Array<{ path: string; durationSec: number }> = [];
-                  for (const t of activeTracks) {
-                    const absTrackPath = resolvePathInsideRoot(
-                      getTrackRootDir(host.db, host.config, t),
-                      t.relativePath
-                    );
-                    if (absTrackPath) {
-                      trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
-                    }
-                  }
-
-                  if (trackInputs.length > 0) {
-                    const activeForLoudness = host.getJobRef(jobId);
-                    if (activeForLoudness && activeForLoudness.currentBookId === item.id) {
-                      host.applyBookTelemetry(activeForLoudness, {
-                        stage: 'Analyzing loudness',
-                        currentFile: activeTracks[0]?.filename ?? null,
-                        transferBytesPerSec: null,
-                        bookFraction: 0.96,
-                      });
-                      host.events.emitBatchProgress(activeForLoudness);
-                    }
-
-                    let lastWindowIndex = -1;
-                    let lastEmitAt = 0;
-                    const { measurement } = await analyzeBookLoudness(
-                      trackInputs,
-                      signal,
-                      (progress) => {
-                        const active = host.getJobRef(jobId);
-                        if (!active || active.currentBookId !== item.id) return;
-                        const now = Date.now();
-                        const windowChanged = progress.windowIndex !== lastWindowIndex;
-                        if (!windowChanged && now - lastEmitAt < 150) return;
-                        lastEmitAt = now;
-                        lastWindowIndex = progress.windowIndex;
-
-                        host.applyBookTelemetry(active, {
-                          stage:
-                            progress.totalWindows > 1
-                              ? `Analyzing sample ${progress.windowIndex + 1}/${progress.totalWindows}`
-                              : 'Analyzing loudness',
-                          currentFile: basename(progress.filePath),
-                          transferBytesPerSec: null,
-                          bookFraction: 0.96 + progress.overallFraction * 0.04,
-                        });
-                        host.events.emitBatchProgress(active);
-                      }
-                    );
-
-                    if (measurement) {
-                      analyzedLoudness = measurement;
-                      const nowIso = new Date().toISOString();
-                      host.db
-                        .update(books)
-                        .set({
-                          loudnessI: measurement.integratedLufs,
-                          loudnessTp: measurement.truePeakDb,
-                          loudnessLra: measurement.lra,
-                          loudnessAnalyzedAt: nowIso,
-                          updatedAt: nowIso,
-                        })
-                        .where(eq(books.id, importedBookId))
-                        .run();
-
-                      const importedBook = host.db
-                        .select()
-                        .from(books)
-                        .where(eq(books.id, importedBookId))
-                        .get();
-                      if (importedBook && getWriteSidecarMetadata(host.db)) {
-                        const bookRootDir = getBookRootDir(host.db, host.config, importedBook);
-                        const sidecarPath = resolveSidecarMetadataPath(
-                          bookRootDir,
-                          importedBook.relativePath
-                        );
-                        if (sidecarPath) {
-                          writeSidecarLoudness(sidecarPath, {
-                            integratedLufs: measurement.integratedLufs,
-                            truePeakDb: measurement.truePeakDb,
-                            lra: measurement.lra,
-                            analyzedAt: nowIso,
-                          });
-                        }
-                      }
-                    }
-                  }
-                } catch (loudnessErr) {
-                  if (isAbortError(loudnessErr) || signal.aborted) {
-                    // Book is already imported and indexed; record it as succeeded before cancelling.
-                    cancelledAfterImport = true;
-                  }
-                  // Non-fatal: the book is already imported and indexed
-                }
+              if (options.analyzeLoudness !== false && itemHasImportedAudio) {
+                importedAudioBookIds.push(importedBookId);
+                loudnessQueued = true;
               }
               recordInboxHistory(host.db, {
                 action: 'imported',
@@ -440,6 +418,7 @@ export function startInboxImportJob(
                 author: item.authors.length > 0 ? item.authors.join(', ') : null,
                 bookId: importedBookId,
                 libraryId: outcome.libraryId,
+                libraryName: libraryNameById.get(outcome.libraryId) ?? null,
                 audibleMatched: Boolean(item.asin),
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
@@ -451,6 +430,9 @@ export function startInboxImportJob(
                 title: item.title,
                 author: item.authors.length > 0 ? item.authors.join(', ') : null,
                 libraryId: item.targetLibraryId ?? null,
+                libraryName: item.targetLibraryId
+                  ? (libraryNameById.get(item.targetLibraryId) ?? null)
+                  : null,
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
                 error: outcome.message ?? 'Import failed',
@@ -478,10 +460,9 @@ export function startInboxImportJob(
                   ? `${item.matchStatus} (${item.matchedSource})`
                   : item.matchStatus,
               },
-              analyzedLoudness && {
+              loudnessQueued && {
                 label: 'Loudness',
-                value: `${analyzedLoudness.integratedLufs.toFixed(1)} LUFS`,
-                mono: true,
+                value: 'Queued',
               },
               item.sourceRelativePath && {
                 label: 'Source',
@@ -560,6 +541,9 @@ export function startInboxImportJob(
         }
 
         releaseLocks();
+        if (importedAudioBookIds.length > 0 && !cancelled) {
+          host.enqueueAnalyzeLoudness?.(importedAudioBookIds);
+        }
 
         const succeededIds = new Set<string>();
         const succeededSourcePaths = new Set<string>();

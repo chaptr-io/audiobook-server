@@ -14,7 +14,7 @@ import { getRecycleBinRetentionDays } from '../../lib/app-settings';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
 import { computeExpiresAt, normalizeRecycleBinFilter } from './helpers';
-import { detectRecycledInboxMediaKind } from './preview-inbox';
+import { detectRecycledInboxMediaKind, hasRecycledInboxEbook } from './preview-inbox';
 import type { RecycleBinFilter, RecycledBookItem } from './types';
 
 export function listRecycledBooks(
@@ -83,6 +83,7 @@ export function listRecycledBooks(
         source: 'library',
         sourceKind: null,
         mediaKind: isEbookOnly ? 'ebook' : 'audiobook',
+        hasEbook: bookIdsWithEbooks.has(book.id),
         libraryId: book.libraryId,
         libraryName: libraryName ?? null,
         title: book.title,
@@ -125,6 +126,7 @@ export function listRecycledBooks(
         source: 'inbox',
         sourceKind: item.sourceKind === 'file' ? 'file' : 'folder',
         mediaKind: detectRecycledInboxMediaKind(item),
+        hasEbook: hasRecycledInboxEbook(item),
         libraryId: null,
         libraryName: 'Inbox',
         title: item.title,

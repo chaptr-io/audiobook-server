@@ -1,6 +1,6 @@
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { Check, ChevronDown } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getFloatingViewportPadding, mapHorizontalAlign } from '../../lib/floating-viewport';
 import { ScrollableMenuArea } from './ScrollableMenuArea';
 
@@ -22,6 +22,7 @@ export interface SelectProps<T extends string = string> {
   options: ReadonlyArray<SelectOptionItem<T>>;
   value: T;
   onChange: (value: T) => void;
+  onReselect?: (value: T) => void;
   placeholder?: string;
   id?: string;
   disabled?: boolean;
@@ -34,6 +35,7 @@ export interface SelectProps<T extends string = string> {
   className?: string;
   triggerClassName?: string;
   panelClassName?: string;
+  menuHeader?: ReactNode;
 }
 
 function isOptionGroup<T extends string>(item: SelectOptionItem<T>): item is SelectOptionGroup<T> {
@@ -77,6 +79,7 @@ export function Select<T extends string = string>({
   options,
   value,
   onChange,
+  onReselect,
   placeholder,
   id,
   disabled = false,
@@ -89,6 +92,7 @@ export function Select<T extends string = string>({
   className = '',
   triggerClassName = '',
   panelClassName = '',
+  menuHeader,
 }: SelectProps<T>) {
   const autoId = useId();
   const triggerId = id ?? autoId;
@@ -170,6 +174,15 @@ export function Select<T extends string = string>({
         onClick={() => {
           const hadPointerDown = pointerDownOnItemRef.current;
           pointerDownOnItemRef.current = false;
+          if (!opt.disabled && open && isSelected && onReselect) {
+            committedByClickRef.current = true;
+            onReselect(opt.value);
+            setOpen(false);
+            queueMicrotask(() => {
+              committedByClickRef.current = false;
+            });
+            return;
+          }
           if (!hadPointerDown && !opt.disabled && open) {
             committedByClickRef.current = true;
             onChange(opt.value);
@@ -252,6 +265,9 @@ export function Select<T extends string = string>({
                 aria-labelledby={ariaLabelledBy}
                 className={`animate-popover-in m-0 flex max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none ${panelClassName}`.trim()}
               >
+                {menuHeader && (
+                  <div className="border-b border-stone-800/90 px-2.5 py-2">{menuHeader}</div>
+                )}
                 <ScrollableMenuArea className="py-1">
                   <BaseSelect.List aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}>
                     {options.map((item, groupOrItemIdx) => {

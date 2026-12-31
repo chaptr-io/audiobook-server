@@ -15,6 +15,7 @@ import { BatchJobManager } from './services/batch-jobs';
 import { MetadataEmbedder } from './services/embedder';
 import { EventBus } from './services/events';
 import { HardcoverSyncService } from './services/hardcover-sync';
+import { flushPersistedInboxScanCache } from './services/inbox';
 import { ensureDefaultLibrary } from './services/libraries';
 import {
   DAILY_MAINTENANCE_INTERVAL_MS,
@@ -332,6 +333,7 @@ const shutdown = async (signal: string) => {
 
   // Ensure any still-active batch jobs flush their latest completed item progress before DB close
   deps.batchJobs.persistActiveSnapshots();
+  flushPersistedInboxScanCache(conn.db);
 
   // Allow up to 3s for remaining HTTP responses to finish; force-close lingering sockets
   // before closing SQLite so active requests cannot hold read locks or hit SQLITE_MISUSE.
@@ -355,6 +357,7 @@ const emergencyCrashShutdown = (kind: string, err: unknown) => {
     shuttingDown = true;
     try {
       deps.batchJobs.persistActiveSnapshots();
+      flushPersistedInboxScanCache(conn.db);
     } catch {
       // ignore during crash exit
     }

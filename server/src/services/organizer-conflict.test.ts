@@ -16,7 +16,15 @@ import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
-import { books, bookVersions, libraries, libraryFolders, tracks } from '../db/schema';
+import {
+  books,
+  bookSeries,
+  bookVersions,
+  libraries,
+  libraryFolders,
+  series,
+  tracks,
+} from '../db/schema';
 import type { MetadataEmbedder } from './embedder';
 import {
   describeBookPathConflict,
@@ -597,6 +605,40 @@ describe('ensureAncestorDirCasing', () => {
     expect(folderItem.status).toBe('unchanged');
     expect(folderItem.tracks).toHaveLength(1);
     expect(folderItem.tracks[0]!.trackId).toBe('track-primary-1');
+    expect(folderItem.seriesId).toBeNull();
+
+    // When a book has a normalized series relation, planOrganization exposes its seriesId
+    const SERIES_ID = '66666666-6666-4666-8666-666666666666';
+    conn.db
+      .insert(series)
+      .values({
+        id: SERIES_ID,
+        name: 'Draconic Core',
+        nameLower: 'draconic core',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    conn.db
+      .insert(bookSeries)
+      .values({
+        bookId: 'book-folder-converted',
+        seriesId: SERIES_ID,
+        sequence: '1',
+        position: 0,
+      })
+      .run();
+
+    const planWithSeries = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'books', bookIds: ['book-folder-converted', 'book-single-converted'] }
+    );
+    const seriesItem = planWithSeries.plan.items.find((i) => i.bookId === 'book-folder-converted')!;
+    const standaloneItem = planWithSeries.plan.items.find(
+      (i) => i.bookId === 'book-single-converted'
+    )!;
+    expect(seriesItem.seriesId).toBe(SERIES_ID);
+    expect(standaloneItem.seriesId).toBeNull();
 
     const singleItem = internalPlan.plan.items.find((i) => i.bookId === 'book-single-converted')!;
     expect(singleItem.currentPathKind).toBe('file');

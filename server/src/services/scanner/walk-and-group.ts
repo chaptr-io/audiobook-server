@@ -7,6 +7,7 @@ import {
   STANDALONE_AUDIO_EXTENSIONS,
 } from '../../lib/audio-formats';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
+import { isEbookFilename, stripEbookExtension } from '../../lib/ebook-formats';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import { naturalCompare } from '../../lib/natural-sort';
 import { isInternalTempName } from '../../lib/temp-names';
@@ -463,7 +464,7 @@ export async function walkAudioFiles(
           const list = cueFilesByDir.get(dirRelPath) ?? [];
           list.push(absPath);
           cueFilesByDir.set(dirRelPath, list);
-        } else if (ext === '.epub') {
+        } else if (isEbookFilename(entry.name)) {
           const list = epubsByDir.get(dirRelPath) ?? [];
           list.push(absPath);
           epubsByDir.set(dirRelPath, list);
@@ -590,8 +591,10 @@ export function groupFilesIntoBooks(
   metadataDirs: Set<string> = new Set(),
   sidecarPathByLower?: Map<string, string>,
   cueFilesByDir?: Map<string, string[]>,
-  epubsByDir?: Map<string, string[]>
+  epubsByDir?: Map<string, string[]>,
+  options?: { separateEbooks?: boolean }
 ): BookGroup[] {
+  const separateEbooks = options?.separateEbooks === true;
   const byDir = new Map<string, DiscoveredFile[]>();
   for (const file of audioFiles) {
     const list = byDir.get(file.dirRelPath) ?? [];
@@ -605,11 +608,12 @@ export function groupFilesIntoBooks(
   const claimedEpubs = new Set<string>();
 
   const claimMatchingStemEpub = (file: DiscoveredFile): string[] | undefined => {
+    if (separateEbooks) return undefined;
     const dirEpubs = epubsByDir?.get(file.dirRelPath);
     if (!dirEpubs || dirEpubs.length === 0) return undefined;
     const stemLower = basename(file.filename, file.ext).toLowerCase();
     const matched = dirEpubs.find(
-      (p) => !claimedEpubs.has(p) && basename(p, extname(p)).toLowerCase() === stemLower
+      (p) => !claimedEpubs.has(p) && stripEbookExtension(p).toLowerCase() === stemLower
     );
     if (!matched) return undefined;
     claimedEpubs.add(matched);
@@ -630,8 +634,8 @@ export function groupFilesIntoBooks(
           files: [f],
           imagesByDir,
           cueFilesByDir,
-          epubsByDir,
-          epubFiles: matchedEpubs,
+          epubsByDir: separateEbooks ? undefined : epubsByDir,
+          epubFiles: separateEbooks ? [] : matchedEpubs,
           sidecarPathByLower,
         });
       }
@@ -678,8 +682,8 @@ export function groupFilesIntoBooks(
           files: [f],
           imagesByDir,
           cueFilesByDir,
-          epubsByDir,
-          epubFiles: matchedEpubs,
+          epubsByDir: separateEbooks ? undefined : epubsByDir,
+          epubFiles: separateEbooks ? [] : matchedEpubs,
           sidecarPathByLower,
         });
       }
@@ -699,9 +703,12 @@ export function groupFilesIntoBooks(
   }
 
   const folderGroups: BookGroup[] = [];
+  const audioOwnedDirs = new Set<string>(byDir.keys());
   for (const [bookRelPath, bucket] of mergedByBookDir.entries()) {
     const ownedEpubs: string[] = [];
     for (const dir of bucket.dirs) {
+      audioOwnedDirs.add(dir);
+      if (separateEbooks) continue;
       const list = epubsByDir?.get(dir);
       if (!list) continue;
       for (const epubAbs of list) {
@@ -720,8 +727,8 @@ export function groupFilesIntoBooks(
       files: bucket.files,
       imagesByDir,
       cueFilesByDir,
-      epubsByDir,
-      epubFiles: ownedEpubs.length > 0 ? ownedEpubs : undefined,
+      epubsByDir: separateEbooks ? undefined : epubsByDir,
+      epubFiles: separateEbooks ? [] : ownedEpubs.length > 0 ? ownedEpubs : undefined,
       sidecarPathByLower,
     });
   }
@@ -733,7 +740,7 @@ export function groupFilesIntoBooks(
       const unclaimed = epubList.filter((p) => !claimedEpubs.has(p));
       if (unclaimed.length === 0) continue;
 
-      const dirHasAudio = byDir.has(dirRelPath);
+      const dirHasAudio = audioOwnedDirs.has(dirRelPath);
       const isSingleFolderEbookBook =
         dirRelPath !== '' &&
         !dirHasAudio &&

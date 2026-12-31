@@ -89,6 +89,30 @@ describe('parseSavedAudioTranscript', () => {
     expect(canonicalized.authors).toEqual(['Sean Oswald']);
   });
 
+  it('preserves author/narrator initials and does not bleed "This is Audible." into "<Publisher> presents"', () => {
+    const steelWorldTranscript =
+      'This is Audible.\n Audible Frontiers presents Steel World. Written by B.V.\nLarson.\n Narrated by Mark Boyett.\n Only the dead have seen the end of war. Plato. Chapter\nOne.';
+    const parsed = parseSavedAudioTranscript(steelWorldTranscript);
+    expect(parsed.title).toBe('Steel World');
+    expect(parsed.authors).toEqual(['B.V. Larson']);
+    expect(parsed.narrators).toEqual(['Mark Boyett']);
+    expect(parsed.publisher).toBe('Audible Frontiers');
+
+    const canonicalized = parseSavedAudioTranscript(steelWorldTranscript, {
+      knownAuthors: ['B. V. Larson'],
+      knownNarrators: ['Mark Boyett'],
+    });
+    expect(canonicalized.authors).toEqual(['B. V. Larson']);
+
+    const spacedInitials = parseSavedAudioTranscript(
+      'This is Audible. W.F. Howes presents The Hobbit. Written by J. R. R. Tolkien. Narrated by R.C. Bray. Chapter One.'
+    );
+    expect(spacedInitials.publisher).toBe('W.F. Howes');
+    expect(spacedInitials.title).toBe('The Hobbit');
+    expect(spacedInitials.authors).toEqual(['J. R. R. Tolkien']);
+    expect(spacedInitials.narrators).toEqual(['R.C. Bray']);
+  });
+
   it('returns false from hasDetectedAudioDetails when no credits were detected', () => {
     expect(hasDetectedAudioDetails(null)).toBe(false);
     expect(

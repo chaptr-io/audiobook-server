@@ -17,6 +17,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  parsePdfPageFromCfi,
+  type PdfReaderHandle,
+  PdfReaderView,
+} from '../components/reader/PdfReaderView';
+import {
   DEFAULT_READER_SETTINGS,
   ReaderSettingsModal,
   type ReaderSettingsValue,
@@ -25,6 +30,12 @@ import { ReaderTocModal } from '../components/reader/ReaderTocModal';
 import { showFeedbackSonnerToast } from '../components/ui/AppToaster';
 import { api } from '../lib/api';
 import { buildBookTimeline } from '../lib/chapters';
+import {
+  getEbookMimeType,
+  isFixedLayoutFormat,
+  isPdfEbook,
+  normalizeFilenameForFoliate,
+} from '../lib/ebook-formats';
 import {
   computeHighlightTimeSec,
   createHighlightTimeStabilizer,
@@ -211,6 +222,8 @@ export function EbookReaderPage() {
   }));
   const [alignment, setAlignment] = useState<EbookAlignmentMapV1 | null>(null);
   const [followAudio, setFollowAudio] = useState(true);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
+  const [isFixedLayout, setIsFixedLayout] = useState(false);
   const lastTimeSyncRef = useRef<{ time: number; perfMs: number }>({
     time: usePlayerTimeStore.getState().overallTime,
     perfMs: typeof performance !== 'undefined' ? performance.now() : 0,
@@ -218,6 +231,7 @@ export function EbookReaderPage() {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<FoliateViewElement | null>(null);
+  const pdfRef = useRef<PdfReaderHandle | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSaveRef = useRef<{ snap: ReadingPositionSnapshot; sha256: string | null } | null>(
     null
@@ -475,39 +489,53 @@ export function EbookReaderPage() {
     [bookId, flushReadingProgress]
   );
 
-  // Mount & initialize foliate-js view
+  // Mount & initialize foliate-js view (or load PDF blob for PdfReaderView)
   useEffect(() => {
-    if (!book?.ebook || !containerRef.current) return;
+    if (!book?.ebook) return;
+    const isPdf = isPdfEbook(book.ebook);
+    if (!isPdf && !containerRef.current) return;
     let cancelled = false;
     const ebookMeta = book.ebook;
     const cleanupFns: Array<() => void> = [];
+    setPdfBlob(null);
+    setIsFixedLayout(isFixedLayoutFormat(ebookMeta));
 
     void (async () => {
       try {
-        await import('foliate-js/view.js');
-        if (cancelled || !containerRef.current) return;
-
         // Check offline cache first
-        let epubBlob: Blob | null = null;
+        let ebookBlob: Blob | null = null;
         const cached = await getOfflineEbook(book.id);
         if (cached && (!navigator.onLine || cached.record.sha256 === ebookMeta.sha256)) {
-          epubBlob = cached.blob;
+          ebookBlob = cached.blob;
         }
-        if (!epubBlob) {
-          const epubUrl =
+        if (!ebookBlob) {
+          const ebookUrl =
             ebookMeta.downloadUrl || `/api/books/${encodeURIComponent(book.id)}/ebook/file`;
-          const res = await fetch(epubUrl, { credentials: 'include' });
+          const res = await fetch(ebookUrl, { credentials: 'include' });
           if (!res.ok) {
-            throw new Error(`Failed to fetch EPUB (HTTP ${res.status})`);
+            throw new Error(`Failed to fetch ebook (HTTP ${res.status})`);
           }
-          epubBlob = await res.blob();
+          ebookBlob = await res.blob();
           void saveOfflineEbook(
             book.id,
-            { sha256: ebookMeta.sha256, filename: ebookMeta.filename },
-            epubBlob
+            {
+              sha256: ebookMeta.sha256,
+              filename: ebookMeta.filename,
+              mimeType: getEbookMimeType(ebookMeta),
+            },
+            ebookBlob
           ).catch(() => {});
         }
 
+        if (cancelled) return;
+
+        if (isPdf) {
+          setPdfBlob(ebookBlob);
+          setLoading(false);
+          return;
+        }
+
+        await import('foliate-js/view.js');
         if (cancelled || !containerRef.current) return;
 
         const view = document.createElement('foliate-view') as FoliateViewElement;
@@ -518,14 +546,19 @@ export function EbookReaderPage() {
         containerRef.current.appendChild(view);
         viewRef.current = view;
 
-        const epubFile = new File([epubBlob], ebookMeta.filename, {
-          type: 'application/epub+zip',
+        const ebookFile = new File([ebookBlob], normalizeFilenameForFoliate(ebookMeta.filename), {
+          type: getEbookMimeType(ebookMeta),
         });
-        await view.open(epubFile);
+        await view.open(ebookFile);
         if (cancelled) {
           view.close();
           return;
         }
+
+        const renditionLayout = (view.book as { rendition?: { layout?: string } } | undefined)
+          ?.rendition?.layout;
+        const fixedLayout = isFixedLayoutFormat(ebookMeta) || renditionLayout === 'pre-paginated';
+        setIsFixedLayout(fixedLayout);
 
         // Build EpubStructure from TOC (or synthesize from spine when TOC is missing/stub)
         const { chapters, synthesizedFromSpine } = await buildEpubChapters(view.book);
@@ -593,7 +626,7 @@ export function EbookReaderPage() {
         };
 
         let swipeController: FoliateSwipeController | null = null;
-        if (view.renderer) {
+        if (view.renderer && !fixedLayout) {
           swipeController = attachFoliateSwipeController(view.renderer);
           cleanupFns.push(() => swipeController?.dispose());
         }
@@ -691,11 +724,13 @@ export function EbookReaderPage() {
           });
         });
 
-        // Apply initial styles, smooth page-turn animation, and flow
-        const initialSettings = readerSettingsRef.current;
-        view.renderer?.setAttribute('animated', '');
-        view.renderer?.setAttribute('flow', initialSettings.flow);
-        view.renderer?.setStyles?.(buildReaderCss(initialSettings));
+        // Apply initial styles, smooth page-turn animation, and flow (reflowable formats only)
+        if (!fixedLayout) {
+          const initialSettings = readerSettingsRef.current;
+          view.renderer?.setAttribute('animated', '');
+          view.renderer?.setAttribute('flow', initialSettings.flow);
+          view.renderer?.setStyles?.(buildReaderCss(initialSettings));
+        }
 
         const savedRp = book.readingProgress;
         const canUseSavedCfi =
@@ -949,15 +984,16 @@ export function EbookReaderPage() {
     };
   }, [alignment, isCurrentAudioBook, player.isPlaying, player.playbackRate, followAudio]);
 
-  // Re-apply styles when readerSettings change
+  // Re-apply styles when readerSettings change (reflowable foliate views only)
   useEffect(() => {
+    if (isFixedLayout) return;
     const view = viewRef.current;
     if (!view?.renderer) return;
     if (view.renderer.getAttribute('flow') !== readerSettings.flow) {
       view.renderer.setAttribute('flow', readerSettings.flow);
     }
     view.renderer.setStyles?.(buildReaderCss(readerSettings));
-  }, [readerSettings]);
+  }, [readerSettings, isFixedLayout]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -976,19 +1012,35 @@ export function EbookReaderPage() {
       }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
+        if (pdfRef.current) {
+          pdfRef.current.next();
+          return;
+        }
         const v = viewRef.current as
           | (FoliateViewElement & { goRight?: () => Promise<void> })
           | null;
         void (v?.goRight ? v.goRight() : v?.next());
       } else if (e.key === 'PageDown') {
         e.preventDefault();
+        if (pdfRef.current) {
+          pdfRef.current.next();
+          return;
+        }
         void viewRef.current?.next();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        if (pdfRef.current) {
+          pdfRef.current.prev();
+          return;
+        }
         const v = viewRef.current as (FoliateViewElement & { goLeft?: () => Promise<void> }) | null;
         void (v?.goLeft ? v.goLeft() : v?.prev());
       } else if (e.key === 'PageUp') {
         e.preventDefault();
+        if (pdfRef.current) {
+          pdfRef.current.prev();
+          return;
+        }
         void viewRef.current?.prev();
       } else if (e.key === 'Escape') {
         setChromeVisible((v) => !v);
@@ -999,6 +1051,16 @@ export function EbookReaderPage() {
   }, [tocOpen, settingsOpen]);
 
   const handleJumpToAudioPosition = useCallback(async () => {
+    if (pdfRef.current && audioTargetInEbook) {
+      pdfRef.current.goToFraction(audioTargetInEbook.overallFraction);
+      setSyncBannerDismissed(true);
+      showFeedbackSonnerToast({
+        title: 'Synced to audio position',
+        description: audioTargetInEbook.label,
+        tone: 'success',
+      });
+      return;
+    }
     if (!viewRef.current) return;
     try {
       const exactCue = alignment ? findCueAtTime(alignment.cues, currentAudioOverallSec) : null;
@@ -1289,11 +1351,11 @@ export function EbookReaderPage() {
           </div>
         )}
 
-        {/* Main EPUB Viewport (constant height; pt-7 mirrors the h-7 reading footer so top/bottom margins stay symmetric and the ~57px overlay header clears foliate's 48px default margin) */}
+        {/* Main Ebook Viewport */}
         <div className="relative min-h-0 flex-1 overflow-hidden pt-7">
           {loading && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-stone-950/90 text-sm text-stone-400">
-              Loading EPUB…
+              Loading ebook…
             </div>
           )}
           {error && (
@@ -1309,7 +1371,37 @@ export function EbookReaderPage() {
             </div>
           )}
 
-          <div ref={containerRef} className="h-full w-full" />
+          {pdfBlob && book?.ebook ? (
+            <PdfReaderView
+              ref={pdfRef}
+              blob={pdfBlob}
+              initialCfi={
+                !book.readingProgress?.ebookSha256 ||
+                book.readingProgress.ebookSha256 === book.ebook.sha256
+                  ? book.readingProgress?.cfi
+                  : null
+              }
+              initialFraction={book.readingProgress?.fraction ?? null}
+              darkMode={readerSettings.themeMode === 'dark'}
+              onChaptersLoaded={(chapters) => setEpubStructure({ chapters })}
+              onProgressChange={(payload) => {
+                const snap: ReadingPositionSnapshot = {
+                  cfi: payload.cfi,
+                  fraction: payload.fraction,
+                  chapterIndex: payload.chapterIndex,
+                  chapterTitle: payload.chapterTitle,
+                  chapterFraction: null,
+                };
+                setReadingPos(snap);
+                setPageInfo(payload.pageInfo);
+                persistReadingProgress(snap, book.ebook!.sha256);
+              }}
+              onCenterTap={() => setChromeVisible((v) => !v)}
+              onError={(msg) => setError(msg)}
+            />
+          ) : (
+            <div ref={containerRef} className="h-full w-full" />
+          )}
         </div>
 
         {/* Subtle Always-On Reading Footer (always reserves h-7 so viewport never resizes) */}
@@ -1360,7 +1452,10 @@ export function EbookReaderPage() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => void viewRef.current?.prev()}
+                onClick={() => {
+                  if (pdfRef.current) pdfRef.current.prev();
+                  else void viewRef.current?.prev();
+                }}
                 aria-label="Previous page"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
               >
@@ -1371,7 +1466,10 @@ export function EbookReaderPage() {
               </span>
               <button
                 type="button"
-                onClick={() => void viewRef.current?.next()}
+                onClick={() => {
+                  if (pdfRef.current) pdfRef.current.next();
+                  else void viewRef.current?.next();
+                }}
                 aria-label="Next page"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
               >
@@ -1432,9 +1530,20 @@ export function EbookReaderPage() {
         activeChapterIndex={readingPos?.chapterIndex ?? null}
         matchedAudioChapterIndexes={matchedAudioChapterIndexes}
         onSelectChapter={(ch) => {
+          if (pdfRef.current) {
+            const pdfPage = parsePdfPageFromCfi(ch.href);
+            if (pdfPage !== null) {
+              pdfRef.current.goToPage(pdfPage);
+            } else {
+              pdfRef.current.goToFraction(ch.startFraction);
+            }
+            return;
+          }
           const target = ch.href || ch.spineIndex;
           if (target !== undefined) {
             void viewRef.current?.goTo(target);
+          } else {
+            void viewRef.current?.goTo({ fraction: ch.startFraction });
           }
         }}
         onClose={handleCloseToc}
@@ -1444,6 +1553,7 @@ export function EbookReaderPage() {
         isOpen={settingsOpen}
         value={readerSettings}
         hasAudio={hasAudioTracks}
+        isFixedLayout={isFixedLayout}
         onChange={handleUpdateSettings}
         onClose={handleCloseSettings}
       />

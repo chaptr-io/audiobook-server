@@ -173,8 +173,9 @@ describe('InboxManualMatchModal', () => {
     expect(captured.applied?.asin).toBe('B002V0QCYU');
   });
 
-  it('fills top metadata fields, scrolls to top on Select, and saves edited values on Save', () => {
+  it('keeps search inputs untouched on Select, scrolls to the selected match panel, and saves candidate metadata on Save', () => {
     let applied: AudibleBookMatch | null = null;
+    let appliedFields: Set<string> | undefined;
     const scrollCalls: Array<ScrollToOptions | undefined> = [];
 
     function Harness() {
@@ -200,8 +201,9 @@ describe('InboxManualMatchModal', () => {
           onNarratorChange={setNarrator}
           onAsinChange={setAsin}
           onSearch={() => {}}
-          onApplyMatch={(c) => {
+          onApplyMatch={(c, fields) => {
             applied = c;
+            appliedFields = fields;
           }}
           onClose={() => {}}
         />
@@ -214,7 +216,7 @@ describe('InboxManualMatchModal', () => {
     expect(queryByRole('button', { name: 'Save' })).toBeNull();
 
     const scrollContainer = getByLabelText('Search title').closest('form')!.parentElement!;
-    scrollContainer.scrollTop = 320;
+    scrollContainer.scrollTop = 500;
     scrollContainer.scrollTo = ((arg?: ScrollToOptions | number) => {
       if (typeof arg === 'object') {
         scrollCalls.push(arg);
@@ -222,43 +224,54 @@ describe('InboxManualMatchModal', () => {
       }
     }) as typeof scrollContainer.scrollTo;
 
-    fireEvent.click(getByRole('button', { name: 'Select' }));
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+    const rectSpy = spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        if (this === scrollContainer) {
+          return { top: 100 } as DOMRect;
+        }
+        if (this.getAttribute('data-testid') === 'inbox-selected-match-panel') {
+          // Panel sits 280px below the top of the scroll container (at scrollTop 500, rect.top = -120)
+          return { top: -120 } as DOMRect;
+        }
+        return origGetRect.call(this);
+      }
+    );
+
+    try {
+      fireEvent.click(getByRole('button', { name: 'Select' }));
+    } finally {
+      rectSpy.mockRestore();
+    }
 
     // Does not auto-commit
     expect(applied).toBeNull();
-    // Scrolls to top
-    expect(scrollCalls).toEqual([{ top: 0, behavior: 'smooth' }]);
-    expect(scrollContainer.scrollTop).toBe(0);
-    // Populates top metadata fields
-    expect((getByLabelText('Search title') as HTMLInputElement).value).toBe(
-      'Mistborn: The Final Empire'
-    );
+    // Scrolls to the top of the selected match panel (500 + (-120 - 100) - 12 = 268)
+    expect(scrollCalls).toEqual([{ top: 268, behavior: 'smooth' }]);
+    expect(scrollContainer.scrollTop).toBe(268);
+    // Leaves search query inputs untouched
+    expect((getByLabelText('Search title') as HTMLInputElement).value).toBe('The Final Empire');
     expect((getByLabelText('Search author') as HTMLInputElement).value).toBe('Brandon Sanderson');
-    expect((getByLabelText('Search narrator') as HTMLInputElement).value).toBe('Michael Kramer');
-    expect((getByLabelText('Series') as HTMLInputElement).value).toBe('Mistborn');
-    expect((getByLabelText('Series number') as HTMLInputElement).value).toBe('1');
-    expect((getByLabelText('Search ASIN') as HTMLInputElement).value).toBe('B002V0QCYU');
+    expect((getByLabelText('Search narrator') as HTMLInputElement).value).toBe('');
+    expect((getByLabelText('Search ASIN') as HTMLInputElement).value).toBe('');
 
-    // User reviews and tweaks fields before clicking Save
-    fireEvent.change(getByLabelText('Search title'), { target: { value: 'The Final Empire' } });
-    fireEvent.change(getByLabelText('Search narrator'), {
-      target: { value: 'Michael Kramer, Kate Reading' },
-    });
-    fireEvent.change(getByLabelText('Series'), { target: { value: 'Mistborn Era 1' } });
-    fireEvent.change(getByLabelText('Series number'), { target: { value: '01' } });
+    // Changed fields default checked; Same fields (Authors) default unchecked
+    expect((getByLabelText('Apply Title') as HTMLInputElement).checked).toBe(true);
+    expect((getByLabelText('Apply Authors') as HTMLInputElement).checked).toBe(false);
 
     fireEvent.click(getByRole('button', { name: 'Save' }));
 
     expect(applied).not.toBeNull();
-    expect(applied!.title).toBe('The Final Empire');
+    expect(applied!.title).toBe('Mistborn: The Final Empire');
     expect(applied!.authors).toEqual(['Brandon Sanderson']);
-    expect(applied!.narrators).toEqual(['Michael Kramer', 'Kate Reading']);
-    expect(applied!.seriesList).toEqual([{ name: 'Mistborn Era 1', sequence: '01' }]);
+    expect(applied!.narrators).toEqual(['Michael Kramer']);
+    expect(applied!.seriesList).toEqual([{ name: 'Mistborn', sequence: '1' }]);
     expect(applied!.asin).toBe('B002V0QCYU');
-    // Preserves rich candidate metadata
     expect(applied!.coverUrl).toBe(CANDIDATE.coverUrl);
     expect(applied!.publisher).toBe('Macmillan Audio');
     expect(applied!.genres).toEqual(['Fantasy']);
+    expect(appliedFields?.has('title')).toBe(true);
+    expect(appliedFields?.has('authors')).toBe(false);
   });
 
   it('applies only checked detected audio fields, shows a styled toast, and closes the modal', async () => {
@@ -471,24 +484,36 @@ describe('InboxManualMatchModal', () => {
     expect(queryByText(/No .* matches found/i)).toBeNull();
   });
 
-  it('renders audio preview play/pause and 5-second bidirectional seek controls in the modal header', () => {
+  it('renders audio preview controls and Read button in the modal header for combo items', () => {
     let toggleCount = 0;
+    let readCount = 0;
     const seekDeltas: number[] = [];
-    const itemWithTracks = {
+    const itemWithTracksAndEbook = {
       ...STAGED_ITEM,
+      sourceKind: 'folder',
       tracks: [
         {
           sourceRelativePath: 'Brandon Sanderson/Mistborn/01 The Final Empire.m4b',
+          filename: '01 The Final Empire.m4b',
           targetFilename: '01 The Final Empire.m4b',
+          title: 'The Final Empire',
+          trackNumber: 1,
+          discNumber: 1,
           durationSec: 1200,
           sizeBytes: 1024,
         },
       ],
+      ebook: {
+        sourceRelativePath: 'Brandon Sanderson/Mistborn/The Final Empire.epub',
+        filename: 'The Final Empire.epub',
+        targetFilename: 'The Final Empire.epub',
+        sizeBytes: 512,
+      },
     } as InboxStagedItem;
 
     const { getByLabelText, getByText, rerender } = render(
       <InboxManualMatchModal
-        matchingItem={itemWithTracks}
+        matchingItem={itemWithTracksAndEbook}
         matchProvider="auto"
         matchQueryTitle="The Final Empire"
         matchQueryAuthor="Brandon Sanderson"
@@ -506,6 +531,9 @@ describe('InboxManualMatchModal', () => {
         onSeekPreview={(delta) => {
           seekDeltas.push(delta);
         }}
+        onOpenEbookPreview={() => {
+          readCount += 1;
+        }}
         onProviderChange={() => {}}
         onTitleChange={() => {}}
         onAuthorChange={() => {}}
@@ -515,6 +543,10 @@ describe('InboxManualMatchModal', () => {
         onClose={() => {}}
       />
     );
+
+    const readBtn = getByLabelText('Read preview of The Final Empire');
+    fireEvent.click(readBtn);
+    expect(readCount).toBe(1);
 
     const rewindBtn = getByLabelText(
       'Rewind preview of The Final Empire 5 seconds'
@@ -532,7 +564,7 @@ describe('InboxManualMatchModal', () => {
     // Rerender as active + playing at 12s
     rerender(
       <InboxManualMatchModal
-        matchingItem={itemWithTracks}
+        matchingItem={itemWithTracksAndEbook}
         matchProvider="auto"
         matchQueryTitle="The Final Empire"
         matchQueryAuthor="Brandon Sanderson"
@@ -569,7 +601,7 @@ describe('InboxManualMatchModal', () => {
     expect(toggleCount).toBe(2);
   });
 
-  it('renders editable publisher field, autofills from selected candidate, and saves edited publisher', () => {
+  it('renders editable publisher search input and applies candidate publisher on Save without overwriting search query', () => {
     const captured: { applied: AudibleBookMatch | null } = { applied: null };
     const searched: Array<{ publisher?: string }> = [];
 
@@ -618,16 +650,18 @@ describe('InboxManualMatchModal', () => {
     fireEvent.click(getByRole('button', { name: 'Search metadata' }));
     expect(searched).toEqual([{ publisher: 'GraphicAudio' }]);
 
-    // Selecting candidate populates publisher from candidate metadata
-    fireEvent.click(getByRole('button', { name: 'Select' }));
-    expect((getByLabelText('Search publisher') as HTMLInputElement).value).toBe('Macmillan Audio');
+    // Search fields collapse automatically after performing a search; re-expanding preserves query
+    const toggleBtn = getByRole('button', { name: /Search Fields/i });
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
 
-    // Editing publisher before Save persists the edited value
-    fireEvent.change(getByLabelText('Search publisher'), {
-      target: { value: 'Dragonsteel Audio' },
-    });
+    // Selecting candidate keeps search publisher input intact and applies candidate's publisher on Save
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    expect((getByLabelText('Search publisher') as HTMLInputElement).value).toBe('GraphicAudio');
+
     fireEvent.click(getByRole('button', { name: 'Save' }));
-    expect(captured.applied?.publisher).toBe('Dragonsteel Audio');
+    expect(captured.applied?.publisher).toBe('Macmillan Audio');
   });
 
   it('renders provider queries sent above results collapsed by default and expands on click', () => {
@@ -751,6 +785,8 @@ describe('InboxManualMatchModal', () => {
         asin: '',
       },
     ]);
+    // Auto-collapses search fields on Search selected; re-expanding shows updated query inputs
+    fireEvent.click(getByRole('button', { name: /Search Fields/i }));
     expect((getByLabelText('Search title') as HTMLInputElement).value).toBe('');
     expect((getByLabelText('Search author') as HTMLInputElement).value).toBe('');
     expect((getByLabelText('Search narrator') as HTMLInputElement).value).toBe('');
@@ -795,5 +831,379 @@ describe('InboxManualMatchModal', () => {
     expect(providerTrigger.textContent).toContain(
       'Auto (Hardcover → Apple Books → Google Books → Open Library)'
     );
+  });
+
+  it('allows unchecking individual fields before saving a selected provider match', () => {
+    let appliedFields: Set<string> | undefined;
+
+    const { getByLabelText, getByRole } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchQueryTitle={STAGED_ITEM.title}
+        matchQueryAuthor={STAGED_ITEM.authors.join(', ')}
+        matchQueryNarrator={STAGED_ITEM.narrators.join(', ')}
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[CANDIDATE]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onNarratorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={(_cand, fields) => {
+          appliedFields = fields;
+        }}
+        onClose={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+
+    // Uncheck Publisher and Cover
+    fireEvent.click(getByLabelText('Apply Publisher'));
+    fireEvent.click(getByLabelText('Apply Cover'));
+
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+    expect(appliedFields).toBeDefined();
+    expect(appliedFields?.has('publisher')).toBe(false);
+    expect(appliedFields?.has('cover')).toBe(false);
+    expect(appliedFields?.has('title')).toBe(true);
+    expect(appliedFields?.has('genres')).toBe(true);
+  });
+
+  it('shows side-by-side Before and After values including covers for a selected match', () => {
+    const itemWithExistingMeta: InboxStagedItem = {
+      ...STAGED_ITEM,
+      title: 'Mistborn 01 - The Final Empire',
+      publisher: 'Old Publisher',
+      description: '<p>Old <b>summary</b></p>',
+      coverUrl: 'https://example.com/old-cover.jpg',
+    };
+
+    function ControlledHarness() {
+      const [title, setTitle] = useState(itemWithExistingMeta.title);
+      const [author, setAuthor] = useState(itemWithExistingMeta.authors.join(', '));
+      const [narrator, setNarrator] = useState(itemWithExistingMeta.narrators.join(', '));
+      const [publisher, setPublisher] = useState(itemWithExistingMeta.publisher ?? '');
+      const [asin, setAsin] = useState('');
+
+      return (
+        <InboxManualMatchModal
+          matchingItem={itemWithExistingMeta}
+          matchProvider="auto"
+          matchQueryTitle={title}
+          matchQueryAuthor={author}
+          matchQueryNarrator={narrator}
+          matchQueryPublisher={publisher}
+          matchQueryAsin={asin}
+          matchSearching={false}
+          matchSearchError={null}
+          matchResults={[CANDIDATE]}
+          onProviderChange={() => {}}
+          onTitleChange={setTitle}
+          onAuthorChange={setAuthor}
+          onNarratorChange={setNarrator}
+          onPublisherChange={setPublisher}
+          onAsinChange={setAsin}
+          onSearch={() => {}}
+          onApplyMatch={() => {}}
+          onClose={() => {}}
+        />
+      );
+    }
+
+    const { getByAltText, getByLabelText, getByRole, getByTestId } = render(<ControlledHarness />);
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+
+    const diffList = getByTestId('inbox-match-diff-list');
+    expect(diffList.textContent).toContain('Current Staged');
+    expect(diffList.textContent).toContain('New Staged');
+    // Current Staged values are visible on the left; New values are editable inputs on the right
+    expect(diffList.textContent).toContain('Mistborn 01 - The Final Empire');
+    expect((getByLabelText('New Title') as HTMLInputElement).value).toBe(
+      'Mistborn: The Final Empire'
+    );
+    expect(diffList.textContent).toContain('Old Publisher');
+    expect((getByLabelText('New Publisher') as HTMLInputElement).value).toBe('Macmillan Audio');
+    // HTML stripped from before description as well as editable new description
+    expect(diffList.textContent).toContain('Old summary');
+    expect((getByLabelText('New Description') as HTMLTextAreaElement).value).toBe(
+      'A heist story in a world of ash.'
+    );
+    // Changed vs Same indicators per row
+    const titleRow = getByLabelText('Apply Title').closest('[data-differs]');
+    const authorsRow = getByLabelText('Apply Authors').closest('[data-differs]');
+    expect(titleRow?.getAttribute('data-differs')).toBe('true');
+    expect(titleRow?.textContent).toContain('Changed');
+    expect(authorsRow?.getAttribute('data-differs')).toBe('false');
+    expect(authorsRow?.textContent).toContain('Same');
+    // Cover before and after thumbnails render side-by-side
+    expect((getByAltText('Before cover') as HTMLImageElement).getAttribute('src')).toBe(
+      'https://example.com/old-cover.jpg'
+    );
+    expect((getByAltText('After cover') as HTMLImageElement).getAttribute('src')).toBe(
+      CANDIDATE.coverUrl
+    );
+  });
+
+  it('renders unchecked New Staged values as plain text and lets the user edit checked values inline', () => {
+    let applied: AudibleBookMatch | null = null;
+    let appliedFields: Set<string> | undefined;
+
+    const { getByLabelText, queryByLabelText, getByRole } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchQueryTitle={STAGED_ITEM.title}
+        matchQueryAuthor={STAGED_ITEM.authors.join(', ')}
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[CANDIDATE]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={(match, fields) => {
+          applied = match;
+          appliedFields = fields;
+        }}
+        onClose={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+
+    // Authors starts as Same (unchecked) -> plain text, no input rendered
+    const authorsCheckbox = getByLabelText('Apply Authors') as HTMLInputElement;
+    expect(authorsCheckbox.checked).toBe(false);
+    expect(queryByLabelText('New Authors')).toBeNull();
+
+    // Checking Authors turns it into an editable input
+    fireEvent.click(authorsCheckbox);
+    expect(authorsCheckbox.checked).toBe(true);
+    fireEvent.change(getByLabelText('New Authors'), {
+      target: { value: 'Brandon Sanderson, Co-Author' },
+    });
+
+    // Editing Title, Series, and Publisher in the New Staged column
+    fireEvent.change(getByLabelText('New Title'), { target: { value: 'Custom Title' } });
+    fireEvent.change(getByLabelText('New Series'), { target: { value: 'Mistborn Era 1' } });
+    fireEvent.change(getByLabelText('New Series number'), { target: { value: '01' } });
+    fireEvent.change(getByLabelText('New Publisher'), { target: { value: 'Dragonsteel Audio' } });
+
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+
+    expect(applied).not.toBeNull();
+    expect(applied!.title).toBe('Custom Title');
+    expect(applied!.authors).toEqual(['Brandon Sanderson', 'Co-Author']);
+    expect(applied!.seriesList).toEqual([{ name: 'Mistborn Era 1', sequence: '01' }]);
+    expect(applied!.publisher).toBe('Dragonsteel Audio');
+    expect(appliedFields?.has('authors')).toBe(true);
+    expect(appliedFields?.has('title')).toBe(true);
+  });
+
+  it('cancels a selected match and restores pre-selection search inputs without applying', () => {
+    let applied: AudibleBookMatch | null = null;
+
+    function ControlledHarness() {
+      const [title, setTitle] = useState('The Final Empire');
+      const [author, setAuthor] = useState('Brandon Sanderson');
+      const [narrator, setNarrator] = useState('');
+      const [publisher, setPublisher] = useState('Tor Audio');
+      const [asin, setAsin] = useState('');
+
+      return (
+        <InboxManualMatchModal
+          matchingItem={{ ...STAGED_ITEM, publisher: 'Tor Audio' }}
+          matchProvider="auto"
+          matchQueryTitle={title}
+          matchQueryAuthor={author}
+          matchQueryNarrator={narrator}
+          matchQueryPublisher={publisher}
+          matchQueryAsin={asin}
+          matchSearching={false}
+          matchSearchError={null}
+          matchResults={[CANDIDATE]}
+          onProviderChange={() => {}}
+          onTitleChange={setTitle}
+          onAuthorChange={setAuthor}
+          onNarratorChange={setNarrator}
+          onPublisherChange={setPublisher}
+          onAsinChange={setAsin}
+          onSearch={() => {}}
+          onApplyMatch={(match) => {
+            applied = match;
+          }}
+          onClose={() => {}}
+        />
+      );
+    }
+
+    const { getByLabelText, getByRole, queryByRole, queryByTestId } = render(<ControlledHarness />);
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    expect(queryByTestId('inbox-match-diff-list')).not.toBeNull();
+    expect((getByLabelText('Search title') as HTMLInputElement).value).toBe('The Final Empire');
+
+    fireEvent.click(getByRole('button', { name: 'Cancel' }));
+
+    expect(applied).toBeNull();
+    expect(queryByTestId('inbox-match-diff-list')).toBeNull();
+    expect(queryByRole('button', { name: 'Save' })).toBeNull();
+    expect((getByLabelText('Search title') as HTMLInputElement).value).toBe('The Final Empire');
+    expect((getByLabelText('Search publisher') as HTMLInputElement).value).toBe('Tor Audio');
+    expect((getByLabelText('Search ASIN') as HTMLInputElement).value).toBe('');
+  });
+
+  it('keeps Save enabled when all candidate fields match the item (0 changed)', () => {
+    let appliedFields: Set<string> | undefined;
+    const identicalCandidate: AudibleBookMatch = {
+      ...CANDIDATE,
+      title: STAGED_ITEM.title,
+      subtitle: null,
+      authors: STAGED_ITEM.authors,
+      narrators: [],
+      seriesList: [],
+      publisher: null,
+      publishedYear: null,
+      publishedDate: null,
+      description: null,
+      genres: [],
+      tags: [],
+      language: null,
+      asin: '',
+      isbn: null,
+      coverUrl: null,
+      explicit: false,
+      abridged: false,
+      dramatized: false,
+    };
+
+    const { getByRole, getByLabelText } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchQueryTitle={STAGED_ITEM.title}
+        matchQueryAuthor={STAGED_ITEM.authors.join(', ')}
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[identicalCandidate]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={(_c, fields) => {
+          appliedFields = fields;
+        }}
+        onClose={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    expect((getByLabelText('Apply Title') as HTMLInputElement).checked).toBe(false);
+    expect((getByLabelText('Apply Authors') as HTMLInputElement).checked).toBe(false);
+
+    const saveBtn = getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    fireEvent.click(saveBtn);
+    expect(appliedFields?.size).toBe(0);
+  });
+
+  it('shows Audiobook/Ebook mode toggle for combo items and switches to ebook mode', () => {
+    const comboItem: InboxStagedItem = {
+      ...STAGED_ITEM,
+      mediaKind: 'audiobook',
+      tracks: [
+        {
+          filename: '01.m4b',
+          sourceRelativePath: 'Undying Mercenaries/01.m4b',
+          targetFilename: '01.m4b',
+          title: 'Chapter 1',
+          discNumber: null,
+          trackNumber: 1,
+          durationSec: 3600,
+          sizeBytes: 1024,
+        },
+      ],
+      ebook: {
+        filename: 'Steel World.epub',
+        sourceRelativePath: 'Undying Mercenaries/Steel World.epub',
+        targetFilename: 'Steel World.epub',
+        sizeBytes: 512_000,
+      },
+    };
+    const modeChanges: Array<'audiobook' | 'ebook'> = [];
+
+    const { getByRole, queryByLabelText, queryByText, rerender } = render(
+      <InboxManualMatchModal
+        matchingItem={comboItem}
+        matchProvider="auto"
+        matchMediaType="audiobook"
+        matchQueryTitle="Steel World"
+        matchQueryAuthor="B. V. Larson"
+        matchQueryNarrator="Mark Boyett"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[]}
+        onProviderChange={() => {}}
+        onMediaTypeChange={(next) => modeChanges.push(next)}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onNarratorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    const audiobookBtn = getByRole('button', { name: 'Audiobook' });
+    const ebookBtn = getByRole('button', { name: 'Ebook' });
+    expect(audiobookBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(ebookBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(queryByLabelText('Search narrator')).not.toBeNull();
+    expect(queryByLabelText('Audible region')).not.toBeNull();
+    expect(queryByText('Identify from Audio')).not.toBeNull();
+
+    fireEvent.click(ebookBtn);
+    expect(modeChanges).toEqual(['ebook']);
+
+    rerender(
+      <InboxManualMatchModal
+        matchingItem={comboItem}
+        matchProvider="auto"
+        matchMediaType="ebook"
+        matchQueryTitle="Steel World"
+        matchQueryAuthor="B. V. Larson"
+        matchQueryNarrator="Mark Boyett"
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[]}
+        onProviderChange={() => {}}
+        onMediaTypeChange={(next) => modeChanges.push(next)}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onNarratorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={() => {}}
+        onClose={() => {}}
+      />
+    );
+
+    expect(getByRole('button', { name: 'Ebook' }).getAttribute('aria-pressed')).toBe('true');
+    expect(queryByLabelText('Search narrator')).toBeNull();
+    expect(queryByLabelText('Audible region')).toBeNull();
+    expect(queryByText('Identify from Audio')).toBeNull();
   });
 });

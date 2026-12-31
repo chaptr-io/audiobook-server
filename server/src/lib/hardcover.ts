@@ -398,12 +398,24 @@ export function isAudioEdition(edition: HardcoverEdition): boolean {
   return fmt.includes('audio') || fmt.includes('mp3') || fmt.includes('cd');
 }
 
+export function isEbookEdition(edition: HardcoverEdition): boolean {
+  if (isAudioEdition(edition)) return false;
+  const fmt = (edition.editionFormat ?? '').toLowerCase();
+  return (
+    fmt.includes('ebook') ||
+    fmt.includes('e-book') ||
+    fmt.includes('kindle') ||
+    fmt.includes('epub') ||
+    fmt.includes('digital') ||
+    fmt.includes('nook') ||
+    fmt.includes('kobo')
+  );
+}
+
 /**
- * Selects the best edition for an audiobook:
- * 1. Exact ASIN/ISBN match if provided and present.
- * 2. Audiobook edition with `audioSeconds` closest to `localDurationSec`.
- * 3. Any audiobook edition.
- * 4. First edition with pages > 0, or first available edition.
+ * Selects the best edition for an audiobook (or ebook when `preferEbookEdition` is true):
+ * - Audiobook mode: exact ASIN/ISBN → closest audio duration → any audio → print fallback.
+ * - Ebook mode: exact ASIN → exact ISBN → ebook/Kindle edition → non-audio with pages → fallback.
  */
 export function pickBestEdition(
   editions: HardcoverEdition[],
@@ -426,11 +438,37 @@ export function pickBestEdition(
     );
 
   if (opts?.preferEbookEdition) {
+    if (targetAsin) {
+      const asinMatches = editions.filter((ed) => normalizeIdentifier(ed.asin) === targetAsin);
+      if (asinMatches.length > 0) {
+        return (
+          asinMatches.find(isEbookEdition) ??
+          asinMatches.find((ed) => !isAudioEdition(ed)) ??
+          asinMatches[0]!
+        );
+      }
+    }
     if (targetIsbn) {
+      const ebookIsbn = editions.find((ed) => isEbookEdition(ed) && matchesIsbn(ed));
+      if (ebookIsbn) return ebookIsbn;
       const nonAudioIsbn = editions.find((ed) => !isAudioEdition(ed) && matchesIsbn(ed));
       if (nonAudioIsbn) return nonAudioIsbn;
       const anyIsbn = editions.find(matchesIsbn);
       if (anyIsbn) return anyIsbn;
+    }
+    const ebookEditions = editions.filter(isEbookEdition);
+    if (ebookEditions.length > 0) {
+      const ebookWithPublisherAndPages = ebookEditions.find(
+        (ed) => Boolean(ed.publisher?.trim()) && typeof ed.pages === 'number' && ed.pages > 0
+      );
+      if (ebookWithPublisherAndPages) return ebookWithPublisherAndPages;
+      const ebookWithPublisher = ebookEditions.find((ed) => Boolean(ed.publisher?.trim()));
+      if (ebookWithPublisher) return ebookWithPublisher;
+      const ebookWithPages = ebookEditions.find(
+        (ed) => typeof ed.pages === 'number' && ed.pages > 0
+      );
+      if (ebookWithPages) return ebookWithPages;
+      return ebookEditions[0]!;
     }
     const nonAudio = editions.filter((ed) => !isAudioEdition(ed));
     const nonAudioWithPages = nonAudio.find((ed) => typeof ed.pages === 'number' && ed.pages > 0);

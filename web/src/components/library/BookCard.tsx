@@ -243,7 +243,7 @@ export const BookCard = memo(function BookCard({
 
         {isEbookOnly && (
           <div
-            title="Ebook (EPUB)"
+            title="Ebook"
             className={`pointer-events-none absolute top-1.5 rounded-full bg-sky-950/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-sky-200 shadow ring-1 ring-sky-400/40 transition @[140px]:top-2 @[140px]:px-2 @[140px]:text-[10px] ${
               onToggleSelect && (selectionMode || isSelected)
                 ? 'left-9'
@@ -252,7 +252,7 @@ export const BookCard = memo(function BookCard({
                   : 'left-1.5 @[140px]:left-2'
             }`}
           >
-            EPUB
+            Ebook
           </div>
         )}
 

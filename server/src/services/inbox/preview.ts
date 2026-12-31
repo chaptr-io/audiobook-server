@@ -1,12 +1,14 @@
 import { existsSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
-import { asc, inArray, isNull } from 'drizzle-orm';
+import { asc, eq, inArray, isNull } from 'drizzle-orm';
+import type { AppDatabase } from '../../db';
 import {
   bookEbooks,
   books,
   type LibraryFolder,
   libraries,
   libraryFolders,
+  series,
   tracks,
 } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
@@ -25,11 +27,9 @@ import { normalizeForMatch } from '../../lib/path-metadata';
 import {
   getPathOverlapRelation,
   isEmptyDir,
-  isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   normalizeRelPosix,
   type PathOverlapRelation,
-  pathsOverlapCaseInsensitive,
 } from '../../lib/path-safety';
 import {
   isStandaloneAudioRelativePath,
@@ -258,10 +258,140 @@ function formatExtensionDiffSuffix(
   return ` (different format: ${itemKey} vs ${otherKey})`;
 }
 
-export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]): InboxStagedItem[] {
-  const { db } = deps;
-  if (inputs.length === 0) return [];
+type PreviewDbBookRow = {
+  id: string;
+  libraryId: string | null;
+  folderId: string | null;
+  relativePath: string;
+  title: string;
+  subtitle: string | null;
+  author: string | null;
+  narrator: string | null;
+  series: string | null;
+  seriesIndex: string | null;
+  asin: string | null;
+  isbn: string | null;
+  dramatized: boolean;
+  missingAt: string | null;
+};
 
+interface FolderBookPathEntry {
+  book: PreviewDbBookRow;
+  relNorm: string;
+  relLower: string;
+  sortKey: string;
+  isFile: boolean;
+}
+
+interface FolderBookPathIndex {
+  byExactLower: Map<string, FolderBookPathEntry[]>;
+  sorted: FolderBookPathEntry[];
+}
+
+export interface PreviewLibrarySnapshot {
+  allLibraries: Array<typeof libraries.$inferSelect>;
+  libById: Map<string, typeof libraries.$inferSelect>;
+  allFolders: LibraryFolder[];
+  folderById: Map<string, LibraryFolder>;
+  foldersByLibId: Map<string, LibraryFolder[]>;
+  allDbBooks: PreviewDbBookRow[];
+  orderedDbBooks: PreviewDbBookRow[];
+  relMap: Map<string, BookRelationsDTO>;
+  dbByAsin: Map<string, PreviewDbBookRow[]>;
+  dbByIsbn: Map<string, PreviewDbBookRow[]>;
+  dbByTitleSortedAuthors: Map<string, PreviewDbBookRow[]>;
+  dbByTitlePrimaryAuthor: Map<string, PreviewDbBookRow[]>;
+  dbBookByIdAll: Map<string, PreviewDbBookRow>;
+  libOrderIndex: Map<string, number>;
+  existingSeriesByNorm: Map<
+    string,
+    { id: string; libraryCounts: Map<string, number>; trackedLibraryId: string | null }
+  >;
+  ebookBookIds: Set<string>;
+  audioBookIds: Set<string>;
+  folderBookIndexByFolderId: Map<string, FolderBookPathIndex>;
+  activeDbBooksByLibId: Map<string, PreviewDbBookRow[]>;
+  serverDefaultOrg: LibraryOrganizationConfig;
+  baseOrgConfigByLibId: Map<string, LibraryOrganizationConfig>;
+  baseSeriesStatsByLibId: Map<string, Map<string, SeriesAggregateStats>>;
+}
+
+export interface PreviewInboxOptions {
+  snapshot?: PreviewLibrarySnapshot;
+  skipDiskConflictCheck?: boolean;
+  diskConflictCache?: Map<string, boolean>;
+}
+
+const normalizeIsbn = (raw: string | null | undefined): string =>
+  (raw ?? '').replace(/[^0-9a-zA-Z]/g, '').toUpperCase();
+
+const buildSortedAuthorsKey = (authorsList: string[]): string => {
+  const normalized = authorsList
+    .map((a) => normalizeForMatch(a))
+    .filter(Boolean)
+    .sort();
+  return normalized.join('|');
+};
+
+function toPathSweepSortKey(relLower: string): string {
+  return relLower.replace(/\//g, '\0');
+}
+
+function findOverlappingDbBookInFolder(
+  index: FolderBookPathIndex | undefined,
+  targetRelativePath: string,
+  excludeBookId: string | null
+): PreviewDbBookRow | null {
+  if (!index || index.sorted.length === 0) return null;
+  const targetLower = normalizeRelPosix(targetRelativePath).toLowerCase();
+  if (!targetLower) return null;
+
+  // 1. Exact path match (O(1))
+  const exactHits = index.byExactLower.get(targetLower);
+  if (exactHits) {
+    for (const entry of exactHits) {
+      if (excludeBookId && entry.book.id === excludeBookId) continue;
+      return entry.book;
+    }
+  }
+
+  // 2. Ancestor path match (O(depth)): check every parent directory prefix of targetLower.
+  // Standalone book files cannot be ancestors of a folder, matching the original condition.
+  let slashIdx = targetLower.lastIndexOf('/');
+  while (slashIdx > 0) {
+    const ancestorLower = targetLower.slice(0, slashIdx);
+    const ancestorHits = index.byExactLower.get(ancestorLower);
+    if (ancestorHits) {
+      for (const entry of ancestorHits) {
+        if (entry.isFile) continue;
+        if (excludeBookId && entry.book.id === excludeBookId) continue;
+        return entry.book;
+      }
+    }
+    slashIdx = ancestorLower.lastIndexOf('/');
+  }
+
+  // 3. Descendant path match (O(log B)): binary search for entries starting with `${targetLower}/`
+  const prefixSortKey = toPathSweepSortKey(`${targetLower}/`);
+  const sorted = index.sorted;
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid]!.sortKey < prefixSortKey) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < sorted.length; i++) {
+    const entry = sorted[i]!;
+    if (!entry.sortKey.startsWith(prefixSortKey)) break;
+    if (excludeBookId && entry.book.id === excludeBookId) continue;
+    return entry.book;
+  }
+
+  return null;
+}
+
+export function buildPreviewLibrarySnapshot(db: AppDatabase): PreviewLibrarySnapshot {
   const allLibraries = db
     .select()
     .from(libraries)
@@ -279,7 +409,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   // Load only the columns needed for duplicate checks & folder collision checks
-  const allDbBooks = db
+  const allDbBooks: PreviewDbBookRow[] = db
     .select({
       id: books.id,
       libraryId: books.libraryId,
@@ -310,61 +440,10 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     ...allDbBooks.filter((b) => b.missingAt !== null),
   ];
 
-  const normalizeIsbn = (raw: string | null | undefined): string =>
-    (raw ?? '').replace(/[^0-9a-zA-Z]/g, '').toUpperCase();
-
-  const getDbBookPrimaryNarrator = (hit: (typeof orderedDbBooks)[number]): string | null => {
-    const rel = relMap.get(hit.id);
-    return getPrimaryNarrator(
-      rel && rel.narrators.length > 0 ? rel.narrators.map((n) => n.name) : null,
-      hit.narrator
-    );
-  };
-
-  const getStagedEditionContext = (
-    item: Pick<
-      InboxPreviewInput,
-      'title' | 'subtitle' | 'series' | 'seriesIndex' | 'narrators' | 'dramatized'
-    >
-  ): EditionContext => ({
-    title: item.title,
-    subtitle: item.subtitle,
-    seriesEntries: item.series?.trim()
-      ? [{ name: item.series, seq: item.seriesIndex ?? null }]
-      : [],
-    primaryNarrator: getPrimaryNarrator(item.narrators),
-    dramatized: item.dramatized ?? false,
-  });
-
-  const getDbBookEditionContext = (hit: (typeof orderedDbBooks)[number]): EditionContext => {
-    const rel = relMap.get(hit.id);
-    const seriesEntries =
-      rel && rel.seriesList.length > 0
-        ? rel.seriesList.map((s) => ({ name: s.name, seq: s.sequence }))
-        : hit.series
-          ? [{ name: hit.series, seq: hit.seriesIndex }]
-          : [];
-    return {
-      title: hit.title,
-      subtitle: hit.subtitle,
-      seriesEntries,
-      primaryNarrator: getDbBookPrimaryNarrator(hit),
-      dramatized: hit.dramatized,
-    };
-  };
-
-  const buildSortedAuthorsKey = (authorsList: string[]): string => {
-    const normalized = authorsList
-      .map((a) => normalizeForMatch(a))
-      .filter(Boolean)
-      .sort();
-    return normalized.join('|');
-  };
-
-  const dbByAsin = new Map<string, typeof orderedDbBooks>();
-  const dbByIsbn = new Map<string, typeof orderedDbBooks>();
-  const dbByTitleSortedAuthors = new Map<string, typeof orderedDbBooks>();
-  const dbByTitlePrimaryAuthor = new Map<string, typeof orderedDbBooks>();
+  const dbByAsin = new Map<string, PreviewDbBookRow[]>();
+  const dbByIsbn = new Map<string, PreviewDbBookRow[]>();
+  const dbByTitleSortedAuthors = new Map<string, PreviewDbBookRow[]>();
+  const dbByTitlePrimaryAuthor = new Map<string, PreviewDbBookRow[]>();
 
   for (const b of orderedDbBooks) {
     if (b.asin?.trim()) {
@@ -400,15 +479,63 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   const dbBookByIdAll = new Map(allDbBooks.map((b) => [b.id, b]));
+  const libOrderIndex = new Map(allLibraries.map((l, idx) => [l.id, idx]));
+
+  const existingSeriesByNorm = new Map<
+    string,
+    { id: string; libraryCounts: Map<string, number>; trackedLibraryId: string | null }
+  >();
+  for (const b of orderedDbBooks) {
+    if (b.missingAt !== null || !b.libraryId) continue;
+    const rel = relMap.get(b.id);
+    if (!rel || rel.seriesList.length === 0) continue;
+    for (const s of rel.seriesList) {
+      if (!s.id) continue;
+      const norm = normalizeForMatch(s.name);
+      if (!norm) continue;
+      let entry = existingSeriesByNorm.get(norm);
+      if (!entry) {
+        entry = { id: s.id, libraryCounts: new Map(), trackedLibraryId: null };
+        existingSeriesByNorm.set(norm, entry);
+      }
+      entry.libraryCounts.set(b.libraryId, (entry.libraryCounts.get(b.libraryId) ?? 0) + 1);
+    }
+  }
+  const trackedSeriesRows = db
+    .select({
+      id: series.id,
+      name: series.name,
+      trackedLibraryId: series.trackedLibraryId,
+    })
+    .from(series)
+    .where(eq(series.tracked, true))
+    .all();
+  for (const row of trackedSeriesRows) {
+    const norm = normalizeForMatch(row.name);
+    if (!norm) continue;
+    const trackedLibId =
+      row.trackedLibraryId && libById.has(row.trackedLibraryId) ? row.trackedLibraryId : null;
+    const existing = existingSeriesByNorm.get(norm);
+    if (!existing) {
+      existingSeriesByNorm.set(norm, {
+        id: row.id,
+        libraryCounts: new Map(),
+        trackedLibraryId: trackedLibId,
+      });
+    } else if (!existing.trackedLibraryId && trackedLibId) {
+      existing.trackedLibraryId = trackedLibId;
+    }
+  }
+
   const ebookBookIds = new Set<string>(
-    deps.db
+    db
       .select({ bookId: bookEbooks.bookId })
       .from(bookEbooks)
       .all()
       .map((r) => r.bookId)
   );
   const audioBookIds = new Set<string>(
-    deps.db
+    db
       .selectDistinct({ bookId: tracks.bookId })
       .from(tracks)
       .where(isNull(tracks.missingAt))
@@ -416,13 +543,28 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       .map((r) => r.bookId)
   );
 
-  const dbBooksByFolderId = new Map<string, typeof allDbBooks>();
-  const activeDbBooksByLibId = new Map<string, typeof allDbBooks>();
-  for (const b of allDbBooks) {
+  const folderBookIndexByFolderId = new Map<string, FolderBookPathIndex>();
+  const activeDbBooksByLibId = new Map<string, PreviewDbBookRow[]>();
+  for (const b of orderedDbBooks) {
     if (b.folderId) {
-      const list = dbBooksByFolderId.get(b.folderId) ?? [];
-      list.push(b);
-      dbBooksByFolderId.set(b.folderId, list);
+      let idx = folderBookIndexByFolderId.get(b.folderId);
+      if (!idx) {
+        idx = { byExactLower: new Map(), sorted: [] };
+        folderBookIndexByFolderId.set(b.folderId, idx);
+      }
+      const relNorm = normalizeRelPosix(b.relativePath);
+      const relLower = relNorm.toLowerCase();
+      const entry: FolderBookPathEntry = {
+        book: b,
+        relNorm,
+        relLower,
+        sortKey: toPathSweepSortKey(relLower),
+        isFile: isStandaloneBookFileRelativePath(relNorm),
+      };
+      const exactList = idx.byExactLower.get(relLower) ?? [];
+      exactList.push(entry);
+      idx.byExactLower.set(relLower, exactList);
+      idx.sorted.push(entry);
     }
     if (b.libraryId && b.missingAt === null) {
       const libList = activeDbBooksByLibId.get(b.libraryId) ?? [];
@@ -430,9 +572,144 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       activeDbBooksByLibId.set(b.libraryId, libList);
     }
   }
+  for (const idx of folderBookIndexByFolderId.values()) {
+    idx.sorted.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+  }
+
+  const serverDefaultOrg = getDefaultOrganizationConfig(db);
+  const baseOrgConfigByLibId = new Map<string, LibraryOrganizationConfig>();
+  const baseSeriesStatsByLibId = new Map<string, Map<string, SeriesAggregateStats>>();
+
+  return {
+    allLibraries,
+    libById,
+    allFolders,
+    folderById,
+    foldersByLibId,
+    allDbBooks,
+    orderedDbBooks,
+    relMap,
+    dbByAsin,
+    dbByIsbn,
+    dbByTitleSortedAuthors,
+    dbByTitlePrimaryAuthor,
+    dbBookByIdAll,
+    libOrderIndex,
+    existingSeriesByNorm,
+    ebookBookIds,
+    audioBookIds,
+    folderBookIndexByFolderId,
+    activeDbBooksByLibId,
+    serverDefaultOrg,
+    baseOrgConfigByLibId,
+    baseSeriesStatsByLibId,
+  };
+}
+
+export function previewInboxItems(
+  deps: InboxDeps,
+  inputs: InboxPreviewInput[],
+  options?: PreviewInboxOptions
+): InboxStagedItem[] {
+  const { db } = deps;
+  if (inputs.length === 0) return [];
+
+  const snapshot = options?.snapshot ?? buildPreviewLibrarySnapshot(db);
+  const skipDiskConflictCheck = options?.skipDiskConflictCheck === true;
+  const diskConflictCache = options?.diskConflictCache ?? new Map<string, boolean>();
+  const {
+    allLibraries,
+    libById,
+    folderById,
+    foldersByLibId,
+    allDbBooks,
+    orderedDbBooks,
+    relMap,
+    dbByAsin,
+    dbByIsbn,
+    dbByTitleSortedAuthors,
+    dbByTitlePrimaryAuthor,
+    dbBookByIdAll,
+    libOrderIndex,
+    existingSeriesByNorm,
+    ebookBookIds,
+    audioBookIds,
+    folderBookIndexByFolderId,
+    activeDbBooksByLibId,
+    serverDefaultOrg,
+    baseOrgConfigByLibId,
+    baseSeriesStatsByLibId,
+  } = snapshot;
+
+  const getDbBookPrimaryNarrator = (hit: PreviewDbBookRow): string | null => {
+    const rel = relMap.get(hit.id);
+    return getPrimaryNarrator(
+      rel && rel.narrators.length > 0 ? rel.narrators.map((n) => n.name) : null,
+      hit.narrator
+    );
+  };
+
+  const getStagedEditionContext = (
+    item: Pick<
+      InboxPreviewInput,
+      'title' | 'subtitle' | 'series' | 'seriesIndex' | 'narrators' | 'dramatized'
+    >
+  ): EditionContext => ({
+    title: item.title,
+    subtitle: item.subtitle,
+    seriesEntries: item.series?.trim()
+      ? [{ name: item.series, seq: item.seriesIndex ?? null }]
+      : [],
+    primaryNarrator: getPrimaryNarrator(item.narrators),
+    dramatized: item.dramatized ?? false,
+  });
+
+  const getDbBookEditionContext = (hit: PreviewDbBookRow): EditionContext => {
+    const rel = relMap.get(hit.id);
+    const seriesEntries =
+      rel && rel.seriesList.length > 0
+        ? rel.seriesList.map((s) => ({ name: s.name, seq: s.sequence }))
+        : hit.series
+          ? [{ name: hit.series, seq: hit.seriesIndex }]
+          : [];
+    return {
+      title: hit.title,
+      subtitle: hit.subtitle,
+      seriesEntries,
+      primaryNarrator: getDbBookPrimaryNarrator(hit),
+      dramatized: hit.dramatized,
+    };
+  };
+
+  const resolveExistingSeries = (
+    seriesName: string | null | undefined,
+    preferredLibraryId: string
+  ): { id: string | null; libraryId: string | null } => {
+    const norm = seriesName ? normalizeForMatch(seriesName) : '';
+    if (!norm) return { id: null, libraryId: null };
+    const entry = existingSeriesByNorm.get(norm);
+    if (!entry) return { id: null, libraryId: null };
+    if (preferredLibraryId && (entry.libraryCounts.get(preferredLibraryId) ?? 0) > 0) {
+      return { id: entry.id, libraryId: preferredLibraryId };
+    }
+    let bestLibId: string | null = null;
+    let bestCount = -1;
+    let bestOrder = Number.MAX_SAFE_INTEGER;
+    for (const [libId, count] of entry.libraryCounts.entries()) {
+      const order = libOrderIndex.get(libId) ?? Number.MAX_SAFE_INTEGER;
+      if (count > bestCount || (count === bestCount && order < bestOrder)) {
+        bestLibId = libId;
+        bestCount = count;
+        bestOrder = order;
+      }
+    }
+    return {
+      id: entry.id,
+      libraryId: bestLibId ?? entry.trackedLibraryId ?? null,
+    };
+  };
 
   // Compute per-library organization configs and series stats augmented by staged items
-  const serverDefaultOrg = getDefaultOrganizationConfig(db);
   const orgConfigByLibId = new Map<string, LibraryOrganizationConfig>();
   const seriesStatsByLibId = new Map<string, Map<string, SeriesAggregateStats>>();
 
@@ -440,14 +717,23 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     const lib = libById.get(item.targetLibraryId);
     if (!lib) continue;
     if (!orgConfigByLibId.has(lib.id)) {
-      orgConfigByLibId.set(
-        lib.id,
-        parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg)
-      );
-      seriesStatsByLibId.set(
-        lib.id,
-        computeSeriesStatsFromBooks(activeDbBooksByLibId.get(lib.id) ?? [], relMap)
-      );
+      let baseOrg = baseOrgConfigByLibId.get(lib.id);
+      if (!baseOrg) {
+        baseOrg = parseLibraryOrganizationConfig(lib.organizationConfigJson, serverDefaultOrg);
+        baseOrgConfigByLibId.set(lib.id, baseOrg);
+      }
+      orgConfigByLibId.set(lib.id, baseOrg);
+
+      let baseStats = baseSeriesStatsByLibId.get(lib.id);
+      if (!baseStats) {
+        baseStats = computeSeriesStatsFromBooks(activeDbBooksByLibId.get(lib.id) ?? [], relMap);
+        baseSeriesStatsByLibId.set(lib.id, baseStats);
+      }
+      const clonedStats = new Map<string, SeriesAggregateStats>();
+      for (const [k, v] of baseStats.entries()) {
+        clonedStats.set(k, { ...v });
+      }
+      seriesStatsByLibId.set(lib.id, clonedStats);
     }
 
     const seriesName = item.series?.trim();
@@ -649,36 +935,37 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
 
     // Check against existing DB books & disk paths in the target folder
     if (!conflictReason && targetFolder && targetRelativePath && importAction !== 'attach_ebook') {
-      const folderBooks = dbBooksByFolderId.get(targetFolder.id) ?? [];
-      for (const other of folderBooks) {
-        if (targetBook && other.id === targetBook.id) continue;
-        const otherRel = normalizeRelPosix(other.relativePath);
-        const otherIsFile = isStandaloneBookFileRelativePath(otherRel);
-        const overlaps = otherIsFile
-          ? otherRel.toLowerCase() === targetRelativePath.toLowerCase() ||
-            isStrictlyDescendantCaseInsensitive(otherRel, targetRelativePath)
-          : pathsOverlapCaseInsensitive(targetRelativePath, otherRel);
-        if (overlaps) {
-          const described = describeInboxBookConflict(targetRelativePath, other);
-          conflictReason = described.reason;
-          conflictTarget = {
-            kind: 'book',
-            bookId: other.id,
-            peerItemId: null,
-            libraryId: other.libraryId,
-            libraryName: other.libraryId ? (libById.get(other.libraryId)?.name ?? null) : null,
-            title: other.title,
-            missing: other.missingAt !== null,
-            relation: described.relation,
-            relativePath: described.relativePath,
-          };
-          break;
-        }
+      const overlappingDbBook = findOverlappingDbBookInFolder(
+        folderBookIndexByFolderId.get(targetFolder.id),
+        targetRelativePath,
+        targetBook?.id ?? null
+      );
+      if (overlappingDbBook) {
+        const described = describeInboxBookConflict(targetRelativePath, overlappingDbBook);
+        conflictReason = described.reason;
+        conflictTarget = {
+          kind: 'book',
+          bookId: overlappingDbBook.id,
+          peerItemId: null,
+          libraryId: overlappingDbBook.libraryId,
+          libraryName: overlappingDbBook.libraryId
+            ? (libById.get(overlappingDbBook.libraryId)?.name ?? null)
+            : null,
+          title: overlappingDbBook.title,
+          missing: overlappingDbBook.missingAt !== null,
+          relation: described.relation,
+          relativePath: described.relativePath,
+        };
       }
 
-      if (!conflictReason && importAction === 'create') {
+      if (!conflictReason && !skipDiskConflictCheck && importAction === 'create') {
         const targetAbs = resolve(targetFolder.fullPath, targetRelativePath);
-        if (existsSync(targetAbs) && !isEmptyDir(targetAbs)) {
+        let hasUntrackedFiles = diskConflictCache.get(targetAbs);
+        if (hasUntrackedFiles === undefined) {
+          hasUntrackedFiles = existsSync(targetAbs) && !isEmptyDir(targetAbs);
+          diskConflictCache.set(targetAbs, hasUntrackedFiles);
+        }
+        if (hasUntrackedFiles) {
           conflictReason = `Destination folder already exists on disk with untracked files (${targetRelativePath}) — scan the library if it's an existing book, remove or move the folder on disk, or choose a different destination`;
         }
       }
@@ -863,6 +1150,7 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
     const suggestedFoldId =
       item.suggestedFolderId ||
       (foldersByLibId.get(suggestedLibId)?.[0]?.id ?? targetFolder?.id ?? '');
+    const existingSeriesMatch = resolveExistingSeries(placement.series, lib.id);
 
     stagedItems.push({
       id: item.id,
@@ -881,6 +1169,8 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       narrators: item.narrators,
       series: placement.series,
       seriesIndex: item.seriesIndex?.trim() || null,
+      existingSeriesId: existingSeriesMatch.id,
+      existingSeriesLibraryId: existingSeriesMatch.libraryId,
       publishedYear: item.publishedYear ?? null,
       publishedDate: item.publishedDate ?? null,
       publisher: item.publisher ?? null,
@@ -1006,10 +1296,15 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   for (const item of stagedItems) {
     if (!item.selected) continue;
 
+    const mediaKey = item.mediaKind ?? 'audiobook';
     const cleanAsin = item.asin?.trim().toUpperCase() || '';
     const cleanIsbn = normalizeIsbn(item.isbn);
     const normTitle = normalizeForMatch(item.title);
-    const taKey = normTitle ? `${normTitle}::${buildSortedAuthorsKey(item.authors)}` : '';
+    const asinKey = cleanAsin ? `${mediaKey}::${cleanAsin}` : '';
+    const isbnKey = cleanIsbn ? `${mediaKey}::${cleanIsbn}` : '';
+    const taKey = normTitle
+      ? `${mediaKey}::${normTitle}::${buildSortedAuthorsKey(item.authors)}`
+      : '';
 
     let fingerprint = '';
     const candidateKey = getFingerprintCandidateKey(item);
@@ -1031,11 +1326,11 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
 
     let peer: InboxStagedItem | undefined;
     let peerReason = '';
-    if (cleanAsin && batchByAsin.has(cleanAsin)) {
-      peer = batchByAsin.get(cleanAsin);
+    if (asinKey && batchByAsin.has(asinKey)) {
+      peer = batchByAsin.get(asinKey);
       peerReason = `Duplicate ASIN ${cleanAsin} in this inbox batch`;
-    } else if (cleanIsbn && batchByIsbn.has(cleanIsbn)) {
-      peer = batchByIsbn.get(cleanIsbn);
+    } else if (isbnKey && batchByIsbn.has(isbnKey)) {
+      peer = batchByIsbn.get(isbnKey);
       peerReason = `Duplicate ISBN ${cleanIsbn} in this inbox batch`;
     } else {
       if (taKey) {
@@ -1075,8 +1370,8 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       }
     }
 
-    if (cleanAsin && !batchByAsin.has(cleanAsin)) batchByAsin.set(cleanAsin, item);
-    if (cleanIsbn && !batchByIsbn.has(cleanIsbn)) batchByIsbn.set(cleanIsbn, item);
+    if (asinKey && !batchByAsin.has(asinKey)) batchByAsin.set(asinKey, item);
+    if (isbnKey && !batchByIsbn.has(isbnKey)) batchByIsbn.set(isbnKey, item);
     if (taKey) {
       const list = batchByTitleAuthors.get(taKey) ?? [];
       list.push(item);
@@ -1086,7 +1381,17 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       batchByFingerprint.set(fingerprint, item);
   }
 
-  // Intra-batch destination collision check among selected items.
+  const isComplementaryAudioEbookSameDest = (
+    a: InboxStagedItem,
+    b: InboxStagedItem,
+    relLowerA: string,
+    relLowerB: string
+  ): boolean =>
+    relLowerA === relLowerB &&
+    ((a.mediaKind === 'ebook' && b.mediaKind !== 'ebook') ||
+      (a.mediaKind !== 'ebook' && b.mediaKind === 'ebook'));
+
+  // Intra-batch destination collision check among selected items (O(N log N) sorted-path sweep).
   const activeByFolderId = new Map<string, InboxStagedItem[]>();
   for (const item of stagedItems) {
     if (!item.selected || item.status !== 'ready' || !item.targetFolderId) continue;
@@ -1096,57 +1401,73 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   for (const group of activeByFolderId.values()) {
-    for (let i = 0; i < group.length; i++) {
-      const a = group[i]!;
-      if (a.status !== 'ready') continue;
-      for (let j = i + 1; j < group.length; j++) {
-        const b = group[j]!;
-        if (b.status !== 'ready') continue;
-        if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) {
-          if (a.status === 'ready') {
-            const described = describeInboxPeerConflict(
-              a.targetRelativePath,
-              b.title,
-              b.targetRelativePath
-            );
-            a.status = 'conflict';
-            a.conflictReason = described.reason;
-            a.conflictTarget = {
-              kind: 'inbox_item',
-              bookId: null,
-              peerItemId: b.id,
-              libraryId: null,
-              libraryName: null,
-              title: b.title,
-              relation: described.relation,
-              relativePath: described.relativePath,
-            };
-          }
-          if (b.status === 'ready') {
-            const described = describeInboxPeerConflict(
-              b.targetRelativePath,
-              a.title,
-              a.targetRelativePath
-            );
-            b.status = 'conflict';
-            b.conflictReason = described.reason;
-            b.conflictTarget = {
-              kind: 'inbox_item',
-              bookId: null,
-              peerItemId: a.id,
-              libraryId: null,
-              libraryName: null,
-              title: a.title,
-              relation: described.relation,
-              relativePath: described.relativePath,
-            };
-          }
+    if (group.length < 2) continue;
+    const entries = group
+      .map((item) => {
+        const relLower = normalizeRelPosix(item.targetRelativePath).toLowerCase();
+        return { item, relLower, sortKey: toPathSweepSortKey(relLower) };
+      })
+      .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+
+    const stack: typeof entries = [];
+    for (const cur of entries) {
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1]!;
+        if (cur.relLower === top.relLower || cur.relLower.startsWith(`${top.relLower}/`)) {
+          break;
+        }
+        stack.pop();
+      }
+      for (const ancestor of stack) {
+        const a = ancestor.item;
+        const b = cur.item;
+        if (isComplementaryAudioEbookSameDest(a, b, ancestor.relLower, cur.relLower)) {
+          continue;
+        }
+        if (a.status === 'ready') {
+          const described = describeInboxPeerConflict(
+            a.targetRelativePath,
+            b.title,
+            b.targetRelativePath
+          );
+          a.status = 'conflict';
+          a.conflictReason = described.reason;
+          a.conflictTarget = {
+            kind: 'inbox_item',
+            bookId: null,
+            peerItemId: b.id,
+            libraryId: null,
+            libraryName: null,
+            title: b.title,
+            relation: described.relation,
+            relativePath: described.relativePath,
+          };
+        }
+        if (b.status === 'ready') {
+          const described = describeInboxPeerConflict(
+            b.targetRelativePath,
+            a.title,
+            a.targetRelativePath
+          );
+          b.status = 'conflict';
+          b.conflictReason = described.reason;
+          b.conflictTarget = {
+            kind: 'inbox_item',
+            bookId: null,
+            peerItemId: a.id,
+            libraryId: null,
+            libraryName: null,
+            title: a.title,
+            relation: described.relation,
+            relativePath: described.relativePath,
+          };
         }
       }
+      stack.push(cur);
     }
   }
 
-  // Potential intra-batch destination collision warnings when at least one overlapping peer is unselected.
+  // Potential intra-batch destination collision warnings when at least one overlapping peer is unselected (O(N log N) sweep).
   const readyByFolderId = new Map<string, InboxStagedItem[]>();
   for (const item of stagedItems) {
     if (item.status !== 'ready' || !item.targetFolderId || !item.targetRelativePath) continue;
@@ -1156,52 +1477,70 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   }
 
   for (const group of readyByFolderId.values()) {
-    for (let i = 0; i < group.length; i++) {
-      const a = group[i]!;
-      for (let j = i + 1; j < group.length; j++) {
-        const b = group[j]!;
+    if (group.length < 2) continue;
+    const entries = group
+      .map((item) => {
+        const relLower = normalizeRelPosix(item.targetRelativePath).toLowerCase();
+        return { item, relLower, sortKey: toPathSweepSortKey(relLower) };
+      })
+      .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+
+    const stack: typeof entries = [];
+    for (const cur of entries) {
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1]!;
+        if (cur.relLower === top.relLower || cur.relLower.startsWith(`${top.relLower}/`)) {
+          break;
+        }
+        stack.pop();
+      }
+      for (const ancestor of stack) {
+        const a = ancestor.item;
+        const b = cur.item;
         if (a.selected && b.selected) continue;
-        if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) {
-          const warnA = describePotentialInboxPeerConflict(
-            a.targetRelativePath,
-            b.title,
-            b.targetRelativePath
-          );
-          if (!a.warnings.includes(warnA.reason)) a.warnings.push(warnA.reason);
-          a.potentialConflictTargets ??= [];
-          if (!a.potentialConflictTargets.some((t) => t.peerItemId === b.id)) {
-            a.potentialConflictTargets.push({
-              kind: 'inbox_item',
-              bookId: null,
-              peerItemId: b.id,
-              libraryId: null,
-              libraryName: null,
-              title: b.title,
-              relation: warnA.relation,
-              relativePath: warnA.relativePath,
-            });
-          }
-          const warnB = describePotentialInboxPeerConflict(
-            b.targetRelativePath,
-            a.title,
-            a.targetRelativePath
-          );
-          if (!b.warnings.includes(warnB.reason)) b.warnings.push(warnB.reason);
-          b.potentialConflictTargets ??= [];
-          if (!b.potentialConflictTargets.some((t) => t.peerItemId === a.id)) {
-            b.potentialConflictTargets.push({
-              kind: 'inbox_item',
-              bookId: null,
-              peerItemId: a.id,
-              libraryId: null,
-              libraryName: null,
-              title: a.title,
-              relation: warnB.relation,
-              relativePath: warnB.relativePath,
-            });
-          }
+        if (isComplementaryAudioEbookSameDest(a, b, ancestor.relLower, cur.relLower)) {
+          continue;
+        }
+        const warnA = describePotentialInboxPeerConflict(
+          a.targetRelativePath,
+          b.title,
+          b.targetRelativePath
+        );
+        if (!a.warnings.includes(warnA.reason)) a.warnings.push(warnA.reason);
+        a.potentialConflictTargets ??= [];
+        if (!a.potentialConflictTargets.some((t) => t.peerItemId === b.id)) {
+          a.potentialConflictTargets.push({
+            kind: 'inbox_item',
+            bookId: null,
+            peerItemId: b.id,
+            libraryId: null,
+            libraryName: null,
+            title: b.title,
+            relation: warnA.relation,
+            relativePath: warnA.relativePath,
+          });
+        }
+        const warnB = describePotentialInboxPeerConflict(
+          b.targetRelativePath,
+          a.title,
+          a.targetRelativePath
+        );
+        if (!b.warnings.includes(warnB.reason)) b.warnings.push(warnB.reason);
+        b.potentialConflictTargets ??= [];
+        if (!b.potentialConflictTargets.some((t) => t.peerItemId === a.id)) {
+          b.potentialConflictTargets.push({
+            kind: 'inbox_item',
+            bookId: null,
+            peerItemId: a.id,
+            libraryId: null,
+            libraryName: null,
+            title: a.title,
+            relation: warnB.relation,
+            relativePath: warnB.relativePath,
+          });
         }
       }
+      stack.push(cur);
     }
   }
 

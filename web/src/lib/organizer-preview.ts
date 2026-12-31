@@ -1,4 +1,5 @@
 import type { BookNumberPadding, LibraryOrganizationConfig } from '../types/api';
+import { isEbookFilename } from './ebook-formats';
 
 export const DEFAULT_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
   seriesFolderTemplate:
@@ -1326,8 +1327,8 @@ export function validateManualFolderPathClient(raw: string): string | null {
 
   const leaf = cleanedSegments[cleanedSegments.length - 1]!;
   const { ext } = splitFilenameStemExt(leaf);
-  if (ext && (STANDALONE_AUDIO_EXTS.has(ext.toLowerCase()) || ext.toLowerCase() === '.epub')) {
-    return 'Folder path cannot end with an audio or ebook file extension (.mp3, .m4b, .m4a, .epub, etc.)';
+  if ((ext && STANDALONE_AUDIO_EXTS.has(ext.toLowerCase())) || isEbookFilename(leaf)) {
+    return 'Folder path cannot end with an audio or ebook file extension (.mp3, .m4b, .m4a, .epub, .pdf, etc.)';
   }
   if (cleanedSegments.length > 1 && DISC_FOLDER_REGEX.test(leaf)) {
     return `Leaf folder "${leaf}" looks like a disc subfolder and would merge into its parent on scan`;

@@ -17,6 +17,13 @@ export const ALLOWED_INBOX_UPLOAD_EXTENSIONS = new Set([
   '.ogg',
   '.opus',
   '.epub',
+  '.pdf',
+  '.azw3',
+  '.mobi',
+  '.azw',
+  '.fb2',
+  '.fbz',
+  '.cbz',
   '.jpg',
   '.jpeg',
   '.png',
@@ -162,6 +169,8 @@ export interface InboxStagedItem {
   narrators: string[];
   series: string | null;
   seriesIndex: string | null;
+  existingSeriesId?: string | null;
+  existingSeriesLibraryId?: string | null;
   publishedYear: number | null;
   publishedDate: string | null;
   publisher: string | null;
@@ -361,6 +370,10 @@ export interface InboxDeleteOptions {
   actorUserId?: string | null;
   trashedBatchId?: string | null;
   trashedBatchLabel?: string | null;
+  preValidatedContext?: {
+    inboxRoot: string;
+    libraryNormNames: Set<string>;
+  };
 }
 
 export interface InboxDeleteResult {

@@ -168,26 +168,34 @@ export async function searchHardcoverMetadata(
   const title = cleanString(opts.title);
   const author = cleanString(opts.author);
   const isbn = cleanString(opts.isbn);
+  const asin = cleanString(opts.asin);
 
   const client = getMetadataHardcoverClient(token, opts.fetchFn);
 
   const editionOpts = {
     localDurationSec: opts.durationSec ?? null,
+    asin,
     isbn,
     preferEbookEdition: opts.preferEbookEdition,
   };
 
   const hardcoverEndpoint = 'https://api.hardcover.app/v1/graphql';
 
-  if (isbn) {
+  if (isbn || asin) {
+    const idMode = isbn ? 'isbn' : 'asin';
+    const idParams: Record<string, string> = {
+      operation: isbn ? 'editions_by_isbn' : 'editions_by_asin',
+      ...(isbn ? { isbn } : {}),
+      ...(asin ? { asin } : {}),
+    };
     let byId: Awaited<ReturnType<typeof client.findEditionsByIdentifiers>>;
     try {
-      byId = await client.findEditionsByIdentifiers({ isbn }, opts.signal);
+      byId = await client.findEditionsByIdentifiers({ isbn, asin }, opts.signal);
     } catch (err) {
       opts.onRequest?.({
         provider: 'hardcover',
-        mode: 'isbn',
-        params: { operation: 'editions_by_isbn', isbn },
+        mode: idMode,
+        params: idParams,
         url: hardcoverEndpoint,
         resultCount: 0,
         status: 'error',
@@ -211,8 +219,8 @@ export async function searchHardcoverMetadata(
       }
       opts.onRequest?.({
         provider: 'hardcover',
-        mode: 'isbn',
-        params: { operation: 'editions_by_isbn', isbn },
+        mode: idMode,
+        params: idParams,
         url: hardcoverEndpoint,
         resultCount: matches.length,
         status: 'ok',
@@ -221,8 +229,8 @@ export async function searchHardcoverMetadata(
     } else {
       opts.onRequest?.({
         provider: 'hardcover',
-        mode: 'isbn',
-        params: { operation: 'editions_by_isbn', isbn },
+        mode: idMode,
+        params: idParams,
         url: hardcoverEndpoint,
         resultCount: 0,
         status: 'ok',

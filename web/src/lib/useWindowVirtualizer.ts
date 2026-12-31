@@ -538,6 +538,14 @@ export function useVariableWindowVirtualizer({
     if (lastResetKeyRef.current !== resetKey) {
       lastResetKeyRef.current = resetKey;
       virtualizer.measure();
+      // `virtualizer.measure()` clears `itemSizeCache`; re-measure any mounted row
+      // nodes immediately so reused or newly attached rows do not collapse back to
+      // `estimateSize` (which causes subsequent sections to overlap the list).
+      for (const node of Array.from(virtualizer.elementsCache.values())) {
+        if (node.isConnected) {
+          virtualizer.measureElement(node);
+        }
+      }
     }
   }, [resetKey, virtualizer]);
 

@@ -1,11 +1,10 @@
-import { readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
-import { MAX_EBOOK_BYTES, validateEpubBuffer } from './ebook-files';
+import { validateEpubBuffer } from './ebook-files';
 import { decodeHtmlEntities } from './epub-text-extract';
 import { parsePublishedDateString } from './metadata-utils';
 
-export interface EpubCoverImage {
+interface EpubCoverImage {
   bytes: Uint8Array;
   mimeType: string;
   href: string;
@@ -29,6 +28,7 @@ export interface EpubParsedMetadata {
   coverZipPath: string | null;
   coverMimeType: string | null;
   cover?: EpubCoverImage | null;
+  rawTags?: Record<string, string>;
 }
 
 interface ManifestItem {
@@ -152,6 +152,73 @@ const NON_AUTHOR_CREATOR_ROLES = new Set([
   'red',
   'adp',
 ]);
+
+function appendRawTag(rawTags: Record<string, string>, key: string, value: string): void {
+  const k = key.trim();
+  const v = value.trim();
+  if (!k || !v) return;
+  const existing = rawTags[k];
+  if (!existing) {
+    rawTags[k] = v;
+    return;
+  }
+  const parts = existing.split(', ');
+  if (!parts.includes(v)) {
+    rawTags[k] = `${existing}, ${v}`;
+  }
+}
+
+function extractOpfRawTags(metadataXml: string): Record<string, string> {
+  const rawTags: Record<string, string> = {};
+
+  // Dublin Core elements (<dc:title>, <dc:creator>, <dc:identifier>, etc.)
+  const dcRe = /<(dc:[a-zA-Z0-9_-]+)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+  let dcMatch: RegExpExecArray | null;
+  while ((dcMatch = dcRe.exec(metadataXml)) !== null) {
+    const tagName = dcMatch[1]!.toLowerCase();
+    const attrs = parseXmlAttributes(dcMatch[2] ?? '');
+    const rawBody = dcMatch[3] ?? '';
+    const value =
+      tagName === 'dc:description' ? stripTagsAndDecode(rawBody) : cleanInlineText(rawBody);
+    if (!value) continue;
+    const qualifier =
+      attrs['opf:scheme'] ??
+      attrs.scheme ??
+      attrs['opf:role'] ??
+      attrs.role ??
+      attrs['opf:event'] ??
+      attrs.event ??
+      '';
+    const key = qualifier.trim() ? `${tagName}[${qualifier.trim()}]` : tagName;
+    appendRawTag(rawTags, key, value);
+  }
+
+  // EPUB3 <meta property="..." [refines="#id"]>value</meta>
+  const epub3MetaRe = /<(?:[a-zA-Z0-9_-]+:)?meta\b([^>]*)>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?meta>/gi;
+  let metaMatch: RegExpExecArray | null;
+  while ((metaMatch = epub3MetaRe.exec(metadataXml)) !== null) {
+    const attrs = parseXmlAttributes(metaMatch[1] ?? '');
+    const prop = (attrs.property ?? '').trim();
+    const value = cleanInlineText(metaMatch[2] ?? '');
+    if (!prop || !value) continue;
+    const refines = attrs.refines?.replace(/^#/, '').trim();
+    const key = refines ? `meta:${prop} (#${refines})` : `meta:${prop}`;
+    appendRawTag(rawTags, key, value);
+  }
+
+  // EPUB2 <meta name="..." content="..."/>
+  const selfMetaRe = /<(?:[a-zA-Z0-9_-]+:)?meta\b([^>]*?)\/?\s*>/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = selfMetaRe.exec(metadataXml)) !== null) {
+    const attrs = parseXmlAttributes(sm[1] ?? '');
+    const name = (attrs.name ?? '').trim();
+    const content = (attrs.content ?? '').trim();
+    if (!name || !content) continue;
+    appendRawTag(rawTags, `meta:${name}`, content);
+  }
+
+  return rawTags;
+}
 
 /**
  * Parses OPF XML metadata and manifest cover location without decompressing
@@ -437,6 +504,7 @@ export function parseOpfMetadataXml(opfXml: string, opfPath: string): EpubParsed
     coverHref,
     coverZipPath,
     coverMimeType,
+    rawTags: extractOpfRawTags(metadataXml),
   };
 }
 
@@ -533,24 +601,6 @@ export function extractEpubMetadataFromBuffer(
     }
 
     return parsed;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Reads an `.epub` file from disk and extracts OPF metadata (and optionally its
- * embedded cover image). Returns `null` on missing, oversized, or invalid files.
- */
-export function extractEpubMetadataFromFile(
-  absPath: string,
-  options: { includeCover?: boolean } = {}
-): EpubParsedMetadata | null {
-  try {
-    const st = statSync(absPath);
-    if (!st.isFile() || st.size < 30 || st.size > MAX_EBOOK_BYTES) return null;
-    const bytes = readFileSync(absPath);
-    return extractEpubMetadataFromBuffer(bytes, options);
   } catch {
     return null;
   }

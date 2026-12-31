@@ -1,9 +1,11 @@
-export { deleteInboxItems } from './inbox/delete';
+export { deleteInboxItems, deleteInboxItemsAsync } from './inbox/delete';
 export { executeInboxImportItem } from './inbox/import-executor';
 export { previewInboxItems } from './inbox/preview';
 export {
   countInboxBooks,
+  flushPersistedInboxScanCache,
   invalidateInboxListingCache,
+  invalidateInboxPathValidationCache,
   listInboxBookRelativePaths,
   loadPersistedInboxScanCache,
   normalizeInboxAudioFilename,

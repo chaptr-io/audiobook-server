@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { books, progress, tracks, userHardcoverBooks } from '../db/schema';
+import { bookEbooks, books, progress, tracks, userHardcoverBooks } from '../db/schema';
 import {
   getAudioIdentifyResolvedConfig,
   getAutoMatchSettings,
@@ -181,6 +181,7 @@ const bookAudibleSearchRoute = createRoute({
       isbn: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
       provider: QuickMatchProviderSchema.optional().default('auto'),
+      mediaType: z.enum(['audiobook', 'ebook']).optional(),
       mode: z.enum(['auto', 'manual']).optional().default('auto'),
     }),
   },
@@ -688,21 +689,33 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       .orderBy(asc(tracks.trackIndex))
       .all();
     const trackFilenames = bookTracks.map((t) => t.filename);
-    const isEbookOnly = bookTracks.length === 0;
+    const hasEbook =
+      !query.mediaType && bookTracks.length === 0
+        ? Boolean(
+            deps.db
+              .select({ bookId: bookEbooks.bookId })
+              .from(bookEbooks)
+              .where(eq(bookEbooks.bookId, id))
+              .get()
+          )
+        : false;
+    const isEbookOnly = query.mediaType
+      ? query.mediaType === 'ebook'
+      : bookTracks.length === 0 && hasEbook;
 
     const matchInput: QuickMatchBookInput = {
       title: book.title,
       subtitle: book.subtitle,
       author: book.author,
       authors: existingAuthors,
-      narrator: book.narrator,
-      narrators: existingNarrators,
+      narrator: isEbookOnly ? null : book.narrator,
+      narrators: isEbookOnly ? [] : existingNarrators,
       language: book.language,
       series: book.series,
       seriesIndex: book.seriesIndex,
       seriesList: existingSeries,
       publishedYear: book.publishedYear,
-      durationSec: book.durationSec,
+      durationSec: isEbookOnly ? null : book.durationSec,
       asin: book.asin,
       relativePath: book.relativePath,
       primaryTrackFilename: trackFilenames[0] ?? null,
@@ -823,6 +836,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
             title: fallbackTitle,
             author: fallbackAuthor,
             isbn: fallbackIsbn,
+            asin: query.asin || (book.asin ?? undefined),
             region: query.region,
             limit: 12,
             fetchFn,
@@ -893,9 +907,11 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           : undefined);
       const effectiveIsbn =
         query.isbn || (query.mode === 'auto' ? (book.isbn ?? undefined) : undefined);
+      const effectiveAsin =
+        query.asin || (query.mode === 'auto' ? (book.asin ?? undefined) : undefined);
 
-      if (!effectiveTitle && !effectiveAuthor && !effectiveIsbn) {
-        return c.json({ error: 'Provide at least a title, author, or ISBN to search' }, 400);
+      if (!effectiveTitle && !effectiveAuthor && !effectiveIsbn && !effectiveAsin) {
+        return c.json({ error: 'Provide at least a title, author, ISBN, or ASIN to search' }, 400);
       }
 
       let rawItems: AudibleBookMatch[];
@@ -905,6 +921,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           title: effectiveTitle,
           author: effectiveAuthor,
           isbn: effectiveIsbn,
+          asin: effectiveAsin,
           region: query.region,
           limit: 12,
           fetchFn,

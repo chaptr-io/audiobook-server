@@ -1075,6 +1075,7 @@ export const OrganizeBookPlanItemSchema = z
     title: z.string(),
     author: z.string().nullable(),
     series: z.string().nullable(),
+    seriesId: z.string().uuid().nullable().optional(),
     seriesIndex: z.string().nullable(),
     status: z.enum(['move', 'unchanged', 'conflict', 'skipped']),
     reason: z.string().nullable(),

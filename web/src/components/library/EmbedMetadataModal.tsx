@@ -10,6 +10,7 @@ export interface EmbedMetadataModalProps {
   open: boolean;
   bookId: string;
   trackCount: number;
+  hasEbook?: boolean;
   hasCover: boolean;
   isEmbedding: boolean;
   fileMetadataSynced?: boolean | null;
@@ -34,6 +35,7 @@ export function EmbedMetadataModal({
   open,
   bookId,
   trackCount,
+  hasEbook = false,
   hasCover,
   isEmbedding,
   fileMetadataSynced,
@@ -131,12 +133,20 @@ export function EmbedMetadataModal({
             </div>
             <div>
               <h3 id="embed-audio-dialog-title" className="text-sm font-semibold text-stone-100">
-                Embed Metadata into Audio {trackCount === 1 ? 'File' : 'Files'}
+                {trackCount > 0 && hasEbook
+                  ? 'Embed Metadata into Audio & EPUB'
+                  : trackCount === 0 && hasEbook
+                    ? 'Embed Metadata into EPUB File'
+                    : `Embed Metadata into Audio ${trackCount === 1 ? 'File' : 'Files'}`}
               </h3>
               <p className="text-[11px] text-stone-400">
-                {trackCount === 1
-                  ? '1 audio track will be tagged'
-                  : `${trackCount} audio tracks will be tagged`}
+                {trackCount > 0 && hasEbook
+                  ? `${trackCount === 1 ? '1 audio track' : `${trackCount} audio tracks`} + 1 EPUB will be tagged`
+                  : trackCount === 0 && hasEbook
+                    ? '1 EPUB file will be updated'
+                    : trackCount === 1
+                      ? '1 audio track will be tagged'
+                      : `${trackCount} audio tracks will be tagged`}
               </p>
             </div>
           </div>
@@ -152,11 +162,29 @@ export function EmbedMetadataModal({
         </div>
 
         <p className="text-xs leading-relaxed text-stone-300">
-          Tags {trackCount === 1 ? 'the audio file' : `all ${trackCount} audio files`} via local
-          scratch using <code className="text-amber-300">mutagen</code> (no re-encoding, chapters
-          preserved, atomic swap on completion) with all current metadata — title, subtitle, author,
-          narrator, series, publisher, publish date, genres, tags, language, ASIN, ISBN,
-          explicit/abridged flags, and description. Your listening progress stays intact.
+          {trackCount === 0 && hasEbook ? (
+            <>
+              Updates the attached <code className="text-amber-300">.epub</code> OPF metadata (and
+              optional cover art) atomically while preserving all chapter content, reading progress,
+              and alignments.
+            </>
+          ) : (
+            <>
+              Tags {trackCount === 1 ? 'the audio file' : `all ${trackCount} audio files`} via local
+              scratch using <code className="text-amber-300">mutagen</code> (no re-encoding,
+              chapters preserved, atomic swap on completion)
+              {hasEbook ? (
+                <>
+                  {' '}
+                  and updates the attached <code className="text-amber-300">.epub</code> OPF
+                  metadata
+                </>
+              ) : null}{' '}
+              with all current metadata — title, subtitle, author, narrator, series, publisher,
+              publish date, genres, tags, language, ASIN, ISBN, explicit/abridged flags, and
+              description. Your listening progress stays intact.
+            </>
+          )}
         </p>
 
         {/* Live Database vs. Embedded File Sync Status */}

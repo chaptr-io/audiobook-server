@@ -265,4 +265,29 @@ describe('OrganizePlanItemRow standalone file paths', () => {
       '<span class="text-amber-300">Sean Oswald/Draconic Core/Draconic Core 01 - Beginnings</span><span class="text-stone-500">/</span><span class="theme-accent-2-text">Draconic Core 01 - Beginnings.m4b</span>'
     );
   });
+
+  it('links the series text to the library series page only when seriesId is present', () => {
+    const SERIES_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const linkedHtml = renderOrganizeRow(
+      makePlanItem({
+        libraryId: 'lib-1',
+        series: 'Draconic Core',
+        seriesId: SERIES_ID,
+        seriesIndex: '1',
+      })
+    );
+    expect(linkedHtml).toContain(`href="/library/lib-1/series/${SERIES_ID}"`);
+    expect(linkedHtml).toContain('>Draconic Core #1</a>');
+
+    const unlinkedHtml = renderOrganizeRow(
+      makePlanItem({
+        libraryId: 'lib-1',
+        series: 'Draconic Core',
+        seriesId: null,
+        seriesIndex: '1',
+      })
+    );
+    expect(unlinkedHtml).not.toContain(`/series/${SERIES_ID}`);
+    expect(unlinkedHtml).toContain('>Draconic Core #1</p>');
+  });
 });

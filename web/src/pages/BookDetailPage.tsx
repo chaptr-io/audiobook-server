@@ -43,6 +43,7 @@ import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMe
 import { BookManageMenu } from '../components/library/BookManageMenu';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { BookDescriptionAccordion } from '../components/book-detail/BookDescriptionAccordion';
+import { isEpubEbook } from '../lib/ebook-formats';
 import { useAuth } from '../context/AuthContext';
 import {
   useDownloadEntry,
@@ -1056,9 +1057,11 @@ export function BookDetailPage({
               isEmbedding={isEmbedding}
               embedPercent={embedJob?.percent ?? 0}
               trackCount={detail?.tracks.length ?? 0}
-              onEmbedMetadata={() => {
-                if (detail) setShowEmbedModal(true);
-              }}
+              onEmbedMetadata={
+                detail && ((detail.tracks.length ?? 0) > 0 || isEpubEbook(ebookActions.ebook))
+                  ? () => setShowEmbedModal(true)
+                  : undefined
+              }
               onConvert={
                 onConvertBook && detail && !detail.missingAt
                   ? () => onConvertBook(detail)
@@ -1685,6 +1688,7 @@ export function BookDetailPage({
             open={showEmbedModal}
             bookId={detail.id}
             trackCount={detail.tracks.length}
+            hasEbook={isEpubEbook(ebookActions.ebook ?? detail.ebook)}
             hasCover={detail.hasCover}
             isEmbedding={isEmbedding}
             fileMetadataSynced={detail.fileMetadataSynced}

@@ -1,5 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { isEbookFilename, stripBookFileExtension } from './ebook-formats';
 import { isInternalTempName } from './temp-names';
 
 export type LibraryFileType = 'audio' | 'image' | 'metadata' | 'document' | 'unknown';
@@ -43,7 +44,7 @@ const AUDIO_EXTS = new Set([
 ]);
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp']);
 const METADATA_EXTS = new Set(['.json', '.nfo', '.opf', '.cue', '.xml', '.txt', '.ffmetadata']);
-const DOCUMENT_EXTS = new Set(['.pdf', '.epub', '.mobi', '.azw3']);
+const DOCUMENT_EXTS = new Set(['.pdf', '.epub', '.mobi', '.azw3', '.azw', '.fb2', '.fbz', '.cbz']);
 const STANDALONE_COVER_EXTS = ['.jpg', '.jpeg', '.png', '.webp'] as const;
 
 const naturalCompare = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
@@ -57,6 +58,7 @@ const FILE_TYPE_ORDER: Record<LibraryFileType, number> = {
 };
 
 export function classifyLibraryFileType(filename: string): LibraryFileType {
+  if (isEbookFilename(filename)) return 'document';
   const ext = extname(filename).toLowerCase();
   if (AUDIO_EXTS.has(ext)) return 'audio';
   if (IMAGE_EXTS.has(ext)) return 'image';
@@ -163,7 +165,7 @@ export async function listBookLibraryFiles(
     if (mainItem) items.push(mainItem);
 
     const dir = dirname(absBookPath);
-    const stem = basename(absBookPath, extname(absBookPath));
+    const stem = stripBookFileExtension(absBookPath);
 
     const sidecarMeta = join(dir, `${stem}.metadata.json`);
     if (isInsideRoot(audiobooksDir, sidecarMeta)) {

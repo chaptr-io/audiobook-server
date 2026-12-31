@@ -2,9 +2,11 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   ExternalLink,
   FolderOpen,
+  Headphones,
   Info,
   Loader2,
   Search,
@@ -15,6 +17,7 @@ import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import { releaseActivePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { buildCoverUrl, buildRemoteCoverThumbUrl } from '../../lib/cover-url';
+import { isEpubEbook } from '../../lib/ebook-formats';
 import {
   buildMatchProviderLink,
   isValidAudibleRegion,
@@ -199,7 +202,12 @@ export function BookMatchPanel({
   const resultsScrollYRef = useRef<number | null>(null);
 
   const isEbookOnly = detail.hasAudio === false;
-  const providerOptions = useQuickMatchProviderOptions(true, isEbookOnly ? 'ebook' : 'audiobook');
+  const isCombo = !isEbookOnly && Boolean(detail.ebook);
+  const [matchMediaType, setMatchMediaType] = useState<'audiobook' | 'ebook'>(
+    isEbookOnly ? 'ebook' : 'audiobook'
+  );
+  const isEbookMode = isEbookOnly || matchMediaType === 'ebook';
+  const providerOptions = useQuickMatchProviderOptions(true, isEbookMode ? 'ebook' : 'audiobook');
   const [selectedMatch, setSelectedMatch] = useState<AudibleBookMatch | null>(null);
   const providerLabel = selectedMatch
     ? formatMatchSourceLabel(selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source)
@@ -263,8 +271,13 @@ export function BookMatchPanel({
       isbn?: string;
       region: AudibleRegion;
       provider?: QuickMatchProvider;
+      mediaType?: 'audiobook' | 'ebook';
     }) => {
       const effectiveProvider = opts.provider ?? provider;
+      const effectiveMediaType: 'audiobook' | 'ebook' = isEbookOnly
+        ? 'ebook'
+        : (opts.mediaType ?? matchMediaType);
+      const effectiveIsEbook = effectiveMediaType === 'ebook';
       if (
         opts.mode === 'manual' &&
         !opts.title?.trim() &&
@@ -291,7 +304,7 @@ export function BookMatchPanel({
           mode: opts.mode,
           title: opts.mode === 'manual' ? opts.title : undefined,
           author: opts.mode === 'manual' ? opts.author : undefined,
-          narrator: opts.mode === 'manual' ? opts.narrator : undefined,
+          narrator: opts.mode === 'manual' && !effectiveIsEbook ? opts.narrator : undefined,
           publisher: opts.mode === 'manual' ? opts.publisher : undefined,
           series: opts.mode === 'manual' ? opts.series : undefined,
           seriesIndex: opts.mode === 'manual' ? opts.seriesIndex : undefined,
@@ -303,6 +316,7 @@ export function BookMatchPanel({
           isbn: opts.mode === 'manual' && effectiveProvider !== 'audible' ? opts.isbn : undefined,
           region: opts.region,
           provider: effectiveProvider,
+          mediaType: effectiveMediaType,
         });
         if (seq !== searchSeqRef.current) return;
         setResults(res.items);
@@ -318,7 +332,7 @@ export function BookMatchPanel({
         }
       }
     },
-    [detail.id, provider]
+    [detail.id, isEbookOnly, matchMediaType, provider]
   );
 
   // Sync form inputs to DB values and auto-run smart book-aware search when switching books
@@ -332,10 +346,14 @@ export function BookMatchPanel({
     setSearchSeriesIndex(currentDetail.seriesList[0]?.sequence ?? currentDetail.seriesIndex ?? '');
     setSearchAsin(currentDetail.asin ?? '');
     setSearchIsbn(currentDetail.isbn ?? '');
+    const initialMediaType: 'audiobook' | 'ebook' =
+      currentDetail.hasAudio === false ? 'ebook' : 'audiobook';
+    setMatchMediaType(initialMediaType);
     void runSearch({
       mode: 'auto',
       region: initialRegionRef.current ?? readStoredAudibleRegion(),
       provider: DEFAULT_MATCH_PROVIDER,
+      mediaType: initialMediaType,
     });
     // Only reset inputs and auto-search when navigating to a different book
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -810,8 +828,74 @@ export function BookMatchPanel({
               onSubmit={handleSubmitSearch}
               className="space-y-3 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5"
             >
+              {isCombo && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="group"
+                    aria-label="Match media type"
+                    className="inline-flex rounded-lg border border-stone-800 bg-stone-950 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={!isEbookMode}
+                      onClick={() => {
+                        if (!isEbookMode) return;
+                        setMatchMediaType('audiobook');
+                        void runSearch({
+                          mode: 'auto',
+                          region,
+                          provider,
+                          mediaType: 'audiobook',
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        !isEbookMode
+                          ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      <Headphones className="h-3.5 w-3.5" />
+                      Audiobook
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={isEbookMode}
+                      onClick={() => {
+                        if (isEbookMode) return;
+                        const nextProvider: QuickMatchProvider =
+                          provider === 'audible' ||
+                          provider === 'librivox' ||
+                          provider === 'internet_archive'
+                            ? 'auto'
+                            : provider;
+                        setMatchMediaType('ebook');
+                        setProvider(nextProvider);
+                        void runSearch({
+                          mode: 'auto',
+                          region,
+                          provider: nextProvider,
+                          mediaType: 'ebook',
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        isEbookMode
+                          ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/35'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      Ebook
+                    </button>
+                  </div>
+                  <span className="text-[11px] text-stone-400">
+                    {isEbookMode
+                      ? 'Search ebook providers (cherry-pick cover, ISBN, or description)'
+                      : 'Search audiobook providers (narrator, duration, Audible)'}
+                  </span>
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                <div className={isEbookOnly ? 'sm:col-span-7' : 'sm:col-span-5'}>
+                <div className={isEbookMode ? 'sm:col-span-7' : 'sm:col-span-5'}>
                   <label
                     htmlFor="audible-match-title"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -831,7 +915,7 @@ export function BookMatchPanel({
                     className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                   />
                 </div>
-                <div className={isEbookOnly ? 'sm:col-span-5' : 'sm:col-span-4'}>
+                <div className={isEbookMode ? 'sm:col-span-5' : 'sm:col-span-4'}>
                   <label
                     htmlFor="audible-match-author"
                     className="mb-1 block text-[11px] text-stone-400"
@@ -851,7 +935,7 @@ export function BookMatchPanel({
                     className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                   />
                 </div>
-                {!isEbookOnly && (
+                {!isEbookMode && (
                   <div className="sm:col-span-3">
                     <label
                       htmlFor="audible-match-narrator"
@@ -1013,7 +1097,7 @@ export function BookMatchPanel({
                     />
                   </div>
                 )}
-                <div className={isEbookOnly ? 'sm:col-span-9' : 'sm:col-span-5'}>
+                <div className={isEbookMode ? 'sm:col-span-9' : 'sm:col-span-5'}>
                   <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
                     Provider
                   </label>
@@ -1054,7 +1138,7 @@ export function BookMatchPanel({
                     options={providerOptions}
                   />
                 </div>
-                {!isEbookOnly && (
+                {!isEbookMode && (
                   <div className="sm:col-span-4">
                     <label
                       htmlFor="audible-match-region"
@@ -1144,7 +1228,7 @@ export function BookMatchPanel({
               </div>
             )}
 
-            {detail.hasAudio !== false && (
+            {!isEbookMode && detail.hasAudio !== false && (
               <AudioIdentifyPanel
                 initialTranscript={detail.audioTranscript}
                 currentMetadata={{
@@ -1437,18 +1521,31 @@ export function BookMatchPanel({
             {/* Save & Author Filter Options */}
             <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 sm:px-3.5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                  <input
-                    id="audible-match-embed-audio"
-                    name="embedAudio"
-                    type="checkbox"
-                    checked={embedAudio}
-                    onChange={(e) => setEmbedAudio(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                  />
-                  Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} with{' '}
-                  <code className="text-amber-300">mutagen</code>
-                </label>
+                {(detail.tracks.length > 0 || isEpubEbook(detail.ebook)) && (
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                    <input
+                      id="audible-match-embed-audio"
+                      name="embedAudio"
+                      type="checkbox"
+                      checked={embedAudio}
+                      onChange={(e) => setEmbedAudio(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                    />
+                    {detail.tracks.length > 0 && isEpubEbook(detail.ebook) ? (
+                      <>
+                        Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} &amp;
+                        EPUB
+                      </>
+                    ) : detail.tracks.length === 0 && isEpubEbook(detail.ebook) ? (
+                      <>Also embed into EPUB file</>
+                    ) : (
+                      <>
+                        Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} with{' '}
+                        <code className="text-amber-300">mutagen</code>
+                      </>
+                    )}
+                  </label>
+                )}
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
                   <input
                     id="audible-match-exclude-translators"

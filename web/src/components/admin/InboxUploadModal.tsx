@@ -1,6 +1,8 @@
 import { AlertCircle, FileAudio, FolderOpen, FolderPlus, Trash2, Upload, X } from 'lucide-react';
 import { type DragEvent, useCallback, useMemo, useRef, useState } from 'react';
+import { isEbookFilename } from '../../lib/ebook-formats';
 import { formatBytes } from '../../lib/format';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 
@@ -24,6 +26,13 @@ const ACCEPTED_EXTENSIONS = new Set([
   '.ogg',
   '.opus',
   '.epub',
+  '.pdf',
+  '.azw3',
+  '.mobi',
+  '.azw',
+  '.fb2',
+  '.fbz',
+  '.cbz',
   '.jpg',
   '.jpeg',
   '.png',
@@ -36,9 +45,13 @@ const ACCEPTED_EXTENSIONS = new Set([
 ]);
 
 const ACCEPT_ATTR =
-  '.m4b,.mp3,.m4a,.mp4,.ogg,.opus,.epub,.jpg,.jpeg,.png,.webp,.cue,.nfo,.opf,.json,.txt';
+  '.m4b,.mp3,.m4a,.mp4,.ogg,.opus,.epub,.pdf,.azw3,.mobi,.azw,.fb2,.fb2.zip,.fbz,.cbz,.jpg,.jpeg,.png,.webp,.cue,.nfo,.opf,.json,.txt';
 
 function getExtension(filename: string): string {
+  if (isEbookFilename(filename)) {
+    const lower = filename.toLowerCase();
+    if (lower.endsWith('.fb2.zip')) return '.fb2';
+  }
   const dot = filename.lastIndexOf('.');
   return dot >= 0 ? filename.slice(dot).toLowerCase() : '';
 }
@@ -58,6 +71,76 @@ interface InboxUploadModalProps {
   isUploading: boolean;
   onClose: () => void;
   onStartUpload: (files: PreparedInboxUploadFile[], options: { autoScan: boolean }) => void;
+}
+
+const VIRTUALIZE_UPLOAD_LIST_THRESHOLD = 50;
+
+function VirtualizedUploadFileList({
+  queuedFiles,
+  cleanFolder,
+  onRemove,
+}: {
+  queuedFiles: QueuedUploadFile[];
+  cleanFolder: string;
+  onRemove: (id: string) => void;
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { virtualItems, totalSize, measureElement } = useScrollVirtualizer({
+    count: queuedFiles.length,
+    estimateSize: () => 48,
+    scrollElementRef: scrollRef,
+    overscan: 6,
+    getItemKey: (index) => queuedFiles[index]?.id ?? index,
+  });
+
+  return (
+    <div
+      ref={scrollRef}
+      className="max-h-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-900/40"
+    >
+      <ul className="relative" style={{ height: totalSize }}>
+        {virtualItems.map((virtualRow) => {
+          const q = queuedFiles[virtualRow.index];
+          if (!q) return null;
+          const displayPath = q.sourceRelativePath
+            ? q.sourceRelativePath
+            : cleanFolder
+              ? `${cleanFolder}/${q.file.name}`
+              : q.file.name;
+          return (
+            <li
+              key={virtualRow.key}
+              ref={measureElement}
+              data-index={virtualRow.index}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                transform: `translateY(${virtualRow.start}px)`,
+              }}
+              className="flex items-center justify-between gap-2 border-b border-stone-800/80 px-3 py-2 text-xs last:border-b-0"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium text-stone-200" title={displayPath}>
+                  {displayPath}
+                </div>
+                <div className="text-[11px] text-stone-500">{formatBytes(q.file.size)}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRemove(q.id)}
+                className="rounded-lg p-1 text-stone-500 transition hover:bg-stone-800 hover:text-rose-300"
+                aria-label={`Remove ${q.file.name}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 export function InboxUploadModal({
@@ -330,38 +413,46 @@ export function InboxUploadModal({
                 Clear all
               </button>
             </div>
-            <ul className="max-h-48 divide-y divide-stone-800/80 overflow-y-auto rounded-xl border border-stone-800 bg-stone-900/40">
-              {queuedFiles.map((q) => {
-                const displayPath = q.sourceRelativePath
-                  ? q.sourceRelativePath
-                  : cleanFolder
-                    ? `${cleanFolder}/${q.file.name}`
-                    : q.file.name;
-                return (
-                  <li
-                    key={q.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-stone-200" title={displayPath}>
-                        {displayPath}
-                      </div>
-                      <div className="text-[11px] text-stone-500">{formatBytes(q.file.size)}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setQueuedFiles((prev) => prev.filter((item) => item.id !== q.id))
-                      }
-                      className="rounded-lg p-1 text-stone-500 transition hover:bg-stone-800 hover:text-rose-300"
-                      aria-label={`Remove ${q.file.name}`}
+            {queuedFiles.length > VIRTUALIZE_UPLOAD_LIST_THRESHOLD ? (
+              <VirtualizedUploadFileList
+                queuedFiles={queuedFiles}
+                cleanFolder={cleanFolder}
+                onRemove={(id) => setQueuedFiles((prev) => prev.filter((item) => item.id !== id))}
+              />
+            ) : (
+              <ul className="max-h-48 divide-y divide-stone-800/80 overflow-y-auto rounded-xl border border-stone-800 bg-stone-900/40">
+                {queuedFiles.map((q) => {
+                  const displayPath = q.sourceRelativePath
+                    ? q.sourceRelativePath
+                    : cleanFolder
+                      ? `${cleanFolder}/${q.file.name}`
+                      : q.file.name;
+                  return (
+                    <li
+                      key={q.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-stone-200" title={displayPath}>
+                          {displayPath}
+                        </div>
+                        <div className="text-[11px] text-stone-500">{formatBytes(q.file.size)}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQueuedFiles((prev) => prev.filter((item) => item.id !== q.id))
+                        }
+                        className="rounded-lg p-1 text-stone-500 transition hover:bg-stone-800 hover:text-rose-300"
+                        aria-label={`Remove ${q.file.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         )}
 

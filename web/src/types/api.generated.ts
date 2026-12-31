@@ -1136,6 +1136,7 @@ export interface paths {
                 expiresAt: string | null;
                 filesMoved: boolean;
                 hasCover: boolean;
+                hasEbook?: boolean;
                 id: string;
                 libraryId: string | null;
                 libraryName: string | null;
@@ -1214,6 +1215,38 @@ export interface paths {
       };
     };
   };
+  "/api/admin/recycle-bin/books/{id}/ebook": {
+    get: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content?: never;
+        };
+        "304": {
+          content?: never;
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
   "/api/admin/recycle-bin/delete/start": {
     post: {
       parameters: {
@@ -1249,6 +1282,38 @@ export interface paths {
     };
   };
   "/api/admin/recycle-bin/inbox/{id}/cover": {
+    get: {
+      parameters: {
+        path: {
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content?: never;
+        };
+        "304": {
+          content?: never;
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/admin/recycle-bin/inbox/{id}/ebook": {
     get: {
       parameters: {
         path: {
@@ -3513,6 +3578,7 @@ export interface paths {
           asin?: string;
           author?: string;
           isbn?: string;
+          mediaType?: "audiobook" | "ebook";
           mode?: "auto" | "manual";
           narrator?: string;
           provider?: components['schemas']['QuickMatchProvider'];
@@ -4211,6 +4277,7 @@ export interface paths {
               createdAt: string;
               downloadUrl: string;
               filename: string;
+              format?: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
               mimeType: string;
               sha256: string;
               sizeBytes: number;
@@ -4257,6 +4324,7 @@ export interface paths {
                 createdAt: string;
                 downloadUrl: string;
                 filename: string;
+                format?: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
                 mimeType: string;
                 sha256: string;
                 sizeBytes: number;
@@ -7363,6 +7431,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
         "502": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -7385,6 +7458,11 @@ export interface paths {
           };
         };
         "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -7418,6 +7496,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -7435,6 +7518,11 @@ export interface paths {
           };
         };
         "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -7537,6 +7625,43 @@ export interface paths {
           };
         };
         "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/inbox/ebook": {
+    get: {
+      parameters: {
+        query: {
+          path: string;
+        };
+      };
+      responses: {
+        "200": {
+          content?: never;
+        };
+        "304": {
+          content?: never;
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "404": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -7753,6 +7878,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -7780,6 +7910,11 @@ export interface paths {
           };
         };
         "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -11368,6 +11503,7 @@ export interface components {
         createdAt: string;
         downloadUrl: string;
         filename: string;
+        format?: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
         mimeType: string;
         sha256: string;
         sizeBytes: number;
@@ -12147,6 +12283,7 @@ export interface components {
         albumArtist: string | null;
         artist: string | null;
         asin: string | null;
+        authors?: string[];
         description: string | null;
         discNumber: number | null;
         explicit: boolean;
@@ -12265,7 +12402,72 @@ export interface components {
       }[];
     };
     InboxPreviewRequest: {
-      items: components['schemas']['InboxPreviewItemInput'][];
+      items?: components['schemas']['InboxPreviewItemInput'][];
+      patches?: {
+        abridged?: boolean;
+        asin?: string | null;
+        audioTranscript?: string | null;
+        authors?: string[];
+        coverUrl?: string | null;
+        description?: string | null;
+        dramatized?: boolean;
+        durationSec?: number;
+        ebook?: {
+          filename: string;
+          sizeBytes: number;
+          sourceRelativePath: string;
+          targetFilename?: string;
+        } | null;
+        embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
+        explicit?: boolean;
+        folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
+        genres?: string[];
+        hasLocalCover?: boolean;
+        id: string;
+        importAction?: "create" | "attach_ebook" | "merge_audio";
+        isbn?: string | null;
+        language?: string | null;
+        manualTargetRelativePath?: string | null;
+        matchBreakdown?: string | null;
+        matchConfidence?: number | null;
+        matchedAt?: string | null;
+        matchedMethod?: components['schemas']['MatchMethod'] | null;
+        matchedSource?: string | null;
+        matchedSourceUrl?: string | null;
+        matchStatus?: "matched" | "low_confidence" | "unmatched" | "manual";
+        mediaKind?: "audiobook" | "ebook";
+        narrators?: string[];
+        publishedDate?: string | null;
+        publishedYear?: number | null;
+        publisher?: string | null;
+        replaceExistingEbook?: boolean;
+        selected?: boolean;
+        series?: string | null;
+        seriesIndex?: string | null;
+        sizeBytes?: number;
+        sourceKind?: "folder" | "file";
+        sourceRelativePath?: string;
+        subtitle?: string | null;
+        suggestedFolderId?: string;
+        suggestedLibraryId?: string;
+        suggestionMatchType?: "subfolder" | "rule" | "series" | "author" | "genre" | "default";
+        suggestionReason?: string;
+        tags?: string[];
+        targetBookId?: string | null;
+        targetFolderId?: string | null;
+        targetLibraryId?: string;
+        title?: string;
+        tracks?: {
+          discNumber?: number | null;
+          durationSec: number;
+          filename: string;
+          sizeBytes: number;
+          sourceRelativePath: string;
+          targetFilename?: string;
+          title?: string | null;
+          trackNumber?: number | null;
+        }[];
+      }[];
     };
     InboxPreviewResponse: {
       items: components['schemas']['InboxStagedItem'][];
@@ -12308,6 +12510,8 @@ export interface components {
       durationSec: number;
       ebook?: components['schemas']['InboxEbookInfo'] | null;
       embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
+      existingSeriesId?: string | null;
+      existingSeriesLibraryId?: string | null;
       explicit: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
       genres: string[];
@@ -12769,6 +12973,7 @@ export interface components {
       reason: string | null;
       schemaTargetRelativePath: string;
       series: string | null;
+      seriesId?: string | null;
       seriesIndex: string | null;
       status: "move" | "unchanged" | "conflict" | "skipped";
       targetFolderFullPath: string;

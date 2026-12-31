@@ -2,8 +2,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { recycledInboxItems } from '../../db/schema';
-import { findEpubsInBookDir } from '../../lib/ebook-files';
-import { extractEpubMetadataFromFile } from '../../lib/epub-metadata';
+import { findEbooksInBookDir } from '../../lib/ebook-files';
+import { getEbookMimeType, isEbookFilename } from '../../lib/ebook-formats';
+import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
 import { probeAudioFileFast } from '../../lib/fast-probe';
 import {
   extractEmbeddedCoverBytes,
@@ -11,7 +12,7 @@ import {
   inspectImageBytes,
 } from '../../lib/image-info';
 import { naturalCompare } from '../../lib/natural-sort';
-import { isStrictlyInsideRoot } from '../../lib/path-safety';
+import { isRealPathInsideAnyRoot, isStrictlyInsideRoot } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
 import {
   RECYCLED_INBOX_AUDIO_MIME_TYPES,
@@ -54,8 +55,9 @@ export function detectRecycledInboxMediaKind(item: {
   filesMoved: boolean;
 }): RecycleBinMediaKind {
   if (item.sourceKind === 'file') {
-    const ext = extname(item.originalRelativePath || item.binRelativePath).toLowerCase();
-    return ext === '.epub' ? 'ebook' : 'audiobook';
+    return isEbookFilename(item.originalRelativePath || item.binRelativePath)
+      ? 'ebook'
+      : 'audiobook';
   }
 
   if (!item.filesMoved) return 'audiobook';
@@ -69,14 +71,92 @@ export function detectRecycledInboxMediaKind(item: {
   try {
     const st = statSync(currentAbs);
     if (!st.isDirectory()) {
-      return extname(currentAbs).toLowerCase() === '.epub' ? 'ebook' : 'audiobook';
+      return isEbookFilename(currentAbs) ? 'ebook' : 'audiobook';
     }
     if (dirHasAudioFileRecursive(currentAbs)) {
       return 'audiobook';
     }
-    return findEpubsInBookDir(currentAbs).length > 0 ? 'ebook' : 'audiobook';
+    return findEbooksInBookDir(currentAbs).length > 0 ? 'ebook' : 'audiobook';
   } catch {
     return 'audiobook';
+  }
+}
+
+export function hasRecycledInboxEbook(item: {
+  sourceKind: string;
+  originalRelativePath: string;
+  binRelativePath: string;
+  inboxRootPath: string;
+  filesMoved: boolean;
+}): boolean {
+  if (!item.filesMoved) return false;
+  const storedInboxRoot = resolve(item.inboxRootPath);
+  const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
+  if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs) || !existsSync(currentAbs)) {
+    return false;
+  }
+  try {
+    const st = statSync(currentAbs);
+    if (st.isFile()) {
+      return isEbookFilename(currentAbs);
+    }
+    if (st.isDirectory()) {
+      return findEbooksInBookDir(currentAbs).length > 0;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function resolveRecycledInboxEbookFile(
+  deps: Pick<AppDependencies, 'db'>,
+  itemId: string
+): {
+  filePath: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  mtimeMs: number;
+} | null {
+  const item = deps.db
+    .select()
+    .from(recycledInboxItems)
+    .where(eq(recycledInboxItems.id, itemId))
+    .get();
+
+  if (!item?.filesMoved) return null;
+
+  const storedInboxRoot = resolve(item.inboxRootPath);
+  const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
+  if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs) || !existsSync(currentAbs)) {
+    return null;
+  }
+
+  try {
+    const st = statSync(currentAbs);
+    const epubPath = st.isFile()
+      ? isEbookFilename(currentAbs)
+        ? currentAbs
+        : null
+      : st.isDirectory()
+        ? (findEbooksInBookDir(currentAbs)[0] ?? null)
+        : null;
+    if (!epubPath) return null;
+    if (!isRealPathInsideAnyRoot([storedInboxRoot], epubPath)) {
+      return null;
+    }
+    const epubStat = statSync(epubPath);
+    if (!epubStat.isFile()) return null;
+    return {
+      filePath: epubPath,
+      filename: basename(epubPath),
+      mimeType: getEbookMimeType(epubPath),
+      sizeBytes: epubStat.size,
+      mtimeMs: epubStat.mtimeMs,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -195,16 +275,26 @@ export async function getRecycledInboxPlaybackDetail(
   let totalSizeBytes = 0;
   let chapterIdx = 0;
 
+  const probedResults = await Promise.all(
+    audioFiles.map(async (file) => {
+      try {
+        return await probeAudioFileFast(file.filePath);
+      } catch {
+        return null;
+      }
+    })
+  );
+
   for (let i = 0; i < audioFiles.length; i++) {
     const file = audioFiles[i]!;
+    const probed = probedResults[i];
     const trackId = `${item.id}:track:${i}`;
     let durationSec = 0;
     let codec: string | null = null;
     let bitrate: number | null = null;
     let trackTitle: string | null = basename(file.filename, extname(file.filename));
 
-    try {
-      const probed = await probeAudioFileFast(file.filePath);
+    if (probed) {
       durationSec =
         Number.isFinite(probed.durationSec) && probed.durationSec > 0 ? probed.durationSec : 0;
       codec = probed.codec ?? null;
@@ -226,10 +316,8 @@ export async function getRecycledInboxPlaybackDetail(
           chapterIdx++;
         }
       }
-    } catch {
-      if (audioFiles.length === 1 && item.durationSec > 0) {
-        durationSec = item.durationSec;
-      }
+    } else if (audioFiles.length === 1 && item.durationSec > 0) {
+      durationSec = item.durationSec;
     }
 
     if (durationSec <= 0 && audioFiles.length === 1 && item.durationSec > 0) {
@@ -385,7 +473,7 @@ export async function resolveRecycledInboxCover(
           ? extname(currentAbs).toLowerCase() === '.epub'
             ? currentAbs
             : null
-          : (findEpubsInBookDir(currentAbs)[0] ?? null);
+          : (findEbooksInBookDir(currentAbs)[0] ?? null);
       if (epubPath) {
         const parsed = extractEpubMetadataFromFile(epubPath, { includeCover: true });
         if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {

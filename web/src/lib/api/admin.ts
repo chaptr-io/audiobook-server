@@ -201,6 +201,10 @@ export const adminApi = {
     `/api/admin/recycle-bin/inbox/${encodeURIComponent(id)}/stream`,
   getRecycledInboxCoverUrl: (id: string) =>
     `/api/admin/recycle-bin/inbox/${encodeURIComponent(id)}/cover`,
+  getRecycledInboxEbookUrl: (id: string) =>
+    `/api/admin/recycle-bin/inbox/${encodeURIComponent(id)}/ebook`,
+  getRecycledBookEbookUrl: (id: string) =>
+    `/api/admin/recycle-bin/books/${encodeURIComponent(id)}/ebook`,
   getRecycledInboxPlayback: (id: string) =>
     typedRequest('get', '/api/admin/recycle-bin/inbox/{id}/playback', {
       params: { id },

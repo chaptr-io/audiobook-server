@@ -941,6 +941,7 @@ export const inboxHistory = sqliteTable(
   (table) => [
     index('idx_inbox_history_created').on(table.createdAt),
     index('idx_inbox_history_action').on(table.action),
+    index('idx_inbox_history_action_created').on(table.action, table.createdAt),
     index('idx_inbox_history_book_id').on(table.bookId),
     index('idx_inbox_history_library_id').on(table.libraryId),
     index('idx_inbox_history_actor_user_id').on(table.actorUserId),

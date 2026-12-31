@@ -171,6 +171,24 @@ describe('parseAudiobookCreditsTranscript', () => {
     expect(parsedPlain.authors).toEqual(['Sean Oswald']);
     expect(parsedPlain.narrators).toEqual(['Travis Baldree']);
   });
+
+  it('preserves author/narrator initials and does not bleed "This is Audible." into "<Publisher> presents"', () => {
+    const steelWorld = parseAudiobookCreditsTranscript(
+      'This is Audible.\n Audible Frontiers presents Steel World. Written by B.V.\nLarson.\n Narrated by Mark Boyett.\n Only the dead have seen the end of war. Plato. Chapter\nOne.'
+    );
+    expect(steelWorld.title).toBe('Steel World');
+    expect(steelWorld.authors).toEqual(['B.V. Larson']);
+    expect(steelWorld.narrators).toEqual(['Mark Boyett']);
+    expect(steelWorld.publisher).toBe('Audible Frontiers');
+
+    const spacedInitials = parseAudiobookCreditsTranscript(
+      'This is Audible. W.F. Howes presents The Hobbit. Written by J. R. R. Tolkien. Narrated by R.C. Bray. Chapter One.'
+    );
+    expect(spacedInitials.publisher).toBe('W.F. Howes');
+    expect(spacedInitials.title).toBe('The Hobbit');
+    expect(spacedInitials.authors).toEqual(['J. R. R. Tolkien']);
+    expect(spacedInitials.narrators).toEqual(['R.C. Bray']);
+  });
 });
 
 describe('identifyWithGemini & identifyWithOpenAICompatible', () => {

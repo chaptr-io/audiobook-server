@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { strToU8, zipSync } from 'fflate';
+import { createTestContext } from '../../tests/helpers/test-app';
+import { bookEbookAlignments, bookEbooks, books } from '../db/schema';
+import { extractEpubMetadataFromBuffer } from '../lib/epub-metadata';
 import { MetadataEmbedder, resolveEmbedCoverPath } from './embedder';
 import { type EmbedJobState, EventBus } from './events';
 
@@ -127,5 +133,111 @@ describe('resolveEmbedCoverPath', () => {
     expect(embedder.getJob('finished-10')).toBeNull();
     expect(embedder.getJob('finished-11')?.status).toBe('completed');
     expect(embedder.getJob('finished-59')?.status).toBe('completed');
+  });
+
+  it('embeds metadata into attached EPUB files and migrates alignment sha256', async () => {
+    const ctx = createTestContext();
+    try {
+      const bookDir = join(ctx.audiobooksDir, 'B. V. Larson', 'Steel World');
+      mkdirSync(bookDir, { recursive: true });
+      const epubRel = 'B. V. Larson/Steel World/Steel World.epub';
+      const epubAbs = join(ctx.audiobooksDir, epubRel);
+      const initialEpub = zipSync({
+        mimetype: [strToU8('application/epub+zip'), { level: 0 }],
+        'META-INF/container.xml': strToU8(
+          '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+        ),
+        'OEBPS/content.opf': strToU8(
+          '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:abc</dc:identifier><dc:title>Old Title</dc:title><dc:creator>Old Author</dc:creator></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>'
+        ),
+        'OEBPS/ch1.xhtml': strToU8(
+          '<html xmlns="http://www.w3.org/1999/xhtml"><body>Ch1</body></html>'
+        ),
+      });
+      writeFileSync(epubAbs, initialEpub);
+      const initialSha = createHash('sha256').update(initialEpub).digest('hex');
+      const initialStat = statSync(epubAbs);
+      const now = new Date().toISOString();
+
+      ctx.deps.db
+        .insert(books)
+        .values({
+          id: 'ebook-embed-1',
+          relativePath: 'B. V. Larson/Steel World',
+          title: 'Steel World',
+          author: 'B. V. Larson',
+          series: 'Undying Mercenaries',
+          seriesIndex: '1',
+          isbn: '9781490935911',
+          publisher: 'B. V. Larson Books',
+          publishedYear: 2013,
+          language: 'en',
+          description: 'Updated description from library.',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      ctx.deps.db
+        .insert(bookEbooks)
+        .values({
+          bookId: 'ebook-embed-1',
+          storageKind: 'library',
+          relativePath: epubRel,
+          filename: 'Steel World.epub',
+          mimeType: 'application/epub+zip',
+          sizeBytes: initialStat.size,
+          mtimeMs: Math.trunc(initialStat.mtimeMs),
+          sha256: initialSha,
+          source: 'scan',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      ctx.deps.db
+        .insert(bookEbookAlignments)
+        .values({
+          bookId: 'ebook-embed-1',
+          versionId: 'primary',
+          ebookSha256: initialSha,
+          alignmentPath: 'ebook-embed-1-primary.json',
+          status: 'ready',
+          cueCount: 120,
+          matchedRatio: 0.94,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      const started = ctx.deps.embedder.startEmbed('ebook-embed-1', { embedCover: false });
+      expect(started.status).toBe('started');
+      const finalJob = await ctx.deps.embedder.waitForJob('ebook-embed-1');
+      expect(finalJob?.status).toBe('completed');
+
+      const parsed = extractEpubMetadataFromBuffer(readFileSync(epubAbs));
+      expect(parsed?.title).toBe('Steel World');
+      expect(parsed?.authors).toEqual(['B. V. Larson']);
+      expect(parsed?.series).toBe('Undying Mercenaries');
+      expect(parsed?.seriesIndex).toBe('1');
+      expect(parsed?.isbn).toBe('9781490935911');
+      expect(parsed?.description).toBe('Updated description from library.');
+
+      const updatedEbook = ctx.deps.db
+        .select()
+        .from(bookEbooks)
+        .where(eq(bookEbooks.bookId, 'ebook-embed-1'))
+        .get();
+      expect(updatedEbook?.sha256).not.toBe(initialSha);
+
+      const updatedAlignment = ctx.deps.db
+        .select()
+        .from(bookEbookAlignments)
+        .where(eq(bookEbookAlignments.bookId, 'ebook-embed-1'))
+        .get();
+      expect(updatedAlignment?.ebookSha256).toBe(updatedEbook?.sha256);
+    } finally {
+      ctx.cleanup();
+    }
   });
 });

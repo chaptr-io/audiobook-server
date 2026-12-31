@@ -68,6 +68,7 @@ Verification & Builds (uses fast `docker compose exec -T` when containers are up
                                  Build web bundle, Android debug/release APK, or web+debug (default: web)
   analyze [web]                  Analyze web bundle (Rolldown stats + visualizer treemap in web/.bundle-stats/)
   gen-api-types [--check]        Generate (or verify) web/src/types/api.generated.ts from server OpenAPI
+  pack [repomix args...]         Pack a codebase slice + GEMINI.md & .agents/rules/*.md via Repomix into tmp/
 
 Version & Changelog Helpers:
   check-versions                                  Verify web & android SemVer versions match changelogs
@@ -1005,6 +1006,31 @@ cmd_gen_api_types() {
   return "$status"
 }
 
+cmd_pack() {
+  mkdir -p "$ROOT_DIR/tmp"
+  local inst_file
+  inst_file="$(mktemp "$ROOT_DIR/tmp/.repomix-instructions.XXXXXX.md")"
+  trap 'rm -f "${inst_file:-}"' RETURN
+
+  {
+    if [[ -f "$ROOT_DIR/GEMINI.md" ]]; then
+      cat "$ROOT_DIR/GEMINI.md"
+      printf '\n'
+    fi
+    if [[ -d "$ROOT_DIR/.agents/rules" ]]; then
+      local rule
+      for rule in "$ROOT_DIR"/.agents/rules/*.md; do
+        [[ -f "$rule" ]] || continue
+        printf '\n---\n\n<!-- %s -->\n\n' "${rule#"$ROOT_DIR"/}"
+        cat "$rule"
+        printf '\n'
+      done
+    fi
+  } > "$inst_file"
+
+  npx --yes repomix --instruction-file-path "$inst_file" "$@"
+}
+
 # ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------
@@ -1024,6 +1050,7 @@ case "$subcmd" in
   build)          cmd_build "$@" ;;
   analyze)        cmd_analyze "$@" ;;
   gen-api-types)  cmd_gen_api_types "$@" ;;
+  pack)           cmd_pack "$@" ;;
   check-versions) cmd_check_versions "$@" ;;
   bump-web)       cmd_bump_web "$@" ;;
   bump-android)   cmd_bump_android "$@" ;;

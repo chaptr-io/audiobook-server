@@ -242,8 +242,23 @@ internal fun MainActivity.createConfiguredWebView(
                                     null
                                 }
                                 if (localEpub != null && localEpub.exists() && localEpub.length() > 0L) {
+                                    val resolvedMime = localRecord?.book?.ebook?.mimeType
+                                        ?.substringBefore(';')
+                                        ?.trim()
+                                        ?.takeIf { it.isNotEmpty() }
+                                        ?: when {
+                                            localEpub.name.lowercase().endsWith(".pdf") -> "application/pdf"
+                                            localEpub.name.lowercase().endsWith(".azw3") -> "application/vnd.amazon.ebook"
+                                            localEpub.name.lowercase().endsWith(".mobi") ||
+                                                localEpub.name.lowercase().endsWith(".azw") -> "application/x-mobipocket-ebook"
+                                            localEpub.name.lowercase().endsWith(".fb2.zip") ||
+                                                localEpub.name.lowercase().endsWith(".fbz") -> "application/x-zip-compressed-fb2"
+                                            localEpub.name.lowercase().endsWith(".fb2") -> "application/x-fictionbook+xml"
+                                            localEpub.name.lowercase().endsWith(".cbz") -> "application/vnd.comicbook+zip"
+                                            else -> "application/epub+zip"
+                                        }
                                     return WebResourceResponse(
-                                        "application/epub+zip",
+                                        resolvedMime,
                                         null,
                                         200,
                                         "OK",

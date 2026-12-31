@@ -506,6 +506,7 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             title: extQuery.title,
             author: extQuery.author,
             isbn: qIdx === 0 ? (isbn ?? undefined) : undefined,
+            asin: qIdx === 0 ? (input.asin ?? undefined) : undefined,
             durationSec: isEbookOnly ? null : (input.durationSec ?? null),
             region,
             limit: 10,

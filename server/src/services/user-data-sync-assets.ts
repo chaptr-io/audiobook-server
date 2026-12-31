@@ -22,8 +22,8 @@ import {
   MAX_EBOOK_BYTES,
   resolveBookEbookAbsPath,
   saveBookEbookBytes,
-  validateEpubBuffer,
 } from '../lib/ebook-files';
+import { validateEbookBuffer } from '../lib/ebook-formats';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
 import { resolveCoverPath } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
@@ -534,7 +534,7 @@ export function writeSyncBookEbookBytes(
   options?: { filename?: string | null }
 ): { sha256: string; filename: string } | null {
   if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_EBOOK_BYTES) return null;
-  const valid = validateEpubBuffer(bytes);
+  const valid = validateEbookBuffer(bytes, options?.filename ?? undefined);
   if (!valid.ok) return null;
   const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book || book.trashedAt) return null;
@@ -543,7 +543,7 @@ export function writeSyncBookEbookBytes(
     deps.config,
     book,
     bytes,
-    options?.filename ?? `${book.title || 'book'}.epub`,
+    options?.filename ?? `${book.title || 'book'}${valid.extension}`,
     'sync'
   );
   deps.events.emitLibraryUpdated('book_updated');

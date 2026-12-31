@@ -81,6 +81,12 @@ describe('epub-metadata', () => {
     expect(meta?.seriesIndex).toBe('1');
     expect(meta?.cover?.mimeType).toBe('image/jpeg');
     expect(Array.from(meta?.cover?.bytes ?? [])).toEqual(Array.from(fakeJpeg));
+    expect(meta?.rawTags?.['dc:title']).toBe(
+      'The Way of Kings, Book One of the Stormlight Archive'
+    );
+    expect(meta?.rawTags?.['dc:subject']).toBe('Fantasy, Epic Fantasy');
+    expect(meta?.rawTags?.['meta:belongs-to-collection']).toBe('The Stormlight Archive');
+    expect(meta?.rawTags?.['meta:group-position (#col1)']).toBe('1.0');
   });
 
   test('extracts EPUB2 Calibre series, ASIN, and meta cover', () => {
@@ -116,6 +122,11 @@ describe('epub-metadata', () => {
     expect(meta?.seriesIndex).toBe('1.5');
     expect(meta?.cover?.mimeType).toBe('image/png');
     expect(Array.from(meta?.cover?.bytes ?? [])).toEqual(Array.from(fakePng));
+    expect(meta?.rawTags?.['dc:creator[aut]']).toBe('Frank Herbert');
+    expect(meta?.rawTags?.['dc:identifier[MOBI-ASIN]']).toBe('B00B7NPRY8');
+    expect(meta?.rawTags?.['dc:date[publication]']).toBe('1965');
+    expect(meta?.rawTags?.['meta:calibre:series']).toBe('Dune Chronicles');
+    expect(meta?.rawTags?.['meta:calibre:series_index']).toBe('1.5');
   });
 
   test('returns null on invalid or non-EPUB buffers', () => {

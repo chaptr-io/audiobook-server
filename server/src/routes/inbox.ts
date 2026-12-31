@@ -27,8 +27,14 @@ import {
   searchExternalMetadataProvider,
 } from '../lib/metadata-providers';
 import { safeClientError } from '../lib/error-response';
-import { findEpubsInBookDir } from '../lib/ebook-files';
-import { extractEpubMetadataFromFile } from '../lib/epub-metadata';
+import { findEbooksInBookDir } from '../lib/ebook-files';
+import {
+  detectEbookFormat,
+  getEbookMimeType,
+  isEbookFilename,
+  stripBookFileExtension,
+} from '../lib/ebook-formats';
+import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../lib/ebook-metadata';
 import { probeAudioFileFast } from '../lib/fast-probe';
 import { combineAbortSignals } from '../lib/spawn-utils';
 import {
@@ -37,7 +43,7 @@ import {
   inspectImageBytes,
 } from '../lib/image-info';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
-import { serveAudioFile } from '../lib/range';
+import { buildContentDisposition, serveAudioFile } from '../lib/range';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { getUserHardcoverToken } from '../services/hardcover-sync';
 import {
@@ -46,6 +52,7 @@ import {
   type InboxPreviewInput,
   InboxValidationError,
   invalidateInboxListingCache,
+  invalidateInboxPathValidationCache,
   listInboxBookRelativePaths,
   previewInboxItems,
   saveInboxUploadStream,
@@ -226,6 +233,7 @@ const InboxFileMetadataResponseSchema = z
       album: z.string().nullable(),
       artist: z.string().nullable(),
       albumArtist: z.string().nullable(),
+      authors: z.array(z.string()).optional(),
       narrator: z.string().nullable(),
       series: z.string().nullable(),
       seriesIndex: z.string().nullable(),
@@ -288,6 +296,8 @@ const InboxStagedItemSchema = z
     narrators: z.array(z.string()),
     series: z.string().nullable(),
     seriesIndex: z.string().nullable(),
+    existingSeriesId: z.string().uuid().nullable().optional(),
+    existingSeriesLibraryId: z.string().uuid().nullable().optional(),
     publishedYear: z.number().int().nullable(),
     publishedDate: z.string().nullable(),
     publisher: z.string().nullable(),
@@ -426,9 +436,17 @@ const InboxScanResponseSchema = z
   })
   .openapi('InboxScanResponse');
 
+const InboxPreviewPatchSchema = InboxPreviewItemInputSchema.partial().extend({
+  id: z.string().min(1),
+});
+
 const InboxPreviewRequestSchema = z
   .object({
-    items: z.array(InboxPreviewItemInputSchema).max(500),
+    items: z.array(InboxPreviewItemInputSchema).max(500).optional(),
+    patches: z.array(InboxPreviewPatchSchema).max(500).optional(),
+  })
+  .refine((v) => v.items !== undefined || v.patches !== undefined, {
+    message: 'Either items or patches must be provided',
   })
   .openapi('InboxPreviewRequest');
 
@@ -513,6 +531,10 @@ const getInboxConfigRoute = createRoute({
       description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Server scan cache is cold; client should resend full items array',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -530,6 +552,10 @@ const getInboxCountRoute = createRoute({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: {
       description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Server scan cache is cold; client should resend full items array',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -561,6 +587,10 @@ const updateInboxConfigRoute = createRoute({
       description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Server scan cache is cold; client should resend full items array',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -590,6 +620,10 @@ const scanInboxRoute = createRoute({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: {
       description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Server scan cache is cold; client should resend full items array',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -687,6 +721,10 @@ const previewInboxRoute = createRoute({
       description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Server scan cache is cold; client should resend full items array',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -764,6 +802,10 @@ const audibleSearchInboxRoute = createRoute({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: {
       description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Server scan cache is cold; client should resend full items array',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -941,8 +983,10 @@ export function createInboxRoutes(deps: AppDependencies) {
       ...(nextInboxPath !== undefined ? { inboxPath: nextInboxPath } : {}),
     });
     invalidateInboxListingCache();
+    invalidateInboxPathValidationCache(deps.db);
     const val = await validateInboxPathAsync(deps.db, updated.inboxPath, protectedInboxDirs, {
       signal: c.req.raw.signal,
+      bypassCache: true,
     });
     return c.json(
       {
@@ -1066,9 +1110,23 @@ export function createInboxRoutes(deps: AppDependencies) {
   router.openapi(previewInboxRoute, (c) => {
     const body = c.req.valid('json');
     try {
+      let previewInputs: InboxPreviewInput[];
+      if (body.items !== undefined) {
+        previewInputs = body.items as InboxPreviewInput[];
+      } else {
+        const cached = deps.batchJobs.getInboxScanResult();
+        if (!cached || cached.items.length === 0) {
+          return c.json({ error: 'Inbox scan cache is not available; send full items' }, 409);
+        }
+        const patchById = new Map((body.patches ?? []).map((p) => [p.id, p]));
+        previewInputs = cached.items.map((existing) => {
+          const patch = patchById.get(existing.id);
+          return (patch ? { ...existing, ...patch } : existing) as InboxPreviewInput;
+        });
+      }
       const items = previewInboxItems(
         { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
-        body.items as InboxPreviewInput[]
+        previewInputs
       );
       deps.batchJobs.updateLatestInboxScanItems(items);
       return c.json({ items }, 200);
@@ -1150,32 +1208,42 @@ export function createInboxRoutes(deps: AppDependencies) {
       title: cleanTitle ?? '',
       author: cleanAuthor ?? null,
       authors: cleanAuthor ? [cleanAuthor] : [],
-      narrator: parsedNarrators.length > 0 ? parsedNarrators.join(', ') : null,
-      narrators: parsedNarrators,
-      explicitNarrator: isExplicitNarrator,
+      narrator: isEbookOnly ? null : parsedNarrators.length > 0 ? parsedNarrators.join(', ') : null,
+      narrators: isEbookOnly ? [] : parsedNarrators,
+      explicitNarrator: isEbookOnly ? false : isExplicitNarrator,
       series: cleanSeries ?? null,
       seriesIndex: cleanSeriesIndex ?? null,
-      durationSec: typeof durationSec === 'number' && durationSec > 0 ? durationSec : null,
+      durationSec: isEbookOnly
+        ? null
+        : typeof durationSec === 'number' && durationSec > 0
+          ? durationSec
+          : null,
       relativePath: relativePath?.trim() || cleanTitle || '',
       asin: cleanAsin ?? null,
     };
 
     const autoMatchSettings = getAutoMatchSettings(deps.db);
 
+    const scoreCache = new WeakMap<AudibleBookMatch, ReturnType<typeof scoreAudibleCandidate>>();
+    const getScored = (item: AudibleBookMatch) => {
+      let cached = scoreCache.get(item);
+      if (!cached) {
+        cached = scoreAudibleCandidate(scoreBookInput, item);
+        scoreCache.set(item, cached);
+      }
+      return cached;
+    };
+
     const scoreItems = (items: AudibleBookMatch[]): AudibleBookMatch[] => {
       if (!cleanTitle && !cleanAuthor && !cleanNarrator && !cleanSeries) return items;
-      return [...items].sort(
-        (a, b) =>
-          scoreAudibleCandidate(scoreBookInput, b).score -
-          scoreAudibleCandidate(scoreBookInput, a).score
-      );
+      return [...items].sort((a, b) => getScored(b).score - getScored(a).score);
     };
 
     const formatSearchPayload = (rankedItems: AudibleBookMatch[]) => {
       const items: AudibleBookMatch[] = [];
       const confidences: Record<string, ReturnType<typeof toConfidenceDTO>> = {};
       for (const item of rankedItems) {
-        const dto = toConfidenceDTO(scoreAudibleCandidate(scoreBookInput, item));
+        const dto = toConfidenceDTO(getScored(item));
         items.push(item);
         confidences[`${item.source}:${getMatchKey(item)}`] = dto;
       }
@@ -1186,13 +1254,13 @@ export function createInboxRoutes(deps: AppDependencies) {
       const top = items[0];
       if (!top) return false;
       if (!cleanTitle && !cleanAuthor) return true;
-      const scored = scoreAudibleCandidate(scoreBookInput, top);
+      const scored = getScored(top);
       return scored.sequenceStatus !== 'conflict' && scored.confidencePercent >= threshold;
     };
 
     if (provider !== 'audible' && provider !== 'auto') {
-      if (!externalQueryTitle && !cleanAuthor && !cleanIsbn) {
-        return c.json({ error: 'Provide a title, author, series, or ISBN to search' }, 400);
+      if (!externalQueryTitle && !cleanAuthor && !cleanIsbn && !cleanAsin) {
+        return c.json({ error: 'Provide a title, author, series, ISBN, or ASIN to search' }, 400);
       }
       const providerRequests: ProviderSearchRequestTrace[] = [];
       try {
@@ -1200,6 +1268,7 @@ export function createInboxRoutes(deps: AppDependencies) {
           title: externalQueryTitle,
           author: cleanAuthor,
           isbn: cleanIsbn,
+          asin: cleanAsin,
           region,
           limit: 12,
           fetchFn,
@@ -1291,6 +1360,7 @@ export function createInboxRoutes(deps: AppDependencies) {
             title: externalQueryTitle,
             author: cleanAuthor,
             isbn: cleanIsbn,
+            asin: cleanAsin,
             region,
             limit: 12,
             fetchFn,
@@ -1783,6 +1853,99 @@ export function createInboxRoutes(deps: AppDependencies) {
     return handleInboxStream(c, path);
   });
 
+  const getInboxEbookRoute = createRoute({
+    method: 'get',
+    path: '/ebook',
+    tags: ['Inbox'],
+    summary: 'Serve a staged inbox EPUB file for in-browser preview (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: { query: streamInboxQuery },
+    responses: {
+      200: { description: 'EPUB file bytes' },
+      304: { description: 'Not Modified' },
+      400: {
+        description: 'Invalid path, unsupported format, or inbox not configured',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+      404: {
+        description: 'EPUB file not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getInboxEbookRoute, async (c) => {
+    const inboxConfig = getInboxConfig(deps.db, deps.config);
+    const validation = await validateInboxPathAsync(
+      deps.db,
+      inboxConfig.inboxPath,
+      protectedInboxDirs,
+      { signal: c.req.raw.signal }
+    );
+    if (!validation.valid || !inboxConfig.inboxPath) {
+      return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
+    }
+
+    const { path: relativePath } = c.req.valid('query');
+    const cleanedRel = relativePath.replace(/^\/+/, '');
+    if (!cleanedRel || cleanedRel.includes('\0')) {
+      return c.json({ error: 'Invalid ebook file path' }, 400);
+    }
+    const firstSegment = cleanedRel.split(/[\\/]/)[0];
+    if (firstSegment === '.recycle-bin') {
+      return c.json({ error: 'Invalid ebook file path' }, 400);
+    }
+
+    const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
+    if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) {
+      return c.json({ error: 'Invalid ebook file path' }, 400);
+    }
+
+    if (!isEbookFilename(fullPath)) {
+      return c.json({ error: 'Unsupported ebook file format' }, 400);
+    }
+
+    let st;
+    try {
+      st = statSync(fullPath);
+    } catch {
+      return c.json({ error: 'Ebook file not found' }, 404);
+    }
+
+    if (!st.isFile()) {
+      return c.json({ error: 'Ebook file not found' }, 404);
+    }
+
+    const etag = `"inbox-ebook-${st.size}-${Math.floor(st.mtimeMs)}"`;
+    const ifNoneMatch = c.req.header('if-none-match');
+    if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === `W/${etag}`)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': 'private, no-cache',
+        },
+      });
+    }
+
+    const file = Bun.file(fullPath);
+    return new Response(file, {
+      status: 200,
+      headers: {
+        'Content-Type': getEbookMimeType(fullPath),
+        'Content-Length': String(st.size),
+        ETag: etag,
+        'Cache-Control': 'private, no-cache',
+        'Content-Disposition': buildContentDisposition('inline', basename(fullPath)),
+      },
+    });
+  });
+
   const InboxAudioIdentifyResultSchema = z
     .object({
       provider: z.enum(['gemini', 'openai_compatible']),
@@ -1837,6 +2000,46 @@ export function createInboxRoutes(deps: AppDependencies) {
     },
   });
 
+  const resolveFirstAndLastInboxAudioTrack = (
+    inboxPath: string,
+    trackRelativePaths: string[]
+  ): [string, string] | null => {
+    const resolveValidTrack = (rawRel: string): string | null => {
+      const cleanedRel = rawRel.replace(/^\/+/, '');
+      if (!cleanedRel || cleanedRel.includes('\0')) return null;
+      const fullPath = resolvePathInsideRoot(inboxPath, cleanedRel);
+      if (!fullPath || !isRealPathInsideAnyRoot([inboxPath], fullPath)) return null;
+      const ext = extname(fullPath).toLowerCase();
+      if (!INBOX_AUDIO_MIME_TYPES[ext]) return null;
+      try {
+        if (statSync(fullPath).isFile()) return fullPath;
+      } catch {
+        // skip unreadable track
+      }
+      return null;
+    };
+    let firstTrackPath: string | null = null;
+    let firstIdx = -1;
+    for (let i = 0; i < trackRelativePaths.length; i++) {
+      const resolved = resolveValidTrack(trackRelativePaths[i]!);
+      if (resolved) {
+        firstTrackPath = resolved;
+        firstIdx = i;
+        break;
+      }
+    }
+    if (!firstTrackPath) return null;
+    let lastTrackPath = firstTrackPath;
+    for (let i = trackRelativePaths.length - 1; i > firstIdx; i--) {
+      const resolved = resolveValidTrack(trackRelativePaths[i]!);
+      if (resolved) {
+        lastTrackPath = resolved;
+        break;
+      }
+    }
+    return [firstTrackPath, lastTrackPath];
+  };
+
   router.openapi(identifyInboxAudioRoute, async (c) => {
     const audioSettings = getAudioIdentifyResolvedConfig(deps.db, deps.config);
     if (!audioSettings.enabled || !audioSettings.configured) {
@@ -1861,24 +2064,11 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     const { trackRelativePaths, durationSec } = c.req.valid('json');
-    const safePaths: string[] = [];
-    for (const rawRel of trackRelativePaths) {
-      const cleanedRel = rawRel.replace(/^\/+/, '');
-      if (!cleanedRel || cleanedRel.includes('\0')) continue;
-      const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
-      if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) continue;
-      const ext = extname(fullPath).toLowerCase();
-      if (!INBOX_AUDIO_MIME_TYPES[ext]) continue;
-      try {
-        if (statSync(fullPath).isFile()) {
-          safePaths.push(fullPath);
-        }
-      } catch {
-        // skip unreadable track
-      }
-    }
-
-    if (safePaths.length === 0) {
+    const resolvedTracks = resolveFirstAndLastInboxAudioTrack(
+      inboxConfig.inboxPath,
+      trackRelativePaths
+    );
+    if (!resolvedTracks) {
       return c.json({ error: 'No readable inbox audio tracks found for identification' }, 400);
     }
 
@@ -1886,7 +2076,7 @@ export function createInboxRoutes(deps: AppDependencies) {
     try {
       const hints = loadAudioIdentifyLibraryHints(deps.db);
       const result = await identifyAudiobookFromAudio({
-        trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
+        trackPaths: resolvedTracks,
         totalDurationSec: durationSec ?? null,
         settings: audioSettings,
         hints,
@@ -1964,34 +2154,21 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     const { trackRelativePaths, durationSec, title, itemKey } = c.req.valid('json');
-    const safePaths: string[] = [];
-    for (const rawRel of trackRelativePaths) {
-      const cleanedRel = rawRel.replace(/^\/+/, '');
-      if (!cleanedRel || cleanedRel.includes('\0')) continue;
-      const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
-      if (!fullPath || !isRealPathInsideAnyRoot([inboxConfig.inboxPath], fullPath)) continue;
-      const ext = extname(fullPath).toLowerCase();
-      if (!INBOX_AUDIO_MIME_TYPES[ext]) continue;
-      try {
-        if (statSync(fullPath).isFile()) {
-          safePaths.push(fullPath);
-        }
-      } catch {
-        // skip unreadable track
-      }
-    }
-
-    if (safePaths.length === 0) {
+    const resolvedTracks = resolveFirstAndLastInboxAudioTrack(
+      inboxConfig.inboxPath,
+      trackRelativePaths
+    );
+    if (!resolvedTracks) {
       return c.json({ error: 'No readable inbox audio tracks found for identification' }, 400);
     }
 
-    const fallbackName = basename(safePaths[0]!).replace(/\.[^.]+$/, '') || 'Inbox audiobook';
+    const fallbackName = basename(resolvedTracks[0]).replace(/\.[^.]+$/, '') || 'Inbox audiobook';
     const targetId = `inbox:${itemKey?.trim() || trackRelativePaths[0]}`;
     const job = deps.batchJobs.startIdentifyAudioJob({
       targetId,
       bookId: null,
       title: title?.trim() || fallbackName,
-      trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
+      trackPaths: resolvedTracks,
       totalDurationSec: durationSec ?? null,
       settings: audioSettings,
     });
@@ -2085,7 +2262,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       }
       // Fallback: check for an EPUB cover inside an ebook-only inbox folder
       if (!trackRelativePath) {
-        const folderEpubs = findEpubsInBookDir(sourceAbsPath);
+        const folderEpubs = findEbooksInBookDir(sourceAbsPath);
         if (folderEpubs[0]) {
           const parsed = extractEpubMetadataFromFile(folderEpubs[0], { includeCover: true });
           if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
@@ -2094,7 +2271,7 @@ export function createInboxRoutes(deps: AppDependencies) {
         }
       }
     } else if (sourceStat.isFile()) {
-      const stem = basename(sourceAbsPath, extname(sourceAbsPath));
+      const stem = stripBookFileExtension(sourceAbsPath);
       const parentDir = dirname(sourceAbsPath);
       for (const imgExt of ['.jpg', '.jpeg', '.png', '.webp']) {
         const candidate = join(parentDir, `${stem}${imgExt}`);
@@ -2107,7 +2284,7 @@ export function createInboxRoutes(deps: AppDependencies) {
           }
         }
       }
-      if (extname(sourceAbsPath).toLowerCase() === '.epub') {
+      if (isEbookFilename(sourceAbsPath)) {
         const parsed = extractEpubMetadataFromFile(sourceAbsPath, { includeCover: true });
         if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
           return sendImageBytes(parsed.cover.bytes);
@@ -2209,7 +2386,8 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     const ext = extname(absPath).toLowerCase();
-    if (!INBOX_AUDIO_MIME_TYPES[ext] && ext !== '.epub') {
+    const isEbook = isEbookFilename(absPath);
+    if (!INBOX_AUDIO_MIME_TYPES[ext] && !isEbook) {
       return c.json({ error: 'Unsupported audio or ebook file type' }, 400);
     }
 
@@ -2223,10 +2401,21 @@ export function createInboxRoutes(deps: AppDependencies) {
       return c.json({ error: 'Inbox file not found' }, 404);
     }
 
-    if (ext === '.epub') {
+    if (isEbook) {
+      const ebookFormat = detectEbookFormat({ filename: absPath });
       const parsed = extractEpubMetadataFromFile(absPath);
       if (!parsed) {
-        return c.json({ error: 'Failed to parse EPUB OPF metadata' }, 500);
+        return c.json(
+          { error: `Failed to parse embedded ${ebookFormat.toUpperCase()} metadata` },
+          500
+        );
+      }
+      const sortedRawTags: Record<string, string> = {};
+      if (parsed.rawTags) {
+        for (const key of Object.keys(parsed.rawTags).sort((a, b) => a.localeCompare(b))) {
+          const val = parsed.rawTags[key];
+          if (val !== undefined) sortedRawTags[key] = val;
+        }
       }
       return c.json(
         {
@@ -2234,18 +2423,19 @@ export function createInboxRoutes(deps: AppDependencies) {
           filename: basename(absPath),
           sizeBytes: fileStat.size,
           durationSec: 0,
-          codec: 'epub',
+          codec: ebookFormat,
           bitrate: null,
           channels: null,
           channelLayout: null,
           sampleRate: null,
-          hasEmbeddedCover: Boolean(parsed.coverZipPath),
+          hasEmbeddedCover: Boolean(parsed.coverZipPath || parsed.coverHref),
           parsed: {
             title: parsed.title,
             subtitle: parsed.subtitle,
             album: parsed.title,
             artist: parsed.authors.join(', ') || null,
             albumArtist: parsed.authors.join(', ') || null,
+            authors: parsed.authors,
             narrator: null,
             series: parsed.series,
             seriesIndex: parsed.seriesIndex,
@@ -2264,7 +2454,7 @@ export function createInboxRoutes(deps: AppDependencies) {
             abridged: false,
           },
           chapters: [],
-          rawTags: {},
+          rawTags: sortedRawTags,
         },
         200
       );

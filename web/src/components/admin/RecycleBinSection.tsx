@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArchiveRestore,
+  BookOpen,
   CheckSquare,
   ChevronDown,
   ChevronRight,
@@ -42,6 +43,7 @@ import { useVariableWindowVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BatchJob, LibrarySummary, RecycledBookItem } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { EbookPreviewModal } from '../shared/EbookPreviewModal';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 import { Select } from '../ui/Select';
@@ -564,6 +566,7 @@ export function RecycleBinSection({
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [pendingConfirm, setPendingConfirm] = useState<PendingRecycleConfirm | null>(null);
   const [loadingPreviewPlayId, setLoadingPreviewPlayId] = useState<string | null>(null);
+  const [readingItem, setReadingItem] = useState<RecycledBookItem | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -583,6 +586,12 @@ export function RecycleBinSection({
   const totalSizeBytes = binQuery.data?.totalSizeBytes ?? 0;
   const retentionDays = binQuery.data?.retentionDays ?? 30;
   const loading = binQuery.isPending;
+
+  useEffect(() => {
+    if (readingItem && !items.some((it) => it.id === readingItem.id)) {
+      setReadingItem(null);
+    }
+  }, [items, readingItem]);
   const queryError = binQuery.isError
     ? binQuery.error instanceof ApiError
       ? binQuery.error.message
@@ -1208,6 +1217,8 @@ export function RecycleBinSection({
                 const isInboxItem = item.source === 'inbox';
                 const isVersionItem = item.source === 'version';
                 const isEbookItem = !isVersionItem && isRecycledEbook(item);
+                const hasPreviewEbook = !isVersionItem && (isEbookItem || Boolean(item.hasEbook));
+                const canRead = hasPreviewEbook && (isInboxItem ? item.filesMoved : true);
                 const isPreviewItem = isInboxItem || isVersionItem;
                 const expiryText = formatExpiryCountdown(item.expiresAt);
                 const isCurrentBook = player.bookId === item.id;
@@ -1397,6 +1408,23 @@ export function RecycleBinSection({
                                 Play
                               </>
                             )}
+                          </button>
+                        )}
+                        {hasPreviewEbook && (
+                          <button
+                            type="button"
+                            disabled={busy || !canRead}
+                            onClick={() => setReadingItem(item)}
+                            title={
+                              !canRead
+                                ? 'EPUB file is not available in Recycle Bin'
+                                : `Read ${displayTitle}`
+                            }
+                            aria-label={`Read ${displayTitle}`}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-40"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" />
+                            Read
                           </button>
                         )}
                         <button
@@ -1624,6 +1652,25 @@ export function RecycleBinSection({
               void handleConfirmDelete();
             }
           }}
+        />
+      )}
+
+      {readingItem && (
+        <EbookPreviewModal
+          title={formatRecycleDisplayTitle(readingItem)}
+          subtitle={readingItem.originalRelativePath}
+          filename={
+            readingItem.originalRelativePath.split(/[\\/]/).pop() || `${readingItem.title}.epub`
+          }
+          ebookUrl={
+            readingItem.source === 'inbox'
+              ? api.getRecycledInboxEbookUrl(readingItem.id)
+              : readingItem.source === 'library'
+                ? api.getRecycledBookEbookUrl(readingItem.id)
+                : null
+          }
+          emptyMessage="EPUB file is not available in Recycle Bin."
+          onClose={() => setReadingItem(null)}
         />
       )}
     </>

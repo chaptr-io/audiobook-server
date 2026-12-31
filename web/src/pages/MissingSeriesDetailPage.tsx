@@ -32,14 +32,7 @@ import {
 import { libraryPaths } from '../lib/library-routes';
 import { missingSeriesDetailQueryOptions } from '../lib/queries/detail-queries';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
-import { queryKeys } from '../lib/query-keys';
-import type {
-  AudibleRegion,
-  LibrarySummary,
-  MissingSeriesDetail,
-  MissingSeriesDetailBook,
-  MissingSeriesDetailPreview,
-} from '../types/api';
+import type { AudibleRegion, LibrarySummary, MissingSeriesDetailPreview } from '../types/api';
 
 interface MissingSeriesDetailPageProps {
   activeLibraryId: string | null;
@@ -123,9 +116,6 @@ export function MissingSeriesDetailPage({
         : null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [tracking, setTracking] = useState(false);
-  const [togglingKey, setTogglingKey] = useState<string | null>(null);
-  const activeQueryKeyRef = useRef(querySpec.queryKey);
-  activeQueryKeyRef.current = querySpec.queryKey;
   const pendingRemovedKeyRef = useRef<readonly unknown[] | null>(null);
 
   useEffect(() => {
@@ -139,7 +129,6 @@ export function MissingSeriesDetailPage({
   useEffect(() => {
     setActionError(null);
     setDescExpanded(false);
-    setTogglingKey(null);
   }, [querySpec.queryKey]);
 
   useEffect(() => {
@@ -180,44 +169,6 @@ export function MissingSeriesDetailPage({
       setActionError(err instanceof Error ? err.message : 'Failed to track series');
     } finally {
       setTracking(false);
-    }
-  };
-
-  const handleToggleUnmonitor = async (book: MissingSeriesDetailBook) => {
-    if (!isAdmin || !book.unmonitorKey || togglingKey !== null) return;
-    const targetQueryKey = querySpec.queryKey;
-    const targetKey = book.unmonitorKey;
-    setTogglingKey(targetKey);
-    setActionError(null);
-    try {
-      if (book.isUnmonitored) {
-        await api.remonitorMissingBook(targetKey);
-      } else {
-        await api.unmonitorMissingBook({
-          key: targetKey,
-          title: book.title,
-          asin: book.asin ?? undefined,
-          seriesName: detail?.name ?? seriesName,
-        });
-      }
-      queryClient.setQueryData<MissingSeriesDetail>(targetQueryKey, (prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          books: prev.books.map((b) =>
-            b.unmonitorKey === targetKey ? { ...b, isUnmonitored: !b.isUnmonitored } : b
-          ),
-        };
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.missing.unmonitored() });
-    } catch (err) {
-      if (activeQueryKeyRef.current === targetQueryKey) {
-        setActionError(err instanceof Error ? err.message : 'Failed to update monitoring status');
-      }
-    } finally {
-      if (activeQueryKeyRef.current === targetQueryKey) {
-        setTogglingKey(null);
-      }
     }
   };
 
@@ -595,14 +546,6 @@ export function MissingSeriesDetailPage({
                     seriesId={null}
                     seriesName={detail.name}
                     isUnmonitored={book.isUnmonitored}
-                    togglingUnmonitor={Boolean(
-                      book.unmonitorKey && togglingKey === book.unmonitorKey
-                    )}
-                    onToggleUnmonitor={
-                      isAdmin && book.unmonitorKey
-                        ? () => void handleToggleUnmonitor(book)
-                        : undefined
-                    }
                   />
                 );
               })}

@@ -9,6 +9,7 @@ import {
 import { memo } from 'react';
 import { buildCoverUrl } from '../../../lib/cover-url';
 import { splitFilePath } from '../../../lib/format';
+import { libraryPaths } from '../../../lib/library-routes';
 import type { OrganizeBookPlanItem } from '../../../types/api';
 import { BookFileCardHeader } from '../../shared/BookFileCardHeader';
 import { FilePathsPreviewPanel } from '../../shared/FilePathsPreviewPanel';
@@ -81,6 +82,9 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
       ? `${item.series} #${item.seriesIndex}`
       : item.series
     : null;
+  const seriesTo = item.seriesId
+    ? libraryPaths(item.libraryId || null).seriesDetail(item.seriesId)
+    : undefined;
   const splitCurrent =
     item.currentPathKind === 'file' ? splitRelativeFilePath(item.currentRelativePath) : null;
   const sourceRelativePath = splitCurrent ? splitCurrent.dir : item.currentRelativePath;
@@ -141,38 +145,68 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
           titleTo={`/books/${encodeURIComponent(item.bookId)}`}
           author={item.author}
           series={displaySeries}
-          badges={
-            <>
-              {item.isMatched === false ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-400">
-                  Unmatched
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                  <CheckCircle2 className="h-2.5 w-2.5" />
-                  Matched
-                </span>
-              )}
-              {renderStatusBadge(item)}
-              {item.libraryChanged && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/25">
-                  <span>{libraryNameById.get(item.libraryId) ?? 'Current'}</span>
-                  <ArrowRight className="h-2.5 w-2.5" />
-                  <span>{libraryNameById.get(item.targetLibraryId) ?? 'Target'}</span>
-                </span>
-              )}
-              {item.hasManualOverride && (
-                <span className="shrink-0 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-semibold">
-                  Manual
-                </span>
-              )}
-              {item.tracks.length > 0 && (
-                <span className="text-[11px] text-stone-400">
-                  {item.tracks.length} track{item.tracks.length === 1 ? '' : 's'}
-                </span>
-              )}
-            </>
-          }
+          seriesTo={seriesTo}
+          details={(() => {
+            const statusBadge = renderStatusBadge(item);
+            const rows = [
+              {
+                label: 'Match',
+                value:
+                  item.isMatched === false ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-400">
+                      Unmatched
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+                      <CheckCircle2 className="h-2.5 w-2.5" />
+                      Matched
+                    </span>
+                  ),
+              },
+            ];
+
+            if (statusBadge || item.hasManualOverride) {
+              rows.push({
+                label: 'Status',
+                value: (
+                  <>
+                    {statusBadge}
+                    {item.hasManualOverride && (
+                      <span className="shrink-0 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-semibold">
+                        Manual
+                      </span>
+                    )}
+                  </>
+                ),
+              });
+            }
+
+            if (item.libraryChanged) {
+              rows.push({
+                label: 'Library',
+                value: (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/25">
+                    <span>{libraryNameById.get(item.libraryId) ?? 'Current'}</span>
+                    <ArrowRight className="h-2.5 w-2.5" />
+                    <span>{libraryNameById.get(item.targetLibraryId) ?? 'Target'}</span>
+                  </span>
+                ),
+              });
+            }
+
+            if (item.tracks.length > 0) {
+              rows.push({
+                label: 'Files',
+                value: (
+                  <span className="text-[11px] text-stone-400">
+                    {item.tracks.length} track{item.tracks.length === 1 ? '' : 's'}
+                  </span>
+                ),
+              });
+            }
+
+            return rows;
+          })()}
         />
 
         {/* Organize Actions Row */}

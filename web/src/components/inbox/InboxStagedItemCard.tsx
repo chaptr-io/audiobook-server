@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   ExternalLink,
   FileCode2,
   Folder,
+  Headphones,
   Loader2,
   Pencil,
   Scissors,
@@ -29,8 +31,10 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router-dom';
+import { buildRemoteCoverThumbUrl } from '../../lib/cover-url';
 import { buildBookMatchedProviderLink } from '../../lib/external-links';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
+import { libraryPaths } from '../../lib/library-routes';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import {
   type InboxGroupMode,
@@ -38,9 +42,9 @@ import {
   findSeriesSyncItemIds,
   getDefaultInboxCardExpansion,
   getInboxItemFormatLabel,
+  getInboxPreviewEbookPath,
   getInboxPreviewTrackPath,
   getSourceDisplayInfo,
-  getSuggestionBadgeClass,
   resolveInboxAudibleRegion,
   shouldIgnoreInboxCardClick,
 } from '../../lib/inbox-helpers';
@@ -53,6 +57,7 @@ import type {
 } from '../../types/api';
 import { BookExternalLinksMenu } from '../library/BookExternalLinksMenu';
 import { BookFileCardHeader } from '../shared/BookFileCardHeader';
+import { LibrarySuggestionBadge } from '../ui/LibrarySuggestionBadge';
 import { FilePathsPreviewPanel } from '../shared/FilePathsPreviewPanel';
 import { AutoExpandInput } from '../ui/AutoExpandInput';
 import { Select } from '../ui/Select';
@@ -104,6 +109,7 @@ interface InboxStagedItemCardProps {
   onSeekItemPreview?: (item: InboxStagedItem, deltaSec: number) => void;
   onOpenAudibleSearchModal: (item: InboxStagedItem) => void;
   onOpenEmbeddedMetadataModal?: (item: InboxStagedItem) => void;
+  onOpenEbookPreview?: (item: InboxStagedItem) => void;
   onOpenDeleteModal: (item: InboxStagedItem) => void;
   onOpenCoverLightbox: (cover: { src: string; title: string; subtitle?: string | null }) => void;
   onLinksRegionChange: (nextRegion: AudibleRegion) => void;
@@ -142,6 +148,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   onSeekItemPreview,
   onOpenAudibleSearchModal,
   onOpenEmbeddedMetadataModal,
+  onOpenEbookPreview,
   onOpenDeleteModal,
   onOpenCoverLightbox,
   onLinksRegionChange,
@@ -186,8 +193,27 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   ]);
 
   const linkedSeriesIds = useMemo(
-    () => findSeriesSyncItemIds(allItems, item.id, groupMode),
-    [allItems, item.id, groupMode]
+    () => (metadataExpanded && !locked ? findSeriesSyncItemIds(allItems, item.id, groupMode) : []),
+    [allItems, groupMode, item.id, locked, metadataExpanded]
+  );
+
+  const librarySelectOptions = useMemo(
+    () => libraries.map((lib) => ({ value: lib.id, label: lib.name })),
+    [libraries]
+  );
+
+  const externalLinksBook = useMemo(
+    () => ({
+      id: item.id,
+      title: item.title,
+      author: item.authors[0] ?? null,
+      authors: item.authors.map((name, idx) => ({
+        id: `${item.id}-author-${idx}`,
+        name,
+      })),
+      asin: item.asin,
+    }),
+    [item.asin, item.authors, item.id, item.title]
   );
 
   const parsedDraftAuthors = useMemo(
@@ -309,6 +335,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   const itemLinksRegion = linksRegionOverride ?? audibleRegion;
 
   const previewPath = getInboxPreviewTrackPath(item);
+  const ebookPreviewPath = getInboxPreviewEbookPath(item);
   const isThisPreview = previewItemId === item.id;
   const isThisPlaying = isThisPreview && previewPlaying;
   const isThisLoading = isThisPreview && previewLoading;
@@ -428,6 +455,11 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
       ? `${item.series} #${item.seriesIndex}`
       : item.series
     : null;
+  const seriesTo = item.existingSeriesId
+    ? libraryPaths(item.existingSeriesLibraryId ?? item.targetLibraryId ?? null).seriesDetail(
+        item.existingSeriesId
+      )
+    : undefined;
   const formatLabel = useMemo(() => getInboxItemFormatLabel(item.tracks), [item.tracks]);
 
   const handleCardClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -466,18 +498,56 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
             },
           }}
           cover={{
-            thumbSrc: item.coverUrl,
+            thumbSrc: buildRemoteCoverThumbUrl(item.coverUrl, 240) ?? item.coverUrl,
             fullSrc: item.coverUrl,
             alt: displayTitle,
             subtitle: displayAuthors || null,
             fallbackLabel: item.hasLocalCover ? 'Local cover' : 'No cover',
+            lazy: true,
             onOpenLightbox: onOpenCoverLightbox,
           }}
           title={displayTitle}
           author={displayAuthors || null}
           narrator={displayNarrators || null}
           series={displaySeries}
-          badges={(() => {
+          seriesTo={seriesTo}
+          topRight={
+            isEbookOnly ? (
+              <span
+                title="Ebook (EPUB)"
+                aria-label="Ebook (EPUB)"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30"
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            ) : item.ebook ? (
+              <div className="flex items-center gap-1">
+                <span
+                  title="Audiobook"
+                  aria-label="Audiobook"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"
+                >
+                  <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span
+                  title="Includes companion EPUB"
+                  aria-label="Includes companion EPUB"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30"
+                >
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+            ) : (
+              <span
+                title="Audiobook"
+                aria-label="Audiobook"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"
+              >
+                <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            )
+          }
+          details={(() => {
             const matchProviderLabel = item.matchedSource
               ? formatMatchSourceLabel(item.matchedSource)
               : null;
@@ -519,68 +589,63 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               }
               return <span className={baseClass}>{content}</span>;
             };
-            return (
-              <>
-                {item.matchStatus === 'matched' &&
-                  renderMatchPill(
-                    'emerald',
-                    <>
-                      <Sparkles className="h-3 w-3" />
-                      {matchProviderLabel ? `${matchProviderLabel} Match` : 'Matched'}
-                      {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                    </>
-                  )}
-                {item.matchStatus === 'low_confidence' &&
-                  renderMatchPill(
-                    'amber',
-                    <>
-                      <AlertTriangle className="h-3 w-3" />
-                      Low Confidence
-                      {matchProviderLabel ? ` • ${matchProviderLabel}` : ''}
-                      {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                    </>
-                  )}
-                {item.matchStatus === 'manual' &&
-                  renderMatchPill(
-                    'emerald',
-                    <>
-                      <CheckCircle2 className="h-3 w-3" />
-                      {matchProviderLabel ? `Manual ${matchProviderLabel} Match` : 'Manual Match'}
-                    </>
-                  )}
-                {item.matchStatus === 'unmatched' && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-400">
-                    Unmatched
-                  </span>
-                )}
-
-                {isEbookOnly && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300 ring-1 ring-sky-500/30">
-                    EPUB
-                  </span>
-                )}
-                {!isEbookOnly && item.ebook && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300 ring-1 ring-sky-500/30">
-                    + EPUB
-                  </span>
-                )}
-
-                <span className="inline-flex flex-wrap items-center gap-1 text-[11px] text-stone-400">
-                  {isEbookOnly ? (
-                    <span>{item.ebook?.filename ?? 'Ebook (.epub)'}</span>
-                  ) : (
-                    <>
-                      <span>
-                        {item.trackCount} track{item.trackCount === 1 ? '' : 's'}
-                        {formatLabel ? ` (${formatLabel})` : ''}
-                      </span>
-                      {item.durationSec > 0 && <span>• {formatDuration(item.durationSec)}</span>}
-                    </>
-                  )}
-                  <span>• {formatBytes(item.sizeBytes)}</span>
+            const matchValue =
+              item.matchStatus === 'matched' ? (
+                renderMatchPill(
+                  'emerald',
+                  <>
+                    <Sparkles className="h-3 w-3" />
+                    {matchProviderLabel ?? 'Matched'}
+                    {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                  </>
+                )
+              ) : item.matchStatus === 'low_confidence' ? (
+                renderMatchPill(
+                  'amber',
+                  <>
+                    <AlertTriangle className="h-3 w-3" />
+                    Low Confidence
+                    {matchProviderLabel ? ` • ${matchProviderLabel}` : ''}
+                    {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                  </>
+                )
+              ) : item.matchStatus === 'manual' ? (
+                renderMatchPill(
+                  'emerald',
+                  <>
+                    <CheckCircle2 className="h-3 w-3" />
+                    {matchProviderLabel && matchProviderLabel.toLowerCase() !== 'manual'
+                      ? `Manual • ${matchProviderLabel}`
+                      : 'Manual'}
+                  </>
+                )
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-400">
+                  Unmatched
                 </span>
-              </>
+              );
+
+            const filesValue = (
+              <span className="inline-flex flex-wrap items-center gap-1 text-[11px] text-stone-400">
+                {isEbookOnly ? (
+                  <span className="break-words">{item.ebook?.filename ?? 'Ebook (.epub)'}</span>
+                ) : (
+                  <>
+                    <span>
+                      {item.trackCount} track{item.trackCount === 1 ? '' : 's'}
+                      {formatLabel ? ` (${formatLabel})` : ''}
+                    </span>
+                    {item.durationSec > 0 && <span>• {formatDuration(item.durationSec)}</span>}
+                  </>
+                )}
+                <span>• {formatBytes(item.sizeBytes)}</span>
+              </span>
             );
+
+            return [
+              { label: 'Match', value: matchValue },
+              { label: 'Files', value: filesValue },
+            ];
           })()}
         />
 
@@ -650,89 +715,95 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           className="flex flex-col gap-2 border-t border-stone-800/80 pt-2.5 lg:flex-row lg:items-center lg:justify-between"
         >
           {/* Target Library Selector */}
-          {(!libraryManagedByGroup || !hideSuggestionBadge) && (
+          {!libraryManagedByGroup && (
             <div ref={targetLibraryRowRef} className="flex flex-wrap items-center gap-2">
-              {!libraryManagedByGroup && (
-                <>
-                  <label htmlFor={`inbox-target-library-${item.id}`} className="sr-only">
-                    Target Library
-                  </label>
-                  <Select
-                    id={`inbox-target-library-${item.id}`}
-                    value={item.targetLibraryId}
-                    disabled={locked}
-                    onChange={(nextLibId) => {
-                      if (locked) return;
-                      const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
-                      onUpdateItemAndPreview(item.id, (cur) => ({
-                        ...cur,
-                        targetLibraryId: nextLibId,
-                        targetFolderId: nextFolderId,
-                      }));
-                    }}
-                    triggerClassName="py-1 font-medium"
-                    options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
-                  />
-
-                  {targetFolders.length > 1 && (
-                    <Select
-                      id={`inbox-target-folder-${item.id}`}
-                      ariaLabel="Target library folder"
-                      value={item.targetFolderId}
-                      disabled={locked}
-                      onChange={(nextFolderId) => {
-                        if (locked) return;
-                        onUpdateItemAndPreview(item.id, (cur) => ({
-                          ...cur,
-                          targetFolderId: nextFolderId,
-                        }));
-                      }}
-                      size="xs"
-                      className="max-w-full"
-                      triggerClassName="rounded-lg font-mono text-stone-300"
-                      options={targetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
+              <label htmlFor={`inbox-target-library-${item.id}`} className="sr-only">
+                Target Library
+              </label>
+              <Select
+                id={`inbox-target-library-${item.id}`}
+                value={item.targetLibraryId}
+                disabled={locked}
+                onChange={(nextLibId) => {
+                  if (locked) return;
+                  const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
+                  onUpdateItemAndPreview(item.id, (cur) => ({
+                    ...cur,
+                    targetLibraryId: nextLibId,
+                    targetFolderId: nextFolderId,
+                  }));
+                }}
+                triggerClassName="py-1 font-medium"
+                menuHeader={
+                  !hideSuggestionBadge && item.suggestionReason.trim() ? (
+                    <LibrarySuggestionBadge
+                      matchType={item.suggestionMatchType}
+                      reason={item.suggestionReason}
                     />
-                  )}
-                </>
-              )}
+                  ) : undefined
+                }
+                options={librarySelectOptions}
+              />
 
-              {!hideSuggestionBadge && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${getSuggestionBadgeClass(
-                    item.suggestionMatchType
-                  )}`}
-                  title={item.suggestionReason}
-                >
-                  {item.suggestionReason}
-                </span>
+              {targetFolders.length > 1 && (
+                <Select
+                  id={`inbox-target-folder-${item.id}`}
+                  ariaLabel="Target library folder"
+                  value={item.targetFolderId}
+                  disabled={locked}
+                  onChange={(nextFolderId) => {
+                    if (locked) return;
+                    onUpdateItemAndPreview(item.id, (cur) => ({
+                      ...cur,
+                      targetFolderId: nextFolderId,
+                    }));
+                  }}
+                  size="xs"
+                  className="max-w-full"
+                  triggerClassName="rounded-lg font-mono text-stone-300"
+                  options={targetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
+                />
               )}
             </div>
           )}
 
           {/* Action Buttons */}
-          <div
-            className={`flex flex-col gap-1.5${
-              libraryManagedByGroup && hideSuggestionBadge ? ' lg:flex-1' : ''
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-1.5">
-              {!isEbookOnly && (
-                <InboxAudioPreviewControls
-                  displayTitle={displayTitle}
-                  hasPreviewTrack={Boolean(previewPath)}
-                  isThisPreview={isThisPreview}
-                  isThisPlaying={isThisPlaying}
-                  isThisLoading={isThisLoading}
-                  previewTimeSec={previewTimeSec}
-                  errorMessage={hasThisError ? previewError.message : null}
-                  disabled={locked}
-                  onToggle={() => onToggleItemPreview(item)}
-                  onSeek={
-                    onSeekItemPreview ? (deltaSec) => onSeekItemPreview(item, deltaSec) : undefined
-                  }
-                />
-              )}
-            </div>
+          <div className={`flex flex-col gap-1.5${libraryManagedByGroup ? ' lg:flex-1' : ''}`}>
+            {(!isEbookOnly || (ebookPreviewPath && onOpenEbookPreview)) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!isEbookOnly && (
+                  <InboxAudioPreviewControls
+                    displayTitle={displayTitle}
+                    hasPreviewTrack={Boolean(previewPath)}
+                    isThisPreview={isThisPreview}
+                    isThisPlaying={isThisPlaying}
+                    isThisLoading={isThisLoading}
+                    previewTimeSec={previewTimeSec}
+                    errorMessage={hasThisError ? previewError.message : null}
+                    disabled={locked}
+                    onToggle={() => onToggleItemPreview(item)}
+                    onSeek={
+                      onSeekItemPreview
+                        ? (deltaSec) => onSeekItemPreview(item, deltaSec)
+                        : undefined
+                    }
+                  />
+                )}
+                {ebookPreviewPath && onOpenEbookPreview && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenEbookPreview(item)}
+                    disabled={locked}
+                    title="Preview EPUB"
+                    aria-label={`Read preview of ${displayTitle}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40 sm:gap-1.5 sm:px-3 sm:text-xs"
+                  >
+                    <BookOpen className="h-3 w-3 text-amber-400 sm:h-3.5 sm:w-3.5" />
+                    <span>Read</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             <div ref={actionRowRef} className="flex flex-wrap items-center gap-1.5">
               <button
@@ -761,16 +832,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
 
               <div ref={linksSlotRef} className="ml-auto inline-flex">
                 <BookExternalLinksMenu
-                  book={{
-                    id: item.id,
-                    title: item.title,
-                    author: item.authors[0] ?? null,
-                    authors: item.authors.map((name, idx) => ({
-                      id: `${item.id}-author-${idx}`,
-                      name,
-                    })),
-                    asin: item.asin,
-                  }}
+                  book={externalLinksBook}
                   region={itemLinksRegion}
                   onRegionChange={onLinksRegionChange}
                   customSearchLinks={customSearchLinks}
@@ -1017,7 +1079,15 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                       setDraftTargetFolderId(libraryById.get(nextLibId)?.folders[0]?.id ?? '');
                     }}
                     triggerClassName="py-1 font-medium"
-                    options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                    menuHeader={
+                      item.suggestionReason.trim() ? (
+                        <LibrarySuggestionBadge
+                          matchType={item.suggestionMatchType}
+                          reason={item.suggestionReason}
+                        />
+                      ) : undefined
+                    }
+                    options={librarySelectOptions}
                   />
                 </div>
                 {draftTargetFolders.length > 1 && (

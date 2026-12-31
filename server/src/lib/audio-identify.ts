@@ -866,6 +866,12 @@ const STRUCTURAL_HEADING_STOP = `(?:chapter|prologue|epilogue|interlude|prelude|
 
 const PERSON_STOP_TERMS = `(?:and\\s+(?:directed|produced|published|adapted|edited|engineered|recorded|mastered)\\s+by|(?:directed|written|narrated|read|performed|produced|published|adapted|translated|illustrated|edited|recorded|engineered|mastered|music)\\s+by|sound\\s+design|executive\\s+producer|with\\s+a\\s+foreword|with\\s+an\\s+introduction|featuring|starring|copyright|published|produced|unabridged|abridged|this\\s+(?:audiobook|recording|unabridged)|audible|all\\s+rights|for\\s+more|visit|thank\\s+you|thanks\\s+for|hope\\s+you\\s+enjoyed|end\\s+of|opening\\s+credits|end\\s+credits|credits|${STRUCTURAL_HEADING_STOP})`;
 
+const NAME_ABBREV_PREFIX = '(?:[A-Za-z]|St|Dr|Mr|Mrs|Ms|Prof)';
+
+// Stop a person-name clause on punctuation or stop terms, without cutting off
+// initials/abbreviations like "B.V. Larson", "J. R. R. Tolkien", or "St. Clair".
+const PERSON_CLAUSE_END = `(?:[,;!?]|(?<!\\b${NAME_ABBREV_PREFIX})\\.(?![A-Za-z])|\\.(?![A-Za-z]|\\s+(?!${PERSON_STOP_TERMS}\\b)[A-Z])|\\s+${PERSON_STOP_TERMS}\\b|$)`;
+
 const KNOWN_PUBLISHERS_RE =
   /^(?:audible|recorded books|macmillan|penguin|harper|brilliance|tantor|podium|blackstone|graphicaudio|graphic audio|soundbooth|dreamscape|hachette|simon|random house|oasis|highbridge|bolinda|rbmedia|wf howes)\b/i;
 
@@ -1077,8 +1083,9 @@ export function parseAudiobookCreditsTranscript(
   }
 
   // Publisher via "<Publisher> presents" / "This is Audible." / "published/produced by <Publisher>"
+  // Do not allow "." followed by whitespace to cross a sentence boundary (e.g. "This is Audible. Audible Frontiers presents").
   const presentsMatch = normalized.match(
-    /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Za-z][A-Za-z0-9&'.\s]{1,40}?)\s+presents\b/i
+    /(?:^|[.!?]\s+)(?:this\s+is\s+)?([A-Za-z](?:[A-Za-z0-9&'\-\s]|\.(?!\s)|(?<=\b(?:[A-Za-z]|St))\.\s){1,40}?)\s+presents\b/i
   );
   if (presentsMatch?.[1]) {
     const pub = cleanParsedField(presentsMatch[1]);
@@ -1106,7 +1113,9 @@ export function parseAudiobookCreditsTranscript(
     }
   }
   if (!publisher) {
-    const aProdMatch = normalized.match(/\ban?\s+([A-Z][A-Za-z0-9&'.\s]{1,40}?)\s+production\b/i);
+    const aProdMatch = normalized.match(
+      /\ban?\s+([A-Z](?:[A-Za-z0-9&'\-\s]|\.(?!\s)|(?<=\b(?:[A-Za-z]|St))\.\s){1,40}?)\s+production\b/i
+    );
     if (aProdMatch?.[1]) {
       const pub = cleanParsedField(aProdMatch[1]);
       if (pub && KNOWN_PUBLISHERS_RE.test(pub)) {
@@ -1128,7 +1137,7 @@ export function parseAudiobookCreditsTranscript(
 
   // Narrator: "narrated by ...", "read by ...", "performed by ..."
   const narratorRegex = new RegExp(
-    `\\b(?:narrated|read|performed)\\s+by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`,
+    `\\b(?:narrated|read|performed)\\s+by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=${PERSON_CLAUSE_END})`,
     'gi'
   );
   const narratorMatch = matchFirstCreditClause(normalized, narratorRegex);
@@ -1149,7 +1158,7 @@ export function parseAudiobookCreditsTranscript(
 
   // Author: "written by ..." or "<Title>, by <Author>"
   const writtenByRegex = new RegExp(
-    `\\bwritten\\s+by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`,
+    `\\bwritten\\s+by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=${PERSON_CLAUSE_END})`,
     'gi'
   );
   const writtenByMatch = matchFirstCreditClause(normalized, writtenByRegex);
@@ -1159,7 +1168,7 @@ export function parseAudiobookCreditsTranscript(
 
   // Title + Author from "<Publisher> presents <Title>, written by / by <Author>"
   const presentsTitleAuthorRegex = new RegExp(
-    `\\bpresents(?:\\s+(?:the|an?)\\s+(?:un)?abridged\\s+(?:audiobook\\s+|recording\\s+)?(?:edition\\s+)?(?:of)?)?[:,]?\\s+(.+?)(?<!\\b(?:narrated|read|performed|directed|published|produced))[,.]?\\s+(?:written\\s+)?by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`,
+    `\\bpresents(?:\\s+(?:the|an?)\\s+(?:un)?abridged\\s+(?:audiobook\\s+|recording\\s+)?(?:edition\\s+)?(?:of)?)?[:,]?\\s+(.+?)(?<!\\b(?:narrated|read|performed|directed|published|produced))[,.]?\\s+(?:written\\s+)?by\\s+([A-Za-z][A-Za-z.'\\-\\s,&]+?)(?=${PERSON_CLAUSE_END})`,
     'i'
   );
   const presentsTitleAuthor = normalized.match(presentsTitleAuthorRegex);
@@ -1183,7 +1192,7 @@ export function parseAudiobookCreditsTranscript(
   // Fallback: "This is <Title>, by <Author>" or "<Title>, by <Author>, narrated by <Narrator>"
   if (!title) {
     const genericTitleAuthorRegex = new RegExp(
-      `(?:^|[.!?]\\s+)(?:this\\s+is\\s+)?([A-Z][^.;!?]{1,120}?)(?<!\\b(?:narrated|read|performed|directed|published|produced))[,.]?\\s+(?:written\\s+)?by\\s+([A-Z][A-Za-z.'\\-\\s,&]+?)(?=[.,;!?]|\\s+${PERSON_STOP_TERMS}\\b|$)`
+      `(?:^|[.!?]\\s+)(?:this\\s+is\\s+)?([A-Z][^.;!?]{1,120}?)(?<!\\b(?:narrated|read|performed|directed|published|produced))[,.]?\\s+(?:written\\s+)?by\\s+([A-Z][A-Za-z.'\\-\\s,&]+?)(?=${PERSON_CLAUSE_END})`
     );
     const genericTitleAuthor = normalized.match(genericTitleAuthorRegex);
     if (genericTitleAuthor?.[1]) {

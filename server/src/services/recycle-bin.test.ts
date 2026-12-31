@@ -34,6 +34,7 @@ import {
   RECYCLE_BIN_DIR_NAME,
   resolveRecycleBatchItemIds,
   resolveRecycledInboxCover,
+  resolveRecycledInboxEbookFile,
   resolveRecycledInboxPreviewFile,
   resolveRecycledVersionPreviewFile,
   restoreRecycledBooks,
@@ -1157,5 +1158,86 @@ describe('recycle-bin service', () => {
     expect(resolveRecycleBatchItemIds(deps, inboxBatchId).sort()).toEqual(
       [...inboxDel.recycledIds].sort()
     );
+  });
+
+  test('resolves recycled inbox EPUB files and reports hasEbook for library and inbox items', () => {
+    const deps = makeDeps();
+    const now = new Date().toISOString();
+
+    // 1. Recycled library book with companion EPUB
+    const bookDir = join(audioDir, 'Author', 'EbookNovel');
+    mkdirSync(bookDir, { recursive: true });
+    writeFileSync(join(bookDir, 'novel.epub'), Buffer.from('PK\x03\x04library-epub'));
+    const libBookId = crypto.randomUUID();
+    deps.db
+      .insert(books)
+      .values({
+        id: libBookId,
+        libraryId: libId,
+        folderId,
+        relativePath: 'Author/EbookNovel/novel.epub',
+        title: 'Ebook Novel',
+        author: 'Author',
+        durationSec: 0,
+        isSingleFile: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    deps.db
+      .insert(bookEbooks)
+      .values({
+        bookId: libBookId,
+        storageKind: 'library',
+        folderId,
+        relativePath: 'Author/EbookNovel/novel.epub',
+        filename: 'novel.epub',
+        mimeType: 'application/epub+zip',
+        sizeBytes: 16,
+        mtimeMs: Date.now(),
+        sha256: 'deadbeef1234',
+        source: 'scan',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const trashRes = moveBooksToRecycleBin(deps, [libBookId], userId, 'admin');
+    expect(trashRes.trashedCount).toBe(1);
+
+    const listedLibrary = listRecycledBooks(deps, { source: 'library' });
+    const libItem = listedLibrary.items.find((i) => i.id === libBookId);
+    expect(libItem?.mediaKind).toBe('ebook');
+    expect(libItem?.hasEbook).toBe(true);
+
+    // 2. Recycled inbox single EPUB + audio-only item
+    const inboxDir = join(tmpRoot, 'inbox-ebook-preview');
+    mkdirSync(inboxDir, { recursive: true });
+    writeFileSync(join(inboxDir, 'sample.epub'), Buffer.from('PK\x03\x04inbox-epub'));
+    writeFileSync(join(inboxDir, 'audio.mp3'), Buffer.from('fake-mp3'));
+    setInboxConfig(deps.db, deps.config, { inboxPath: inboxDir });
+
+    const inboxDel = deleteInboxItems(
+      { config: deps.config, db: deps.db },
+      [
+        { sourceRelativePath: 'sample.epub', sourceKind: 'file', title: 'Sample EPUB' },
+        { sourceRelativePath: 'audio.mp3', sourceKind: 'file', title: 'Audio Only' },
+      ],
+      { mode: 'recycle_bin', actorUserId: userId }
+    );
+    expect(inboxDel.recycledIds).toHaveLength(2);
+
+    const listedInbox = listRecycledBooks(deps, { source: 'inbox' });
+    const epubInboxItem = listedInbox.items.find((i) => i.title === 'Sample EPUB');
+    const audioInboxItem = listedInbox.items.find((i) => i.title === 'Audio Only');
+    expect(epubInboxItem?.mediaKind).toBe('ebook');
+    expect(epubInboxItem?.hasEbook).toBe(true);
+    expect(audioInboxItem?.mediaKind).toBe('audiobook');
+    expect(audioInboxItem?.hasEbook).toBe(false);
+
+    const resolvedEpub = resolveRecycledInboxEbookFile(deps, epubInboxItem!.id);
+    expect(resolvedEpub).not.toBeNull();
+    expect(resolvedEpub?.filename).toBe('sample.epub');
+    expect(resolveRecycledInboxEbookFile(deps, audioInboxItem!.id)).toBeNull();
   });
 });

@@ -25,6 +25,7 @@ import { RatingBadge } from '../components/shared/RatingBadge';
 import { SmartRoutingRulesModal } from '../components/shared/SmartRoutingRulesModal';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { DateInput } from '../components/ui/DateInput';
+import { LibrarySuggestionBadge } from '../components/ui/LibrarySuggestionBadge';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Select, type SelectOption } from '../components/ui/Select';
 import { useIsOnline } from '../context/DownloadsContext';
@@ -36,7 +37,6 @@ import {
   writeStoredAudibleRegion,
 } from '../lib/external-links';
 import { formatDuration, formatPublishedDate } from '../lib/format';
-import { getSuggestionBadgeClass } from '../lib/inbox-helpers';
 import { libraryPaths } from '../lib/library-routes';
 import type {
   AudibleRegion,
@@ -1451,6 +1451,22 @@ export function AddSeriesPage({
                                     }))
                                   }
                                   triggerClassName="max-w-[10rem] py-1.5 font-medium"
+                                  menuHeader={
+                                    resolvedTarget.isAutoMatched &&
+                                    candidate.suggestionReason &&
+                                    candidate.suggestionMatchType ? (
+                                      <LibrarySuggestionBadge
+                                        matchType={candidate.suggestionMatchType}
+                                        reason={candidate.suggestionReason}
+                                        icon={
+                                          <Sparkles
+                                            className="h-3 w-3 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                        }
+                                      />
+                                    ) : undefined
+                                  }
                                 />
                               )}
                               <button
@@ -1475,25 +1491,6 @@ export function AddSeriesPage({
                           )}
                         </div>
                       </div>
-
-                      {hasMultipleLibraries &&
-                        !isOwned &&
-                        !isTracked &&
-                        resolvedTarget.isAutoMatched &&
-                        candidate.suggestionReason &&
-                        candidate.suggestionMatchType && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${getSuggestionBadgeClass(
-                                candidate.suggestionMatchType
-                              )}`}
-                              title={candidate.suggestionReason}
-                            >
-                              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>{candidate.suggestionReason}</span>
-                            </span>
-                          </div>
-                        )}
 
                       {/* Metadata pills */}
                       <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
@@ -1732,6 +1729,22 @@ export function AddSeriesPage({
                                     }))
                                   }
                                   triggerClassName="max-w-[10rem] py-1.5 font-medium"
+                                  menuHeader={
+                                    resolvedTarget.isAutoMatched &&
+                                    candidate.suggestionReason &&
+                                    candidate.suggestionMatchType ? (
+                                      <LibrarySuggestionBadge
+                                        matchType={candidate.suggestionMatchType}
+                                        reason={candidate.suggestionReason}
+                                        icon={
+                                          <Sparkles
+                                            className="h-3 w-3 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                        }
+                                      />
+                                    ) : undefined
+                                  }
                                 />
                               )}
                               <button
@@ -1759,24 +1772,6 @@ export function AddSeriesPage({
                           )}
                         </div>
                       </div>
-
-                      {hasMultipleLibraries &&
-                        !(existingId && (isInLibrary || isAlreadyTracked)) &&
-                        resolvedTarget.isAutoMatched &&
-                        candidate.suggestionReason &&
-                        candidate.suggestionMatchType && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${getSuggestionBadgeClass(
-                                candidate.suggestionMatchType
-                              )}`}
-                              title={candidate.suggestionReason}
-                            >
-                              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>{candidate.suggestionReason}</span>
-                            </span>
-                          </div>
-                        )}
 
                       {/* Book counts & preview toggle */}
                       <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">

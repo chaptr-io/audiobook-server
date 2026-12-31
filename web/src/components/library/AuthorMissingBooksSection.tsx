@@ -7,7 +7,6 @@ import {
   type AuthorMissingBookEntry,
   buildMissingBookDetailHref,
   buildMissingBookDetailPreview,
-  getMissingBookUnmonitorKey,
   type MissingSeriesBookItem,
 } from '../../lib/series-missing';
 import { compareBayesianRatings, computeRatingSortPrior, naturalCompare } from '../../lib/sort';
@@ -44,16 +43,10 @@ interface AuthorMissingBooksSectionProps {
   viewMode: 'grid' | 'list';
   gridStyle: CSSProperties;
   paths: ReturnType<typeof libraryPaths>;
-  isAdmin: boolean;
   allowUnmonitor?: boolean;
   enableDiscoveryControls?: boolean;
   showUnmonitoredMissing: boolean;
   onToggleShowUnmonitored: () => void;
-  togglingKey: string | null;
-  onToggleUnmonitor: (
-    item: MissingSeriesBookItem,
-    context?: { seriesId?: string | null; seriesName?: string | null }
-  ) => Promise<void>;
 }
 
 function MissingBookFindLinks({
@@ -77,13 +70,10 @@ export function AuthorMissingBooksSection({
   viewMode,
   gridStyle,
   paths,
-  isAdmin,
   allowUnmonitor = true,
   enableDiscoveryControls = false,
   showUnmonitoredMissing,
   onToggleShowUnmonitored,
-  togglingKey,
-  onToggleUnmonitor,
 }: AuthorMissingBooksSectionProps) {
   const [expandedMissingSeriesKeys, setExpandedMissingSeriesKeys] = useState<Set<string>>(
     () => new Set()
@@ -516,41 +506,25 @@ export function AuthorMissingBooksSection({
                             style={gridStyle}
                             className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]"
                           >
-                            {group.items.map((entry) => {
-                              const unmonitorKey = getMissingBookUnmonitorKey(
-                                entry.missing,
-                                group.seriesId
-                              );
-                              return (
-                                <MissingSeriesBookCard
-                                  key={entry.key}
-                                  item={entry.missing}
-                                  seriesId={group.seriesId}
-                                  seriesName={entry.seriesName ?? undefined}
-                                  libraryId={libraryId}
-                                  seriesHref={
-                                    group.seriesId
-                                      ? paths.seriesDetail(group.seriesId)
-                                      : paths.missingSeriesDetail(group.seriesName, {
-                                          author: entry.missing.authorLabel ?? null,
-                                        })
-                                  }
-                                  isUnmonitored={Boolean(
-                                    allowUnmonitor && entry.missing.isUnmonitored
-                                  )}
-                                  togglingUnmonitor={togglingKey === unmonitorKey}
-                                  onToggleUnmonitor={
-                                    isAdmin && allowUnmonitor
-                                      ? () =>
-                                          void onToggleUnmonitor(entry.missing, {
-                                            seriesId: group.seriesId,
-                                            seriesName: entry.seriesName,
-                                          })
-                                      : undefined
-                                  }
-                                />
-                              );
-                            })}
+                            {group.items.map((entry) => (
+                              <MissingSeriesBookCard
+                                key={entry.key}
+                                item={entry.missing}
+                                seriesId={group.seriesId}
+                                seriesName={entry.seriesName ?? undefined}
+                                libraryId={libraryId}
+                                seriesHref={
+                                  group.seriesId
+                                    ? paths.seriesDetail(group.seriesId)
+                                    : paths.missingSeriesDetail(group.seriesName, {
+                                        author: entry.missing.authorLabel ?? null,
+                                      })
+                                }
+                                isUnmonitored={Boolean(
+                                  allowUnmonitor && entry.missing.isUnmonitored
+                                )}
+                              />
+                            ))}
                           </div>
                         </div>
                       )}
@@ -575,7 +549,6 @@ export function AuthorMissingBooksSection({
                 const matchedSeriesId = entry.seriesName
                   ? (seriesIdByName.get(entry.seriesName.toLowerCase()) ?? null)
                   : null;
-                const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, matchedSeriesId);
                 return (
                   <MissingSeriesBookCard
                     key={entry.key}
@@ -593,16 +566,6 @@ export function AuthorMissingBooksSection({
                           : undefined
                     }
                     isUnmonitored={Boolean(allowUnmonitor && entry.missing.isUnmonitored)}
-                    togglingUnmonitor={togglingKey === unmonitorKey}
-                    onToggleUnmonitor={
-                      isAdmin && allowUnmonitor
-                        ? () =>
-                            void onToggleUnmonitor(entry.missing, {
-                              seriesId: matchedSeriesId,
-                              seriesName: entry.seriesName,
-                            })
-                        : undefined
-                    }
                   />
                 );
               })}

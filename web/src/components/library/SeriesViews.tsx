@@ -423,7 +423,7 @@ export function SeriesDetailView({
   const [editionFilter, setEditionFilter] = useState<'all' | 'standard' | 'dramatized'>('all');
   const [togglingIgnoreMissing, setTogglingIgnoreMissing] = useState(false);
   const [showUnmonitored, setShowUnmonitored] = useState(false);
-  const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks();
+  const { unmonitoredKeys } = useUnmonitoredMissingBooks();
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
       return localStorage.getItem(SERIES_DETAIL_VIEW_MODE_KEY) === 'list' ? 'list' : 'grid';
@@ -942,8 +942,6 @@ export function SeriesDetailView({
         onBookToggleSelect={handleBookToggleSelect}
         isAdmin={isAdmin}
         isOnline={downloads.isOnline}
-        togglingKey={togglingKey}
-        onToggleUnmonitor={toggleUnmonitor}
         onRemoveTrackedBook={
           isAdmin && onRemoveTrackedBook
             ? async (trackedBookId) => {

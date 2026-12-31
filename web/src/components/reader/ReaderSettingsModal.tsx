@@ -9,6 +9,7 @@ interface ReaderSettingsModalProps {
   isOpen: boolean;
   value: ReaderSettingsValue;
   hasAudio?: boolean;
+  isFixedLayout?: boolean;
   onChange: (next: ReaderSettingsValue) => void;
   onClose: () => void;
 }
@@ -17,6 +18,7 @@ export function ReaderSettingsModal({
   isOpen,
   value,
   hasAudio = true,
+  isFixedLayout = false,
   onChange,
   onClose,
 }: ReaderSettingsModalProps) {
@@ -76,143 +78,148 @@ export function ReaderSettingsModal({
           </div>
         </div>
 
-        {/* Font Family */}
-        <div className="space-y-2">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-            Font Family
-          </span>
-          <div className="grid grid-cols-4 gap-2">
-            {(
-              [
-                ['serif', 'Serif'],
-                ['sans', 'Sans'],
-                ['mono', 'Mono'],
-                ['publisher', 'Publisher'],
-              ] as const
-            ).map(([family, label]) => (
-              <button
-                key={family}
-                type="button"
-                onClick={() => update('fontFamily', family)}
-                className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                  value.fontFamily === family
-                    ? 'border-amber-500 bg-amber-500/15 text-amber-300'
-                    : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Font Size */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="reader-font-size"
-              className="text-xs font-semibold uppercase tracking-wide text-stone-400"
-            >
-              Font Size
-            </label>
-            <span className="text-xs font-medium tabular-nums text-stone-300">
-              {value.fontSize}%
-            </span>
-          </div>
-          <LockableSlider
-            id="reader-font-size"
-            min={70}
-            max={200}
-            step={5}
-            value={value.fontSize}
-            onChange={(e) => update('fontSize', Number(e.target.value))}
-            lockLabel="font size"
-            size="sm"
-          />
-        </div>
-
-        {/* Line Height */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="reader-line-height"
-              className="text-xs font-semibold uppercase tracking-wide text-stone-400"
-            >
-              Line Spacing
-            </label>
-            <span className="text-xs font-medium tabular-nums text-stone-300">
-              {value.lineHeight.toFixed(1)}×
-            </span>
-          </div>
-          <LockableSlider
-            id="reader-line-height"
-            min={1.2}
-            max={2.2}
-            step={0.1}
-            value={value.lineHeight}
-            onChange={(e) => update('lineHeight', Number(e.target.value))}
-            lockLabel="line spacing"
-            size="sm"
-          />
-        </div>
-
-        {/* Layout & Margins */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Reading Flow
-            </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(
-                [
-                  ['paginated', 'Pages'],
-                  ['scrolled', 'Scroll'],
-                ] as const
-              ).map(([flow, label]) => (
-                <button
-                  key={flow}
-                  type="button"
-                  onClick={() => update('flow', flow)}
-                  className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
-                    value.flow === flow
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-300'
-                      : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+        {/* Reflowable Typography & Layout Controls (hidden for fixed-layout PDF / CBZ) */}
+        {!isFixedLayout && (
+          <>
+            {/* Font Family */}
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
+                Font Family
+              </span>
+              <div className="grid grid-cols-4 gap-2">
+                {(
+                  [
+                    ['serif', 'Serif'],
+                    ['sans', 'Sans'],
+                    ['mono', 'Mono'],
+                    ['publisher', 'Publisher'],
+                  ] as const
+                ).map(([family, label]) => (
+                  <button
+                    key={family}
+                    type="button"
+                    onClick={() => update('fontFamily', family)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                      value.fontFamily === family
+                        ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                        : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Margins
-            </span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  ['narrow', 'S'],
-                  ['medium', 'M'],
-                  ['wide', 'L'],
-                ] as const
-              ).map(([margin, label]) => (
-                <button
-                  key={margin}
-                  type="button"
-                  onClick={() => update('marginSize', margin)}
-                  className={`rounded-xl border px-2 py-2 text-xs font-medium transition ${
-                    value.marginSize === margin
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-300'
-                      : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
-                  }`}
+            {/* Font Size */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="reader-font-size"
+                  className="text-xs font-semibold uppercase tracking-wide text-stone-400"
                 >
-                  {label}
-                </button>
-              ))}
+                  Font Size
+                </label>
+                <span className="text-xs font-medium tabular-nums text-stone-300">
+                  {value.fontSize}%
+                </span>
+              </div>
+              <LockableSlider
+                id="reader-font-size"
+                min={70}
+                max={200}
+                step={5}
+                value={value.fontSize}
+                onChange={(e) => update('fontSize', Number(e.target.value))}
+                lockLabel="font size"
+                size="sm"
+              />
             </div>
-          </div>
-        </div>
+
+            {/* Line Height */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="reader-line-height"
+                  className="text-xs font-semibold uppercase tracking-wide text-stone-400"
+                >
+                  Line Spacing
+                </label>
+                <span className="text-xs font-medium tabular-nums text-stone-300">
+                  {value.lineHeight.toFixed(1)}×
+                </span>
+              </div>
+              <LockableSlider
+                id="reader-line-height"
+                min={1.2}
+                max={2.2}
+                step={0.1}
+                value={value.lineHeight}
+                onChange={(e) => update('lineHeight', Number(e.target.value))}
+                lockLabel="line spacing"
+                size="sm"
+              />
+            </div>
+
+            {/* Layout & Margins */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
+                  Reading Flow
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['paginated', 'Pages'],
+                      ['scrolled', 'Scroll'],
+                    ] as const
+                  ).map(([flow, label]) => (
+                    <button
+                      key={flow}
+                      type="button"
+                      onClick={() => update('flow', flow)}
+                      className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
+                        value.flow === flow
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
+                  Margins
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['narrow', 'S'],
+                      ['medium', 'M'],
+                      ['wide', 'L'],
+                    ] as const
+                  ).map(([margin, label]) => (
+                    <button
+                      key={margin}
+                      type="button"
+                      onClick={() => update('marginSize', margin)}
+                      className={`rounded-xl border px-2 py-2 text-xs font-medium transition ${
+                        value.marginSize === margin
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Audio Sync Mode */}
         {hasAudio && (

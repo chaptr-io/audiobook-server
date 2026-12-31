@@ -1604,7 +1604,7 @@ describe('InboxStagedItemCard destination conflict links', () => {
     const hcLink = getByRole('link', { name: 'Open on Hardcover for Accidental Champion 7' });
     expect(hcLink.getAttribute('href')).toBe('https://hardcover.app/books/accidental-champion-7');
     expect(hcLink.getAttribute('target')).toBe('_blank');
-    expect(hcLink.textContent).toContain('Hardcover Match • 100%');
+    expect(hcLink.textContent).toContain('Hardcover • 100%');
     fireEvent.click(hcLink);
     expect(onUpdateItemAndPreview).not.toHaveBeenCalled();
     unmount();
@@ -1649,6 +1649,289 @@ describe('InboxStagedItemCard destination conflict links', () => {
     );
 
     expect(queryByRole('link', { name: /Open on/i })).toBeNull();
-    expect(getByText(/Manual Manual Match/i)).toBeTruthy();
+    expect(getByText(/^Manual$/)).toBeTruthy();
+  });
+
+  it('renders Read button for ebook-only and hybrid items and hides it for audio-only items', () => {
+    const onOpenEbookPreview = mock(() => {});
+
+    const ebookOnlyItem = makeStagedItem({
+      id: 'ebook-only-1',
+      title: 'Accidental Champion 7',
+      mediaKind: 'ebook',
+      sourceKind: 'file',
+      sourceRelativePath: 'Accidental Champion 7.epub',
+      tracks: [],
+      trackCount: 0,
+      ebook: {
+        filename: 'Accidental Champion 7.epub',
+        sourceRelativePath: 'Accidental Champion 7.epub',
+        targetFilename: 'Accidental Champion 7.epub',
+        sizeBytes: 2_600_000,
+      },
+    });
+
+    const { getByRole, queryByRole, unmount } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={ebookOnlyItem}
+          allItems={[ebookOnlyItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenEbookPreview={onOpenEbookPreview}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const readBtn = getByRole('button', { name: /Read preview of Accidental Champion 7/i });
+    expect(readBtn).toBeTruthy();
+    expect(queryByRole('button', { name: /Play preview of/i })).toBeNull();
+    fireEvent.click(readBtn);
+    expect(onOpenEbookPreview).toHaveBeenCalledTimes(1);
+    expect(onOpenEbookPreview).toHaveBeenCalledWith(ebookOnlyItem);
+    unmount();
+
+    const audioOnlyItem = makeStagedItem({
+      id: 'audio-only-1',
+      title: 'Fall of the Core',
+      mediaKind: 'audiobook',
+      ebook: null,
+    });
+
+    const audioCard = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={audioOnlyItem}
+          allItems={[audioOnlyItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenEbookPreview={onOpenEbookPreview}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(audioCard.queryByRole('button', { name: /Read preview of/i })).toBeNull();
+    expect(
+      audioCard.getByRole('button', { name: /Play preview of Fall of the Core/i })
+    ).toBeTruthy();
+  });
+
+  it('shows top-right media type icons instead of EPUB text pills for ebook, audiobook, and bundled items', () => {
+    const renderCard = (item: InboxStagedItem) =>
+      render(
+        <MemoryRouter>
+          <InboxStagedItemCard
+            item={item}
+            allItems={[item]}
+            libraries={LIBRARIES}
+            libraryById={LIBRARY_BY_ID}
+            inboxPath="/inbox"
+            defaultAudibleRegion="us"
+            linksRegionOverride={null}
+            customSearchLinks={[]}
+            tracksExpanded={false}
+            previewItemId={null}
+            previewPlaying={false}
+            previewLoading={false}
+            previewTimeSec={0}
+            previewError={null}
+            disableDelete={false}
+            onUpdateItemAndPreview={() => {}}
+            onUpdateItemsAndPreview={() => {}}
+            onToggleTracksExpanded={() => {}}
+            onToggleItemPreview={() => {}}
+            onOpenAudibleSearchModal={() => {}}
+            onOpenDeleteModal={() => {}}
+            onOpenCoverLightbox={() => {}}
+            onLinksRegionChange={() => {}}
+            onCustomSearchLinksChange={() => {}}
+          />
+        </MemoryRouter>
+      );
+
+    // Ebook-only card
+    const ebookView = renderCard(
+      makeStagedItem({
+        id: 'media-ebook',
+        mediaKind: 'ebook',
+        trackCount: 0,
+        durationSec: 0,
+        tracks: [],
+        ebook: {
+          filename: 'Accidental Champion 7.epub',
+          sourceRelativePath: 'Accidental Champion 7.epub',
+          targetFilename: 'Accidental Champion 7.epub',
+          sizeBytes: 2_600_000,
+        },
+      })
+    );
+    expect(ebookView.getByLabelText('Ebook (EPUB)')).toBeTruthy();
+    expect(ebookView.queryByLabelText('Audiobook')).toBeNull();
+    expect(ebookView.queryByText('EPUB')).toBeNull();
+    ebookView.unmount();
+
+    // Audiobook-only card
+    const audioView = renderCard(
+      makeStagedItem({
+        id: 'media-audio',
+        mediaKind: 'audiobook',
+        ebook: null,
+      })
+    );
+    expect(audioView.getByLabelText('Audiobook')).toBeTruthy();
+    expect(audioView.queryByLabelText('Ebook (EPUB)')).toBeNull();
+    expect(audioView.queryByLabelText('Includes companion EPUB')).toBeNull();
+    audioView.unmount();
+
+    // Audiobook + companion EPUB card
+    const bundledView = renderCard(
+      makeStagedItem({
+        id: 'media-bundled',
+        mediaKind: 'audiobook',
+        ebook: {
+          filename: 'Dragonsteel Prime.epub',
+          sourceRelativePath: 'Dragonsteel Prime.epub',
+          targetFilename: 'Dragonsteel Prime.epub',
+          sizeBytes: 1_500_000,
+        },
+      })
+    );
+    expect(bundledView.getByLabelText('Audiobook')).toBeTruthy();
+    expect(bundledView.getByLabelText('Includes companion EPUB')).toBeTruthy();
+    expect(bundledView.queryByText('+ EPUB')).toBeNull();
+  });
+
+  it('links the series text to the library series page when existingSeriesId is present without toggling card selection', () => {
+    const SERIES_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    let currentItem = makeStagedItem({
+      id: 'series-link-item',
+      series: 'Dragonsteel',
+      seriesIndex: '2',
+      selected: true,
+      existingSeriesId: SERIES_ID,
+      existingSeriesLibraryId: 'lib-1',
+    });
+    const selectionHistory: boolean[] = [];
+
+    const linkedView = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={currentItem}
+          allItems={[currentItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={(_id, updater) => {
+            currentItem = updater(currentItem);
+            selectionHistory.push(currentItem.selected);
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const seriesLink = linkedView.getByRole('link', { name: 'Dragonsteel #2' });
+    expect(seriesLink.getAttribute('href')).toBe(`/library/lib-1/series/${SERIES_ID}`);
+    fireEvent.click(seriesLink);
+    expect(selectionHistory).toEqual([]);
+    linkedView.unmount();
+
+    const unlinkedItem = makeStagedItem({
+      id: 'series-plain-item',
+      series: 'Unowned Series',
+      seriesIndex: '1',
+      existingSeriesId: null,
+      existingSeriesLibraryId: null,
+    });
+    const unlinkedView = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={unlinkedItem}
+          allItems={[unlinkedItem]}
+          libraries={LIBRARIES}
+          libraryById={LIBRARY_BY_ID}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(unlinkedView.queryByRole('link', { name: 'Unowned Series #1' })).toBeNull();
+    expect(unlinkedView.getByText('Unowned Series #1')).toBeTruthy();
   });
 });

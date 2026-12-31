@@ -439,6 +439,11 @@ export class BatchJobManager {
         this.runSequentialSeriesJob(jobId, queue, worker, signal),
       runSequentialAuthorJob: (jobId, queue, worker, signal) =>
         this.runSequentialAuthorJob(jobId, queue, worker, signal),
+      enqueueAnalyzeLoudness: (bookIds) => {
+        if (bookIds.length > 0) {
+          this.startBatchAnalyzeLoudness(bookIds);
+        }
+      },
     };
 
     this.loadPersistedJobs();

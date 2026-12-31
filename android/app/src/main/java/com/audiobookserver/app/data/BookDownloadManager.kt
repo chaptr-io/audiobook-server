@@ -460,7 +460,7 @@ class BookDownloadManager(
             var alignmentFileRel: String? = null
             val ebookMeta = detail.ebook
             if (ebookMeta != null) {
-                val ebookDest = downloadStore.ebookFileFor(detail.id)
+                val ebookDest = downloadStore.ebookFileFor(detail.id, ebookMeta.filename)
                 val ebookTarget = if (previousRecord != null) {
                     File(ebookDest.parentFile, "update_${ebookDest.name}").also { staged ->
                         stagedFiles.add(staged to ebookDest)

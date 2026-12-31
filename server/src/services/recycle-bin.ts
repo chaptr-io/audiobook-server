@@ -5,6 +5,7 @@ export {
   getRecycledInboxPlaybackDetail,
   listRecycledInboxAudioFiles,
   resolveRecycledInboxCover,
+  resolveRecycledInboxEbookFile,
   resolveRecycledInboxPreviewFile,
 } from './recycle-bin/preview-inbox';
 export {

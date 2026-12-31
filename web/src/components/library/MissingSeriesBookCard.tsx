@@ -1,4 +1,4 @@
-import { BookDashed, CalendarClock, Eye, EyeOff, Loader2, Trash2 } from 'lucide-react';
+import { BookDashed, CalendarClock, Loader2, Trash2 } from 'lucide-react';
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
@@ -25,11 +25,6 @@ interface MissingSeriesBookCardProps {
   removingTrackedBook?: boolean;
   onRemoveTrackedBook?: (id: string) => void;
   isUnmonitored?: boolean;
-  onToggleUnmonitor?: (
-    item: MissingSeriesBookItem,
-    meta: { seriesId: string | null; seriesName: string | null }
-  ) => void;
-  togglingUnmonitor?: boolean;
 }
 
 export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
@@ -46,8 +41,6 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
   removingTrackedBook = false,
   onRemoveTrackedBook,
   isUnmonitored: isUnmonitoredProp,
-  onToggleUnmonitor,
-  togglingUnmonitor = false,
 }: MissingSeriesBookCardProps) {
   const [coverFailed, setCoverFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -185,30 +178,32 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
 
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 pt-2">
         <div className="flex min-w-0 flex-col">
-          {targetHref ? (
-            <Link
-              to={targetHref}
-              state={targetState}
-              className={`line-clamp-2 font-medium leading-snug text-stone-100 transition hover:text-amber-200 ${
-                compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
-              }`}
-              title={item.title}
-            >
-              {item.title}
-            </Link>
-          ) : (
-            <a
-              href={item.audibleUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`line-clamp-2 font-medium leading-snug text-stone-100 transition hover:text-amber-200 ${
-                compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
-              }`}
-              title={item.title}
-            >
-              {item.title}
-            </a>
-          )}
+          <div className="flex min-w-0 items-start justify-between gap-1.5">
+            {targetHref ? (
+              <Link
+                to={targetHref}
+                state={targetState}
+                className={`min-w-0 flex-1 line-clamp-2 font-medium leading-snug text-stone-100 transition hover:text-amber-200 ${
+                  compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+                }`}
+                title={item.title}
+              >
+                {item.title}
+              </Link>
+            ) : (
+              <a
+                href={item.audibleUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`min-w-0 flex-1 line-clamp-2 font-medium leading-snug text-stone-100 transition hover:text-amber-200 ${
+                  compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+                }`}
+                title={item.title}
+              >
+                {item.title}
+              </a>
+            )}
+          </div>
           {item.authorLabel && (
             <p
               className={`mt-0.5 line-clamp-1 text-stone-400 ${
@@ -241,7 +236,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
             </div>
           )}
         </div>
-        {(metaLine || onToggleUnmonitor || (trackedBookId && onRemoveTrackedBook)) && (
+        {(metaLine || (trackedBookId && onRemoveTrackedBook)) && (
           <div className="flex items-center justify-between gap-1.5">
             <p
               className="min-w-0 flex-1 truncate text-[11px] text-stone-400"
@@ -262,34 +257,6 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Trash2 className="h-3.5 w-3.5" />
-                )}
-              </button>
-            ) : onToggleUnmonitor ? (
-              <button
-                type="button"
-                onClick={() =>
-                  onToggleUnmonitor(item, {
-                    seriesId: seriesId ?? null,
-                    seriesName: seriesName ?? null,
-                  })
-                }
-                disabled={togglingUnmonitor}
-                aria-label={isUnmonitored ? `Re-monitor ${item.title}` : `Unmonitor ${item.title}`}
-                title={
-                  isUnmonitored ? 'Re-monitor this missing book' : 'Unmonitor this missing book'
-                }
-                className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isUnmonitored
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
-                    : 'border-stone-700/70 bg-stone-900/80 text-stone-400 hover:border-stone-500 hover:bg-stone-800 hover:text-stone-100'
-                }`}
-              >
-                {togglingUnmonitor ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : isUnmonitored ? (
-                  <Eye className="h-3.5 w-3.5" />
-                ) : (
-                  <EyeOff className="h-3.5 w-3.5" />
                 )}
               </button>
             ) : null}

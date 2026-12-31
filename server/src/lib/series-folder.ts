@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import { extname } from 'node:path';
+import { isEbookFilename } from './ebook-formats';
 import { naturalCompare } from './natural-sort';
 
 const STANDALONE_AUDIO_EXTS = new Set([
@@ -14,8 +15,6 @@ const STANDALONE_AUDIO_EXTS = new Set([
   '.wav',
   '.wma',
 ]);
-
-export const STANDALONE_EBOOK_EXTS = new Set(['.epub']);
 
 export interface FolderLocationDTO {
   folderId: string | null;
@@ -47,7 +46,7 @@ export function isStandaloneAudioRelativePath(relativePath: string): boolean {
 export function isStandaloneEbookRelativePath(relativePath: string): boolean {
   const cleaned = relativePath.trim();
   if (!cleaned) return false;
-  return STANDALONE_EBOOK_EXTS.has(extname(cleaned).toLowerCase());
+  return isEbookFilename(cleaned);
 }
 
 export function isStandaloneBookFileRelativePath(relativePath: string): boolean {

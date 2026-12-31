@@ -525,6 +525,70 @@ describe('metadata-providers', () => {
     expect(hcResults[0]?.genres).toEqual(['Sci-Fi']);
   });
 
+  it('matches Hardcover ebook edition by ASIN when preferEbookEdition is true', async () => {
+    const { searchHardcoverMetadata } = await import('./hardcover');
+    const seenVariables: Array<Record<string, unknown>> = [];
+    const results = await searchHardcoverMetadata({
+      title: 'Accidental Champion 7',
+      author: 'Todd Herzman',
+      asin: 'B0FQK4J6CX',
+      preferEbookEdition: true,
+      hardcoverToken: 'tok_test',
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          query: string;
+          variables?: Record<string, unknown>;
+        };
+        if (body.variables) seenVariables.push(body.variables);
+        if (body.query.includes('EditionsByIdentifiers')) {
+          return Response.json({
+            data: {
+              editions: [
+                {
+                  id: 202,
+                  asin: 'B0FQK4J6CX',
+                  reading_format: { format: 'Ebook' },
+                  publisher: { name: 'Aethon Books' },
+                  book: { id: 3001, title: 'Accidental Champion 7', slug: 'accidental-champion-7' },
+                },
+              ],
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            books: [
+              {
+                id: 3001,
+                title: 'Accidental Champion 7',
+                slug: 'accidental-champion-7',
+                cached_contributors: [{ author: { name: 'Todd Herzman' }, contribution: null }],
+                editions: [
+                  {
+                    id: 201,
+                    isbn_13: '9798243151818',
+                    pages: 520,
+                    reading_format: { format: 'Paperback' },
+                    publisher: { name: 'Independently Published' },
+                  },
+                  {
+                    id: 202,
+                    asin: 'B0FQK4J6CX',
+                    reading_format: { format: 'Ebook' },
+                    publisher: { name: 'Aethon Books' },
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      },
+    });
+
+    expect(seenVariables.some((v) => JSON.stringify(v).includes('B0FQK4J6CX'))).toBe(true);
+    expect(results[0]?.publisher).toBe('Aethon Books');
+  });
+
   it('filters Hardcover search results to audiobook editions when hardcoverAudioOnly is true', async () => {
     const { searchHardcoverMetadata } = await import('./hardcover');
     const mockFetch = async (_url: string | URL | Request, init?: RequestInit) => {

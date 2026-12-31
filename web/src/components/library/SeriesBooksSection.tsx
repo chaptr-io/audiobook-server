@@ -6,8 +6,6 @@ import { formatSeriesBookRef } from '../../lib/series-metadata';
 import {
   buildMissingBookDetailHref,
   buildMissingBookDetailPreview,
-  getMissingBookUnmonitorKey,
-  type MissingSeriesBookItem,
   type SeriesGridItem,
 } from '../../lib/series-missing';
 import {
@@ -77,11 +75,6 @@ export interface SeriesBooksSectionProps {
   onBookToggleSelect: (e: MouseEvent, book: BookSummary) => void;
   isAdmin: boolean;
   isOnline: boolean;
-  togglingKey: string | null;
-  onToggleUnmonitor: (
-    item: MissingSeriesBookItem,
-    context?: { seriesId?: string | null; seriesName?: string | null }
-  ) => Promise<void> | void;
   onRemoveTrackedBook?: (trackedBookId: string) => Promise<void> | void;
 }
 
@@ -96,8 +89,6 @@ export function SeriesBooksSection({
   onBookToggleSelect,
   isAdmin,
   isOnline,
-  togglingKey,
-  onToggleUnmonitor,
   onRemoveTrackedBook,
 }: SeriesBooksSectionProps) {
   const navigate = useNavigate();
@@ -148,7 +139,6 @@ export function SeriesBooksSection({
                 >
                   {rowItems.map((item) => {
                     if (item.kind === 'missing') {
-                      const unmonitorKey = getMissingBookUnmonitorKey(item.missing, seriesId);
                       const trackedBookId = item.missing.trackedBookId ?? null;
                       return (
                         <MissingSeriesBookCard
@@ -164,16 +154,6 @@ export function SeriesBooksSection({
                               : undefined
                           }
                           isUnmonitored={Boolean(item.missing.isUnmonitored)}
-                          togglingUnmonitor={togglingKey === unmonitorKey}
-                          onToggleUnmonitor={
-                            isAdmin && isOnline && !trackedBookId
-                              ? () =>
-                                  void onToggleUnmonitor(item.missing, {
-                                    seriesId,
-                                    seriesName,
-                                  })
-                              : undefined
-                          }
                         />
                       );
                     }

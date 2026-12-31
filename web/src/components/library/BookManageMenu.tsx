@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { isEpubEbook } from '../../lib/ebook-formats';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import { Menu } from '@base-ui/react/menu';
 import {
@@ -170,7 +171,7 @@ export function BookManageMenu({
   const isHighlighted =
     open || editing || isQuickMatching || isEmbedding || isAnalyzingLoudness || ebookBusy;
   const quickMatchDisabled = isQuickMatching || Boolean(book.missingAt);
-  const embedDisabled = isEmbedding || Boolean(book.missingAt) || trackCount === 0;
+  const embedDisabled = isEmbedding || Boolean(book.missingAt) || (trackCount === 0 && !ebook);
   const analyzeLoudnessDisabled =
     isAnalyzingLoudness || Boolean(book.missingAt) || trackCount === 0;
   const downloadDisabled = Boolean(book.missingAt) || (trackCount === 0 && !ebook);
@@ -484,17 +485,17 @@ export function BookManageMenu({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                                {ebook ? 'Replace Companion EPUB' : 'Attach Companion EPUB'}
+                                {ebook ? 'Replace Companion Ebook' : 'Attach Companion Ebook'}
                               </span>
                               <span className="block truncate text-[11px] text-stone-400">
                                 {ebook
                                   ? ebook.filename
-                                  : 'Upload an .epub for reading & Read-Along'}
+                                  : 'Upload EPUB, PDF, AZW3, MOBI, FB2, or CBZ'}
                               </span>
                             </span>
                           </button>
 
-                          {ebook && onAlignEbook && trackCount !== 0 && (
+                          {ebook && onAlignEbook && trackCount !== 0 && isEpubEbook(ebook) && (
                             <button
                               type="button"
                               role="menuitem"
@@ -547,7 +548,7 @@ export function BookManageMenu({
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
-                                  Remove Companion EPUB
+                                  Remove Companion Ebook
                                 </span>
                                 <span className="block truncate text-[11px] text-stone-400">
                                   Remove attached ebook from this book
@@ -708,14 +709,18 @@ export function BookManageMenu({
                             </span>
                             <span className="block truncate text-[11px] text-stone-400">
                               {book.missingAt
-                                ? 'Audio files are missing on disk'
-                                : trackCount === 0
-                                  ? 'No audio files available'
+                                ? 'Files are missing on disk'
+                                : trackCount === 0 && !ebook
+                                  ? 'No audio or EPUB files available'
                                   : isEmbedding
                                     ? `Embedding metadata (${embedPercent}%)…`
-                                    : trackCount === 1
-                                      ? 'Write metadata into audio file'
-                                      : 'Write metadata into audio files'}
+                                    : (trackCount ?? 0) > 0 && ebook
+                                      ? `Write metadata into audio ${trackCount === 1 ? 'file' : 'files'} & EPUB`
+                                      : ebook
+                                        ? 'Write metadata into EPUB file'
+                                        : trackCount === 1
+                                          ? 'Write metadata into audio file'
+                                          : 'Write metadata into audio files'}
                             </span>
                           </span>
                         </button>

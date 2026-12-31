@@ -2247,4 +2247,87 @@ describe('Audiobook Inbox Importer', () => {
     );
     expect(missingRes.status).toBe(404);
   });
+
+  it('serves staged EPUB files via GET /api/inbox/ebook with auth, ETag, and path-safety checks', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const listener = await registerUser(ctx.app, 'listener');
+    const adminHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const listenerHeaders = { Authorization: `Bearer ${listener.body.accessToken}` };
+    const jsonHeaders = { ...adminHeaders, 'Content-Type': 'application/json' };
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    const bookDir = join(inboxDir, 'Author', 'Book');
+    const recycleDir = join(inboxDir, '.recycle-bin');
+    mkdirSync(bookDir, { recursive: true });
+    mkdirSync(recycleDir, { recursive: true });
+
+    const epubBytes = Buffer.from('PK\x03\x04fake-epub-preview-bytes');
+    writeFileSync(join(bookDir, 'sample.epub'), epubBytes);
+    writeFileSync(join(bookDir, 'track-01.mp3'), Buffer.from('fake-mp3'));
+    writeFileSync(join(recycleDir, 'trashed.epub'), epubBytes);
+    writeFileSync(join(ctx.rootDir, 'outside.epub'), epubBytes);
+
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ inboxPath: inboxDir, autoQuickMatch: false }),
+    });
+
+    // Unauthenticated & non-admin rejected
+    const unauthRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('Author/Book/sample.epub')}`
+    );
+    expect(unauthRes.status).toBe(401);
+
+    const forbiddenRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('Author/Book/sample.epub')}`,
+      { headers: listenerHeaders }
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    // Valid EPUB served with application/epub+zip, ETag, and inline Content-Disposition
+    const okRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('Author/Book/sample.epub')}`,
+      { headers: adminHeaders }
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('content-type')).toBe('application/epub+zip');
+    expect(okRes.headers.get('content-disposition')).toContain('inline');
+    const etag = okRes.headers.get('etag');
+    expect(etag).toBeTruthy();
+    expect(Buffer.from(await okRes.arrayBuffer())).toEqual(epubBytes);
+
+    // Conditional ETag returns 304
+    const notModRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('Author/Book/sample.epub')}`,
+      { headers: { ...adminHeaders, 'If-None-Match': etag! } }
+    );
+    expect(notModRes.status).toBe(304);
+
+    // Rejects path traversal, recycle bin, non-epub, and missing files
+    const traversalRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('../outside.epub')}`,
+      { headers: adminHeaders }
+    );
+    expect(traversalRes.status).toBe(400);
+
+    const recycleRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('.recycle-bin/trashed.epub')}`,
+      { headers: adminHeaders }
+    );
+    expect(recycleRes.status).toBe(400);
+
+    const nonEpubRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('Author/Book/track-01.mp3')}`,
+      { headers: adminHeaders }
+    );
+    expect(nonEpubRes.status).toBe(400);
+
+    const missingRes = await ctx.app.request(
+      `/api/inbox/ebook?path=${encodeURIComponent('Author/Book/missing.epub')}`,
+      { headers: adminHeaders }
+    );
+    expect(missingRes.status).toBe(404);
+  });
 });

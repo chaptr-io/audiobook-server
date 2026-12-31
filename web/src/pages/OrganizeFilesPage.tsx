@@ -5,7 +5,6 @@ import {
   FolderInput,
   FolderSync,
   Loader2,
-  Settings2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -44,7 +43,6 @@ const ORGANIZE_PREVIEW_STALE_MS = 60_000;
 interface OrganizeFilesPageProps {
   libraries: LibrarySummary[];
   activeLibraryId: string | null;
-  onEditLibrarySchema?: (library: LibrarySummary) => void;
   onLibraryUpdated?: (library: LibrarySummary) => void;
   onBooksChanged?: () => void;
   onStarted: (job: BatchJob, wasSelection: boolean) => void;
@@ -53,7 +51,6 @@ interface OrganizeFilesPageProps {
 export function OrganizeFilesPage({
   libraries,
   activeLibraryId,
-  onEditLibrarySchema,
   onBooksChanged,
   onStarted,
 }: OrganizeFilesPageProps) {
@@ -699,48 +696,33 @@ export function OrganizeFilesPage({
             </div>
           }
           controls={
-            <>
-              {singleLibrary && onEditLibrarySchema && (
-                <button
-                  type="button"
-                  disabled={starting}
-                  onClick={() => onEditLibrarySchema(singleLibrary)}
-                  aria-label="Edit schema"
-                  title="Edit library organization schema"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50 sm:w-auto sm:px-3"
-                >
-                  <Settings2 className="h-4 w-4 text-amber-400 sm:h-3.5 sm:w-3.5" />
-                  <span className="hidden sm:inline">Edit Schema</span>
-                </button>
+            <button
+              type="button"
+              disabled={loading || starting || selectedMovableCount === 0}
+              onClick={() => void handleExecute()}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-2.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
+            >
+              {starting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : isCrossLibraryMove ? (
+                <FolderInput className="h-3.5 w-3.5" />
+              ) : (
+                <FolderSync className="h-3.5 w-3.5" />
               )}
-              <button
-                type="button"
-                disabled={loading || starting || selectedMovableCount === 0}
-                onClick={() => void handleExecute()}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-2.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
-              >
-                {starting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : isCrossLibraryMove ? (
-                  <FolderInput className="h-3.5 w-3.5" />
-                ) : (
-                  <FolderSync className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {starting
-                    ? 'Starting…'
-                    : selectedMovableCount === 0
-                      ? isCrossLibraryMove
-                        ? 'Nothing to Move'
-                        : 'Nothing to Organize'
-                      : isCrossLibraryMove && selectedTargetLibrary
-                        ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
-                        : isCrossLibraryMove
-                          ? `Move ${selectedMovableCount}`
-                          : `Organize ${selectedMovableCount}`}
-                </span>
-              </button>
-            </>
+              <span>
+                {starting
+                  ? 'Starting…'
+                  : selectedMovableCount === 0
+                    ? isCrossLibraryMove
+                      ? 'Nothing to Move'
+                      : 'Nothing to Organize'
+                    : isCrossLibraryMove && selectedTargetLibrary
+                      ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
+                      : isCrossLibraryMove
+                        ? `Move ${selectedMovableCount}`
+                        : `Organize ${selectedMovableCount}`}
+              </span>
+            </button>
           }
         />
 

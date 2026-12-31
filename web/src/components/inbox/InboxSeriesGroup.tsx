@@ -3,11 +3,13 @@ import {
   type FormEvent,
   type MouseEvent,
   type ReactNode,
+  memo,
   useEffect,
   useId,
   useMemo,
   useState,
 } from 'react';
+import { Link } from 'react-router-dom';
 import {
   applyFolderToItems,
   applyLibraryToItems,
@@ -15,21 +17,22 @@ import {
   findSameSeriesItemIds,
   getInboxSelectionState,
   getPrimaryNarrator,
-  getSuggestionBadgeClass,
   shouldIgnoreInboxCardClick,
   summarizeSeriesLibraryState,
   toggleInboxItemsSelection,
 } from '../../lib/inbox-helpers';
+import { libraryPaths } from '../../lib/library-routes';
 import type { InboxStagedItem, LibrarySummary } from '../../types/api';
 import { AutoExpandInput } from '../ui/AutoExpandInput';
-import { Select } from '../ui/Select';
-import { InboxTriStateCheckbox } from './InboxViewPrimitives';
+import { InboxGroupDetails, InboxTriStateCheckbox } from './InboxViewPrimitives';
 
 interface InboxSeriesGroupProps {
   seriesName: string;
   matchPrimaryNarrator?: boolean;
   items: InboxStagedItem[];
   allItems: InboxStagedItem[];
+  groupItemsAll?: InboxStagedItem[];
+  headerOnly?: boolean;
   libraries: LibrarySummary[];
   libraryById: Map<string, LibrarySummary>;
   locked?: boolean;
@@ -37,14 +40,16 @@ interface InboxSeriesGroupProps {
     updater: (prevItems: InboxStagedItem[]) => InboxStagedItem[],
     debounceMs?: number
   ) => void;
-  children: ReactNode;
+  children?: ReactNode;
 }
 
-export function InboxSeriesGroup({
+export const InboxSeriesGroup = memo(function InboxSeriesGroup({
   seriesName,
   matchPrimaryNarrator = false,
   items,
   allItems,
+  groupItemsAll,
+  headerOnly = false,
   libraries,
   libraryById,
   locked = false,
@@ -68,16 +73,15 @@ export function InboxSeriesGroup({
     }
   }, [locked]);
 
-  const seriesItemIds = useMemo(() => {
+  const seriesItemsAll = useMemo(() => {
+    if (groupItemsAll) return groupItemsAll;
     const firstId = items[0]?.id;
     if (!firstId) return [];
-    return findSameSeriesItemIds(allItems, firstId, { matchPrimaryNarrator });
-  }, [allItems, items, matchPrimaryNarrator]);
-
-  const seriesItemsAll = useMemo(() => {
-    const idSet = new Set(seriesItemIds);
+    const idSet = new Set(findSameSeriesItemIds(allItems, firstId, { matchPrimaryNarrator }));
     return allItems.filter((item) => idSet.has(item.id));
-  }, [allItems, seriesItemIds]);
+  }, [allItems, groupItemsAll, items, matchPrimaryNarrator]);
+
+  const seriesItemIds = useMemo(() => seriesItemsAll.map((item) => item.id), [seriesItemsAll]);
 
   const librarySummary = useMemo(
     () => summarizeSeriesLibraryState(seriesItemsAll),
@@ -88,6 +92,14 @@ export function InboxSeriesGroup({
     ? libraryById.get(librarySummary.sharedLibraryId)
     : undefined;
   const targetFolders = sharedLibrary?.folders ?? [];
+
+  const existingSeriesTo = useMemo(() => {
+    const matched = seriesItemsAll.find((item) => Boolean(item.existingSeriesId));
+    if (!matched?.existingSeriesId) return null;
+    return libraryPaths(
+      matched.existingSeriesLibraryId ?? librarySummary.sharedLibraryId ?? null
+    ).seriesDetail(matched.existingSeriesId);
+  }, [librarySummary.sharedLibraryId, seriesItemsAll]);
 
   const distinctPrimaryNarrators = useMemo(() => {
     const seen = new Map<string, string>();
@@ -163,31 +175,44 @@ export function InboxSeriesGroup({
   return (
     <section
       aria-label={`Series group: ${seriesName}`}
-      className="space-y-3 rounded-2xl border border-stone-800/80 bg-stone-950/35 p-2.5 sm:p-3.5"
+      className={
+        headerOnly
+          ? 'space-y-3 rounded-t-2xl border-x border-t border-stone-800/80 bg-stone-950/35 px-2.5 pt-2.5 pb-1.5 sm:px-3.5 sm:pt-3.5 sm:pb-2'
+          : 'space-y-3 rounded-2xl border border-stone-800/80 bg-stone-950/35 p-2.5 sm:p-3.5'
+      }
     >
       <div
         onClick={handleHeaderClick}
-        className={`-mx-1 -mt-1 flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition ${
+        className={`-mx-1 -mt-1 space-y-2 rounded-xl px-2 py-1.5 transition ${
           locked ? 'cursor-default' : 'cursor-pointer hover:bg-stone-800/35'
         }`}
       >
-        <div className="pt-1">
-          <InboxTriStateCheckbox
-            id={selectCheckboxId}
-            name={`series-select-${seriesName}`}
-            state={selectionState}
-            disabled={locked}
-            ariaLabel={`Select all books in series ${seriesName}`}
-            onChange={handleToggleSeriesSelection}
-          />
-        </div>
+        <div className="flex items-start gap-2.5">
+          <div className="pt-1">
+            <InboxTriStateCheckbox
+              id={selectCheckboxId}
+              name={`series-select-${seriesName}`}
+              state={selectionState}
+              disabled={locked}
+              ariaLabel={`Select all books in series ${seriesName}`}
+              onChange={handleToggleSeriesSelection}
+            />
+          </div>
 
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
             <div className="flex min-w-0 items-start gap-1.5 pt-0.5">
               <Layers className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
               <h2 className="min-w-0 break-words text-sm font-semibold leading-snug text-stone-100">
-                {seriesName}
+                {existingSeriesTo ? (
+                  <Link
+                    to={existingSeriesTo}
+                    className="transition hover:text-amber-300 hover:underline focus-visible:text-amber-300 focus-visible:underline focus-visible:outline-none"
+                  >
+                    {seriesName}
+                  </Link>
+                ) : (
+                  seriesName
+                )}
               </h2>
             </div>
             <button
@@ -206,64 +231,26 @@ export function InboxSeriesGroup({
               <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
-
-          <div className="flex items-center gap-2 text-xs text-stone-400">
-            <span className="shrink-0 rounded-full bg-stone-800/90 px-2 py-0.5 text-[11px] font-medium text-stone-300">
-              {countLabel}
-            </span>
-            {distinctPrimaryNarrators.length > 0 && (
-              <p className="min-w-0 flex-1 truncate" title={distinctPrimaryNarrators.join(', ')}>
-                <span className="text-stone-400">Narrator:</span>{' '}
-                {distinctPrimaryNarrators.join(', ')}
-              </p>
-            )}
-          </div>
-
-          {libraries.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <label htmlFor={librarySelectId} className="sr-only">
-                Target library for series {seriesName}
-              </label>
-              <Select
-                id={librarySelectId}
-                ariaLabel={`Target library for series ${seriesName}`}
-                value={librarySummary.sharedLibraryId ?? ''}
-                placeholder="Mixed libraries"
-                disabled={locked}
-                onChange={handleSeriesLibraryChange}
-                size="sm"
-                triggerClassName="font-medium"
-                options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
-              />
-
-              {!librarySummary.isMixedLibrary && targetFolders.length > 1 && (
-                <Select
-                  id={folderSelectId}
-                  ariaLabel={`Target library folder for series ${seriesName}`}
-                  value={librarySummary.sharedFolderId ?? ''}
-                  placeholder="Mixed folders"
-                  disabled={locked}
-                  onChange={handleSeriesFolderChange}
-                  size="xs"
-                  className="max-w-full"
-                  triggerClassName="rounded-lg font-mono text-stone-300"
-                  options={targetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
-                />
-              )}
-
-              {librarySummary.sharedSuggestion && (
-                <span
-                  className={`inline-flex max-w-full items-center rounded-lg px-2 py-1 text-[11px] font-medium leading-snug ${getSuggestionBadgeClass(
-                    librarySummary.sharedSuggestion.matchType
-                  )}`}
-                  title={librarySummary.sharedSuggestion.reason}
-                >
-                  {librarySummary.sharedSuggestion.reason}
-                </span>
-              )}
-            </div>
-          )}
         </div>
+
+        <InboxGroupDetails
+          countLabel={countLabel}
+          metadataRows={
+            distinctPrimaryNarrators.length > 0
+              ? [{ label: 'Narrator', value: distinctPrimaryNarrators.join(', ') }]
+              : []
+          }
+          libraries={libraries}
+          librarySummary={librarySummary}
+          targetFolders={targetFolders}
+          librarySelectId={librarySelectId}
+          folderSelectId={folderSelectId}
+          libraryAriaLabel={`Target library for series ${seriesName}`}
+          folderAriaLabel={`Target library folder for series ${seriesName}`}
+          locked={locked}
+          onLibraryChange={handleSeriesLibraryChange}
+          onFolderChange={handleSeriesFolderChange}
+        />
       </div>
 
       {editing && (
@@ -306,7 +293,7 @@ export function InboxSeriesGroup({
         </form>
       )}
 
-      <div className="space-y-3">{children}</div>
+      {!headerOnly && <div className="space-y-3">{children}</div>}
     </section>
   );
-}
+});

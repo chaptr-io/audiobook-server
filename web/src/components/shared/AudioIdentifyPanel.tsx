@@ -100,6 +100,10 @@ function compareTextField(
   return { diffStatus: 'differs', currentValue: currentTrimmed };
 }
 
+function normalizeComparablePerson(value: string): string {
+  return value.replace(/\./g, ' ').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 function compareListField(
   detected: string[],
   current: string[] | undefined
@@ -108,8 +112,8 @@ function compareListField(
   if (currentClean.length === 0) {
     return { diffStatus: 'new' };
   }
-  const detectedNorm = detected.map(normalizeComparable).filter(Boolean).sort();
-  const currentNorm = currentClean.map(normalizeComparable).sort();
+  const detectedNorm = detected.map(normalizeComparablePerson).filter(Boolean).sort();
+  const currentNorm = currentClean.map(normalizeComparablePerson).sort();
   if (
     detectedNorm.length === currentNorm.length &&
     detectedNorm.every((item, idx) => item === currentNorm[idx])

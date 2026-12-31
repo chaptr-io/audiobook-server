@@ -28,7 +28,6 @@ import {
 import { formatDuration } from '../lib/format';
 import { searchLibraryEntities } from '../lib/global-search';
 import { libraryPaths } from '../lib/library-routes';
-import { getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { buildLibraryNameMap } from '../lib/useAllLibrariesSearchData';
 import { mapServerSearchToGlobalResults, useServerSearch } from '../lib/useServerSearch';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
@@ -270,7 +269,7 @@ export function SearchResultsPage({
       }
     }
   }, [activeTab]);
-  const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks();
+  const { unmonitoredKeys } = useUnmonitoredMissingBooks();
 
   const effectiveServerLibraryId = isSearchingAllLibraries ? null : libraryId;
   const { data: serverSearchData, loading: serverSearchLoading } = useServerSearch(
@@ -633,44 +632,31 @@ export function SearchResultsPage({
                 cardSizePx={cardSizePx}
                 gridStyle={gridStyle}
                 resetKey={`upcoming:${searchResetKey}`}
-                renderItem={(entry) => {
-                  const unmonitorKey = getMissingBookUnmonitorKey(entry.item, entry.seriesId);
-                  return (
-                    <MissingSeriesBookCard
-                      key={entry.key}
-                      item={entry.item}
-                      bookHref={
-                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
-                      }
-                      seriesId={entry.seriesId}
-                      authorId={entry.authorId}
-                      trackedBookId={entry.trackedBookId ?? null}
-                      onRemoveTrackedBook={
-                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
-                          ? () => void onRemoveTrackedBook(entry.trackedBookId!)
-                          : undefined
-                      }
-                      seriesName={entry.seriesName ?? undefined}
-                      seriesHref={
-                        entry.seriesId
-                          ? libraryPaths(resolveSeriesLibraryId(entry.seriesId)).seriesDetail(
-                              entry.seriesId
-                            )
-                          : undefined
-                      }
-                      onToggleUnmonitor={
-                        isAdmin && !entry.trackedBookId
-                          ? () =>
-                              void toggleUnmonitor(entry.item, {
-                                seriesId: entry.seriesId,
-                                seriesName: entry.seriesName,
-                              })
-                          : undefined
-                      }
-                      togglingUnmonitor={togglingKey === unmonitorKey}
-                    />
-                  );
-                }}
+                renderItem={(entry) => (
+                  <MissingSeriesBookCard
+                    key={entry.key}
+                    item={entry.item}
+                    bookHref={
+                      entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                    }
+                    seriesId={entry.seriesId}
+                    authorId={entry.authorId}
+                    trackedBookId={entry.trackedBookId ?? null}
+                    onRemoveTrackedBook={
+                      isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                        ? () => void onRemoveTrackedBook(entry.trackedBookId!)
+                        : undefined
+                    }
+                    seriesName={entry.seriesName ?? undefined}
+                    seriesHref={
+                      entry.seriesId
+                        ? libraryPaths(resolveSeriesLibraryId(entry.seriesId)).seriesDetail(
+                            entry.seriesId
+                          )
+                        : undefined
+                    }
+                  />
+                )}
               />
             </div>
           )}
@@ -702,44 +688,31 @@ export function SearchResultsPage({
                 cardSizePx={cardSizePx}
                 gridStyle={gridStyle}
                 resetKey={`missing:${searchResetKey}`}
-                renderItem={(entry) => {
-                  const unmonitorKey = getMissingBookUnmonitorKey(entry.item, entry.seriesId);
-                  return (
-                    <MissingSeriesBookCard
-                      key={entry.key}
-                      item={entry.item}
-                      bookHref={
-                        entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
-                      }
-                      seriesId={entry.seriesId}
-                      authorId={entry.authorId}
-                      trackedBookId={entry.trackedBookId ?? null}
-                      onRemoveTrackedBook={
-                        isAdmin && onRemoveTrackedBook && entry.trackedBookId
-                          ? () => void onRemoveTrackedBook(entry.trackedBookId!)
-                          : undefined
-                      }
-                      seriesName={entry.seriesName ?? undefined}
-                      seriesHref={
-                        entry.seriesId
-                          ? libraryPaths(resolveSeriesLibraryId(entry.seriesId)).seriesDetail(
-                              entry.seriesId
-                            )
-                          : undefined
-                      }
-                      onToggleUnmonitor={
-                        isAdmin && !entry.trackedBookId
-                          ? () =>
-                              void toggleUnmonitor(entry.item, {
-                                seriesId: entry.seriesId,
-                                seriesName: entry.seriesName,
-                              })
-                          : undefined
-                      }
-                      togglingUnmonitor={togglingKey === unmonitorKey}
-                    />
-                  );
-                }}
+                renderItem={(entry) => (
+                  <MissingSeriesBookCard
+                    key={entry.key}
+                    item={entry.item}
+                    bookHref={
+                      entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
+                    }
+                    seriesId={entry.seriesId}
+                    authorId={entry.authorId}
+                    trackedBookId={entry.trackedBookId ?? null}
+                    onRemoveTrackedBook={
+                      isAdmin && onRemoveTrackedBook && entry.trackedBookId
+                        ? () => void onRemoveTrackedBook(entry.trackedBookId!)
+                        : undefined
+                    }
+                    seriesName={entry.seriesName ?? undefined}
+                    seriesHref={
+                      entry.seriesId
+                        ? libraryPaths(resolveSeriesLibraryId(entry.seriesId)).seriesDetail(
+                            entry.seriesId
+                          )
+                        : undefined
+                    }
+                  />
+                )}
               />
             </div>
           )}

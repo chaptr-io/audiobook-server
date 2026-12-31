@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { RecycleBinSection } from '../src/components/admin/RecycleBinSection';
 import { BatchDeleteModal } from '../src/components/batch/BatchDeleteModal';
@@ -385,5 +385,102 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
       fireEvent.click(undoBtn);
     });
     expect(undoneBatches).toEqual([batchId]);
+  });
+
+  it('RecycleBinSection renders Read button for recycled ebook items and opens EbookPreviewModal', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: 'Mocked preview fetch' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      })) as unknown as typeof fetch;
+
+    try {
+      const ebookInboxItem = {
+        id: 'rec-inbox-epub-1',
+        source: 'inbox' as const,
+        sourceKind: 'file' as const,
+        mediaKind: 'ebook' as const,
+        hasEbook: true,
+        libraryId: null,
+        libraryName: 'Inbox',
+        title: 'Accidental Champion 7',
+        author: 'Todd Herzman',
+        series: null,
+        seriesIndex: null,
+        durationSec: 0,
+        hasCover: false,
+        coverHash: null,
+        originalRelativePath: 'Accidental Champion 7.epub',
+        trashedAt: '2026-12-12T00:00:00Z',
+        trashedByUserId: 'u1',
+        trashedByUsername: 'admin',
+        trashedBatchId: null,
+        trashedBatchLabel: null,
+        filesMoved: true,
+        sizeBytes: 2_600_000,
+        expiresAt: '2027-01-11T00:00:00Z',
+      };
+      const audioOnlyItem = {
+        ...ebookInboxItem,
+        id: 'rec-audio-only-1',
+        source: 'library' as const,
+        sourceKind: null,
+        mediaKind: 'audiobook' as const,
+        hasEbook: false,
+        libraryId: 'lib-1',
+        libraryName: 'Sci-Fi',
+        title: 'Fall of the Core',
+        originalRelativePath: 'Ryk Brown/Fall of the Core',
+      };
+
+      const listSpy = spyOn(api, 'listRecycleBin').mockResolvedValue({
+        total: 2,
+        totalSizeBytes: 5_200_000,
+        retentionDays: 30,
+        items: [ebookInboxItem, audioOnlyItem],
+      });
+
+      try {
+        render(
+          <MemoryRouter>
+            <PlayerProvider>
+              <RecycleBinSection libraries={[]} batchJobs={[]} onLibraryChanged={() => {}} />
+            </PlayerProvider>
+          </MemoryRouter>
+        );
+
+        await waitFor(() => {
+          expect(within(document.body).getByText('Accidental Champion 7')).toBeTruthy();
+        });
+
+        const readBtn = within(document.body).getByRole('button', {
+          name: 'Read Accidental Champion 7',
+        });
+        expect(readBtn).toBeTruthy();
+        expect(
+          within(document.body).queryByRole('button', { name: 'Read Fall of the Core' })
+        ).toBeNull();
+        expect(
+          within(document.body).getByRole('button', { name: 'Play Fall of the Core' })
+        ).toBeTruthy();
+
+        await act(async () => {
+          fireEvent.click(readBtn);
+        });
+
+        await waitFor(() => {
+          expect(
+            within(document.body).getByRole('dialog', {
+              name: 'Preview EPUB: Accidental Champion 7',
+            })
+          ).toBeTruthy();
+        });
+      } finally {
+        listSpy.mockRestore();
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

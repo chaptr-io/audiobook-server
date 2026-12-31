@@ -5,7 +5,9 @@ import { exportOpenApiDocument } from '../scripts/export-openapi';
 const NON_JSON_API_OPERATIONS = new Set([
   'GET /api/admin/backups/{filename}/download',
   'GET /api/admin/logs/download',
+  'GET /api/admin/recycle-bin/books/{id}/ebook',
   'GET /api/admin/recycle-bin/inbox/{id}/cover',
+  'GET /api/admin/recycle-bin/inbox/{id}/ebook',
   'GET /api/admin/recycle-bin/inbox/{id}/stream',
   'HEAD /api/admin/recycle-bin/inbox/{id}/stream',
   'GET /api/admin/recycle-bin/versions/{id}/stream',
@@ -24,6 +26,7 @@ const NON_JSON_API_OPERATIONS = new Set([
   'GET /api/books/series-collage',
   'GET /api/events',
   'GET /api/inbox/cover',
+  'GET /api/inbox/ebook',
   'GET /api/inbox/stream',
   'HEAD /api/inbox/stream',
   'GET /api/mobile/android/apk',

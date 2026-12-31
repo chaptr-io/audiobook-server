@@ -11,7 +11,7 @@ const startEmbedRoute = createRoute({
   path: '/{id}/embed',
   tags: ['Books'],
   summary:
-    'Embed current database metadata and cover art into the audio file(s) using lossless ffmpeg stream copy (admin only)',
+    'Embed current database metadata and cover art into the audio file(s) and/or attached EPUB (admin only)',
   security: [{ BearerAuth: [] }],
   middleware: [tolerateOptionalJsonBody] as const,
   request: {
@@ -36,7 +36,7 @@ const startEmbedRoute = createRoute({
       content: { 'application/json': { schema: EmbedJobSchema } },
     },
     400: {
-      description: 'Book has no audio tracks to embed',
+      description: 'Book has no active audio tracks or EPUB file to embed',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     401: {
@@ -169,7 +169,7 @@ export function registerBookEmbedRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.json({ error: 'Book not found' }, 404);
     }
     if (result.status === 'no_tracks') {
-      return c.json({ error: 'Book has no active audio tracks to embed' }, 400);
+      return c.json({ error: 'Book has no active audio tracks or EPUB file to embed' }, 400);
     }
     if (result.status === 'already_running') {
       return c.json(

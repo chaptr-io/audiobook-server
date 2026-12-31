@@ -1212,7 +1212,7 @@ export function SeriesMetadataHeader({
         >
           <div>
             <label htmlFor="series-edit-name" className="mb-1 block text-xs text-stone-400">
-              Series Name (renames globally)
+              Series Name
             </label>
             <ClearableInput
               id="series-edit-name"
@@ -1233,7 +1233,7 @@ export function SeriesMetadataHeader({
                   htmlFor="series-edit-author-hint"
                   className="mb-1 block text-xs text-stone-400"
                 >
-                  Author Hint (for Audible tracking)
+                  Author
                 </label>
                 <ClearableInput
                   id="series-edit-author-hint"
@@ -1253,11 +1253,11 @@ export function SeriesMetadataHeader({
                     htmlFor="series-edit-tracked-library"
                     className="mb-1 block text-xs text-stone-400"
                   >
-                    Tracked Library
+                    Library
                   </label>
                   <Select
                     id="series-edit-tracked-library"
-                    ariaLabel="Tracked library"
+                    ariaLabel="Library"
                     size="md"
                     placeholder="Select library..."
                     options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}

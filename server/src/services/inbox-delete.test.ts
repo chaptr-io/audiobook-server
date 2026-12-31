@@ -6,7 +6,12 @@ import type { AppConfig } from '../config';
 import { createDatabase, runMigrations } from '../db';
 import { libraries, recycledInboxItems } from '../db/schema';
 import { setInboxConfig } from '../lib/app-settings';
-import { deleteInboxItems, InboxValidationError, listInboxBookRelativePaths } from './inbox';
+import {
+  deleteInboxItems,
+  deleteInboxItemsAsync,
+  InboxValidationError,
+  listInboxBookRelativePaths,
+} from './inbox';
 
 const tempDirs: string[] = [];
 
@@ -165,6 +170,86 @@ describe('deleteInboxItems', () => {
           { sourceRelativePath: '../outside', sourceKind: 'folder' },
         ])
       ).toThrow(InboxValidationError);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('deleteInboxItemsAsync moves folders to recycle bin using preValidatedContext without blocking', async () => {
+    const { db, sqlite, config, inboxDir } = createTestEnv();
+    try {
+      const bookDir = join(inboxDir, 'AsyncBook');
+      mkdirSync(bookDir, { recursive: true });
+      writeFileSync(join(bookDir, '01.mp3'), 'audio');
+
+      const result = await deleteInboxItemsAsync(
+        { config, db },
+        [{ sourceRelativePath: 'AsyncBook', sourceKind: 'folder', title: 'AsyncBook' }],
+        {
+          mode: 'recycle_bin',
+          preValidatedContext: {
+            inboxRoot: inboxDir,
+            libraryNormNames: new Set(),
+          },
+        }
+      );
+
+      expect(result.deletedCount).toBe(1);
+      expect(result.recycledIds).toHaveLength(1);
+      expect(existsSync(bookDir)).toBe(false);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('preserves sibling ebook files when recycling or permanently deleting an audiobook folder', async () => {
+    const { db, sqlite, config, inboxDir } = createTestEnv();
+    try {
+      // 1. Sync recycle_bin mode
+      const sharedRecycleDir = join(inboxDir, 'Shared Recycle Book');
+      mkdirSync(join(sharedRecycleDir, 'CD1'), { recursive: true });
+      writeFileSync(join(sharedRecycleDir, 'CD1', '01.mp3'), 'audio');
+      writeFileSync(join(sharedRecycleDir, 'cover.jpg'), 'img');
+      writeFileSync(join(sharedRecycleDir, 'Book.epub'), 'epub');
+
+      const recycleRes = deleteInboxItems({ config, db }, [
+        { sourceRelativePath: 'Shared Recycle Book', sourceKind: 'folder' },
+      ]);
+      expect(recycleRes.deletedCount).toBe(1);
+      expect(recycleRes.recycledIds).toHaveLength(1);
+      expect(existsSync(join(sharedRecycleDir, 'CD1', '01.mp3'))).toBe(false);
+      expect(existsSync(join(sharedRecycleDir, 'CD1'))).toBe(false);
+      expect(existsSync(join(sharedRecycleDir, 'cover.jpg'))).toBe(false);
+      expect(existsSync(join(sharedRecycleDir, 'Book.epub'))).toBe(true);
+      const binFolder = join(
+        inboxDir,
+        '.recycle-bin',
+        recycleRes.recycledIds[0]!,
+        'Shared Recycle Book'
+      );
+      expect(existsSync(join(binFolder, 'CD1', '01.mp3'))).toBe(true);
+      expect(existsSync(join(binFolder, 'Book.epub'))).toBe(false);
+
+      // 2. Async permanent mode
+      const sharedPermDir = join(inboxDir, 'Shared Perm Book');
+      mkdirSync(sharedPermDir, { recursive: true });
+      writeFileSync(join(sharedPermDir, '01.m4b'), 'audio');
+      writeFileSync(join(sharedPermDir, 'Book.epub'), 'epub');
+
+      const permRes = await deleteInboxItemsAsync(
+        { config, db },
+        [{ sourceRelativePath: 'Shared Perm Book', sourceKind: 'folder' }],
+        {
+          mode: 'permanent',
+          preValidatedContext: {
+            inboxRoot: inboxDir,
+            libraryNormNames: new Set(),
+          },
+        }
+      );
+      expect(permRes.deletedCount).toBe(1);
+      expect(existsSync(join(sharedPermDir, '01.m4b'))).toBe(false);
+      expect(existsSync(join(sharedPermDir, 'Book.epub'))).toBe(true);
     } finally {
       sqlite.close();
     }

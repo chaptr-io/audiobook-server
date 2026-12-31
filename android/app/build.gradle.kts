@@ -6,10 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val versionPropsFile = file("version.properties")
+val versionPropsText = providers.fileContents(layout.projectDirectory.file("version.properties"))
+    .asText
+    .orNull
 val versionProps = Properties().apply {
-    if (versionPropsFile.exists()) {
-        versionPropsFile.inputStream().use { load(it) }
+    if (versionPropsText != null) {
+        load(versionPropsText.reader())
     }
 }
 val currentVersionCode = versionProps.getProperty("versionCode")?.toIntOrNull() ?: 1
@@ -36,11 +38,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    val releaseKeystorePath = providers.gradleProperty("releaseKeystorePath").orNull
-        ?: System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")
-    val releaseStorePassword = System.getenv("ANDROID_RELEASE_KEYSTORE_PASSWORD")
-    val releaseKeyAlias = System.getenv("ANDROID_RELEASE_KEY_ALIAS")
-    val releaseKeyPassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+    val releaseKeystorePath = providers.gradleProperty("releaseKeystorePath")
+        .orElse(providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_PATH"))
+        .orNull
+    val releaseStorePassword = providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_PASSWORD").orNull
+    val releaseKeyAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull
     val hasReleaseSigning = listOf(
         releaseKeystorePath,
         releaseStorePassword,
@@ -50,8 +53,9 @@ android {
 
     signingConfigs {
         getByName("debug") {
-            val customKeystorePath = providers.gradleProperty("debugKeystorePath").orNull
-                ?: System.getenv("ANDROID_DEBUG_KEYSTORE_PATH")
+            val customKeystorePath = providers.gradleProperty("debugKeystorePath")
+                .orElse(providers.environmentVariable("ANDROID_DEBUG_KEYSTORE_PATH"))
+                .orNull
             if (!customKeystorePath.isNullOrBlank()) {
                 val keystoreFile = file(customKeystorePath)
                 require(keystoreFile.isFile) {
@@ -77,7 +81,7 @@ android {
         }
     }
 
-    val allowDebugSigningForRelease = project.hasProperty("allowDebugSigningForRelease")
+    val allowDebugSigningForRelease = providers.gradleProperty("allowDebugSigningForRelease").isPresent
     val requestedTasks = gradle.startParameter.taskNames
     val buildingReleaseBundleOrApk = requestedTasks.any { task ->
         val name = task.substringAfterLast(':')

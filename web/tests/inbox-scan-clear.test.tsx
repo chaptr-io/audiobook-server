@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PlayerProvider } from '../src/context/PlayerContext';
-import { InboxPage } from '../src/pages/InboxPage';
+import { clearInboxViewCache, InboxPage } from '../src/pages/InboxPage';
 import type {
   BatchJob,
   InboxConfigResponse,
@@ -562,5 +562,71 @@ describe('InboxPage scan result clearing', () => {
     });
     expect(container.querySelector('input[name="writeSidecar"]')).toBeNull();
     expect(container.querySelector('#inbox-analyze-loudness')).not.toBeNull();
+  });
+
+  it('holds initial render behind loading placeholder until config, scan result, and libraries are ready', async () => {
+    clearInboxViewCache();
+
+    let resolveScanResult!: (res: Response) => void;
+    const scanResultPromise = new Promise<Response>((resolve) => {
+      resolveScanResult = resolve;
+    });
+    const stagedBook = makeStagedItem('item-1', 'The Final Empire');
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/inbox/config')) return jsonResponse(INBOX_CONFIG);
+      if (url.includes('/api/inbox/scan/result')) return scanResultPromise;
+      if (url.includes('/api/inbox/history')) return jsonResponse({ items: [] });
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const { container, queryByText, findByText, rerender } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={[]} librariesLoaded={false} batchJobs={[]} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    // Let /api/inbox/config resolve while /api/inbox/scan/result is still pending
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    // Must not prematurely flash Import History or empty state while scan result is pending
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(queryByText('Import History')).toBeNull();
+    expect(queryByText('Ready to scan your inbox')).toBeNull();
+
+    // Resolve scan result while librariesLoaded is still false
+    resolveScanResult(
+      jsonResponse({
+        scannedAt: '2026-01-01T00:00:00.000Z',
+        inboxPath: '/inbox',
+        items: [stagedBook],
+      })
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    // Still held until libraries finish loading on cold refresh
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(queryByText('Import History')).toBeNull();
+
+    // Once libraries finish loading, full page paints together
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage libraries={LIBRARIES} librariesLoaded={true} batchJobs={[]} />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    expect(await findByText('The Final Empire')).toBeDefined();
+    expect(queryByText('Import History')).not.toBeNull();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
 });

@@ -16,7 +16,7 @@ import { isStandaloneFileBook } from '../../../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../../lib/sidecar';
 import { queryInChunks } from '../../../lib/sql-chunks';
 import type { BatchJobItemResult, BatchJobState } from '../../events';
-import { deleteInboxItems, type InboxDeleteItemInput } from '../../inbox';
+import { deleteInboxItemsAsync, type InboxDeleteItemInput } from '../../inbox';
 import {
   loadLibraryFolderRootMap,
   resolveBookRootDirFromMap,
@@ -786,6 +786,36 @@ export function startInboxDeleteJob(
         }
         const deletedPaths: string[] = [];
         let cancelled = false;
+        let preValidatedContext: { inboxRoot: string; libraryNormNames: Set<string> } | undefined;
+        try {
+          const { libraries } = await import('../../../db/schema');
+          const { getInboxConfig } = await import('../../../lib/app-settings');
+          const { normalizeForMatch } = await import('../../../lib/path-metadata');
+          const { validateInboxPathAsync } = await import('../../inbox');
+          const { resolve } = await import('node:path');
+          const inboxConfig = getInboxConfig(host.db, host.config);
+          const validation = await validateInboxPathAsync(
+            host.db,
+            inboxConfig.inboxPath,
+            [host.config.DATA_DIR, host.config.coversDir, host.config.backupsDir],
+            { signal }
+          );
+          if (validation.valid && validation.normalizedPath) {
+            preValidatedContext = {
+              inboxRoot: resolve(validation.normalizedPath),
+              libraryNormNames: new Set(
+                host.db
+                  .select({ name: libraries.name })
+                  .from(libraries)
+                  .all()
+                  .map((l) => normalizeForMatch(l.name))
+                  .filter(Boolean)
+              ),
+            };
+          }
+        } catch {
+          // Fall back to per-item validation inside deleteInboxItems
+        }
 
         for (const item of uniqueItems) {
           if (signal.aborted) {
@@ -808,11 +838,13 @@ export function startInboxDeleteJob(
 
           let itemResult: BatchJobItemResult;
           try {
-            const res = deleteInboxItems({ config: host.config, db: host.db }, [item], {
+            const res = await deleteInboxItemsAsync({ config: host.config, db: host.db }, [item], {
               mode: options.mode,
               actorUserId: options.actorUserId ?? null,
               trashedBatchId: recycleBatchId,
               trashedBatchLabel: recycleBatchLabel,
+              preValidatedContext,
+              signal,
             });
             const inboxDeleteDetails = buildItemDetails([
               {

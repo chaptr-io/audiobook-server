@@ -7,6 +7,287 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.102.8',
+    date: '2026-12-31',
+    title: 'Separate Inbox Audiobook & Ebook Cards',
+    changes: [
+      'Always stage audiobooks and ebooks as separate Inbox import cards even when they share a folder or filename stem.',
+      'Safeguard Inbox import, recycle/delete, and intra-batch duplicate checks when both media types live in the same folder.',
+    ],
+  },
+  {
+    version: '1.102.7',
+    date: '2026-12-31',
+    title: 'Plain Text for Unchecked Match Fields',
+    changes: [
+      'Rendered unchecked New Staged fields as plain text in the Inbox Match Book Metadata review table, switching to editable inputs only when checked.',
+    ],
+  },
+  {
+    version: '1.102.6',
+    date: '2026-12-31',
+    title: 'Auto-Resize Match Description Editor',
+    changes: [
+      'Made the New Staged description textarea in the Inbox Match Book Metadata modal auto-expand to show the full description and fill the row height.',
+    ],
+  },
+  {
+    version: '1.102.5',
+    date: '2026-12-31',
+    title: 'Inline Editable Match Review Table',
+    changes: [
+      'Renamed Inbox Match Book Metadata review columns to Current Staged and New Staged, with inline editable inputs in the New Staged column that auto-check edited fields before saving.',
+    ],
+  },
+  {
+    version: '1.102.4',
+    date: '2026-12-31',
+    title: 'Collapsible Inbox Match Search Fields',
+    changes: [
+      'Made search fields collapsible in the Inbox Match Book Metadata modal and auto-collapsed them after performing a search.',
+    ],
+  },
+  {
+    version: '1.102.3',
+    date: '2026-12-31',
+    title: 'Inbox Match Selection Polish',
+    changes: [
+      'Kept Inbox Match Book Metadata search query inputs untouched when selecting a search result.',
+      'Defaulted unchanged (Same) fields to unchecked in the Before/After review table while keeping Save enabled when all fields match.',
+    ],
+  },
+  {
+    version: '1.102.2',
+    date: '2026-12-31',
+    title: 'Hide Identify from Audio in Ebook Match Mode',
+    changes: [
+      'Hid the Identify from Audio panel when matching in Ebook mode for combo books in both Inbox and Library match views.',
+    ],
+  },
+  {
+    version: '1.102.1',
+    date: '2026-12-31',
+    title: 'Inbox Match Modal Read Button',
+    changes: [
+      'Added the Read preview button to the right of the audio play controls in the Inbox Match Book Metadata modal header when an ebook is present.',
+    ],
+  },
+  {
+    version: '1.102.0',
+    date: '2026-12-31',
+    title: 'Inbox Combo File Metadata Tabs',
+    changes: [
+      'Added Audiobook and Ebook tabs to the Inbox Embedded File Metadata modal for combo imports, with per-field apply from ebook tags.',
+      'Exposed raw embedded ebook metadata tags (EPUB OPF, FB2, CBZ ComicInfo, MOBI/AZW3 EXTH, and PDF Info) in the Inbox file inspector.',
+    ],
+  },
+  {
+    version: '1.101.7',
+    date: '2026-12-31',
+    title: 'Library suggestion reason inside dropdown',
+    changes: [
+      'Moved library auto-selection reason badges in Inbox and Add Series into the library dropdown menu header so they only appear when the dropdown is opened.',
+    ],
+  },
+  {
+    version: '1.101.6',
+    date: '2026-12-31',
+    title: 'Structured Inbox Group Header',
+    changes: [
+      'Organized Inbox folder, series, and narrator group header details into an aligned label/value grid matching book cards',
+    ],
+  },
+  {
+    version: '1.101.5',
+    date: '2026-12-31',
+    title: 'Smooth Inbox Initial Load',
+    changes: [
+      'Wait for inbox config, cached scan results, and libraries before painting the Inbox page on cold load or refresh so components appear together instead of popping in stages.',
+    ],
+  },
+  {
+    version: '1.101.4',
+    date: '2026-12-31',
+    title: 'Hide Unmonitor Eyeball Icon on Cards and Lists',
+    changes: [
+      'Remove the per-book Unmonitor/Re-monitor eyeball icon button from book cards, grouped release cards, and list rows so it only appears on book detail pages.',
+    ],
+  },
+  {
+    version: '1.101.3',
+    date: '2026-12-31',
+    title: 'Inbox Performance Optimizations',
+    changes: [
+      'Accelerated Inbox scanning, destination previewing, and multi-book imports by reusing library snapshots, replacing O(N^2) path-overlap checks with sorted sweeps, debouncing scan-cache writes, caching path validation, and running post-import loudness analysis asynchronously after releasing library locks.',
+      'Improved Inbox UI responsiveness with memoized cards and groups, deferred search filtering, structural preview reconciliation, lazy thumbnailed covers, throttled concurrent uploads, and parallel recycle-bin track probing.',
+    ],
+  },
+  {
+    version: '1.101.2',
+    date: '2026-12-31',
+    title: 'Missing book card layout',
+    changes: [
+      'Move the unmonitor button to the right of the book title on missing series book cards',
+    ],
+  },
+  {
+    version: '1.101.1',
+    date: '2026-12-31',
+    title: 'Series Discovery Collage & Full Book List',
+    changes: [
+      'Ignore decimal sequence novellas and prefer Audible covers when building 2x2 series cover collages in Add New search',
+      'Removed the 25-book truncation cap on discovered series book lists in Add New search',
+    ],
+  },
+  {
+    version: '1.101.0',
+    date: '2026-12-31',
+    title: 'Multi-Format Ebook & PDF Support',
+    changes: [
+      'Added native support for PDF, AZW3, MOBI, AZW, FB2, FB2.ZIP, FBZ, and CBZ ebooks across library scanning, inbox, uploads, reader, organizer, recycle bin, and server-to-server sync',
+      'Added a built-in offline-capable PDF canvas reader with zoom, fit-width/page, dark mode, outline TOC, and page progress tracking',
+      'Gated EPUB-only Read-Along alignment and OPF metadata embedding cleanly for non-EPUB formats',
+    ],
+  },
+  {
+    version: '1.100.0',
+    date: '2026-12-31',
+    title: 'Combo Ebook Matching & EPUB Metadata Embedding',
+    changes: [
+      'Added an Audiobook / Ebook mode toggle in Inbox and Book Detail Match modals for combo items so you can search ebook providers and cherry-pick fields like clean covers or ISBNs.',
+      'Added EPUB OPF metadata and cover art embedding to MetadataEmbedder (single-book, Match + Embed, and Batch Embed) while preserving chapter content and audio-ebook alignments.',
+    ],
+  },
+  {
+    version: '1.99.2',
+    date: '2026-12-31',
+    title: 'Side-by-Side Inbox Match Diff',
+    changes: [
+      'Show Before and After metadata fields and covers side-by-side when reviewing a selected match in the Inbox Match Book Metadata modal',
+    ],
+  },
+  {
+    version: '1.99.1',
+    date: '2026-12-30',
+    title: 'Collapse Raw Tags by Default',
+    changes: [
+      'Collapsed the Raw Tags section by default in the Inbox Embedded File Metadata modal.',
+    ],
+  },
+  {
+    version: '1.99.0',
+    date: '2026-12-30',
+    title: 'Recycle Bin EPUB Preview',
+    changes: [
+      'Added a Read button to Recycle Bin ebook items (both recycled library books and recycled inbox EPUBs) using the shared interactive EPUB preview modal.',
+    ],
+  },
+  {
+    version: '1.98.5',
+    date: '2026-12-30',
+    title: 'Relocate Broken Calibre Split TOCs Across Spine',
+    changes: [
+      'Scan all linear spine sections when a broken EPUB TOC points every entry to a single split file without anchors, computing accurate percentages and working navigation for all chapters.',
+    ],
+  },
+  {
+    version: '1.98.4',
+    date: '2026-12-30',
+    title: 'Recover Broken EPUB TOC Bookmarks',
+    changes: [
+      "Automatically synthesize a working Table of Contents from spine sections when an EPUB's declared TOC bookmarks fail to resolve or collapse onto dead anchors in a single section.",
+      'Locate chapter headings by title and fall back to fraction-based navigation when a single-section EPUB has broken TOC anchors.',
+    ],
+  },
+  {
+    version: '1.98.3',
+    date: '2026-12-30',
+    title: 'Fix Audio Identify Initials & Publisher Parsing',
+    changes: [
+      'Fixed Identify from Audio cutting off author and narrator names containing initials (e.g., B.V. Larson, J. R. R. Tolkien, R.C. Bray) at the first period.',
+      'Fixed "This is Audible." bleeding into the detected publisher before "<Publisher> presents" (e.g., "Audible. Audible Frontiers" -> "Audible Frontiers").',
+    ],
+  },
+  {
+    version: '1.98.2',
+    date: '2026-12-30',
+    title: 'EPUB TOC Anchor Percentages',
+    changes: [
+      'Compute accurate Table of Contents chapter percentages from intra-section anchor text offsets when multiple EPUB chapters share a single spine file.',
+    ],
+  },
+  {
+    version: '1.98.1',
+    date: '2026-12-30',
+    title: 'Clean up Match Book Metadata modal header',
+    changes: [
+      'Removed the Read preview button from the Inbox Match Book Metadata modal header (keeping audio Play preview controls).',
+    ],
+  },
+  {
+    version: '1.98.0',
+    date: '2026-12-30',
+    title: 'Clickable series links on Inbox & Organize',
+    changes: [
+      'Series names on Inbox cards, Inbox series group headings, and Organize Files rows now link directly to the series page when the series already exists in the library',
+    ],
+  },
+  {
+    version: '1.97.4',
+    date: '2026-12-30',
+    title: 'Fix Inbox match modal mobile overflow',
+    changes: [
+      'Fixed horizontal overflow in the Inbox Match Book Metadata modal on narrow mobile screens when a search result is selected.',
+    ],
+  },
+  {
+    version: '1.97.3',
+    date: '2026-12-30',
+    title: 'Inbox Media Type Icons',
+    changes: [
+      'Replaced the EPUB text pill on Inbox cards with top-right ebook and audiobook icons for quicker scanning.',
+    ],
+  },
+  {
+    version: '1.97.2',
+    date: '2026-12-30',
+    title: 'Remove Edit Schema Button from Organize Header',
+    changes: ['Removed the Edit Schema button next to Organize in the Organize Files page header.'],
+  },
+  {
+    version: '1.97.1',
+    date: '2026-12-30',
+    title: 'Inbox Card Header Layout',
+    changes: [
+      'Moved series above narrator on Inbox and Organize Files cards and formatted below-cover details as aligned Property: Value rows.',
+    ],
+  },
+  {
+    version: '1.97.0',
+    date: '2026-12-30',
+    title: 'Inbox Per-Field Checkboxes & Hardcover Ebook Matching',
+    changes: [
+      'Add per-field checkboxes to Inbox Embedded Metadata and Manual Match modals so individual matched fields can be selectively reverted, cleared, or excluded.',
+      'Improve Hardcover ebook edition selection to match by ASIN first and prefer ebook/Kindle editions over print paperbacks.',
+    ],
+  },
+  {
+    version: '1.96.0',
+    date: '2026-12-30',
+    title: 'Inbox EPUB Preview',
+    changes: [
+      'Added a Read button on Inbox ebook cards and the Inbox manual match modal to preview staged EPUB files with page navigation and Table of Contents before importing.',
+    ],
+  },
+  {
+    version: '1.95.12',
+    date: '2026-12-30',
+    title: 'Fix overlapping virtualized list items on search',
+    changes: [
+      'Fixed filtered virtualized lists (such as Inbox search results) overlapping subsequent sections like Import History after search/filter changes.',
+    ],
+  },
+  {
     version: '1.95.11',
     date: '2026-12-30',
     title: 'Clickable Provider Pills',

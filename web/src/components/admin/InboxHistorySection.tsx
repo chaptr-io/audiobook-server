@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, History, Loader2, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { adminApi } from '../../lib/api/admin';
 import { ApiError } from '../../lib/api/client';
@@ -16,7 +16,7 @@ const ACTION_BADGES: Record<string, string> = {
   failed: 'bg-red-500/15 text-red-300 ring-red-500/25',
 };
 
-export function InboxHistorySection() {
+export const InboxHistorySection = memo(function InboxHistorySection() {
   const queryClient = useAppQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -227,4 +227,4 @@ export function InboxHistorySection() {
       )}
     </section>
   );
-}
+});

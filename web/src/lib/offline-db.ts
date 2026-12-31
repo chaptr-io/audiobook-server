@@ -63,6 +63,7 @@ export interface OfflineEbookRecord {
   bookId: string;
   sha256: string;
   filename: string;
+  mimeType?: string;
   sizeBytes: number;
   cachedAt: string;
   storageBackend: 'cache' | 'idb';
@@ -817,10 +818,11 @@ function ebookCacheUrl(bookId: string): string {
 
 export async function saveOfflineEbook(
   bookId: string,
-  meta: { sha256: string; filename: string },
+  meta: { sha256: string; filename: string; mimeType?: string },
   blob: Blob
 ): Promise<OfflineEbookRecord> {
   const db = await openDb();
+  const contentType = meta.mimeType || blob.type || 'application/epub+zip';
   let storageBackend: 'cache' | 'idb' = 'idb';
   if (typeof caches !== 'undefined') {
     try {
@@ -829,7 +831,7 @@ export async function saveOfflineEbook(
         ebookCacheUrl(bookId),
         new Response(blob, {
           headers: {
-            'Content-Type': 'application/epub+zip',
+            'Content-Type': contentType,
             'Content-Length': String(blob.size),
           },
         })
@@ -844,6 +846,7 @@ export async function saveOfflineEbook(
     bookId,
     sha256: meta.sha256,
     filename: meta.filename,
+    mimeType: contentType,
     sizeBytes: blob.size,
     cachedAt: new Date().toISOString(),
     storageBackend,

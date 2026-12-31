@@ -11,12 +11,15 @@ import {
   getDefaultInboxCardExpansion,
   getInboxItemPage,
   getInboxParentFolder,
+  getInboxPreviewEbookPath,
   getInboxSelectionState,
   groupInboxItems,
   groupInboxItemsBySeries,
   paginateInboxItems,
   parseCommaSeparatedNames,
+  reconcileInboxPreviewItems,
   shouldIgnoreInboxCardClick,
+  sortInboxDisplayGroups,
   sortInboxStagedItems,
   summarizeInboxGroupMetadata,
   summarizeSeriesLibraryState,
@@ -804,5 +807,130 @@ describe('inbox folder grouping helpers', () => {
       'Narrator 2',
     ]);
     expect(updatedNarrators.map((it) => it.narrators)).toEqual([['Narrator 1'], ['Narrator 2']]);
+  });
+
+  test('getInboxPreviewEbookPath resolves epub files for ebook-only and hybrid items only', () => {
+    expect(
+      getInboxPreviewEbookPath(
+        makeStagedItem({
+          sourceKind: 'file',
+          mediaKind: 'ebook',
+          sourceRelativePath: 'Accidental Champion 7.epub',
+          ebook: null,
+        })
+      )
+    ).toBe('Accidental Champion 7.epub');
+
+    expect(
+      getInboxPreviewEbookPath(
+        makeStagedItem({
+          sourceKind: 'folder',
+          mediaKind: 'audiobook',
+          sourceRelativePath: 'Author/Book',
+          ebook: {
+            filename: 'book.epub',
+            sourceRelativePath: 'Author/Book/book.epub',
+            targetFilename: 'book.epub',
+            sizeBytes: 1024,
+          },
+        })
+      )
+    ).toBe('Author/Book/book.epub');
+
+    expect(
+      getInboxPreviewEbookPath(
+        makeStagedItem({
+          sourceKind: 'file',
+          mediaKind: 'audiobook',
+          sourceRelativePath: 'book.m4b',
+          ebook: null,
+        })
+      )
+    ).toBeNull();
+  });
+
+  test('sortInboxDisplayGroups orders groups by author, title/series, match confidence, and direction', () => {
+    const groups = groupInboxItemsBySeries([
+      makeStagedItem({
+        id: 'standalone-z',
+        authors: ['Zelda Author'],
+        title: 'Delta Standalone',
+        series: null,
+        matchStatus: 'matched',
+        matchConfidence: 98,
+      }),
+      makeStagedItem({
+        id: 'series-b-1',
+        authors: ['Aaron Author'],
+        title: 'Zephyr Book 1',
+        series: 'Beta Series',
+        matchStatus: 'matched',
+        matchConfidence: 95,
+      }),
+      makeStagedItem({
+        id: 'series-b-2',
+        authors: ['Aaron Author'],
+        title: 'Zephyr Book 2',
+        series: 'Beta Series',
+        matchStatus: 'low_confidence',
+        matchConfidence: 42,
+      }),
+      makeStagedItem({
+        id: 'series-a-1',
+        authors: ['Mid Author'],
+        title: 'Middle Book',
+        series: 'Alpha Series',
+        matchStatus: 'unmatched',
+        matchConfidence: null,
+      }),
+    ]);
+
+    expect(sortInboxDisplayGroups(groups, 'author', 'asc').map((g) => g.key)).toEqual([
+      'beta series',
+      'alpha series',
+      'standalone-z',
+    ]);
+    expect(sortInboxDisplayGroups(groups, 'author', 'desc').map((g) => g.key)).toEqual([
+      'standalone-z',
+      'alpha series',
+      'beta series',
+    ]);
+    expect(sortInboxDisplayGroups(groups, 'title_series', 'asc').map((g) => g.key)).toEqual([
+      'alpha series',
+      'beta series',
+      'standalone-z',
+    ]);
+    expect(sortInboxDisplayGroups(groups, 'title_series', 'desc').map((g) => g.key)).toEqual([
+      'standalone-z',
+      'beta series',
+      'alpha series',
+    ]);
+    expect(sortInboxDisplayGroups(groups, 'match_confidence', 'asc').map((g) => g.key)).toEqual([
+      'alpha series',
+      'beta series',
+      'standalone-z',
+    ]);
+    expect(sortInboxDisplayGroups(groups, 'match_confidence', 'desc').map((g) => g.key)).toEqual([
+      'standalone-z',
+      'beta series',
+      'alpha series',
+    ]);
+  });
+
+  test('reconcileInboxPreviewItems preserves unchanged item references and updates changed items', () => {
+    const a = makeStagedItem({ id: 'a', title: 'Book A', selected: false });
+    const b = makeStagedItem({ id: 'b', title: 'Book B', selected: false });
+    const prev = [a, b];
+
+    // Exact match returns the same array reference
+    const identical = reconcileInboxPreviewItems(prev, [{ ...a }, { ...b }]);
+    expect(identical).toBe(prev);
+
+    // Changing only item A keeps item B's exact object reference
+    const updatedA = { ...a, selected: true };
+    const reconciled = reconcileInboxPreviewItems(prev, [updatedA, { ...b }]);
+    expect(reconciled).not.toBe(prev);
+    expect(reconciled[0]).toBe(updatedA);
+    expect(reconciled[1]).toBe(b);
   });
 });

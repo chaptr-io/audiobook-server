@@ -1,0 +1,18 @@
+# Heavy generated, snapshot, and changelog files (low signal for LLM planning/review)
+server/drizzle/meta/**
+server/drizzle/*.sql
+server/tests/fixtures/**
+web/src/types/api.generated.ts
+web/src/data/web-changelog.ts
+web/src/data/android-changelog.ts
+
+# Lockfiles, build wrappers, and marketing site
+**/bun.lock
+**/package-lock.json
+**/yarn.lock
+android/gradle/wrapper/**
+site/**
+
+# Repomix outputs
+tmp/**
+repomix-output.*

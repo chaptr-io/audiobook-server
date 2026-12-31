@@ -1,4 +1,5 @@
 import * as childProcess from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,10 +7,22 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import { type Book, books, chapters, type Track, tracks } from '../db/schema';
+import {
+  type Book,
+  type BookEbookRow,
+  bookEbookAlignments,
+  bookEbooks,
+  books,
+  chapters,
+  type Track,
+  tracks,
+} from '../db/schema';
 import { generateFfmetadataChapters } from '../lib/chapters';
 import { createConcurrencyLimiter } from '../lib/concurrency';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
+import { resolveBookEbookAbsPath } from '../lib/ebook-files';
+import { isEpubFormat } from '../lib/ebook-formats';
+import { embedEpubMetadataFile } from '../lib/epub-embed';
 import { createAbortError, isAbortError, type ProbeResult, probeAudioFile } from '../lib/ffprobe';
 import {
   buildCachedCoverInfoFromBytes,
@@ -834,10 +847,19 @@ export class MetadataEmbedder {
       .all()
       .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
 
-    if (bookTracks.length === 0) {
+    const rawBookEbook =
+      this.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get() ?? null;
+    const bookEbook =
+      rawBookEbook &&
+      isEpubFormat({ filename: rawBookEbook.filename, mimeType: rawBookEbook.mimeType })
+        ? rawBookEbook
+        : null;
+
+    if (bookTracks.length === 0 && !bookEbook) {
       return { status: 'no_tracks' };
     }
 
+    const totalItems = bookTracks.length + (bookEbook ? 1 : 0);
     const initialJob: EmbedJobState = {
       jobId: generateId(),
       bookId,
@@ -846,8 +868,8 @@ export class MetadataEmbedder {
       status: 'running',
       stage: 'preparing',
       currentTrack: 1,
-      totalTracks: bookTracks.length,
-      trackFilename: bookTracks[0]?.filename ?? null,
+      totalTracks: totalItems,
+      trackFilename: bookTracks[0]?.filename ?? bookEbook?.filename ?? null,
       percent: 0,
       transferBytesPerSec: null,
       transferredBytes: null,
@@ -879,6 +901,7 @@ export class MetadataEmbedder {
           this.executeEmbed(
             book,
             bookTracks,
+            bookEbook,
             initialJob,
             options.embedCover ?? true,
             options.embedChapters ?? false,
@@ -945,6 +968,7 @@ export class MetadataEmbedder {
   private async executeEmbed(
     book: Book,
     bookTracks: Track[],
+    bookEbook: BookEbookRow | null,
     initialJob: EmbedJobState,
     embedCover: boolean,
     embedChapters: boolean,
@@ -1647,6 +1671,100 @@ export class MetadataEmbedder {
           .run();
       }
 
+      let ebookUpdated = false;
+      let epubCoverEmbedded = false;
+      if (bookEbook) {
+        if (signal.aborted) {
+          throw createAbortError('Embed cancelled');
+        }
+        const absEpubPath = resolveBookEbookAbsPath(this.db, this.config, book, bookEbook);
+        if (!absEpubPath || !existsSync(absEpubPath)) {
+          throw new Error(`EPUB file not found on disk: ${bookEbook.filename}`);
+        }
+        this.updateJob(book.id, {
+          stage: 'remuxing',
+          currentTrack: totalTracks + 1,
+          totalTracks: totalTracks + 1,
+          trackFilename: bookEbook.filename,
+          percent: totalTracks > 0 ? 96 : 30,
+          transferBytesPerSec: null,
+          transferredBytes: null,
+          totalBytes: null,
+        });
+
+        let epubCoverInput: { bytes: Uint8Array; mimeType: string } | null = null;
+        if (embedCover && coverAbsPath && existsSync(coverAbsPath)) {
+          const coverMeta = inspectImageFile(coverAbsPath);
+          if (coverMeta?.mimeType) {
+            epubCoverInput = {
+              bytes: new Uint8Array(readFileSync(coverAbsPath)),
+              mimeType: coverMeta.mimeType,
+            };
+          }
+        }
+
+        const epubAuthors =
+          rel && rel.authors.length > 0
+            ? rel.authors.map((a) => a.name)
+            : book.author
+              ? [book.author]
+              : [];
+
+        const epubResult = embedEpubMetadataFile(absEpubPath, {
+          title: book.title,
+          subtitle: book.subtitle,
+          authors: epubAuthors,
+          description: book.description,
+          publisher: book.publisher,
+          publishedYear: book.publishedYear,
+          publishedDate: book.publishedDate,
+          language: book.language,
+          genres: parseStringListJson(book.genresJson),
+          tags: parseStringListJson(book.tagsJson),
+          isbn: book.isbn,
+          asin: book.asin,
+          series: seriesList[0]?.name ?? null,
+          seriesIndex: seriesList[0]?.sequence ?? null,
+          cover: epubCoverInput,
+        });
+
+        const nextSha256 = createHash('sha256').update(readFileSync(absEpubPath)).digest('hex');
+        const nowIso = new Date().toISOString();
+        this.db.transaction((tx) => {
+          tx.update(bookEbooks)
+            .set({
+              sizeBytes: epubResult.sizeBytes,
+              mtimeMs: epubResult.mtimeMs,
+              sha256: nextSha256,
+              updatedAt: nowIso,
+            })
+            .where(eq(bookEbooks.bookId, book.id))
+            .run();
+
+          if (nextSha256 !== bookEbook.sha256) {
+            tx.update(bookEbookAlignments)
+              .set({
+                ebookSha256: nextSha256,
+                updatedAt: nowIso,
+              })
+              .where(
+                and(
+                  eq(bookEbookAlignments.bookId, book.id),
+                  eq(bookEbookAlignments.ebookSha256, bookEbook.sha256)
+                )
+              )
+              .run();
+          }
+
+          if (totalTracks === 0) {
+            tx.update(books).set({ updatedAt: nowIso }).where(eq(books.id, book.id)).run();
+          }
+        });
+
+        ebookUpdated = true;
+        epubCoverEmbedded = epubResult.coverEmbedded;
+      }
+
       const completed = this.updateJob(book.id, {
         status: 'completed',
         stage: 'completed',
@@ -1659,15 +1777,32 @@ export class MetadataEmbedder {
       });
 
       const embeddedParts: string[] = ['Metadata tags'];
-      if (embedCover && coverAbsPath) {
+      if ((embedCover && coverAbsPath) || epubCoverEmbedded) {
         embeddedParts.push('Cover art');
       }
       if (totalChaptersEmbedded > 0) {
         embeddedParts.push(`Chapters (${totalChaptersEmbedded})`);
       }
+      const audioFilesLabel =
+        totalTracks === 1 && bookTracks[0]
+          ? bookTracks[0].filename
+          : totalTracks > 1
+            ? `${totalTracks} audio files`
+            : null;
       const filesLabel =
-        totalTracks === 1 && bookTracks[0] ? bookTracks[0].filename : `${totalTracks} audio files`;
-      const filesSummary = totalTracks === 1 ? '1 audio file' : `${totalTracks} audio files`;
+        audioFilesLabel && ebookUpdated && bookEbook
+          ? `${audioFilesLabel}, ${bookEbook.filename}`
+          : ebookUpdated && bookEbook
+            ? bookEbook.filename
+            : (audioFilesLabel ?? '0 files');
+      const audioFilesSummary =
+        totalTracks === 1 ? '1 audio file' : totalTracks > 1 ? `${totalTracks} audio files` : null;
+      const filesSummary =
+        audioFilesSummary && ebookUpdated
+          ? `${audioFilesSummary} and 1 EPUB`
+          : ebookUpdated
+            ? '1 EPUB file'
+            : (audioFilesSummary ?? '0 files');
 
       recordBookHistory(this.db, {
         bookId: book.id,

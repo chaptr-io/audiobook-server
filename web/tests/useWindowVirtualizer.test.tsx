@@ -167,6 +167,92 @@ describe('TanStack-backed virtualizer hooks', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
+  it('useVariableWindowVirtualizer re-measures mounted rows after resetKey changes so totalSize does not collapse to estimateSize', () => {
+    const heightsByKey: Record<string, number> = {
+      a: 380,
+      b: 420,
+    };
+
+    function TestFilteredVariableList({ items, resetKey }: { items: string[]; resetKey: string }) {
+      const ref = useRef<HTMLDivElement | null>(null);
+      const { virtualItems, totalSize, scrollMargin, measureElement } =
+        useVariableWindowVirtualizer({
+          count: items.length,
+          estimateSize: () => 260,
+          containerRef: ref,
+          overscan: 2,
+          gap: 16,
+          getItemKey: (index) => items[index] ?? index,
+          resetKey,
+        });
+
+      return (
+        <div
+          ref={ref}
+          data-testid="list-container"
+          data-total-size={totalSize}
+          style={{ height: totalSize, position: 'relative' }}
+        >
+          {virtualItems.map((item) => {
+            const id = items[item.index]!;
+            return (
+              <div
+                key={item.key}
+                data-index={item.index}
+                ref={(node) => {
+                  if (node) {
+                    const h = heightsByKey[id] ?? 260;
+                    node.getBoundingClientRect = () =>
+                      ({
+                        x: 0,
+                        y: 0,
+                        top: 0,
+                        left: 0,
+                        right: 360,
+                        bottom: h,
+                        width: 360,
+                        height: h,
+                        toJSON: () => ({}),
+                      }) as DOMRect;
+                  }
+                  measureElement(node);
+                }}
+                data-testid="filtered-row"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${item.start - scrollMargin}px)`,
+                }}
+              >
+                Item {id}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    const { getByTestId, rerender } = render(
+      <TestFilteredVariableList items={['a', 'b']} resetKey="folder:" />
+    );
+    expect(Number(getByTestId('list-container').getAttribute('data-total-size'))).toBe(
+      380 + 16 + 420
+    );
+
+    // Filter down to a single reused item ("b" moves from index 1 -> 0) and change resetKey
+    rerender(<TestFilteredVariableList items={['b']} resetKey="folder:Ryk" />);
+    expect(Number(getByTestId('list-container').getAttribute('data-total-size'))).toBe(420);
+
+    // Filter to 0 items, then back to 1 newly mounted item with a new resetKey
+    rerender(<TestFilteredVariableList items={[]} resetKey="folder:Rykz" />);
+    expect(Number(getByTestId('list-container').getAttribute('data-total-size'))).toBe(0);
+
+    rerender(<TestFilteredVariableList items={['b']} resetKey="folder:Ryk" />);
+    expect(Number(getByTestId('list-container').getAttribute('data-total-size'))).toBe(420);
+  });
+
   it('useScrollVirtualizer renders only visible items inside a bounded scroll container', () => {
     function TestScrollList({ count }: { count: number }) {
       const scrollRef = useRef<HTMLDivElement | null>(null);
