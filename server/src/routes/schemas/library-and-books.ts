@@ -1021,6 +1021,7 @@ export const BatchJobKindSchema = z.enum([
   'move_library',
   'import',
   'inbox_scan',
+  'inbox_split',
   'analyze_loudness',
   'detect_silence',
   'identify_audio',

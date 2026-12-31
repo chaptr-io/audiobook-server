@@ -182,6 +182,7 @@ export type BatchJobKind =
   | 'move_library'
   | 'import'
   | 'inbox_scan'
+  | 'inbox_split'
   | 'analyze_loudness'
   | 'detect_silence'
   | 'identify_audio'
@@ -400,12 +401,6 @@ export type EventListener = (event: ServerEvent) => void;
 
 export const MAX_LIVE_BATCH_RESULTS = 25;
 
-let globalLibraryRevision = 0;
-
-export function getGlobalLibraryRevision(): number {
-  return globalLibraryRevision;
-}
-
 export class EventBus {
   private readonly listeners = new Set<EventListener>();
 
@@ -479,7 +474,6 @@ export class EventBus {
 
   emitLibraryUpdated(reason: LibraryUpdateReason, bookId?: string, libraryId?: string): void {
     this.libraryRevision += 1;
-    globalLibraryRevision += 1;
     this.emit({
       type: 'library_updated',
       reason,

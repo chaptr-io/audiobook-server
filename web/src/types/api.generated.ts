@@ -7624,6 +7624,21 @@ export interface paths {
             "application/json": components['schemas']['BatchJob'];
           };
         };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
         "409": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -8025,6 +8040,47 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/inbox/split/start": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components['schemas']['InboxSplitRequest'];
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components['schemas']['BatchJob'];
+          };
+        };
+        "400": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -8117,6 +8173,7 @@ export interface paths {
       parameters: {
         query: {
           relativePath: string;
+          skipActivityLog?: "true" | "false";
         };
       };
       responses: {
@@ -8141,6 +8198,41 @@ export interface paths {
           };
         };
         "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/inbox/upload/complete": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": {
+            durationMs?: number;
+            failedCount?: number;
+            files?: string[];
+            targetFolder?: string | null;
+            totalBytes?: number;
+            uploadedCount: number;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ok: boolean;
+            };
+          };
+        };
+        "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -11368,7 +11460,7 @@ export interface components {
       failedCount: number;
       finishedAt: string | null;
       jobId: string;
-      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "organize" | "move_library" | "import" | "inbox_scan" | "analyze_loudness" | "detect_silence" | "identify_audio" | "align_ebook" | "backup" | "backup_restore" | "hardcover_sync" | "server_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
+      kind: "embed" | "quick_match" | "rescan" | "match_authors" | "merge_authors" | "merge_narrators" | "check_series_audible" | "check_authors_audible" | "import_file_metadata" | "check_file_metadata" | "organize" | "move_library" | "import" | "inbox_scan" | "inbox_split" | "analyze_loudness" | "detect_silence" | "identify_audio" | "align_ebook" | "backup" | "backup_restore" | "hardcover_sync" | "server_sync" | "batch_delete" | "recycle_restore" | "recycle_delete" | "inbox_delete" | "prune_missing" | "convert" | "refresh_ratings" | "scheduled_task";
       ownerUserId?: string | null;
       percent: number;
       queuePosition?: number | null;
@@ -12228,7 +12320,7 @@ export interface components {
     };
     InboxDuplicateWarning: {
       author: string | null;
-      bookId: string;
+      bookId: string | "";
       libraryId: string | null;
       libraryName: string | null;
       peerItemId?: string | null;
@@ -12354,6 +12446,7 @@ export interface components {
       embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
       explicit?: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
+      forceCreateNew?: boolean;
       genres?: string[];
       hasLocalCover?: boolean;
       id: string;
@@ -12402,6 +12495,7 @@ export interface components {
       }[];
     };
     InboxPreviewRequest: {
+      expectedItemCount?: number;
       items?: components['schemas']['InboxPreviewItemInput'][];
       patches?: {
         abridged?: boolean;
@@ -12421,6 +12515,7 @@ export interface components {
         embeddedMetadata?: components['schemas']['InboxEmbeddedMetadata'] | null;
         explicit?: boolean;
         folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
+        forceCreateNew?: boolean;
         genres?: string[];
         hasLocalCover?: boolean;
         id: string;
@@ -12514,6 +12609,7 @@ export interface components {
       existingSeriesLibraryId?: string | null;
       explicit: boolean;
       folderAnomaly?: components['schemas']['InboxFolderAnomaly'] | null;
+      forceCreateNew?: boolean;
       genres: string[];
       hasLocalCover: boolean;
       id: string;

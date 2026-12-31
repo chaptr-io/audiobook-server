@@ -54,6 +54,14 @@ function hasStandaloneTrackCover(
   return false;
 }
 
+export interface InboxSplitProgressUpdate {
+  stage: string;
+  completed: number;
+  total: number;
+  currentTitle?: string | null;
+  percent: number;
+}
+
 /**
  * Splits a multi-file staged Inbox folder item into individual `sourceKind: 'file'`
  * staged items without mutating any files on disk. Each track is probed as its own
@@ -69,6 +77,7 @@ export async function splitInboxFolderItem(
     hardcoverToken?: string;
     protectedDirs?: string[];
     signal?: AbortSignal;
+    onProgress?: (update: InboxSplitProgressUpdate) => void;
   }
 ): Promise<InboxStagedItem[]> {
   const { config, db } = deps;
@@ -160,6 +169,8 @@ export async function splitInboxFolderItem(
   const audibleLimiter = createConcurrencyLimiter(4);
   const audibleRateLimitGate = createAudibleRateLimitGate();
 
+  let completedTracks = 0;
+  const totalTracks = validatedTracks.length;
   const splitInputs: InboxPreviewInput[] = await Promise.all(
     validatedTracks.map(async (file) => {
       if (options.signal?.aborted) {
@@ -324,6 +335,15 @@ export async function splitInboxFolderItem(
         }
       );
 
+      completedTracks += 1;
+      options.onProgress?.({
+        stage: autoQuickMatch ? 'Probing & matching tracks' : 'Probing tracks',
+        completed: completedTracks,
+        total: totalTracks,
+        currentTitle: title,
+        percent: Math.min(95, Math.round((completedTracks / Math.max(1, totalTracks)) * 95)),
+      });
+
       return {
         id: generateId(),
         sourceRelativePath: file.relPath,
@@ -386,7 +406,7 @@ export async function splitInboxFolderItem(
           explicit: localMeta.explicit,
           abridged: localMeta.abridged,
           dramatized: localMeta.dramatized,
-          hasSidecar: false,
+          hasSidecar: Boolean(sidecar),
         },
         tracks: [
           {
@@ -403,30 +423,45 @@ export async function splitInboxFolderItem(
     })
   );
 
-  const previewed = previewInboxItems(deps, splitInputs);
-
   // Update persisted scan cache if the collapsed folder item was present so page reloads
-  // preserve the split items cleanly.
+  // and incremental rescans preserve the split items and full-list duplicate/conflict checks.
   const cached = loadPersistedInboxScanCache(db);
   if (cached && cached.inboxPath === inboxPath) {
     const idx = cached.items.findIndex(
       (it) => normalizeRelPosix(it.sourceRelativePath) === cleanFolderRel
     );
     if (idx !== -1) {
-      const nextItems = [
-        ...cached.items.slice(0, idx),
-        ...previewed,
-        ...cached.items.slice(idx + 1),
+      const mergedInputs: InboxPreviewInput[] = [
+        ...(cached.items.slice(0, idx) as InboxPreviewInput[]),
+        ...splitInputs,
+        ...(cached.items.slice(idx + 1) as InboxPreviewInput[]),
       ];
+      const fullPreviewed = previewInboxItems(deps, mergedInputs);
+      const splitIdSet = new Set(splitInputs.map((s) => s.id));
+      const previewedSplit = fullPreviewed.filter((it) => splitIdSet.has(it.id));
+
       const nextFingerprints = { ...cached.fingerprints };
+      const folderFingerprint = nextFingerprints[cleanFolderRel] ?? '';
       delete nextFingerprints[cleanFolderRel];
+
+      const nextSplitFolders = {
+        ...cached.splitFolders,
+        [cleanFolderRel]: {
+          trackRelPaths: previewedSplit.map((it) => normalizeRelPosix(it.sourceRelativePath)),
+          fingerprint: folderFingerprint,
+        },
+      };
+
       savePersistedInboxScanCache(db, {
         ...cached,
-        items: nextItems,
+        items: fullPreviewed,
         fingerprints: nextFingerprints,
+        splitFolders: nextSplitFolders,
       });
+
+      return previewedSplit;
     }
   }
 
-  return previewed;
+  return previewInboxItems(deps, splitInputs);
 }

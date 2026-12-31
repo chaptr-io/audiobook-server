@@ -601,7 +601,10 @@ export function InboxPage({
       batchJobs
         .filter(
           (job) =>
-            (job.kind === 'import' || job.kind === 'inbox_scan' || job.kind === 'inbox_delete') &&
+            (job.kind === 'import' ||
+              job.kind === 'inbox_scan' ||
+              job.kind === 'inbox_split' ||
+              job.kind === 'inbox_delete') &&
             !isBatchJobRunning(job.status)
         )
         .map((job) => job.jobId)
@@ -628,11 +631,19 @@ export function InboxPage({
     [batchJobs]
   );
 
+  const activeSplitJob = useMemo(
+    () =>
+      batchJobs.find((job) => job.kind === 'inbox_split' && isBatchJobRunning(job.status)) ?? null,
+    [batchJobs]
+  );
+
   const isScanning = scanning || activeScanJob !== null;
   const isImporting = importing || activeImportJob !== null;
   const isDeletingJob = deleting || activeDeleteJob !== null;
-  const isInboxLocked = isScanning || isImporting || isDeletingJob;
-  const showLockBanner = isImporting || isDeletingJob || (isScanning && items.length > 0);
+  const isSplittingJob = activeSplitJob !== null;
+  const isInboxLocked = isScanning || isImporting || isDeletingJob || isSplittingJob;
+  const showLockBanner =
+    isImporting || isDeletingJob || isSplittingJob || (isScanning && items.length > 0);
 
   useEffect(() => {
     setCachedInboxViewState({ items, scannedAt, config });
@@ -675,17 +686,21 @@ export function InboxPage({
   useEffect(() => {
     if (!initialScanPrefetchedRef.current) {
       initialScanPrefetchedRef.current = true;
-      initialScanResultPromiseRef.current = inboxApi.getInboxScanResult().catch(() => null);
+      if (!activeScanJob && !activeImportJob && !activeDeleteJob && !activeSplitJob) {
+        initialScanResultPromiseRef.current = inboxApi.getInboxScanResult().catch(() => null);
+      }
     }
     void loadConfig();
-  }, [loadConfig]);
+  }, [activeDeleteJob, activeImportJob, activeScanJob, activeSplitJob, loadConfig]);
 
   useAppRefresh(loadConfig);
 
   // Recover the latest fresh inbox scan result or auto-scan when audiobooks are waiting
   useEffect(() => {
     if (loadingConfig) return;
-    if (!config?.valid || activeScanJob || activeImportJob || activeDeleteJob) {
+    if (!config?.valid || activeScanJob || activeImportJob || activeDeleteJob || activeSplitJob) {
+      // Discard any pre-job prefetch promise so completing a running job cannot resurrect stale items
+      initialScanResultPromiseRef.current = null;
       setInitialLoadPending(false);
       return;
     }
@@ -760,6 +775,7 @@ export function InboxPage({
     activeDeleteJob,
     activeImportJob,
     activeScanJob,
+    activeSplitJob,
     config?.audibleRegion,
     config?.autoQuickMatch,
     config?.valid,
@@ -927,11 +943,19 @@ export function InboxPage({
     items.length,
   ]);
 
-  // Handle finished inbox import, inbox delete, and inbox scan batch jobs
+  // Handle finished inbox import, inbox delete, inbox split, and inbox scan batch jobs
   useEffect(() => {
+    const normalizeRel = (p: string) =>
+      p
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '')
+        .toLowerCase();
     for (const job of batchJobs) {
       if (
-        (job.kind !== 'import' && job.kind !== 'inbox_scan' && job.kind !== 'inbox_delete') ||
+        (job.kind !== 'import' &&
+          job.kind !== 'inbox_scan' &&
+          job.kind !== 'inbox_split' &&
+          job.kind !== 'inbox_delete') ||
         isBatchJobRunning(job.status)
       ) {
         continue;
@@ -941,6 +965,8 @@ export function InboxPage({
 
       if (job.kind === 'inbox_scan') {
         if (job.status === 'completed') {
+          recoveredInitialScanRef.current = true;
+          initialScanResultPromiseRef.current = null;
           preScanSnapshotRef.current = null;
           scanGenerationRef.current += 1;
           void (async () => {
@@ -971,13 +997,38 @@ export function InboxPage({
         continue;
       }
 
+      if (job.kind === 'inbox_split') {
+        setSplittingItemId(null);
+        splittingItemIdRef.current = null;
+        if (job.status === 'completed') {
+          void (async () => {
+            try {
+              const res = await inboxApi.getInboxScanResult();
+              if (res) {
+                setItems(sortInboxStagedItems(res.items));
+                setScannedAt(res.scannedAt);
+                setLiveInboxCount(res.items.length);
+                onInboxCountChanged?.(res.items.length);
+              }
+            } catch (err) {
+              setScanError(
+                err instanceof ApiError ? err.message : 'Failed to load split inbox items'
+              );
+            }
+          })();
+        } else if (job.status === 'failed') {
+          setScanError(job.error ?? 'Failed to split inbox folder');
+        }
+        continue;
+      }
+
       if (job.kind === 'inbox_delete') {
         const deletedPaths = new Set(
-          job.results.filter((r) => r.status === 'succeeded').map((r) => r.bookId)
+          job.results.filter((r) => r.status === 'succeeded').map((r) => normalizeRel(r.bookId))
         );
         if (deletedPaths.size > 0) {
           const remaining = itemsRef.current.filter(
-            (it) => !deletedPaths.has(it.sourceRelativePath)
+            (it) => !deletedPaths.has(normalizeRel(it.sourceRelativePath))
           );
           itemsRef.current = remaining;
           setItems(remaining);
@@ -990,6 +1041,8 @@ export function InboxPage({
         continue;
       }
 
+      // Import job finished: always invalidate inbox history (including all-failed runs)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.historyAll });
       const succeededIds = new Set(
         job.results.filter((r) => r.status === 'succeeded').map((r) => r.bookId)
       );
@@ -1005,7 +1058,7 @@ export function InboxPage({
         }
       }
     }
-  }, [batchJobs, onInboxCountChanged, onLibrariesChanged, restorePreScanSnapshot]);
+  }, [batchJobs, onInboxCountChanged, onLibrariesChanged, queryClient, restorePreScanSnapshot]);
 
   useEffect(() => {
     return () => {
@@ -1255,32 +1308,36 @@ export function InboxPage({
   );
 
   const [splittingItemId, setSplittingItemId] = useState<string | null>(null);
+  const splittingItemIdRef = useRef<string | null>(null);
+  const initialMatchNarratorRef = useRef<string>('');
   const handleSplitItem = useCallback(
     async (item: InboxStagedItem) => {
-      if (isInboxLocked || splittingItemId) return;
+      if (isInboxLocked || splittingItemIdRef.current) return;
+      splittingItemIdRef.current = item.id;
       setSplittingItemId(item.id);
       setScanError(null);
       try {
-        const res = await inboxApi.splitInboxItem({
+        const job = await inboxApi.startInboxSplit({
           sourceRelativePath: item.sourceRelativePath,
           trackRelativePaths: item.tracks.map((t) => t.sourceRelativePath),
           region: config?.audibleRegion ?? regionInput,
           autoQuickMatch: config?.autoQuickMatch ?? autoQuickMatchInput,
         });
-        if (res.items.length > 0) {
-          updateItemsAndPreview((prev) => {
-            const idx = prev.findIndex((it) => it.id === item.id);
-            if (idx === -1) return prev;
-            return [...prev.slice(0, idx), ...res.items, ...prev.slice(idx + 1)];
-          }, 0);
-        }
+        onBatchJobStarted?.(job);
       } catch (err) {
-        setScanError(err instanceof ApiError ? err.message : 'Failed to split inbox folder');
-      } finally {
+        splittingItemIdRef.current = null;
         setSplittingItemId(null);
+        setScanError(err instanceof ApiError ? err.message : 'Failed to split inbox folder');
       }
     },
-    [autoQuickMatchInput, isInboxLocked, regionInput, splittingItemId, updateItemsAndPreview]
+    [
+      autoQuickMatchInput,
+      config?.audibleRegion,
+      config?.autoQuickMatch,
+      isInboxLocked,
+      onBatchJobStarted,
+      regionInput,
+    ]
   );
 
   const selectedItems = useMemo(() => filteredItems.filter((it) => it.selected), [filteredItems]);
@@ -1344,6 +1401,7 @@ export function InboxPage({
     (item: InboxStagedItem) => {
       if (isInboxLocked) return;
       const initialNarrator = item.narrators.join(', ');
+      initialMatchNarratorRef.current = initialNarrator;
       setMatchingItem(item);
       setMatchMediaType(item.mediaKind === 'ebook' ? 'ebook' : 'audiobook');
       setMatchProvider('auto');
@@ -1361,7 +1419,7 @@ export function InboxPage({
       setMatchHasSearched(false);
       setMatchSearchError(null);
     },
-    [isInboxLocked, regionInput]
+    [config?.audibleRegion, isInboxLocked, regionInput]
   );
 
   const runAudibleSearch = async (
@@ -1386,7 +1444,8 @@ export function InboxPage({
       !narrator.trim() &&
       !publisher.trim() &&
       !series.trim() &&
-      !asin.trim()
+      !asin.trim() &&
+      !itemContext?.isbn?.trim()
     )
       return;
     const seq = ++matchSearchSeqRef.current;
@@ -1402,6 +1461,8 @@ export function InboxPage({
           .split(/[,;]+/)
           .map((n) => n.trim())
           .filter(Boolean);
+    const narratorExplicitlyEdited =
+      parsedNarrators.length > 0 && narrator.trim() !== initialMatchNarratorRef.current.trim();
     try {
       const res = await inboxApi.searchInboxAudible(
         {
@@ -1414,7 +1475,7 @@ export function InboxPage({
           isbn: itemContext?.isbn?.trim() || undefined,
           durationSec: isEbookSearch ? undefined : itemContext?.durationSec,
           narrators: parsedNarrators.length > 0 ? parsedNarrators : undefined,
-          explicitNarrator: parsedNarrators.length > 0,
+          explicitNarrator: narratorExplicitlyEdited,
           relativePath: itemContext?.sourceRelativePath,
           region,
           provider,
@@ -1447,9 +1508,18 @@ export function InboxPage({
     const targetId = matchingItem.id;
     const useField = (key: InboxManualMatchFieldKey) => !selectedFields || selectedFields.has(key);
     closeAudibleSearchModal();
+    const isEbookSupplementalCherryPick =
+      matchMediaType === 'ebook' &&
+      matchingItem.mediaKind !== 'ebook' &&
+      matchingItem.matchStatus !== 'unmatched' &&
+      Boolean(selectedFields && !selectedFields.has('title'));
     const useExcludeTranslators = config?.excludeTranslators ?? excludeTranslatorsInput;
     updateItemAndPreview(targetId, (item) => ({
       ...item,
+      importAction: undefined,
+      forceCreateNew: false,
+      targetBookId: null,
+      replaceExistingEbook: false,
       title: useField('title') ? match.title || item.title : item.title,
       subtitle: useField('subtitle') ? match.subtitle : item.subtitle,
       authors: useField('authors')
@@ -1473,16 +1543,20 @@ export function InboxPage({
       abridged: useField('abridged') ? match.abridged : item.abridged,
       dramatized: useField('dramatized') ? Boolean(match.dramatized) : item.dramatized,
       coverUrl: useField('cover') ? (match.coverUrl ?? item.coverUrl) : item.coverUrl,
-      matchStatus: 'manual',
-      matchConfidence: 100,
-      matchBreakdown: 'Manually selected match',
-      matchedSource:
-        !match.source || match.source === 'audible' || match.source === 'audnexus'
-          ? `audible:${match.region}`
-          : match.source,
-      matchedSourceUrl: match.sourceUrl?.trim() || null,
-      matchedMethod: 'manual',
-      matchedAt: new Date().toISOString(),
+      ...(isEbookSupplementalCherryPick
+        ? {}
+        : {
+            matchStatus: 'manual' as const,
+            matchConfidence: 100,
+            matchBreakdown: 'Manually selected match',
+            matchedSource:
+              !match.source || match.source === 'audible' || match.source === 'audnexus'
+                ? `audible:${match.region}`
+                : match.source,
+            matchedSourceUrl: match.sourceUrl?.trim() || null,
+            matchedMethod: 'manual' as const,
+            matchedAt: new Date().toISOString(),
+          }),
     }));
   };
 
@@ -1573,8 +1647,23 @@ export function InboxPage({
       const emb = source ?? target.embeddedMetadata;
       if (!emb || fields.length === 0) return;
       const revertSet = new Set(fields);
+      const bibliographicReverted =
+        revertSet.has('title') ||
+        revertSet.has('authors') ||
+        revertSet.has('narrators') ||
+        revertSet.has('series') ||
+        revertSet.has('asin') ||
+        revertSet.has('isbn');
       updateItemAndPreview(target.id, (cur) => ({
         ...cur,
+        ...(bibliographicReverted
+          ? {
+              importAction: undefined,
+              forceCreateNew: false,
+              targetBookId: null,
+              replaceExistingEbook: false,
+            }
+          : {}),
         ...(revertSet.has('title') ? { title: emb.title } : {}),
         ...(revertSet.has('subtitle') ? { subtitle: emb.subtitle } : {}),
         ...(revertSet.has('authors') ? { authors: [...emb.authors] } : {}),
@@ -1608,6 +1697,10 @@ export function InboxPage({
       if (!emb) return;
       updateItemAndPreview(target.id, (cur) => ({
         ...cur,
+        importAction: undefined,
+        forceCreateNew: false,
+        targetBookId: null,
+        replaceExistingEbook: false,
         title: emb.title,
         subtitle: emb.subtitle,
         authors: [...emb.authors],
@@ -1651,6 +1744,40 @@ export function InboxPage({
     [updatePreferences]
   );
 
+  const resetConfigDrafts = useCallback(() => {
+    if (!config) return;
+    setInboxPathInput(config.inboxPath ?? '');
+    setDefaultLibraryIdInput(config.defaultLibraryId ?? '');
+    setRegionInput(config.audibleRegion);
+    setAutoQuickMatchInput(config.autoQuickMatch);
+    setExcludeTranslatorsInput(config.excludeTranslators ?? true);
+    setAnalyzeLoudnessInput(config.analyzeLoudness ?? true);
+    setRoutingRulesInput(config.routingRules ?? []);
+    setConfigError(null);
+  }, [config]);
+
+  const isConfigDirty = useMemo(() => {
+    if (!config) return false;
+    return (
+      inboxPathInput.trim() !== (config.inboxPath ?? '').trim() ||
+      (defaultLibraryIdInput || '') !== (config.defaultLibraryId ?? '') ||
+      regionInput !== config.audibleRegion ||
+      autoQuickMatchInput !== config.autoQuickMatch ||
+      excludeTranslatorsInput !== (config.excludeTranslators ?? true) ||
+      analyzeLoudnessInput !== (config.analyzeLoudness ?? true) ||
+      JSON.stringify(routingRulesInput) !== JSON.stringify(config.routingRules ?? [])
+    );
+  }, [
+    analyzeLoudnessInput,
+    autoQuickMatchInput,
+    config,
+    defaultLibraryIdInput,
+    excludeTranslatorsInput,
+    inboxPathInput,
+    regionInput,
+    routingRulesInput,
+  ]);
+
   if (initialLoadPending || (!librariesLoaded && libraries.length === 0)) {
     return <PageLoadingPlaceholder active={true} variant="default" />;
   }
@@ -1677,7 +1804,12 @@ export function InboxPage({
             <button
               type="button"
               onClick={() => {
-                if (!isInboxLocked) setSettingsOpen((prev) => !prev);
+                if (!isInboxLocked) {
+                  setSettingsOpen((prev) => {
+                    if (prev) resetConfigDrafts();
+                    return !prev;
+                  });
+                }
               }}
               disabled={isInboxLocked}
               aria-label={t('actions.configureAria')}
@@ -1813,8 +1945,8 @@ export function InboxPage({
             onStartUpload={(files, opts) => {
               onStartUpload?.(files, {
                 autoScan: opts.autoScan,
-                region: regionInput,
-                autoQuickMatch: autoQuickMatchInput,
+                region: config?.audibleRegion ?? regionInput,
+                autoQuickMatch: config?.autoQuickMatch ?? autoQuickMatchInput,
               });
             }}
           />
@@ -1832,6 +1964,7 @@ export function InboxPage({
             analyzeLoudnessInput={analyzeLoudnessInput}
             routingRulesInput={routingRulesInput}
             savingConfig={savingConfig}
+            isDirty={isConfigDirty}
             configError={configError}
             onInboxPathChange={setInboxPathInput}
             onDefaultLibraryIdChange={setDefaultLibraryIdInput}
@@ -1842,7 +1975,10 @@ export function InboxPage({
             onRoutingRulesChange={setRoutingRulesInput}
             onOpenFolderBrowser={openFolderBrowser}
             onSaveConfig={(e) => void handleSaveConfig(e)}
-            onClose={() => setSettingsOpen(false)}
+            onClose={() => {
+              resetConfigDrafts();
+              setSettingsOpen(false);
+            }}
           />
         )}
 
@@ -2153,7 +2289,6 @@ export function InboxPage({
                         <InboxFolderGroup
                           folderPath={group.folderPath}
                           items={group.items}
-                          allItems={items}
                           groupItemsAll={meta?.groupItemsAll}
                           headerOnly
                           libraries={libraries}
@@ -2167,7 +2302,6 @@ export function InboxPage({
                         <InboxNarratorGroup
                           narratorName={group.narratorName}
                           items={group.items}
-                          allItems={items}
                           groupItemsAll={meta?.groupItemsAll}
                           headerOnly
                           libraries={libraries}
@@ -2183,7 +2317,6 @@ export function InboxPage({
                           seriesName={group.seriesName}
                           matchPrimaryNarrator={matchPrimaryNarrator}
                           items={group.items}
-                          allItems={items}
                           groupItemsAll={meta?.groupItemsAll}
                           headerOnly
                           libraries={libraries}
@@ -2422,8 +2555,8 @@ export function InboxPage({
         {scanConfirmOpen && (
           <InboxScanConfirmModal
             inboxPath={config?.inboxPath ?? null}
-            region={regionInput}
-            autoQuickMatch={autoQuickMatchInput}
+            region={config?.audibleRegion ?? regionInput}
+            autoQuickMatch={config?.autoQuickMatch ?? autoQuickMatchInput}
             items={items}
             liveInboxCount={liveInboxCount}
             scannedAt={scannedAt}
@@ -2438,7 +2571,7 @@ export function InboxPage({
             items={selectedReadyItems}
             skippedSelectedCount={Math.max(0, selectedItems.length - selectedReadyItems.length)}
             libraryById={libraryById}
-            analyzeLoudness={analyzeLoudnessInput}
+            analyzeLoudness={config?.analyzeLoudness ?? analyzeLoudnessInput}
             importing={importing}
             onConfirm={() => void handleImportSelected()}
             onClose={() => setImportConfirmOpen(false)}

@@ -638,12 +638,25 @@ export function InboxManualMatchModal({
       ? [{ name: trimmedSeries, sequence: trimmedSeriesIndex || null }, ...base.seriesList.slice(1)]
       : [];
     const trimmedPublished = stagedDraft.published.trim();
-    const yearMatch = trimmedPublished.match(/^(\d{4})/);
-    const publishedYear = yearMatch ? Number(yearMatch[1]) : null;
-    const publishedDate =
-      trimmedPublished && /^\d{4}-\d{2}(?:-\d{2})?$/.test(trimmedPublished)
-        ? trimmedPublished
-        : null;
+    const initialPublished = (
+      base.publishedDate?.trim() || (base.publishedYear ? String(base.publishedYear) : '')
+    ).trim();
+    const publishedEdited = trimmedPublished !== initialPublished;
+    let publishedYear: number | null;
+    let publishedDate: string | null;
+    if (!publishedEdited) {
+      publishedYear = base.publishedYear ?? null;
+      const isoPrefix = base.publishedDate?.trim().match(/^(\d{4}-\d{2}(?:-\d{2})?)/);
+      publishedDate = isoPrefix ? isoPrefix[1]! : base.publishedDate?.trim() || null;
+    } else if (!trimmedPublished) {
+      publishedYear = null;
+      publishedDate = null;
+    } else {
+      const isoMatch = trimmedPublished.match(/^(\d{4}-\d{2}(?:-\d{2})?)/);
+      const yearMatch = trimmedPublished.match(/\b(\d{4})\b/);
+      publishedYear = yearMatch ? Number(yearMatch[1]) : null;
+      publishedDate = isoMatch ? isoMatch[1]! : null;
+    }
     const descriptionEdited = stagedDraft.description !== selectedMatch.initialDescription;
 
     onApplyMatch(
@@ -706,7 +719,8 @@ export function InboxManualMatchModal({
     <Modal
       onClose={onClose}
       ariaLabel="Match Book Metadata"
-      panelClassName="max-w-3xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+      backdropClassName="animate-backdrop-in"
+      panelClassName="animate-modal-in max-w-3xl rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-stone-800 px-5 py-3.5">
         <div className="min-w-0 flex-1">
@@ -1393,7 +1407,7 @@ export function InboxManualMatchModal({
                   ? `audible:${cand.region}`
                   : cand.source
               );
-              const matchKey = cand.asin || cand.externalId || cand.title;
+              const matchKey = cand.asin || cand.externalId || cand.isbn || cand.title;
               const confidence =
                 matchConfidences[`${cand.source}:${matchKey}`] ?? matchConfidences[matchKey];
               const confidenceBadgeClass = confidence
@@ -1559,7 +1573,7 @@ export function InboxManualMatchModal({
                       <ExpandableRichText
                         content={cand.description}
                         collapsedLines={4}
-                        resetKey={cand.asin}
+                        resetKey={candidateKey}
                         wrapperClassName="mt-2 border-t border-stone-800/70 pt-2"
                         className="text-xs leading-relaxed text-stone-400 [&_strong]:text-stone-200"
                       />

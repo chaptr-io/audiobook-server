@@ -3,7 +3,9 @@ import { getInboxConfig } from '../../../lib/app-settings';
 import { type AudibleRegion, fetchAudibleCoverImage, fetchRemoteImage } from '../../../lib/audible';
 import { createConcurrencyLimiter } from '../../../lib/concurrency';
 import { isAbortError } from '../../../lib/ffprobe';
+import { normalizeForMatch } from '../../../lib/path-metadata';
 import { normalizeRelPosix } from '../../../lib/path-safety';
+import { recordActivity } from '../../activity-log';
 import { recordBookHistory } from '../../book-history';
 import type { BatchJobItemResult, BatchJobKind, BatchJobState } from '../../events';
 import {
@@ -11,7 +13,10 @@ import {
   type InboxStagedItem,
   InboxValidationError,
   invalidateInboxListingCache,
+  loadPersistedInboxScanCache,
+  prunePersistedInboxScanCache,
   scanInbox,
+  splitInboxFolderItem,
   validateInboxPath,
 } from '../../inbox';
 import { recordInboxHistory } from '../../inbox-history';
@@ -238,6 +243,9 @@ export function startInboxImportJob(
             .all()
             .map((l) => [l.id, l.name])
         );
+        const libraryNormNames = new Set(
+          [...libraryNameById.values()].map((name) => normalizeForMatch(name)).filter(Boolean)
+        );
         let cancelled = false;
 
         // Pre-fetch remote covers concurrently (up to 4 in flight) while items move/index
@@ -328,6 +336,7 @@ export function startInboxImportJob(
                 inboxPath: options.inboxPath,
                 item: effectiveItem,
                 signal,
+                libraryNormNames,
                 prefetchedCover: prefetchedCoverByItemId.get(item.id),
                 onProgress: (update) => {
                   const active = host.getJobRef(jobId);
@@ -410,6 +419,12 @@ export function startInboxImportJob(
                 importedAudioBookIds.push(importedBookId);
                 loudnessQueued = true;
               }
+              const isAudibleMatched =
+                item.matchStatus !== 'unmatched' &&
+                Boolean(
+                  item.matchedSource &&
+                  (item.matchedSource.startsWith('audible') || item.matchedSource === 'audnexus')
+                );
               recordInboxHistory(host.db, {
                 action: 'imported',
                 sourcePath: item.sourceRelativePath,
@@ -418,7 +433,7 @@ export function startInboxImportJob(
                 bookId: importedBookId,
                 libraryId: outcome.libraryId,
                 libraryName: libraryNameById.get(outcome.libraryId) ?? null,
-                audibleMatched: Boolean(item.asin),
+                audibleMatched: isAudibleMatched,
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
                 skipActivityLog: items.length > 1,
@@ -504,9 +519,13 @@ export function startInboxImportJob(
               title: item.title,
               author: item.authors.length > 0 ? item.authors.join(', ') : null,
               libraryId: item.targetLibraryId ?? null,
+              libraryName: item.targetLibraryId
+                ? (libraryNameById.get(item.targetLibraryId) ?? null)
+                : null,
               actorUserId: options.triggeredByUserId ?? null,
               actorUsername: options.triggeredByUsername ?? null,
               error: errMsg,
+              skipActivityLog: items.length > 1,
             });
             const failImportDetails = buildItemDetails([
               item.authors.length > 0 && { label: 'Author', value: item.authors.join(', ') },
@@ -565,11 +584,12 @@ export function startInboxImportJob(
         }
         if (succeededIds.size > 0) {
           invalidateInboxListingCache();
+          const succeededPathsArr = [...succeededSourcePaths];
+          pruneInboxScanResultsFromCache(host.inboxScanResults, succeededPathsArr);
+          prunePersistedInboxScanCache(host.db, succeededPathsArr);
+          // Also filter by succeeded item IDs in case a staged item's path differed
           for (const [scanJobId, cached] of host.inboxScanResults.entries()) {
-            const filtered = cached.items.filter((it) => {
-              const normPath = it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-              return !succeededIds.has(it.id) && !succeededSourcePaths.has(normPath);
-            });
+            const filtered = cached.items.filter((it) => !succeededIds.has(it.id));
             if (filtered.length !== cached.items.length) {
               host.inboxScanResults.set(scanJobId, { ...cached, items: filtered });
             }
@@ -594,6 +614,46 @@ export function startInboxImportJob(
           done.percent = 100;
         }
         host.events.emitBatchProgress(done);
+
+        if (items.length > 1) {
+          const durationMs = Math.max(
+            0,
+            new Date(done.finishedAt).getTime() - new Date(done.startedAt).getTime()
+          );
+          const targetLibraries = [...affectedLibraryIds]
+            .map((id) => libraryNameById.get(id))
+            .filter((name): name is string => Boolean(name));
+          const summaryStatus = cancelled
+            ? 'cancelled'
+            : done.succeededCount === 0 && done.failedCount > 0
+              ? 'failed'
+              : 'completed';
+          recordActivity(host.db, {
+            category: 'inbox',
+            action: 'inbox_import_batch',
+            status: summaryStatus,
+            summary: `Imported ${done.succeededCount}/${total} inbox book${total === 1 ? '' : 's'}${done.failedCount > 0 ? ` (${done.failedCount} failed)` : ''}${targetLibraries.length > 0 ? ` → ${targetLibraries.join(', ')}` : ''}`,
+            actorUserId: options.triggeredByUserId ?? null,
+            actorUsername: options.triggeredByUsername ?? null,
+            targetType: 'inbox',
+            targetId: jobId,
+            targetLabel: `${total} inbox books`,
+            details: {
+              totalBooks: total,
+              succeededCount: done.succeededCount,
+              failedCount: done.failedCount,
+              skippedCount: done.skippedCount,
+              durationMs,
+              targetLibraries,
+              items: done.results.slice(0, 50).map((r) => ({
+                bookId: r.importedBookId ?? null,
+                title: r.title,
+                status: r.status,
+                message: r.message ?? null,
+              })),
+            },
+          });
+        }
 
         return host.cloneJob(done);
       } catch (err) {
@@ -699,7 +759,7 @@ export function startInboxScanJob(
 ): BatchJobState {
   const existingScan = host.hasActiveJobKind(['inbox_scan']);
   if (existingScan) {
-    return existingScan;
+    throw new InboxValidationError('An inbox scan is already running', 409);
   }
 
   const inboxConfig = getInboxConfig(host.db, host.config);
@@ -809,7 +869,109 @@ export function startInboxScanJob(
     undefined,
     undefined,
     {
-      conflictingKinds: ['inbox_scan', 'import', 'inbox_delete'],
+      conflictingKinds: ['inbox_scan', 'inbox_split', 'import', 'inbox_delete'],
+    }
+  );
+}
+
+export function startInboxSplitJob(
+  host: BatchJobHost,
+  options: {
+    sourceRelativePath: string;
+    trackRelativePaths: string[];
+    region?: AudibleRegion;
+    autoQuickMatch?: boolean;
+    hardcoverToken?: string;
+  }
+): BatchJobState {
+  const existing = host.hasActiveJobKind(['inbox_split', 'inbox_scan', 'import', 'inbox_delete']);
+  if (existing) {
+    throw new InboxValidationError(
+      'Cannot split inbox folder while another inbox job is running',
+      409
+    );
+  }
+
+  return host.launchJob(
+    'inbox_split',
+    options.trackRelativePaths.length,
+    async (jobId, signal) => {
+      try {
+        const items = await splitInboxFolderItem(
+          { config: host.config, db: host.db, fetchFn: host.getFetchFn() },
+          {
+            sourceRelativePath: options.sourceRelativePath,
+            trackRelativePaths: options.trackRelativePaths,
+            region: options.region,
+            autoQuickMatch: options.autoQuickMatch,
+            hardcoverToken: options.hardcoverToken,
+            protectedDirs: [host.config.DATA_DIR, host.config.coversDir, host.config.backupsDir],
+            signal,
+            onProgress: (update) => {
+              const current = host.getJobRef(jobId);
+              if (!current) return;
+              current.stage = update.stage;
+              current.completedBooks = update.completed;
+              current.totalBooks = update.total;
+              current.currentBookTitle = update.currentTitle ?? null;
+              current.percent = update.percent;
+              host.events.emitBatchProgress(current);
+            },
+          }
+        );
+
+        // Sync in-memory scan results with the updated persisted scan cache
+        const persisted = loadPersistedInboxScanCache(host.db);
+        if (persisted) {
+          for (const [scanJobId, cached] of host.inboxScanResults.entries()) {
+            if (cached.inboxPath === persisted.inboxPath) {
+              host.inboxScanResults.set(scanJobId, {
+                ...cached,
+                items: persisted.items,
+                ...(persisted.splitFolders ? { splitFolders: persisted.splitFolders } : {}),
+              });
+            }
+          }
+        }
+
+        const done = host.getJobRef(jobId)!;
+        done.status = 'completed';
+        done.totalBooks = items.length;
+        done.completedBooks = items.length;
+        done.succeededCount = items.length;
+        done.skippedCount = 0;
+        done.failedCount = 0;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.percent = 100;
+        done.results = items.map(buildInboxScanJobResult);
+        done.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(done);
+        return host.cloneJob(done);
+      } catch (err) {
+        const current = host.getJobRef(jobId)!;
+        current.currentBookId = null;
+        current.currentBookTitle = null;
+        host.clearJobTelemetry(current);
+        current.finishedAt = new Date().toISOString();
+        if (isAbortError(err) || signal.aborted) {
+          current.status = 'cancelled';
+        } else {
+          current.status = 'failed';
+          current.error = err instanceof Error ? err.message : String(err);
+        }
+        host.events.emitBatchProgress(current);
+        return host.cloneJob(current);
+      } finally {
+        host.cleanupActiveJob(jobId);
+      }
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      conflictingKinds: ['inbox_scan', 'inbox_split', 'import', 'inbox_delete'],
     }
   );
 }

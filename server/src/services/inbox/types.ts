@@ -158,6 +158,7 @@ export interface InboxStagedItem {
   sourceKind: 'folder' | 'file';
   mediaKind?: InboxMediaKind;
   importAction?: InboxImportAction;
+  forceCreateNew?: boolean;
   targetBookId?: string | null;
   targetBookSummary?: InboxTargetBookSummary | null;
   replaceExistingEbook?: boolean;
@@ -222,6 +223,7 @@ export interface InboxPreviewInput {
   sourceKind: 'folder' | 'file';
   mediaKind?: InboxMediaKind;
   importAction?: InboxImportAction;
+  forceCreateNew?: boolean;
   targetBookId?: string | null;
   replaceExistingEbook?: boolean;
   ebook?: {
@@ -374,6 +376,8 @@ export interface InboxDeleteOptions {
     inboxRoot: string;
     libraryNormNames: Set<string>;
   };
+  /** Called in finally if at least one item was deleted before an error or completion. */
+  onPartialDeleted?: (deletedPaths: string[]) => void;
 }
 
 export interface InboxDeleteResult {

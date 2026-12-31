@@ -1206,4 +1206,57 @@ describe('InboxManualMatchModal', () => {
     expect(queryByLabelText('Audible region')).toBeNull();
     expect(queryByText('Identify from Audio')).toBeNull();
   });
+
+  it('preserves non-ISO publishedYear/publishedDate when unedited and resolves ISBN confidence badges', () => {
+    let applied: AudibleBookMatch | null = null;
+    const isbnCandidate: AudibleBookMatch = {
+      ...CANDIDATE,
+      asin: '',
+      externalId: null,
+      isbn: '9780765311788',
+      source: 'open_library',
+      publishedYear: 2024,
+      publishedDate: 'May 14, 2024',
+    };
+
+    const { getByRole, getByText } = render(
+      <InboxManualMatchModal
+        matchingItem={STAGED_ITEM}
+        matchProvider="auto"
+        matchQueryTitle={STAGED_ITEM.title}
+        matchQueryAuthor={STAGED_ITEM.authors.join(', ')}
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[isbnCandidate]}
+        matchConfidences={{
+          'open_library:9780765311788': {
+            score: 92,
+            breakdown: 'Strong ISBN match',
+            durationLabel: null,
+            sequenceStatus: 'neutral',
+          },
+        }}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={(match) => {
+          applied = match;
+        }}
+        onClose={() => {}}
+      />
+    );
+
+    // #17: ISBN-only candidate resolves matchConfidences badge
+    expect(getByText(/92%/)).toBeDefined();
+
+    // #14: Unedited human-readable publishedDate preserves publishedYear and publishedDate on Save
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+    expect(applied).not.toBeNull();
+    expect((applied as AudibleBookMatch | null)?.publishedYear).toBe(2024);
+    expect((applied as AudibleBookMatch | null)?.publishedDate).toBe('May 14, 2024');
+  });
 });

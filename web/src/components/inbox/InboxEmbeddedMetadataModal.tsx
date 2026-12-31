@@ -18,6 +18,7 @@ import { inboxApi } from '../../lib/api/inbox';
 import { ApiError } from '../../lib/api/client';
 import { formatBytes, formatClock, formatDuration } from '../../lib/format';
 import type { InboxFileMetadataResponse, InboxStagedItem } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 import { SegmentedTabs, type SegmentedTabItem } from '../ui/SegmentedTabs';
 import { Select } from '../ui/Select';
@@ -416,7 +417,8 @@ export function InboxEmbeddedMetadataModal({
     <Modal
       onClose={onClose}
       ariaLabelledBy="inbox-embedded-metadata-title"
-      panelClassName="flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-700 bg-stone-900 shadow-2xl"
+      backdropClassName="animate-backdrop-in"
+      panelClassName="animate-modal-in flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"
     >
       {/* Header */}
       <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
@@ -705,13 +707,13 @@ export function InboxEmbeddedMetadataModal({
                   <div className="border-t border-stone-800">
                     {Object.keys(fileMeta.rawTags).length > 8 && (
                       <div className="border-b border-stone-800/80 px-3 py-1.5">
-                        <input
+                        <ClearableInput
                           id="inbox-embedded-raw-tags-filter"
                           name="rawTagsFilter"
                           aria-label="Filter raw tags"
-                          type="text"
                           value={tagFilter}
                           onChange={(e) => setTagFilter(e.target.value)}
+                          onClear={() => setTagFilter('')}
                           placeholder="Filter raw tags…"
                           className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
                         />

@@ -214,7 +214,7 @@ describe('Admin Integrations Tab Auto-Save', () => {
       });
       expect((putPayloads[0] as typeof INITIAL_AUTO_MATCH).enrichAudibleWithAudnexus).toBe(false);
 
-      // Enter out-of-range acceptance floor and blur -> clamps to 95 and saves immediately
+      // Enter out-of-range acceptance floor and blur -> clamps to confidentMatchThreshold (85) and saves immediately
       const minInput = getByLabelText('Quick Match acceptance floor') as HTMLInputElement;
       fireEvent.change(minInput, { target: { value: '99' } });
       fireEvent.blur(minInput);
@@ -222,8 +222,8 @@ describe('Admin Integrations Tab Auto-Save', () => {
       await waitFor(() => {
         expect(putPayloads.length).toBe(2);
       });
-      expect(minInput.value).toBe('95');
-      expect((putPayloads[1] as typeof INITIAL_AUTO_MATCH).minConfidence).toBe(95);
+      expect(minInput.value).toBe('85');
+      expect((putPayloads[1] as typeof INITIAL_AUTO_MATCH).minConfidence).toBe(85);
       expect(resetMinBtn.disabled).toBe(false);
 
       // Change confident threshold -> saves immediately on blur

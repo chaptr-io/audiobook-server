@@ -81,7 +81,6 @@ export interface MissingBookDetailPreview {
   isUnmonitored?: boolean;
 }
 
-export type MissingSeriesDetailBook = components['schemas']['MissingSeriesDetailBook'];
 export type MissingSeriesDetail = ApiResponse<'/api/missing-series/detail', 'get'>;
 
 export interface MissingSeriesDetailPreview {

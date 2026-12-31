@@ -165,7 +165,6 @@ export function AutoMatchSettingsSection({
           .updateAutoMatchSettings(payload)
           .then((saved) => {
             queryClient.setQueryData(queryKeys.inbox.autoMatchSettings(), saved);
-            void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.autoMatchSettings() });
           })
           .catch(() => {});
       }
@@ -179,7 +178,7 @@ export function AutoMatchSettingsSection({
 
   useEffect(() => {
     if (!settingsQuery.data) return;
-    if (pendingPayloadRef.current || saveVersionRef.current > 0) return;
+    if (pendingPayloadRef.current || saving) return;
     const normalized: AutoMatchSettingsState = {
       ...settingsQuery.data,
       ebookProviders:
@@ -192,7 +191,7 @@ export function AutoMatchSettingsSection({
     setMinConfidenceInput(String(normalized.minConfidence));
     setConfidentThresholdInput(String(normalized.confidentMatchThreshold));
     setLoading(false);
-  }, [settingsQuery.data]);
+  }, [settingsQuery.data, saving]);
 
   useEffect(() => {
     if (!settingsQuery.isError) return;
@@ -215,7 +214,6 @@ export function AutoMatchSettingsSection({
       try {
         const saved = await api.updateAutoMatchSettings(nextState);
         queryClient.setQueryData(queryKeys.inbox.autoMatchSettings(), saved);
-        void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.autoMatchSettings() });
         if (!mountedRef.current) return;
         if (saveVersionRef.current === version) {
           stateRef.current = saved;
@@ -363,7 +361,8 @@ export function AutoMatchSettingsSection({
   function commitMinConfidenceInput(raw: string) {
     const parsed = Number.parseInt(raw.trim(), 10);
     const current = stateRef.current.minConfidence;
-    const clamped = Number.isNaN(parsed) ? current : Math.max(40, Math.min(95, parsed));
+    const maxAllowed = Math.min(95, stateRef.current.confidentMatchThreshold);
+    const clamped = Number.isNaN(parsed) ? current : Math.max(40, Math.min(maxAllowed, parsed));
     setMinConfidenceInput(String(clamped));
     if (clamped !== current) {
       const nextState = { ...stateRef.current, minConfidence: clamped };
@@ -378,9 +377,17 @@ export function AutoMatchSettingsSection({
     const parsed = Number.parseInt(raw.trim(), 10);
     const current = stateRef.current.confidentMatchThreshold;
     const clamped = Number.isNaN(parsed) ? current : Math.max(50, Math.min(95, parsed));
+    const clampedMin = Math.min(stateRef.current.minConfidence, clamped);
     setConfidentThresholdInput(String(clamped));
-    if (clamped !== current) {
-      const nextState = { ...stateRef.current, confidentMatchThreshold: clamped };
+    if (clampedMin !== stateRef.current.minConfidence) {
+      setMinConfidenceInput(String(clampedMin));
+    }
+    if (clamped !== current || clampedMin !== stateRef.current.minConfidence) {
+      const nextState = {
+        ...stateRef.current,
+        confidentMatchThreshold: clamped,
+        minConfidence: clampedMin,
+      };
       setState(nextState);
       scheduleAutoSave(nextState, { immediate: true });
     } else if (pendingPayloadRef.current) {
@@ -766,7 +773,10 @@ export function AutoMatchSettingsSection({
                 disabled={loading}
                 value={state.minConfidence}
                 onChange={(e) => {
-                  const next = Number.parseInt(e.target.value, 10);
+                  const next = Math.min(
+                    Number.parseInt(e.target.value, 10),
+                    stateRef.current.confidentMatchThreshold
+                  );
                   setMinConfidenceInput(String(next));
                   updateAndAutoSave((prev) => ({ ...prev, minConfidence: next }));
                 }}
@@ -784,7 +794,11 @@ export function AutoMatchSettingsSection({
                     const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
                     setMinConfidenceInput(digits);
                     const parsed = Number.parseInt(digits, 10);
-                    if (!Number.isNaN(parsed) && parsed >= 40 && parsed <= 95) {
+                    if (
+                      !Number.isNaN(parsed) &&
+                      parsed >= 40 &&
+                      parsed <= Math.min(95, stateRef.current.confidentMatchThreshold)
+                    ) {
                       updateAndAutoSave((prev) =>
                         prev.minConfidence === parsed ? null : { ...prev, minConfidence: parsed }
                       );
@@ -842,8 +856,16 @@ export function AutoMatchSettingsSection({
                 value={state.confidentMatchThreshold}
                 onChange={(e) => {
                   const next = Number.parseInt(e.target.value, 10);
+                  const nextMin = Math.min(stateRef.current.minConfidence, next);
                   setConfidentThresholdInput(String(next));
-                  updateAndAutoSave((prev) => ({ ...prev, confidentMatchThreshold: next }));
+                  if (nextMin !== stateRef.current.minConfidence) {
+                    setMinConfidenceInput(String(nextMin));
+                  }
+                  updateAndAutoSave((prev) => ({
+                    ...prev,
+                    confidentMatchThreshold: next,
+                    minConfidence: Math.min(prev.minConfidence, next),
+                  }));
                 }}
                 wrapperClassName="sm:w-44 sm:flex-none"
               />
@@ -860,10 +882,18 @@ export function AutoMatchSettingsSection({
                     setConfidentThresholdInput(digits);
                     const parsed = Number.parseInt(digits, 10);
                     if (!Number.isNaN(parsed) && parsed >= 50 && parsed <= 95) {
+                      const nextMin = Math.min(stateRef.current.minConfidence, parsed);
+                      if (nextMin !== stateRef.current.minConfidence) {
+                        setMinConfidenceInput(String(nextMin));
+                      }
                       updateAndAutoSave((prev) =>
-                        prev.confidentMatchThreshold === parsed
+                        prev.confidentMatchThreshold === parsed && prev.minConfidence === nextMin
                           ? null
-                          : { ...prev, confidentMatchThreshold: parsed }
+                          : {
+                              ...prev,
+                              confidentMatchThreshold: parsed,
+                              minConfidence: Math.min(prev.minConfidence, parsed),
+                            }
                       );
                     }
                   }}

@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { open as openAsync, readFile as readFileAsync } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -6,6 +14,7 @@ import { bookEbooks, books, libraries, libraryFolders } from '../../db/schema';
 import { fetchAudibleCoverImage, fetchRemoteImage } from '../../lib/audible';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import {
+  resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
   saveBookEbookBytes,
   syncScannedBookEbook,
@@ -51,16 +60,19 @@ import {
 function resolveInboxCleanupFloor(
   db: InboxDeps['db'],
   inboxRoot: string,
-  relativePath: string
+  relativePath: string,
+  preloadedLibraryNormNames?: Set<string>
 ): string {
   const topSubfolder = getTopLevelInboxSubfolder(relativePath);
   if (topSubfolder) {
     const normTop = normalizeForMatch(topSubfolder);
-    const matchesLibraryName = db
-      .select({ name: libraries.name })
-      .from(libraries)
-      .all()
-      .some((l) => normalizeForMatch(l.name) === normTop);
+    const matchesLibraryName = preloadedLibraryNormNames
+      ? Boolean(normTop && preloadedLibraryNormNames.has(normTop))
+      : db
+          .select({ name: libraries.name })
+          .from(libraries)
+          .all()
+          .some((l) => normalizeForMatch(l.name) === normTop);
     if (matchesLibraryName) {
       const candidateRoot = resolve(inboxRoot, topSubfolder);
       if (isStrictlyInsideRoot(inboxRoot, candidateRoot)) {
@@ -69,6 +81,38 @@ function resolveInboxCleanupFloor(
     }
   }
   return inboxRoot;
+}
+
+const COMPANION_ALLOWLIST_EXTENSIONS = new Set<string>([
+  '.cue',
+  '.nfo',
+  '.opf',
+  '.json',
+  '.txt',
+  ...COVER_EXTENSIONS,
+]);
+
+const OS_JUNK_FILENAMES = new Set<string>(['thumbs.db', '.ds_store', 'desktop.ini']);
+
+function removeOsJunkFilesRecursive(dirAbs: string): void {
+  let entries;
+  try {
+    entries = readdirSync(dirAbs, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const absPath = join(dirAbs, entry.name);
+    if (entry.isDirectory()) {
+      removeOsJunkFilesRecursive(absPath);
+    } else if (entry.isFile() && OS_JUNK_FILENAMES.has(entry.name.toLowerCase())) {
+      try {
+        rmSync(absPath, { force: true });
+      } catch {
+        // ignore non-fatal OS junk cleanup error
+      }
+    }
+  }
 }
 
 export function collectCompanionFilesRecursive(
@@ -92,10 +136,81 @@ export function collectCompanionFilesRecursive(
     } else if (entry.isFile()) {
       const ext = extname(entry.name).toLowerCase();
       if (AUDIO_EXTENSIONS.has(ext) || isEbookFilename(entry.name)) continue;
+      if (!COMPANION_ALLOWLIST_EXTENSIONS.has(ext)) continue;
       const rel = absPath.slice(rootBookAbs.length + 1);
       out.push({ absPath, relFromBook: rel, ext });
     }
   }
+}
+
+function isSafeSingleFilename(name: string | undefined | null): boolean {
+  return Boolean(
+    name &&
+    name !== '.' &&
+    name !== '..' &&
+    !name.includes('/') &&
+    !name.includes('\\') &&
+    !name.includes('\0')
+  );
+}
+
+const ZIP_ARCHIVE_EBOOK_EXTS = ['.fb2.zip', '.fbz', '.cbz'];
+
+async function validateEbookFileOnDisk(
+  absPath: string,
+  filename: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  let st: ReturnType<typeof statSync>;
+  try {
+    st = statSync(absPath);
+  } catch {
+    return { ok: false, error: `Source ebook missing: ${filename}` };
+  }
+  if (!st.isFile()) {
+    return { ok: false, error: `Source ebook is not a regular file: ${filename}` };
+  }
+  if (!isEbookFilename(absPath) || !isEbookFilename(filename)) {
+    return { ok: false, error: `Unsupported ebook file extension: ${filename}` };
+  }
+  const lower = filename.toLowerCase();
+  const needsFullBuffer = ZIP_ARCHIVE_EBOOK_EXTS.some((ext) => lower.endsWith(ext));
+  let buf: Buffer;
+  if (needsFullBuffer) {
+    // ZIP-based archive formats (FBZ/FB2.ZIP/CBZ) require the central directory at EOF for unzipSync
+    if (st.size > 200 * 1024 * 1024) {
+      return { ok: false, error: `Ebook archive exceeds maximum size: ${filename}` };
+    }
+    buf = await readFileAsync(absPath);
+  } else {
+    const headBuf = Buffer.alloc(4096);
+    let headLen = 0;
+    const fh = await openAsync(absPath, 'r');
+    try {
+      const readRes = await fh.read(headBuf, 0, headBuf.length, 0);
+      headLen = readRes.bytesRead;
+    } finally {
+      await fh.close();
+    }
+    buf = headBuf.subarray(0, headLen);
+  }
+  const valid = validateEbookBuffer(buf, filename);
+  return valid.ok ? { ok: true } : { ok: false, error: valid.error };
+}
+
+function isEbookSourceContainedInItem(
+  epubSrcRel: string,
+  cleanSourceRel: string,
+  sourceKind: 'folder' | 'file'
+): boolean {
+  if (epubSrcRel === cleanSourceRel) return true;
+  if (sourceKind === 'folder') {
+    return epubSrcRel.startsWith(`${cleanSourceRel}/`);
+  }
+  // For sourceKind === 'file' audiobook + stem-matched companion ebook pairs,
+  // the companion ebook sits as a sibling in the same directory.
+  const epubParent = dirname(epubSrcRel);
+  const srcParent = dirname(cleanSourceRel);
+  return epubParent === srcParent;
 }
 
 export async function executeInboxImportItem(
@@ -104,6 +219,7 @@ export async function executeInboxImportItem(
     inboxPath: string;
     item: InboxStagedItem;
     signal?: AbortSignal;
+    libraryNormNames?: Set<string>;
     prefetchedCover?: Promise<{ bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null>;
     onProgress?: (update: InboxImportItemProgressUpdate) => void;
     /** Optional hook invoked after files & sidecars are moved, before deleting superseded inbox files.
@@ -186,6 +302,18 @@ export async function executeInboxImportItem(
       };
     }
 
+    if (
+      !isSafeSingleFilename(item.ebook.targetFilename) ||
+      !isEbookFilename(item.ebook.targetFilename)
+    ) {
+      return {
+        status: 'failed',
+        libraryId: item.targetLibraryId,
+        targetRelativePath: targetBook.relativePath,
+        message: `Invalid target ebook filename: ${item.ebook.targetFilename}`,
+      };
+    }
+
     const epubSrcRel = normalizeRelPosix(item.ebook.sourceRelativePath);
     const epubSrcAbs = resolve(inboxRoot, epubSrcRel);
     if (
@@ -203,17 +331,7 @@ export async function executeInboxImportItem(
       };
     }
 
-    // Validate magic header asynchronously without loading large PDF/CBZ/EPUB files into RAM up front
-    const headBuf = Buffer.alloc(4096);
-    let headLen = 0;
-    const fh = await openAsync(epubSrcAbs, 'r');
-    try {
-      const readRes = await fh.read(headBuf, 0, headBuf.length, 0);
-      headLen = readRes.bytesRead;
-    } finally {
-      await fh.close();
-    }
-    const valid = validateEbookBuffer(headBuf.subarray(0, headLen), item.ebook.filename);
+    const valid = await validateEbookFileOnDisk(epubSrcAbs, item.ebook.filename);
     if (!valid.ok) {
       return {
         status: 'failed',
@@ -227,7 +345,25 @@ export async function executeInboxImportItem(
     const movedBackups: Array<{ backupAbs: string; origAbs: string }> = [];
     let movedToLibraryAbs: string | null = null;
     let managedSaved = false;
+    let savedManagedAbs: string | null = null;
+    let existingManagedBackup: { absPath: string; content: Buffer } | null = null;
+    let oldManagedToDeleteAbs: string | null = null;
     let dbMutated = false;
+
+    if (existingEbookRow?.storageKind === 'managed') {
+      const prevManagedAbs = resolveBookEbookAbsPath(db, deps.config, targetBook, existingEbookRow);
+      if (prevManagedAbs && existsSync(prevManagedAbs)) {
+        try {
+          existingManagedBackup = {
+            absPath: prevManagedAbs,
+            content: readFileSync(prevManagedAbs),
+          };
+          oldManagedToDeleteAbs = prevManagedAbs;
+        } catch {
+          // best-effort snapshot
+        }
+      }
+    }
 
     try {
       if (bookDirAbs && isRealPathInsideAnyRoot([targetRoot], bookDirAbs)) {
@@ -273,7 +409,7 @@ export async function executeInboxImportItem(
       } else {
         // Standalone single-file audiobook or read-only folder: store in managed ebooks dir
         const fullEbookBytes = await readFileAsync(epubSrcAbs);
-        saveBookEbookBytes(
+        const saved = saveBookEbookBytes(
           db,
           deps.config,
           targetBook,
@@ -281,6 +417,7 @@ export async function executeInboxImportItem(
           item.ebook.targetFilename,
           'upload'
         );
+        savedManagedAbs = resolveBookEbookAbsPath(db, deps.config, targetBook, saved.ebook);
         managedSaved = true;
         dbMutated = true;
       }
@@ -296,6 +433,21 @@ export async function executeInboxImportItem(
       if (managedSaved && existsSync(epubSrcAbs)) {
         rmSync(epubSrcAbs, { force: true });
       }
+      // Clean up replaced managed ebook file on disk when transitioning from managed -> library
+      if (movedToLibraryAbs && oldManagedToDeleteAbs && existsSync(oldManagedToDeleteAbs)) {
+        try {
+          rmSync(oldManagedToDeleteAbs, { force: true });
+          const oldManagedDir = dirname(oldManagedToDeleteAbs);
+          if (
+            isStrictlyInsideRoot(deps.config.ebooksDir, oldManagedDir) &&
+            isEmptyDir(oldManagedDir)
+          ) {
+            rmSync(oldManagedDir, { recursive: true, force: true });
+          }
+        } catch {
+          // non-fatal managed ebook cleanup
+        }
+      }
     } catch (err) {
       if (dbMutated) {
         try {
@@ -307,6 +459,23 @@ export async function executeInboxImportItem(
           });
         } catch {
           // best-effort DB rollback
+        }
+      }
+      if (managedSaved) {
+        try {
+          if (
+            savedManagedAbs &&
+            savedManagedAbs !== existingManagedBackup?.absPath &&
+            existsSync(savedManagedAbs)
+          ) {
+            rmSync(savedManagedAbs, { force: true });
+          }
+          if (existingManagedBackup) {
+            mkdirSync(dirname(existingManagedBackup.absPath), { recursive: true });
+            writeFileSync(existingManagedBackup.absPath, existingManagedBackup.content);
+          }
+        } catch {
+          // best-effort managed ebook rollback
         }
       }
       if (movedToLibraryAbs && existsSync(movedToLibraryAbs) && !existsSync(epubSrcAbs)) {
@@ -342,8 +511,43 @@ export async function executeInboxImportItem(
       }
     }
 
-    // Clean up empty inbox source directory (preserving top-level library-named drop folder)
-    const cleanupFloor = resolveInboxCleanupFloor(db, inboxRoot, item.sourceRelativePath);
+    // If attaching from an ebook-only inbox folder, clean up orphaned sidecars/covers/OS junk
+    // so the inbox folder can be removed cleanly when no audio or other ebooks remain.
+    const cleanupFloor = resolveInboxCleanupFloor(
+      db,
+      inboxRoot,
+      item.sourceRelativePath,
+      options.libraryNormNames
+    );
+    if (item.sourceKind === 'folder') {
+      const srcDirAbs = dirname(epubSrcAbs);
+      if (isStrictlyInsideRoot(cleanupFloor, srcDirAbs) && existsSync(srcDirAbs)) {
+        try {
+          const remainingEntries = readdirSync(srcDirAbs, { withFileTypes: true });
+          const hasMediaRemaining = remainingEntries.some(
+            (e) =>
+              e.isDirectory() ||
+              AUDIO_EXTENSIONS.has(extname(e.name).toLowerCase()) ||
+              isEbookFilename(e.name)
+          );
+          if (!hasMediaRemaining) {
+            for (const e of remainingEntries) {
+              const lowerName = e.name.toLowerCase();
+              const ext = extname(lowerName);
+              if (
+                lowerName === 'metadata.json' ||
+                COVER_EXTENSIONS.has(ext) ||
+                OS_JUNK_FILENAMES.has(lowerName)
+              ) {
+                rmSync(join(srcDirAbs, e.name), { force: true });
+              }
+            }
+          }
+        } catch {
+          // non-fatal cleanup
+        }
+      }
+    }
     cleanupEmptyAncestorDirs(dirname(epubSrcAbs), cleanupFloor);
 
     return {
@@ -521,14 +725,7 @@ export async function executeInboxImportItem(
 
   const seenTargetFilenames = new Set<string>();
   for (const t of item.tracks) {
-    if (
-      !t.targetFilename ||
-      t.targetFilename === '.' ||
-      t.targetFilename === '..' ||
-      t.targetFilename.includes('/') ||
-      t.targetFilename.includes('\\') ||
-      t.targetFilename.includes('\0')
-    ) {
+    if (!isSafeSingleFilename(t.targetFilename)) {
       throw new Error(`Invalid target track filename: ${t.targetFilename}`);
     }
     const lowerTarget = t.targetFilename.toLowerCase();
@@ -538,6 +735,62 @@ export async function executeInboxImportItem(
     seenTargetFilenames.add(lowerTarget);
   }
 
+  // Validate primary/companion ebook upfront before creating targetAbs or moving any files
+  let validatedEbookMove: { srcAbs: string; dstAbs: string } | null = null;
+  if (item.ebook && (isEbookOnlyCreate || item.sourceKind === 'file')) {
+    if (
+      !isSafeSingleFilename(item.ebook.targetFilename) ||
+      !isEbookFilename(item.ebook.targetFilename)
+    ) {
+      return {
+        status: 'failed',
+        libraryId: item.targetLibraryId,
+        targetRelativePath: cleanTargetRel,
+        message: `Invalid target ebook filename: ${item.ebook.targetFilename}`,
+      };
+    }
+    const epubSrcRel = normalizeRelPosix(item.ebook.sourceRelativePath);
+    const epubSrcAbs = resolve(inboxRoot, epubSrcRel);
+    if (
+      !epubSrcRel ||
+      epubSrcRel.split('/')[0]?.toLowerCase() === '.recycle-bin' ||
+      !isStrictlyInsideRoot(inboxRoot, epubSrcAbs) ||
+      !isRealPathInsideAnyRoot([inboxRoot], epubSrcAbs) ||
+      !isEbookSourceContainedInItem(epubSrcRel, cleanSourceRel, item.sourceKind) ||
+      !existsSync(epubSrcAbs)
+    ) {
+      return {
+        status: 'failed',
+        libraryId: item.targetLibraryId,
+        targetRelativePath: cleanTargetRel,
+        message: `Source ebook missing or invalid path: ${item.ebook.filename}`,
+      };
+    }
+    const ebookCheck = await validateEbookFileOnDisk(epubSrcAbs, item.ebook.filename);
+    if (!ebookCheck.ok) {
+      return {
+        status: 'failed',
+        libraryId: item.targetLibraryId,
+        targetRelativePath: cleanTargetRel,
+        message: ebookCheck.error,
+      };
+    }
+    const dstEpubAbs = join(targetAbs, item.ebook.targetFilename);
+    if (
+      !isStrictlyInsideRoot(targetAbs, dstEpubAbs) ||
+      !isRealPathInsideAnyRoot([targetRoot], dstEpubAbs)
+    ) {
+      return {
+        status: 'failed',
+        libraryId: item.targetLibraryId,
+        targetRelativePath: cleanTargetRel,
+        message: `Target ebook path escapes book folder: ${item.ebook.targetFilename}`,
+      };
+    }
+    validatedEbookMove = { srcAbs: epubSrcAbs, dstAbs: dstEpubAbs };
+  }
+
+  const targetExistedBeforeImport = existsSync(targetAbs);
   mkdirSync(targetAbs, { recursive: true });
 
   const trackRenameMap = new Map<string, string>();
@@ -545,6 +798,8 @@ export async function executeInboxImportItem(
   const movedFiles: Array<{ srcAbs: string; dstAbs: string }> = [];
   const cueSnapshots: Array<{ absPath: string; originalContent: Buffer }> = [];
   const createdSidecars: string[] = [];
+  const sidecarBackups: Array<{ absPath: string; content: Buffer }> = [];
+  const backedUpSidecarPaths = new Set<string>();
   const deferredDeleteMetadataPaths: string[] = [];
   const deferredDeleteCoverPaths: string[] = [];
   let completedBytes = 0;
@@ -552,7 +807,21 @@ export async function executeInboxImportItem(
     bookId: string;
     oldBookRelativePath: string;
     oldEbookRelativePath: string | null;
+    oldEpubAbs: string;
+    promotedEpubAbs: string;
   } | null = null;
+
+  const snapshotPreexistingFile = (absPath: string) => {
+    if (!targetExistedBeforeImport || backedUpSidecarPaths.has(absPath)) return;
+    try {
+      if (existsSync(absPath) && statSync(absPath).isFile()) {
+        sidecarBackups.push({ absPath, content: readFileSync(absPath) });
+        backedUpSidecarPaths.add(absPath);
+      }
+    } catch {
+      // ignore unreadable preexisting sidecar
+    }
+  };
 
   try {
     // If merging audio into a standalone single-file `.epub` book, promote that `.epub` into `targetAbs` first
@@ -562,11 +831,20 @@ export async function executeInboxImportItem(
         .from(books)
         .where(and(eq(books.id, item.targetBookId), isNull(books.trashedAt)))
         .get();
-      if (mergeTarget && isStandaloneBookFileRelativePath(mergeTarget.relativePath)) {
+      if (
+        mergeTarget &&
+        mergeTarget.folderId === folderRow.id &&
+        isStandaloneBookFileRelativePath(mergeTarget.relativePath)
+      ) {
         const oldEpubAbs = resolve(targetRoot, mergeTarget.relativePath);
         const promotedEpubName = basename(oldEpubAbs);
         const promotedEpubAbs = join(targetAbs, promotedEpubName);
-        if (existsSync(oldEpubAbs) && isStrictlyInsideRoot(targetRoot, oldEpubAbs)) {
+        if (
+          existsSync(oldEpubAbs) &&
+          !existsSync(promotedEpubAbs) &&
+          isStrictlyInsideRoot(targetRoot, oldEpubAbs) &&
+          isRealPathInsideAnyRoot([targetRoot], oldEpubAbs)
+        ) {
           const existingLibraryEbook = db
             .select({ relativePath: bookEbooks.relativePath })
             .from(bookEbooks)
@@ -596,34 +874,18 @@ export async function executeInboxImportItem(
             bookId: mergeTarget.id,
             oldBookRelativePath: mergeTarget.relativePath,
             oldEbookRelativePath: existingLibraryEbook?.relativePath ?? null,
+            oldEpubAbs,
+            promotedEpubAbs,
           };
         }
       }
     }
 
     // Move primary EPUB for ebook-only creates (or stem-matched standalone file audiobook pairs)
-    if (item.ebook && (isEbookOnlyCreate || item.sourceKind === 'file')) {
-      const epubSrcRel = normalizeRelPosix(item.ebook.sourceRelativePath);
-      const epubSrcAbs = resolve(inboxRoot, epubSrcRel);
-      if (
-        epubSrcRel &&
-        isStrictlyInsideRoot(inboxRoot, epubSrcAbs) &&
-        isRealPathInsideAnyRoot([inboxRoot], epubSrcAbs) &&
-        existsSync(epubSrcAbs)
-      ) {
-        const dstEpubAbs = join(targetAbs, item.ebook.targetFilename);
-        if (
-          !isStrictlyInsideRoot(targetAbs, dstEpubAbs) ||
-          !isRealPathInsideAnyRoot([targetRoot], dstEpubAbs)
-        ) {
-          throw new Error(`Target EPUB path escapes book folder: ${item.ebook.targetFilename}`);
-        }
-        if (!existsSync(dstEpubAbs)) {
-          movedTrackParents.push(dirname(epubSrcAbs));
-          await movePathSafe(epubSrcAbs, dstEpubAbs, { signal });
-          movedFiles.push({ srcAbs: epubSrcAbs, dstAbs: dstEpubAbs });
-        }
-      }
+    if (validatedEbookMove && !existsSync(validatedEbookMove.dstAbs)) {
+      movedTrackParents.push(dirname(validatedEbookMove.srcAbs));
+      await movePathSafe(validatedEbookMove.srcAbs, validatedEbookMove.dstAbs, { signal });
+      movedFiles.push({ srcAbs: validatedEbookMove.srcAbs, dstAbs: validatedEbookMove.dstAbs });
     }
 
     for (let i = 0; i < item.tracks.length; i++) {
@@ -768,8 +1030,23 @@ export async function executeInboxImportItem(
             continue;
           }
 
-          // Flatten companion cues/covers directly into targetAbs without auto-renaming collisions
-          const dstCompAbs = join(targetAbs, basename(comp.absPath));
+          // Flatten companion cues/covers into targetAbs, disambiguating multi-disc CUE files
+          // and defer-deleting redundant duplicate disc cover copies so multi-disc folders clean up.
+          let dstCompAbs = join(targetAbs, basename(comp.absPath));
+          if (existsSync(dstCompAbs)) {
+            if (comp.ext === '.cue' && comp.relFromBook.includes(sep)) {
+              const discPrefix = comp.relFromBook
+                .slice(0, comp.relFromBook.lastIndexOf(sep))
+                .replace(/[/\\]+/g, ' - ');
+              const candidate = join(targetAbs, `${discPrefix} - ${basename(comp.absPath)}`);
+              if (!existsSync(candidate)) {
+                dstCompAbs = candidate;
+              }
+            } else if (COVER_EXTENSIONS.has(comp.ext) && comp.relFromBook.includes(sep)) {
+              deferredDeleteCoverPaths.push(comp.absPath);
+              continue;
+            }
+          }
           if (!existsSync(dstCompAbs)) {
             await movePathSafe(comp.absPath, dstCompAbs, { signal });
             movedFiles.push({ srcAbs: comp.absPath, dstAbs: dstCompAbs });
@@ -792,6 +1069,7 @@ export async function executeInboxImportItem(
     let sidecarWritten = false;
     if (writeSidecarMeta) {
       const sidecarPath = join(targetAbs, 'metadata.json');
+      snapshotPreexistingFile(sidecarPath);
       sidecarWritten = writeSidecarMetadata(sidecarPath, {
         title: item.title,
         subtitle: item.subtitle,
@@ -820,11 +1098,17 @@ export async function executeInboxImportItem(
         matchedAt: item.matchedAt,
         audioTranscript: item.audioTranscript ?? null,
       });
-      if (sidecarWritten) createdSidecars.push(sidecarPath);
+      if (sidecarWritten && !backedUpSidecarPaths.has(sidecarPath)) {
+        createdSidecars.push(sidecarPath);
+      }
     }
 
     let remoteCoverWritten = false;
     if (remoteCover && writeSidecarImg) {
+      // Snapshot all existing sidecar cover variants because writeSidecarCover removes alternate extensions
+      for (const ext of SIDECAR_COVER_EXTENSIONS) {
+        snapshotPreexistingFile(join(targetAbs, `cover${ext}`));
+      }
       const coverPath = writeSidecarCover(
         targetRoot,
         cleanTargetRel,
@@ -833,7 +1117,9 @@ export async function executeInboxImportItem(
       );
       if (coverPath) {
         remoteCoverWritten = true;
-        createdSidecars.push(coverPath);
+        if (!backedUpSidecarPaths.has(coverPath)) {
+          createdSidecars.push(coverPath);
+        }
       }
     }
 
@@ -864,8 +1150,44 @@ export async function executeInboxImportItem(
       }
     }
   } catch (err) {
-    // Best-effort rollback of DB promotion, rewritten CUE contents, newly written sidecars, and moved files
-    if (promotedMergeTarget) {
+    // Best-effort rollback of rewritten CUE contents, newly written sidecars, moved files, and DB promotion
+    restoreCueFileSnapshots(cueSnapshots);
+    for (const sidecarPath of createdSidecars) {
+      try {
+        if (existsSync(sidecarPath)) rmSync(sidecarPath, { force: true });
+      } catch {
+        // ignore
+      }
+    }
+    for (const backup of sidecarBackups) {
+      try {
+        mkdirSync(dirname(backup.absPath), { recursive: true });
+        writeFileSync(backup.absPath, backup.content);
+      } catch {
+        // best-effort restore of pre-existing sidecar
+      }
+    }
+    let promotedDiskRolledBack = false;
+    for (let i = movedFiles.length - 1; i >= 0; i--) {
+      const { srcAbs, dstAbs } = movedFiles[i]!;
+      try {
+        if (existsSync(dstAbs) && !existsSync(srcAbs)) {
+          mkdirSync(dirname(srcAbs), { recursive: true });
+          await movePathSafe(dstAbs, srcAbs);
+        }
+        if (
+          promotedMergeTarget &&
+          srcAbs === promotedMergeTarget.oldEpubAbs &&
+          dstAbs === promotedMergeTarget.promotedEpubAbs &&
+          existsSync(srcAbs)
+        ) {
+          promotedDiskRolledBack = true;
+        }
+      } catch {
+        // Best effort: continue rolling back remaining files
+      }
+    }
+    if (promotedMergeTarget && promotedDiskRolledBack) {
       try {
         const rollbackIso = new Date().toISOString();
         const target = promotedMergeTarget;
@@ -887,29 +1209,12 @@ export async function executeInboxImportItem(
         // best-effort DB rollback
       }
     }
-    restoreCueFileSnapshots(cueSnapshots);
-    for (const sidecarPath of createdSidecars) {
+    if (!targetExistedBeforeImport) {
       try {
-        if (existsSync(sidecarPath)) rmSync(sidecarPath, { force: true });
+        cleanupEmptyAncestorDirs(targetAbs, targetRoot);
       } catch {
         // ignore
       }
-    }
-    for (let i = movedFiles.length - 1; i >= 0; i--) {
-      const { srcAbs, dstAbs } = movedFiles[i]!;
-      try {
-        if (existsSync(dstAbs) && !existsSync(srcAbs)) {
-          mkdirSync(dirname(srcAbs), { recursive: true });
-          await movePathSafe(dstAbs, srcAbs);
-        }
-      } catch {
-        // Best effort: continue rolling back remaining files
-      }
-    }
-    try {
-      cleanupEmptyAncestorDirs(targetAbs, targetRoot);
-    } catch {
-      // ignore
     }
     throw err;
   }
@@ -919,7 +1224,8 @@ export async function executeInboxImportItem(
   const cleanupRootAbs = resolveInboxCleanupFloor(
     db,
     inboxRoot,
-    item.tracks[0]?.sourceRelativePath ?? item.sourceRelativePath
+    item.tracks[0]?.sourceRelativePath ?? item.sourceRelativePath,
+    options.libraryNormNames
   );
 
   for (const parentDir of movedTrackParents) {
@@ -928,6 +1234,7 @@ export async function executeInboxImportItem(
   if (item.sourceKind === 'folder') {
     const srcBookAbs = resolve(inboxRoot, normalizeRelPosix(item.sourceRelativePath));
     if (isStrictlyInsideRoot(cleanupRootAbs, srcBookAbs)) {
+      removeOsJunkFilesRecursive(srcBookAbs);
       cleanupEmptyAncestorDirs(srcBookAbs, cleanupRootAbs);
     }
   }

@@ -410,9 +410,13 @@ describe('TanStack Query migration regressions', () => {
     fireEvent.click(resetBtn);
 
     await waitFor(() => {
-      // Active observer triggers an immediate refetch of inbox.autoMatchSettings() on invalidation
-      expect(getSettingsSpy).toHaveBeenCalledTimes(1);
+      // setQueryData updates the TanStack Query cache directly without a redundant GET refetch
+      expect(
+        queryClient.getQueryData<typeof initial>(queryKeys.inbox.autoMatchSettings())
+          ?.enrichAudibleWithAudnexus
+      ).toBe(false);
     });
+    expect(getSettingsSpy).toHaveBeenCalledTimes(0);
     queryClient.clear();
   });
 

@@ -40,6 +40,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   move_library: 'Move to Library',
   import: 'Import from Inbox',
   inbox_scan: 'Scan Inbox',
+  inbox_split: 'Split Inbox Folder',
   backup: 'Database Backup',
   backup_restore: 'Restore Backup',
   hardcover_sync: 'Sync to Hardcover',
@@ -102,7 +103,7 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
   if (kind === 'merge_authors' || kind === 'merge_narrators') {
     return <GitMerge className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
-  if (kind === 'inbox_scan') {
+  if (kind === 'inbox_scan' || kind === 'inbox_split') {
     return <Inbox className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'backup' || kind === 'backup_restore') {

@@ -302,6 +302,12 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
       seriesChanged && syncSeriesAll && linkedSeriesIds.length > 1
         ? new Set(linkedSeriesIds)
         : new Set([item.id]);
+    const bibliographicChanged =
+      draftTitle !== item.title ||
+      JSON.stringify(parsedDraftAuthors) !== JSON.stringify(item.authors) ||
+      JSON.stringify(parsedDraftNarrators) !== JSON.stringify(item.narrators) ||
+      normalizedDraftSeries !== (item.series ?? null) ||
+      normalizedDraftSeriesIndex !== (item.seriesIndex ?? null);
     onUpdateItemsAndPreview((prev) => {
       const withItemUpdates = prev.map((cur) =>
         cur.id === item.id
@@ -314,6 +320,14 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               seriesIndex: normalizedDraftSeriesIndex,
               targetLibraryId: draftTargetLibraryId,
               targetFolderId: draftTargetFolderId,
+              ...(bibliographicChanged
+                ? {
+                    importAction: undefined,
+                    forceCreateNew: false,
+                    targetBookId: null,
+                    replaceExistingEbook: false,
+                  }
+                : {}),
             }
           : cur
       );
@@ -718,6 +732,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                       (cur) => ({
                         ...cur,
                         importAction: 'create',
+                        forceCreateNew: true,
                         targetBookId: null,
                         replaceExistingEbook: false,
                       }),

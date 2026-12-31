@@ -1,7 +1,9 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { PreparedInboxUploadFile } from '../components/admin/InboxUploadModal';
 import type { AudibleRegion, BatchJob } from '../types/api';
 import { DownloadSpeedTracker } from './download-speed';
+import { queryKeys } from './query-keys';
 import type { PersistedUploadToastState } from './toast-persistence';
 import { buildUploadToastSummary, type InboxUploadFileEntry } from './upload-toast';
 
@@ -28,6 +30,7 @@ export function useInboxUpload({
   onInboxCountChanged,
   onBatchJobStarted,
 }: UseInboxUploadOptions) {
+  const queryClient = useQueryClient();
   const [inboxUploadItems, setInboxUploadItems] = useState<InboxUploadFileEntry[]>(() =>
     sanitizeHydratedUploadItems(initialUpload?.items ?? [])
   );
@@ -100,7 +103,12 @@ export function useInboxUpload({
       setInboxUploadItems(entries);
 
       let uploadedCount = 0;
+      let failedCount = 0;
+      let uploadedBytes = 0;
+      const uploadedPaths: string[] = [];
       let cancelled = false;
+      const batchStartedAtMs = Date.now();
+      const isMultiFileBatch = files.length > 1;
       const { inboxApi } = await import('./api/inbox');
       const UPLOAD_CONCURRENCY = 3;
       const PROGRESS_THROTTLE_MS = 150;
@@ -127,6 +135,7 @@ export function useInboxUpload({
           try {
             await inboxApi.uploadInboxFile(prepared.file, prepared.relativePath, {
               signal: controller.signal,
+              skipActivityLog: isMultiFileBatch,
               onProgress: (loaded, total) => {
                 const now = Date.now();
                 if (loaded < total && now - lastProgressEmitMs < PROGRESS_THROTTLE_MS) {
@@ -150,6 +159,10 @@ export function useInboxUpload({
             });
 
             uploadedCount += 1;
+            uploadedBytes += prepared.file.size;
+            if (uploadedPaths.length < 50) {
+              uploadedPaths.push(prepared.relativePath);
+            }
             inboxUploadSpeedRef.current.clear(entryId);
             setInboxUploadItems((prev) =>
               prev.map((item) =>
@@ -176,6 +189,7 @@ export function useInboxUpload({
               );
               return;
             }
+            failedCount += 1;
             const message = err instanceof Error ? err.message : 'Upload failed';
             setInboxUploadItems((prev) =>
               prev.map((item) =>
@@ -206,7 +220,26 @@ export function useInboxUpload({
         inboxUploadAbortRef.current = null;
       }
 
+      if (isMultiFileBatch && (uploadedCount > 0 || failedCount > 0)) {
+        const firstDir = uploadedPaths[0]?.includes('/')
+          ? uploadedPaths[0].slice(0, uploadedPaths[0].indexOf('/'))
+          : null;
+        try {
+          await inboxApi.completeInboxUploadBatch({
+            uploadedCount,
+            failedCount,
+            totalBytes: uploadedBytes,
+            durationMs: Math.max(0, Date.now() - batchStartedAtMs),
+            targetFolder: firstDir,
+            files: uploadedPaths,
+          });
+        } catch {
+          // non-fatal activity summary error
+        }
+      }
+
       if (uploadedCount > 0) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.historyAll });
         try {
           const countRes = await inboxApi.getInboxCount();
           onInboxCountChanged(countRes.count);
@@ -227,7 +260,7 @@ export function useInboxUpload({
         }
       }
     },
-    [onBatchJobStarted, onInboxCountChanged]
+    [onBatchJobStarted, onInboxCountChanged, queryClient]
   );
 
   return {

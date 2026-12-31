@@ -1051,7 +1051,7 @@ export function previewInboxItems(
     let importAction: InboxImportAction = 'create';
     let targetBook: (typeof allDbBooks)[number] | null = null;
 
-    if (item.importAction === 'create') {
+    if (item.forceCreateNew === true) {
       importAction = 'create';
       targetBook = null;
     } else if (item.targetBookId) {
@@ -1159,6 +1159,7 @@ export function previewInboxItems(
       sourceKind: item.sourceKind,
       mediaKind,
       importAction,
+      forceCreateNew: Boolean(item.forceCreateNew),
       targetBookId: targetBook?.id ?? null,
       targetBookSummary,
       replaceExistingEbook: Boolean(item.replaceExistingEbook),

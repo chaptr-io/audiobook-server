@@ -101,6 +101,7 @@ import {
   startBatchOrganize,
   startInboxImportJob,
   startInboxScanJob,
+  startInboxSplitJob,
 } from './batch/runners/organize-inbox-jobs';
 import { startBatchRefreshRatings } from './batch/runners/refresh-ratings';
 import {
@@ -209,6 +210,7 @@ const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
   'move_library',
   'import',
   'inbox_scan',
+  'inbox_split',
   'inbox_delete',
   'batch_delete',
   'recycle_restore',
@@ -244,7 +246,12 @@ const FILE_OR_CATALOG_MUTATING_JOB_KINDS = new Set<BatchJobKind>([
   'backup_restore',
 ]);
 
-const INBOX_JOB_KINDS = new Set<BatchJobKind>(['import', 'inbox_scan', 'inbox_delete']);
+const INBOX_JOB_KINDS = new Set<BatchJobKind>([
+  'import',
+  'inbox_scan',
+  'inbox_split',
+  'inbox_delete',
+]);
 
 export interface SyncMutationScope {
   kind: string;
@@ -280,6 +287,7 @@ const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
   move_library: 'Move to Library',
   import: 'Import from Inbox',
   inbox_scan: 'Scan Inbox',
+  inbox_split: 'Split Inbox Folder',
   backup: 'Database Backup',
   backup_restore: 'Restore Backup',
   hardcover_sync: 'Sync to Hardcover',
@@ -538,11 +546,26 @@ export class BatchJobManager {
     }
 
     if (scope.inbox) {
-      const activeInboxJob = this.hasRunningJobKind(['import', 'inbox_scan', 'inbox_delete']);
+      const activeInboxJob = this.hasRunningJobKind([
+        'import',
+        'inbox_scan',
+        'inbox_split',
+        'inbox_delete',
+      ]);
       if (activeInboxJob) {
         return {
           ok: false,
           reason: `Cannot modify inbox while "${JOB_KIND_WAITING_LABELS[activeInboxJob.kind]}" is running.`,
+        };
+      }
+      // Allow concurrent inbox_upload requests with each other, but block races between
+      // non-upload inbox sync mutations (scan/split/delete) and uploads or each other.
+      for (const existing of this.activeSyncMutations.values()) {
+        if (!existing.inbox) continue;
+        if (scope.kind === 'inbox_upload' && existing.kind === 'inbox_upload') continue;
+        return {
+          ok: false,
+          reason: `Cannot modify inbox while another inbox operation (${existing.kind}) is running.`,
         };
       }
     } else {
@@ -1532,6 +1555,7 @@ export class BatchJobManager {
           scannedAt: persisted.scannedAt,
           inboxPath: persisted.inboxPath,
           items: persisted.items,
+          ...(persisted.splitFolders ? { splitFolders: persisted.splitFolders } : {}),
         };
       }
     }
@@ -1561,6 +1585,15 @@ export class BatchJobManager {
     if (!targetId) return;
     const cached = this.inboxScanResults.get(targetId);
     if (!cached) return;
+    const persisted = loadPersistedInboxScanCache(this.db);
+    if (persisted && persisted.inboxPath === cached.inboxPath) {
+      this.inboxScanResults.set(targetId, {
+        ...cached,
+        items: persisted.items,
+        ...(persisted.splitFolders ? { splitFolders: persisted.splitFolders } : {}),
+      });
+      return;
+    }
     const normalizePath = (p: string) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const targetRel = normalizePath(sourceRelativePath);
     const idx = cached.items.findIndex((it) => normalizePath(it.sourceRelativePath) === targetRel);
@@ -1593,6 +1626,16 @@ export class BatchJobManager {
       kind: 'inbox_scan',
       options: serializableOptions,
     });
+  }
+
+  startInboxSplitJob(options: {
+    sourceRelativePath: string;
+    trackRelativePaths: string[];
+    region?: AudibleRegion;
+    autoQuickMatch?: boolean;
+    hardcoverToken?: string;
+  }): BatchJobState {
+    return startInboxSplitJob(this.host, options);
   }
 
   startHardcoverSync(

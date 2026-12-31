@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.102.10',
+    date: '2026-12-31',
+    title: 'Inbox Hardening & Reliability Fixes',
+    changes: [
+      'Hardened inbox ebook/path validation, .recycle-bin guards, and safe merge_audio sidecar rollbacks',
+      'Fixed inbox cache pruning, split-folder persistence, async folder splitting, consolidated batch activity history, and UI/modal regressions',
+    ],
+  },
+  {
     version: '1.102.9',
     date: '2026-12-31',
     title: 'Inbox Reliability, Security & UX Fixes',

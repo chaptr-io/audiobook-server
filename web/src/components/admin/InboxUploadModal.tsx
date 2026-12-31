@@ -201,12 +201,19 @@ export function InboxUploadModal({
 
     if (accepted.length > 0) {
       setQueuedFiles((prev) => {
-        const existingKeys = new Set(
-          prev.map((q) => `${q.sourceRelativePath ?? q.file.name}:${q.file.size}`)
-        );
-        const deduped = accepted.filter(
-          (q) => !existingKeys.has(`${q.sourceRelativePath ?? q.file.name}:${q.file.size}`)
-        );
+        const normalizeKey = (q: QueuedUploadFile) =>
+          (q.sourceRelativePath ?? q.file.name)
+            .replace(/\\/g, '/')
+            .replace(/^\/+/, '')
+            .toLowerCase();
+        const existingKeys = new Set(prev.map(normalizeKey));
+        const deduped: QueuedUploadFile[] = [];
+        for (const q of accepted) {
+          const key = normalizeKey(q);
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          deduped.push(q);
+        }
         return [...prev, ...deduped];
       });
     }
@@ -301,19 +308,20 @@ export function InboxUploadModal({
 
   const handleSubmit = () => {
     if (queuedFiles.length === 0) return;
-    const prepared: PreparedInboxUploadFile[] = queuedFiles.map((q) => {
-      if (q.sourceRelativePath) {
-        return {
-          file: q.file,
-          relativePath: q.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+/, ''),
-        };
-      }
-      const targetRel = cleanFolder ? `${cleanFolder}/${q.file.name}` : q.file.name;
-      return {
-        file: q.file,
-        relativePath: targetRel,
-      };
-    });
+    const seenTargets = new Set<string>();
+    const prepared: PreparedInboxUploadFile[] = [];
+    for (const q of queuedFiles) {
+      const targetRel = q.sourceRelativePath
+        ? q.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+/, '')
+        : cleanFolder
+          ? `${cleanFolder}/${q.file.name}`
+          : q.file.name;
+      const targetKey = targetRel.toLowerCase();
+      if (seenTargets.has(targetKey)) continue;
+      seenTargets.add(targetKey);
+      prepared.push({ file: q.file, relativePath: targetRel });
+    }
+    if (prepared.length === 0) return;
 
     onStartUpload(prepared, { autoScan });
     handleClose();

@@ -1627,7 +1627,25 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
     ];
 
     const splitPayloads: unknown[] = [];
-    let previewCalls = 0;
+    const startedJobs: BatchJob[] = [];
+    let scanResultItems = [combinedItem];
+    const splitJobRunning: BatchJob = {
+      jobId: 'split-job-1',
+      kind: 'inbox_split',
+      status: 'running',
+      totalBooks: 2,
+      completedBooks: 0,
+      succeededCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      currentBookId: null,
+      currentBookTitle: null,
+      percent: 0,
+      startedAt: '2026-01-01T00:00:01.000Z',
+      finishedAt: null,
+      results: [],
+      error: null,
+    };
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -1639,24 +1657,25 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
         return jsonResponse({
           scannedAt: '2026-01-01T00:00:00.000Z',
           inboxPath: '/inbox',
-          items: [combinedItem],
+          items: scanResultItems,
         });
       }
-      if (url === '/api/inbox/split' && method === 'POST') {
+      if (url === '/api/inbox/split/start' && method === 'POST') {
         splitPayloads.push(JSON.parse(String(init?.body ?? '{}')));
-        return jsonResponse({ items: splitItems });
-      }
-      if (url === '/api/inbox/preview' && method === 'POST') {
-        previewCalls += 1;
-        return jsonResponse({ items: splitItems });
+        scanResultItems = splitItems;
+        return jsonResponse(splitJobRunning, 202);
       }
       return jsonResponse({});
     }) as unknown as typeof fetch;
 
-    const { findByText, getByRole, queryByText } = render(
+    const { findByText, getByRole, queryByText, rerender } = render(
       <MemoryRouter>
         <PlayerProvider>
-          <InboxPage libraries={LIBRARIES} batchJobs={[]} />
+          <InboxPage
+            libraries={LIBRARIES}
+            batchJobs={[]}
+            onBatchJobStarted={(job) => startedJobs.push(job)}
+          />
         </PlayerProvider>
       </MemoryRouter>
     );
@@ -1664,9 +1683,9 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
     await findByText('Two Books Folder');
     fireEvent.click(getByRole('button', { name: /Split into 2 books/i }));
 
-    await findByText('Split Book One');
-    await findByText('Split Book Two');
-    expect(queryByText('Two Books Folder')).toBeNull();
+    await waitFor(() => {
+      expect(startedJobs).toHaveLength(1);
+    });
     expect(splitPayloads).toEqual([
       {
         sourceRelativePath: 'Mixed/Two Books',
@@ -1675,8 +1694,30 @@ describe('InboxPage grouping switch, split action, and import/delete submission'
         autoQuickMatch: true,
       },
     ]);
-    await waitFor(() => {
-      expect(previewCalls).toBe(1);
-    });
+
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <InboxPage
+            libraries={LIBRARIES}
+            batchJobs={[
+              {
+                ...splitJobRunning,
+                status: 'completed',
+                completedBooks: 2,
+                succeededCount: 2,
+                percent: 100,
+                finishedAt: '2026-01-01T00:00:05.000Z',
+              },
+            ]}
+            onBatchJobStarted={(job) => startedJobs.push(job)}
+          />
+        </PlayerProvider>
+      </MemoryRouter>
+    );
+
+    await findByText('Split Book One');
+    await findByText('Split Book Two');
+    expect(queryByText('Two Books Folder')).toBeNull();
   });
 });

@@ -67,7 +67,10 @@ export const inboxApi = {
     if (options?.patches && options.patches.length > 0 && options.patches.length < items.length) {
       try {
         return await typedRequest('post', '/api/inbox/preview', {
-          body: { patches: options.patches } as unknown as { items: InboxStagedItem[] },
+          body: {
+            patches: options.patches,
+            expectedItemCount: items.length,
+          },
           ...(options.signal ? { signal: options.signal } : {}),
         });
       } catch (err) {
@@ -97,6 +100,26 @@ export const inboxApi = {
     typedRequest('post', '/api/inbox/split', {
       body: params,
       ...(options?.signal ? { signal: options.signal } : {}),
+    }),
+  startInboxSplit: (params: {
+    sourceRelativePath: string;
+    trackRelativePaths: string[];
+    region?: AudibleRegion;
+    autoQuickMatch?: boolean;
+  }) =>
+    typedRequest('post', '/api/inbox/split/start', {
+      body: params,
+    }),
+  completeInboxUploadBatch: (payload: {
+    uploadedCount: number;
+    failedCount?: number;
+    totalBytes?: number;
+    durationMs?: number;
+    targetFolder?: string | null;
+    files?: string[];
+  }) =>
+    typedRequest('post', '/api/inbox/upload/complete', {
+      body: payload,
     }),
   searchInboxAudible: (
     params: {
@@ -185,12 +208,16 @@ export const inboxApi = {
     options?: {
       onProgress?: (loaded: number, total: number) => void;
       signal?: AbortSignal;
+      skipActivityLog?: boolean;
     }
   ): Promise<ApiResponse<'/api/inbox/upload', 'post'>> => {
     await ensureFreshSession();
     const sendOnce = () =>
       new Promise<ApiResponse<'/api/inbox/upload', 'post'>>((resolve, reject) => {
         const qs = new URLSearchParams({ relativePath });
+        if (options?.skipActivityLog) {
+          qs.set('skipActivityLog', 'true');
+        }
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `/api/inbox/upload?${qs.toString()}`);
         xhr.withCredentials = true;

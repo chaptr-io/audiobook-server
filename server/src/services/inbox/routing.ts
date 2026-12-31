@@ -58,12 +58,23 @@ for (const group of LIBRARY_GENRE_ALIAS_GROUPS) {
   }
 }
 
-export function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext {
-  const orderedLibraries = db
-    .select()
-    .from(libraries)
-    .orderBy(asc(libraries.displayOrder), asc(libraries.createdAt))
-    .all();
+export interface SharedLibrarySnapshotForRouting {
+  allLibraries: Library[];
+  foldersByLibraryId: Map<string, LibraryFolder[]>;
+  relMap: ReturnType<typeof loadBookRelationsMap>;
+}
+
+export function buildLibraryLookupContext(
+  db: AppDatabase,
+  shared?: SharedLibrarySnapshotForRouting
+): LibraryLookupContext {
+  const orderedLibraries =
+    shared?.allLibraries ??
+    db
+      .select()
+      .from(libraries)
+      .orderBy(asc(libraries.displayOrder), asc(libraries.createdAt))
+      .all();
   const libraryById = new Map(orderedLibraries.map((l) => [l.id, l]));
   const libraryByNormName = new Map<string, Library>();
   for (const lib of orderedLibraries) {
@@ -73,12 +84,21 @@ export function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext
     }
   }
 
-  const allFolders = db.select().from(libraryFolders).orderBy(asc(libraryFolders.createdAt)).all();
-  const foldersByLibraryId = new Map<string, LibraryFolder[]>();
-  for (const f of allFolders) {
-    const list = foldersByLibraryId.get(f.libraryId) ?? [];
-    list.push(f);
-    foldersByLibraryId.set(f.libraryId, list);
+  let foldersByLibraryId: Map<string, LibraryFolder[]>;
+  if (shared?.foldersByLibraryId) {
+    foldersByLibraryId = shared.foldersByLibraryId;
+  } else {
+    const allFolders = db
+      .select()
+      .from(libraryFolders)
+      .orderBy(asc(libraryFolders.createdAt))
+      .all();
+    foldersByLibraryId = new Map<string, LibraryFolder[]>();
+    for (const f of allFolders) {
+      const list = foldersByLibraryId.get(f.libraryId) ?? [];
+      list.push(f);
+      foldersByLibraryId.set(f.libraryId, list);
+    }
   }
 
   const activeBooks = db
@@ -94,12 +114,13 @@ export function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext
     .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
     .all();
   const relMap =
-    activeBooks.length > 0
+    shared?.relMap ??
+    (activeBooks.length > 0
       ? loadBookRelationsMap(db, undefined, { includeMediaStats: false })
       : new Map<
           string,
           ReturnType<typeof loadBookRelationsMap> extends Map<string, infer V> ? V : never
-        >();
+        >());
 
   const trackedSeriesRows = db
     .select({ name: series.name, trackedLibraryId: series.trackedLibraryId })

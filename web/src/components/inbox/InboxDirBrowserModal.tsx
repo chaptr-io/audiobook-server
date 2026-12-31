@@ -31,9 +31,10 @@ export function InboxDirBrowserModal({
         <h3 className="text-sm font-semibold text-stone-100">Select Inbox Directory</h3>
         <button
           type="button"
+          disabled={browseLoading}
           onClick={onClose}
           aria-label="Close directory browser"
-          className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+          className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <X className="h-4 w-4" />
         </button>
@@ -96,14 +97,15 @@ export function InboxDirBrowserModal({
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3">
         <button
           type="button"
+          disabled={browseLoading}
           onClick={onClose}
-          className="rounded-xl border border-stone-700 px-3.5 py-1.5 text-sm text-stone-300 hover:bg-stone-800"
+          className="rounded-xl border border-stone-700 px-3.5 py-1.5 text-sm text-stone-300 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Cancel
         </button>
         <button
           type="button"
-          disabled={!browseData?.currentPath}
+          disabled={browseLoading || !browseData?.currentPath}
           onClick={() => {
             if (browseData?.currentPath) {
               onSelectFolder(browseData.currentPath);
