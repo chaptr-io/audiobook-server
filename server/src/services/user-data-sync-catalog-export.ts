@@ -707,7 +707,9 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
     exported.bookCovers = out;
   }
 
-  // 8b. Managed Companion EPUBs & Whisper Alignments (manifest only — binaries transferred on demand)
+  // 8b. Managed Companion EPUBs & Whisper Alignments (manifest only — binaries transferred on demand).
+  // Intentionally excludes `storage_kind = 'library'` ebooks: like audio tracks, they live in host
+  // library folders on disk and are synced at the storage/NAS layer rather than copied over HTTP.
   if (categorySet.has('bookMetadata') || categorySet.has('bookCovers')) {
     const activeBookIdSet = new Set(activeBooks.map((b) => b.id));
     const managedEbooks = deps.db

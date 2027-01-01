@@ -29,7 +29,7 @@ import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { computeFileSha256, syncScannedBookEbook } from '../../lib/ebook-files';
-import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
+import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../../lib/ebook-metadata';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
@@ -1102,7 +1102,7 @@ export async function runScanSingleLibrary(
         trackPayloads.length === 0 &&
         primaryEpubPath &&
         (isNewBook || options.force || epubChanged || !coverPath)
-          ? extractEpubMetadataFromFile(primaryEpubPath, {
+          ? await extractEpubMetadataFromFileAsync(primaryEpubPath, {
               includeCover: !coverPath || Boolean(options.force) || epubChanged,
             })
           : null;

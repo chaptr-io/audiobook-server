@@ -10,7 +10,7 @@ import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { syncScannedBookEbook } from '../../lib/ebook-files';
-import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
+import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../../lib/ebook-metadata';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { extractAndResizeCover, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
@@ -209,7 +209,7 @@ export async function indexBookFolderEntry(
   const primaryEpubPath = folderEpubs[0] ?? null;
   const epubMeta =
     audioFiles.length === 0 && primaryEpubPath
-      ? extractEpubMetadataFromFile(primaryEpubPath, { includeCover: true })
+      ? await extractEpubMetadataFromFileAsync(primaryEpubPath, { includeCover: true })
       : null;
 
   let coverPath: string | null = null;

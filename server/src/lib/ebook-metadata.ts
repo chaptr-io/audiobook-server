@@ -1,14 +1,20 @@
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { open, readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, type Unzipped, unzipSync } from 'fflate';
 import {
   detectEbookFormatFromFilename,
   type EbookFormat,
   getEbookExtension,
   MAX_EBOOK_BYTES,
 } from './ebook-formats';
-import { type EpubParsedMetadata, extractEpubMetadataFromBuffer } from './epub-metadata';
+import {
+  type EpubParsedMetadata,
+  extractEpubMetadataFromBuffer,
+  extractEpubMetadataFromBufferAsync,
+} from './epub-metadata';
 import { decodeHtmlEntities } from './epub-text-extract';
+import { unzipAsync } from './fflate-async';
 import { parsePublishedDateString } from './metadata-utils';
 
 export type EbookParsedMetadata = EpubParsedMetadata;
@@ -304,6 +310,157 @@ function extractFb2MetadataFromBuffer(
     }
     const xml = decodeXmlBuffer(xmlBytes);
     return parseFb2MetadataXml(xml, options);
+  } catch {
+    return null;
+  }
+}
+
+async function extractFb2MetadataFromBufferAsync(
+  bytes: Uint8Array,
+  isZipped: boolean,
+  options: { includeCover?: boolean } = {}
+): Promise<EbookParsedMetadata | null> {
+  try {
+    let xmlBytes = bytes;
+    if (isZipped) {
+      let picked = false;
+      const unzipped = await unzipAsync(bytes, {
+        filter: (file) => {
+          if (picked) return false;
+          if (!file.name.toLowerCase().endsWith('.fb2')) return false;
+          if ((file.originalSize ?? 0) > MAX_FB2_XML_BYTES) {
+            throw new Error('FB2 XML entry exceeds safe decompression limit');
+          }
+          picked = true;
+          return true;
+        },
+      });
+      const firstKey = Object.keys(unzipped)[0];
+      if (!firstKey || !unzipped[firstKey]) return null;
+      xmlBytes = unzipped[firstKey]!;
+    }
+    const xml = decodeXmlBuffer(xmlBytes);
+    return parseFb2MetadataXml(xml, options);
+  } catch {
+    return null;
+  }
+}
+
+function populateCbzMetadataFromFiles(
+  files: Unzipped,
+  comicInfoName: string | null,
+  firstImage: string | null,
+  wantCover: boolean
+): EbookParsedMetadata {
+  const result = emptyMetadata();
+
+  if (comicInfoName && files[comicInfoName]) {
+    const xml = strFromU8(files[comicInfoName]!);
+    const leafRe = /<([A-Za-z][A-Za-z0-9_-]*)\b[^>]*>([^<]+)<\/\1>/g;
+    let leafMatch: RegExpExecArray | null;
+    while ((leafMatch = leafRe.exec(xml)) !== null) {
+      appendRawTag(result.rawTags!, `ComicInfo:${leafMatch[1]}`, cleanText(leafMatch[2]));
+    }
+    result.title = cleanText(xml.match(/<Title\b[^>]*>([\s\S]*?)<\/Title>/i)?.[1]);
+    result.series = cleanText(xml.match(/<Series\b[^>]*>([\s\S]*?)<\/Series>/i)?.[1]);
+    result.seriesIndex = cleanText(xml.match(/<Number\b[^>]*>([\s\S]*?)<\/Number>/i)?.[1]);
+    result.description = cleanText(xml.match(/<Summary\b[^>]*>([\s\S]*?)<\/Summary>/i)?.[1]);
+    result.publisher = cleanText(xml.match(/<Publisher\b[^>]*>([\s\S]*?)<\/Publisher>/i)?.[1]);
+    result.language = cleanText(xml.match(/<LanguageISO\b[^>]*>([\s\S]*?)<\/LanguageISO>/i)?.[1]);
+    const writerRaw = cleanText(xml.match(/<Writer\b[^>]*>([\s\S]*?)<\/Writer>/i)?.[1]);
+    if (writerRaw) {
+      result.authors = writerRaw
+        .split(/[,;&]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    const genreRaw = cleanText(xml.match(/<Genre\b[^>]*>([\s\S]*?)<\/Genre>/i)?.[1]);
+    if (genreRaw) {
+      result.genres = genreRaw
+        .split(/[,;]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    const yearRaw = cleanText(xml.match(/<Year\b[^>]*>([\s\S]*?)<\/Year>/i)?.[1]);
+    if (yearRaw) {
+      const parsed = parsePublishedDateString(yearRaw);
+      if (parsed) {
+        result.publishedYear = parsed.publishedYear;
+        result.publishedDate = parsed.publishedDate;
+      }
+    }
+  }
+
+  if (wantCover && firstImage && files[firstImage]) {
+    const coverBytes = files[firstImage]!;
+    if (coverBytes.byteLength > 0) {
+      const mimeType =
+        detectImageMimeFromBytes(coverBytes) ?? imageMimeFromExt(extname(firstImage));
+      result.coverHref = firstImage;
+      result.coverZipPath = firstImage;
+      result.coverMimeType = mimeType;
+      result.cover = {
+        bytes: coverBytes,
+        mimeType,
+        href: firstImage,
+      };
+    }
+  }
+
+  if (firstImage && !result.coverHref) {
+    result.coverHref = firstImage;
+    result.coverZipPath = firstImage;
+    result.coverMimeType = imageMimeFromExt(extname(firstImage));
+  }
+
+  return result;
+}
+
+async function extractCbzMetadataFromBufferAsync(
+  bytes: Uint8Array,
+  options: { includeCover?: boolean } = {}
+): Promise<EbookParsedMetadata | null> {
+  try {
+    let comicInfoName: string | null = null;
+    const imageNames: string[] = [];
+
+    await unzipAsync(bytes, {
+      filter: (file) => {
+        const normalized = file.name.replace(/\\/g, '/');
+        const lower = normalized.toLowerCase();
+        if (lower.endsWith('/') || lower.startsWith('__macosx/')) return false;
+        const baseLower = lower.split('/').pop() ?? lower;
+        if (baseLower === 'comicinfo.xml' && !comicInfoName) {
+          comicInfoName = file.name;
+        } else if (CBZ_IMAGE_EXTS.has(extname(baseLower))) {
+          imageNames.push(file.name);
+        }
+        return false;
+      },
+    });
+
+    imageNames.sort(naturalCompare);
+    const firstImage = imageNames[0] ?? null;
+    if (!comicInfoName && !firstImage) return null;
+
+    const wantCover = Boolean(options.includeCover && firstImage);
+    const targets = new Set<string>();
+    if (comicInfoName) targets.add(comicInfoName);
+    if (wantCover && firstImage) targets.add(firstImage);
+
+    const files =
+      targets.size > 0
+        ? await unzipAsync(bytes, {
+            filter: (file) => {
+              if (!targets.has(file.name)) return false;
+              const maxBytes = file.name === comicInfoName ? MAX_COMICINFO_BYTES : MAX_COVER_BYTES;
+              if ((file.originalSize ?? 0) > maxBytes) return false;
+              return true;
+            },
+          })
+        : {};
+
+    return populateCbzMetadataFromFiles(files, comicInfoName, firstImage, wantCover);
   } catch {
     return null;
   }
@@ -859,6 +1016,91 @@ export function extractEbookMetadataFromFile(
     }
     const bytes = readFileSync(absPath);
     return extractEbookMetadataFromBuffer(bytes, absPath, options);
+  } catch {
+    return null;
+  }
+}
+
+async function readPdfHeadTailBytesAsync(absPath: string, totalSize: number): Promise<Uint8Array> {
+  if (totalSize <= PDF_HEAD_TAIL_BYTES * 2) {
+    return readFile(absPath);
+  }
+  const fh = await open(absPath, 'r');
+  try {
+    const head = Buffer.allocUnsafe(PDF_HEAD_TAIL_BYTES);
+    const tail = Buffer.allocUnsafe(PDF_HEAD_TAIL_BYTES);
+    const headRes = await fh.read(head, 0, PDF_HEAD_TAIL_BYTES, 0);
+    const tailRes = await fh.read(tail, 0, PDF_HEAD_TAIL_BYTES, totalSize - PDF_HEAD_TAIL_BYTES);
+    return Buffer.concat([
+      head.subarray(0, headRes.bytesRead),
+      tail.subarray(0, tailRes.bytesRead),
+    ]);
+  } finally {
+    await fh.close();
+  }
+}
+
+/**
+ * Non-blocking async variant of `extractEbookMetadataFromBuffer` backed by `fflate.unzip`.
+ */
+export async function extractEbookMetadataFromBufferAsync(
+  bytes: Uint8Array,
+  filenameOrFormat: string,
+  options: { includeCover?: boolean } = {}
+): Promise<EbookParsedMetadata | null> {
+  const lower = filenameOrFormat.toLowerCase();
+  const format: EbookFormat | null =
+    lower === 'epub' ||
+    lower === 'azw3' ||
+    lower === 'mobi' ||
+    lower === 'fb2' ||
+    lower === 'cbz' ||
+    lower === 'pdf'
+      ? (lower as EbookFormat)
+      : detectEbookFormatFromFilename(filenameOrFormat);
+
+  if (!format) return null;
+
+  switch (format) {
+    case 'epub':
+      return extractEpubMetadataFromBufferAsync(bytes, options);
+    case 'fb2': {
+      const ext = getEbookExtension(filenameOrFormat);
+      const isZipped =
+        ext === '.fb2.zip' ||
+        ext === '.fbz' ||
+        (bytes.byteLength >= 4 &&
+          bytes[0] === 0x50 &&
+          bytes[1] === 0x4b &&
+          bytes[2] === 0x03 &&
+          bytes[3] === 0x04);
+      return extractFb2MetadataFromBufferAsync(bytes, isZipped, options);
+    }
+    case 'cbz':
+      return extractCbzMetadataFromBufferAsync(bytes, options);
+    case 'mobi':
+    case 'azw3':
+      return extractMobiMetadataFromBuffer(bytes, options);
+    case 'pdf':
+      return extractPdfMetadataFromBuffer(bytes);
+  }
+}
+
+/**
+ * Non-blocking async variant of `extractEbookMetadataFromFile` using `fs/promises` + async `fflate`.
+ */
+export async function extractEbookMetadataFromFileAsync(
+  absPath: string,
+  options: { includeCover?: boolean } = {}
+): Promise<EbookParsedMetadata | null> {
+  try {
+    const st = await stat(absPath);
+    if (!st.isFile() || st.size < 20 || st.size > MAX_EBOOK_BYTES) return null;
+    if (detectEbookFormatFromFilename(absPath) === 'pdf') {
+      return extractPdfMetadataFromBuffer(await readPdfHeadTailBytesAsync(absPath, st.size));
+    }
+    const bytes = await readFile(absPath);
+    return extractEbookMetadataFromBufferAsync(bytes, absPath, options);
   } catch {
     return null;
   }

@@ -27,7 +27,7 @@ import {
 import { isInternalTempName } from '../../lib/temp-names';
 import { findEbooksInBookDir, syncScannedBookEbook } from '../../lib/ebook-files';
 import { isEbookFilename } from '../../lib/ebook-formats';
-import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
+import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../../lib/ebook-metadata';
 import {
   type BookChapterSnapshot,
   type BookHistoryChange,
@@ -479,7 +479,7 @@ export async function rescanSingleBook(
   const primaryEpubPath = group.epubFiles?.[0] ?? null;
   const epubMeta =
     trackPayloads.length === 0 && primaryEpubPath && (rescanMetadata || !book.coverPath)
-      ? extractEpubMetadataFromFile(primaryEpubPath, { includeCover: true })
+      ? await extractEpubMetadataFromFileAsync(primaryEpubPath, { includeCover: true })
       : null;
 
   // Refresh cover art

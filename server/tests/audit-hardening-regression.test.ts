@@ -27,7 +27,11 @@ import {
   isCleanAudibleCandidateScore,
 } from '../src/lib/auto-match-fallback';
 import { assertSufficientDiskSpace } from '../src/lib/disk-space';
-import { extractEbookMetadataFromFile } from '../src/lib/ebook-metadata';
+import {
+  extractEbookMetadataFromFile,
+  extractEbookMetadataFromFileAsync,
+} from '../src/lib/ebook-metadata';
+import { embedEpubMetadataFileAsync } from '../src/lib/epub-embed';
 import { verifyIdToken } from '../src/lib/oidc';
 import {
   writeFileAtomicAsync,
@@ -685,5 +689,46 @@ describe('server audit hardening regressions', () => {
     expect(item).toBeDefined();
     expect(item?.media.numAudioFiles).toBe(0);
     expect(item?.media.ebookFormat).toBe('epub');
+  });
+
+  test('embedEpubMetadataFileAsync and extractEbookMetadataFromFileAsync round-trip EPUB off the main thread', async () => {
+    const { strToU8, zipSync } = await import('fflate');
+    const dir = mkdtempSync(join(tmpdir(), 'epub-async-'));
+    try {
+      const epubPath = join(dir, 'sample.epub');
+      const initialOpf = `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Initial Title</dc:title>
+    <dc:creator>Old Author</dc:creator>
+  </metadata>
+  <manifest></manifest>
+  <spine></spine>
+</package>`;
+      const initialBytes = zipSync({
+        mimetype: [strToU8('application/epub+zip'), { level: 0 }],
+        'META-INF/container.xml': strToU8(
+          `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+        ),
+        'OEBPS/content.opf': strToU8(initialOpf),
+      });
+      writeFileSync(epubPath, initialBytes);
+
+      const embedded = await embedEpubMetadataFileAsync(epubPath, {
+        title: 'Async Updated Title',
+        authors: ['Ada Lovelace'],
+        series: 'Analytical',
+        seriesIndex: '2',
+      });
+      expect(embedded.sizeBytes).toBeGreaterThan(0);
+
+      const extracted = await extractEbookMetadataFromFileAsync(epubPath);
+      expect(extracted?.title).toBe('Async Updated Title');
+      expect(extracted?.authors).toEqual(['Ada Lovelace']);
+      expect(extracted?.series).toBe('Analytical');
+      expect(extracted?.seriesIndex).toBe('2');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

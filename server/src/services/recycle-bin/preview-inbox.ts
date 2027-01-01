@@ -6,7 +6,7 @@ import { recycledInboxItems } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { findEbooksInBookDir } from '../../lib/ebook-files';
 import { getEbookMimeType, isEbookFilename } from '../../lib/ebook-formats';
-import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../../lib/ebook-metadata';
+import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../../lib/ebook-metadata';
 import { probeAudioFileFast } from '../../lib/fast-probe';
 import {
   extractEmbeddedCoverBytes,
@@ -497,7 +497,7 @@ export async function resolveRecycledInboxCover(
             : null
           : (findEbooksInBookDir(currentAbs)[0] ?? null);
       if (epubPath && isRealPathInsideAnyRoot([storedInboxRoot], epubPath)) {
-        const parsed = extractEpubMetadataFromFile(epubPath, { includeCover: true });
+        const parsed = await extractEpubMetadataFromFileAsync(epubPath, { includeCover: true });
         if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
           bytes = parsed.cover.bytes;
         }

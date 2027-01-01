@@ -4,7 +4,7 @@ import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
 import { detectEbookFormat } from './ebook-formats';
-import { extractEbookMetadataFromFile } from './ebook-metadata';
+import { extractEbookMetadataFromFileAsync } from './ebook-metadata';
 import { probeTrackWithId3FastPath } from './fast-probe';
 import {
   buildDatabaseMetadataSnapshot,
@@ -292,7 +292,7 @@ export async function inspectBookMetadataSources(params: {
     file.fullPath = ebook.absPath;
     if (existsSync(ebook.absPath)) {
       file.exists = true;
-      const parsed = extractEbookMetadataFromFile(ebook.absPath, { includeCover: true });
+      const parsed = await extractEbookMetadataFromFileAsync(ebook.absPath, { includeCover: true });
       const ebookFormat = detectEbookFormat({ filename: ebook.filename });
       if (parsed) {
         let fileCover: CoverImageInfo | null = null;

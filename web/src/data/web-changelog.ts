@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.8',
+    date: '2026-12-31',
+    title: 'Non-blocking async EPUB/ebook archive processing',
+    changes: [
+      'Offloaded EPUB embedding and EPUB/CBZ/FBZ metadata extraction from sync fflate to non-blocking async unzip/zip and fs/promises',
+    ],
+  },
+  {
     version: '1.103.7',
     date: '2026-12-31',
     title: 'Async sidecar/recycle-bin I/O & sync endpoint cleanup',

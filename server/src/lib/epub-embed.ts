@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix } from 'node:path';
-import { strFromU8, strToU8, unzipSync, type Zippable, zipSync } from 'fflate';
+import { strFromU8, strToU8, type Unzipped, unzipSync, type Zippable, zipSync } from 'fflate';
 import { MAX_EBOOK_BYTES, validateEpubBuffer } from './ebook-files';
 import { decodeHtmlEntities } from './epub-text-extract';
+import { unzipAsync, zipAsync } from './fflate-async';
 import { EMBED_TMP_PREFIX } from './temp-names';
 
 export interface EpubEmbedCoverInput {
@@ -491,30 +493,10 @@ export function updateOpfXml(
   return { opfXml: updatedOpf, coverItemId };
 }
 
-/**
- * Rewrites OPF metadata (and optionally embedded cover image) inside an EPUB buffer,
- * preserving `mimetype` as the first uncompressed ZIP entry and keeping all chapters/assets intact.
- */
-export function embedEpubMetadataBuffer(
-  epubBytes: Uint8Array,
+function buildUpdatedEpubZippable(
+  entries: Unzipped,
   input: EpubEmbedMetadataInput
-): EpubEmbedBufferResult {
-  const valid = validateEpubBuffer(epubBytes);
-  if (!valid.ok) {
-    throw new Error(valid.error);
-  }
-
-  let totalUncompressed = 0;
-  const entries = unzipSync(epubBytes, {
-    filter: (file) => {
-      totalUncompressed += file.originalSize ?? 0;
-      if (totalUncompressed > MAX_TOTAL_UNZIP_BYTES) {
-        throw new Error('EPUB archive exceeds safe decompression limit');
-      }
-      return true;
-    },
-  });
-
+): { zippable: Zippable; coverEmbedded: boolean } {
   const containerKey = findZipEntryKey(entries, 'META-INF/container.xml');
   if (!containerKey) {
     throw new Error('EPUB is missing META-INF/container.xml');
@@ -599,7 +581,63 @@ export function embedEpubMetadataBuffer(
     zippable[key] = [data as Uint8Array<ArrayBuffer>, { level }];
   }
 
+  return { zippable, coverEmbedded };
+}
+
+/**
+ * Rewrites OPF metadata (and optionally embedded cover image) inside an EPUB buffer,
+ * preserving `mimetype` as the first uncompressed ZIP entry and keeping all chapters/assets intact.
+ */
+export function embedEpubMetadataBuffer(
+  epubBytes: Uint8Array,
+  input: EpubEmbedMetadataInput
+): EpubEmbedBufferResult {
+  const valid = validateEpubBuffer(epubBytes);
+  if (!valid.ok) {
+    throw new Error(valid.error);
+  }
+
+  let totalUncompressed = 0;
+  const entries = unzipSync(epubBytes, {
+    filter: (file) => {
+      totalUncompressed += file.originalSize ?? 0;
+      if (totalUncompressed > MAX_TOTAL_UNZIP_BYTES) {
+        throw new Error('EPUB archive exceeds safe decompression limit');
+      }
+      return true;
+    },
+  });
+
+  const { zippable, coverEmbedded } = buildUpdatedEpubZippable(entries, input);
   const outBytes = zipSync(zippable);
+  return { bytes: outBytes, coverEmbedded };
+}
+
+/**
+ * Non-blocking async variant of `embedEpubMetadataBuffer` backed by `fflate`'s async `unzip`/`zip`.
+ */
+export async function embedEpubMetadataBufferAsync(
+  epubBytes: Uint8Array,
+  input: EpubEmbedMetadataInput
+): Promise<EpubEmbedBufferResult> {
+  const valid = validateEpubBuffer(epubBytes);
+  if (!valid.ok) {
+    throw new Error(valid.error);
+  }
+
+  let totalUncompressed = 0;
+  const entries = await unzipAsync(epubBytes, {
+    filter: (file) => {
+      totalUncompressed += file.originalSize ?? 0;
+      if (totalUncompressed > MAX_TOTAL_UNZIP_BYTES) {
+        throw new Error('EPUB archive exceeds safe decompression limit');
+      }
+      return true;
+    },
+  });
+
+  const { zippable, coverEmbedded } = buildUpdatedEpubZippable(entries, input);
+  const outBytes = await zipAsync(zippable);
   return { bytes: outBytes, coverEmbedded };
 }
 
@@ -646,6 +684,46 @@ export function embedEpubMetadataFile(
         // ignore cleanup errors
       }
     }
+    throw err;
+  }
+}
+
+/**
+ * Non-blocking async variant of `embedEpubMetadataFile` using `fs/promises` and async `fflate`.
+ */
+export async function embedEpubMetadataFileAsync(
+  absEpubPath: string,
+  input: EpubEmbedMetadataInput
+): Promise<{ sizeBytes: number; mtimeMs: number; coverEmbedded: boolean }> {
+  const origStat = await stat(absEpubPath);
+  if (!origStat.isFile() || origStat.size < 30 || origStat.size > MAX_EBOOK_BYTES) {
+    throw new Error('EPUB file is invalid or exceeds size limit');
+  }
+
+  const origBytes = await readFile(absEpubPath);
+  const { bytes: nextBytes, coverEmbedded } = await embedEpubMetadataBufferAsync(origBytes, input);
+
+  const dir = dirname(absEpubPath);
+  const base = basename(absEpubPath);
+  const tempPath = join(dir, `${EMBED_TMP_PREFIX}${base}.${Date.now()}.tmp.epub`);
+  try {
+    await writeFile(tempPath, nextBytes);
+    const currentStat = await stat(absEpubPath);
+    if (
+      currentStat.size !== origStat.size ||
+      Math.trunc(currentStat.mtimeMs) !== Math.trunc(origStat.mtimeMs)
+    ) {
+      throw new Error('EPUB file changed on disk during embed; aborting overwrite');
+    }
+    await rename(tempPath, absEpubPath);
+    const finalStat = await stat(absEpubPath);
+    return {
+      sizeBytes: finalStat.size,
+      mtimeMs: Math.trunc(finalStat.mtimeMs),
+      coverEmbedded,
+    };
+  } catch (err) {
+    await rm(tempPath, { force: true }).catch(() => {});
     throw err;
   }
 }

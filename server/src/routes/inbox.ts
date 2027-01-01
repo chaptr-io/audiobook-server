@@ -32,7 +32,7 @@ import {
   isEbookFilename,
   stripBookFileExtension,
 } from '../lib/ebook-formats';
-import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../lib/ebook-metadata';
+import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../lib/ebook-metadata';
 import { probeAudioFileFast } from '../lib/fast-probe';
 import {
   extractEmbeddedCoverBytes,
@@ -2304,7 +2304,9 @@ export function createInboxRoutes(deps: AppDependencies) {
       if (!trackRelativePath) {
         const folderEpubs = findEbooksInBookDir(sourceAbsPath);
         if (folderEpubs[0] && isRealPathInsideAnyRoot([inboxConfig.inboxPath], folderEpubs[0])) {
-          const parsed = extractEpubMetadataFromFile(folderEpubs[0], { includeCover: true });
+          const parsed = await extractEpubMetadataFromFileAsync(folderEpubs[0], {
+            includeCover: true,
+          });
           if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
             return sendImageBytes(parsed.cover.bytes);
           }
@@ -2325,7 +2327,9 @@ export function createInboxRoutes(deps: AppDependencies) {
         }
       }
       if (isEbookFilename(sourceAbsPath)) {
-        const parsed = extractEpubMetadataFromFile(sourceAbsPath, { includeCover: true });
+        const parsed = await extractEpubMetadataFromFileAsync(sourceAbsPath, {
+          includeCover: true,
+        });
         if (parsed?.cover && parsed.cover.bytes.byteLength > 0) {
           return sendImageBytes(parsed.cover.bytes);
         }
@@ -2457,7 +2461,7 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     if (isEbook) {
       const ebookFormat = detectEbookFormat({ filename: absPath });
-      const parsed = extractEpubMetadataFromFile(absPath);
+      const parsed = await extractEpubMetadataFromFileAsync(absPath);
       if (!parsed) {
         return c.json(
           { error: `Failed to parse embedded ${ebookFormat.toUpperCase()} metadata` },

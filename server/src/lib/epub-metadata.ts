@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { validateEpubBuffer } from './ebook-files';
 import { decodeHtmlEntities } from './epub-text-extract';
+import { unzipAsync } from './fflate-async';
 import { parsePublishedDateString } from './metadata-utils';
 
 interface EpubCoverImage {
@@ -579,6 +580,101 @@ export function extractEpubMetadataFromBuffer(
         // ignore
       }
       const coverFiles = unzipSync(epubBytes, {
+        filter: (file) => {
+          const n = file.name.replace(/^\/+/, '').toLowerCase();
+          if (n !== targetLower && n !== decodedLower) return false;
+          if ((file.originalSize ?? 0) > MAX_COVER_INFLATED_BYTES) {
+            throw new Error('EPUB cover entry exceeds safe decompression limit');
+          }
+          return true;
+        },
+      });
+      const coverBytes = resolveZipEntry(coverFiles, parsed.coverZipPath);
+      if (coverBytes && coverBytes.byteLength > 0) {
+        parsed.cover = {
+          bytes: coverBytes,
+          mimeType: parsed.coverMimeType || 'image/jpeg',
+          href: parsed.coverHref ?? parsed.coverZipPath,
+        };
+      } else {
+        parsed.cover = null;
+      }
+    }
+
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Non-blocking async variant of `extractEpubMetadataFromBuffer` backed by `fflate.unzip`.
+ */
+export async function extractEpubMetadataFromBufferAsync(
+  epubBytes: Uint8Array,
+  options: { includeCover?: boolean } = {}
+): Promise<EpubParsedMetadata | null> {
+  const valid = validateEpubBuffer(epubBytes);
+  if (!valid.ok) return null;
+
+  const MAX_META_ENTRY_BYTES = 4 * 1024 * 1024; // 4 MiB
+  const MAX_COVER_INFLATED_BYTES = 25 * 1024 * 1024; // 25 MiB
+
+  try {
+    let metaTotal = 0;
+    let metaCount = 0;
+    const metaFiles = await unzipAsync(epubBytes, {
+      filter: (file) => {
+        const lower = file.name.toLowerCase();
+        if (lower !== 'meta-inf/container.xml' && !lower.endsWith('.opf')) return false;
+        if (metaCount >= 20) return false;
+        const orig = file.originalSize ?? 0;
+        if (orig > MAX_META_ENTRY_BYTES || metaTotal + orig > MAX_META_ENTRY_BYTES * 2) {
+          throw new Error('EPUB metadata entry exceeds safe decompression limit');
+        }
+        metaTotal += orig;
+        metaCount++;
+        return true;
+      },
+    });
+
+    const containerBytes = resolveZipEntry(metaFiles, 'META-INF/container.xml');
+    if (!containerBytes) return null;
+    const containerXml = strFromU8(containerBytes);
+    const rootfileMatch = containerXml.match(/<(?:[a-zA-Z0-9_-]+:)?rootfile\b[^>]*>/i);
+    if (!rootfileMatch) return null;
+    const rootAttrs = parseXmlAttributes(rootfileMatch[0]);
+    const opfPath = rootAttrs['full-path'];
+    if (!opfPath) return null;
+
+    let opfBytes = resolveZipEntry(metaFiles, opfPath);
+    if (!opfBytes) {
+      const opfLower = opfPath.replace(/^\/+/, '').toLowerCase();
+      const single = await unzipAsync(epubBytes, {
+        filter: (file) => {
+          if (file.name.replace(/^\/+/, '').toLowerCase() !== opfLower) return false;
+          if ((file.originalSize ?? 0) > MAX_META_ENTRY_BYTES) {
+            throw new Error('EPUB OPF entry exceeds safe decompression limit');
+          }
+          return true;
+        },
+      });
+      opfBytes = resolveZipEntry(single, opfPath);
+    }
+    if (!opfBytes) return null;
+
+    const opfXml = strFromU8(opfBytes);
+    const parsed = parseOpfMetadataXml(opfXml, opfPath);
+
+    if (options.includeCover && parsed.coverZipPath) {
+      const targetLower = parsed.coverZipPath.toLowerCase();
+      let decodedLower = targetLower;
+      try {
+        decodedLower = decodeURIComponent(parsed.coverZipPath).toLowerCase();
+      } catch {
+        // ignore
+      }
+      const coverFiles = await unzipAsync(epubBytes, {
         filter: (file) => {
           const n = file.name.replace(/^\/+/, '').toLowerCase();
           if (n !== targetLower && n !== decodedLower) return false;

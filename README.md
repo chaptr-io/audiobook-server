@@ -206,6 +206,7 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev knip [api|web|all]     # Knip dead-code & unused-dependency checks
 ./dev format [api|web|all]   # Auto-format server/ and web/ with Oxfmt
 ./dev test [api|web|android|android-instrumented|all]
+./dev mutate <source> <test> [opts] # Isolated JS/TS mutation testing for server modules
 ./dev e2e                    # Playwright browser E2E smoke tests against prod Docker image
 ./dev typecheck [api|web|all]
 ./dev build [web|android|android-release|all]

@@ -59,6 +59,7 @@ Verification & Builds (uses fast `docker compose exec -T` when containers are up
                                  Pre-push local CI: check + Android release APK + prod Docker & E2E
   test [api|web|android|android-instrumented|all]
                                  Run unit tests or Android instrumented smoke tests (default: all)
+  mutate <source> <test> [opts]  Run isolated JS/TS mutation testing against a server test file
   e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|android|all]     Run Oxlint/Oxfmt & Kotlin import lint (default: all)
   knip [api|web|all]             Run Knip dead-code & unused-dependency checks (default: all)
@@ -972,6 +973,10 @@ cmd_capture_match() {
   run_in api bun scripts/capture-match-fixture.ts "$@"
 }
 
+cmd_mutate() {
+  run_in api bun scripts/mutate.ts "$@"
+}
+
 cmd_gen_api_types() {
   local check_mode=0
   for arg in "$@"; do
@@ -1042,6 +1047,7 @@ case "$subcmd" in
   check)          cmd_check "$@" ;;
   ci)             cmd_ci "$@" ;;
   test)           cmd_test "$@" ;;
+  mutate)         cmd_mutate "$@" ;;
   e2e)            cmd_e2e "$@" ;;
   lint)           cmd_lint "$@" ;;
   knip)           cmd_knip "$@" ;;

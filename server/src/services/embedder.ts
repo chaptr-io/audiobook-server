@@ -31,7 +31,7 @@ import { computeFileFingerprint, generateId } from '../lib/crypto';
 import { assertSufficientDiskSpace } from '../lib/disk-space';
 import { resolveBookEbookAbsPath } from '../lib/ebook-files';
 import { isEpubFormat } from '../lib/ebook-formats';
-import { embedEpubMetadataFile } from '../lib/epub-embed';
+import { embedEpubMetadataFileAsync } from '../lib/epub-embed';
 import { createAbortError, isAbortError, type ProbeResult, probeAudioFile } from '../lib/ffprobe';
 import {
   buildCachedCoverInfoFromBytes,
@@ -1722,7 +1722,7 @@ export class MetadataEmbedder {
               ? [book.author]
               : [];
 
-        const epubResult = embedEpubMetadataFile(absEpubPath, {
+        const epubResult = await embedEpubMetadataFileAsync(absEpubPath, {
           title: book.title,
           subtitle: book.subtitle,
           authors: epubAuthors,

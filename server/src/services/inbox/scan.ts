@@ -32,7 +32,7 @@ import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
 import { isEbookFilename, stripEbookExtension } from '../../lib/ebook-formats';
 import {
-  extractEbookMetadataFromFile as extractEpubMetadataFromFile,
+  extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync,
   type EbookParsedMetadata as EpubParsedMetadata,
 } from '../../lib/ebook-metadata';
 import { probeAudioFileFast } from '../../lib/fast-probe';
@@ -1411,7 +1411,9 @@ export async function scanInbox(
       }
 
       const epubMeta =
-        isEbookOnly && primaryEpubPath ? extractEpubMetadataFromFile(primaryEpubPath) : null;
+        isEbookOnly && primaryEpubPath
+          ? await extractEpubMetadataFromFileAsync(primaryEpubPath)
+          : null;
       let primaryEpubInfo: InboxPreviewInput['ebook'] = null;
       if (primaryEpubPath) {
         let epubSize = 0;

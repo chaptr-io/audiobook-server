@@ -8,7 +8,7 @@ import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { resolveBookEbookAbsPath } from '../lib/ebook-files';
-import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../lib/ebook-metadata';
+import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../lib/ebook-metadata';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshot,
@@ -405,7 +405,7 @@ export function registerBookMetadataSourceRoutes(
       if (!absEpubPath || !existsSync(absEpubPath)) {
         return c.json({ error: 'EPUB file not found' }, 404);
       }
-      const parsed = extractEpubMetadataFromFile(absEpubPath, { includeCover: true });
+      const parsed = await extractEpubMetadataFromFileAsync(absEpubPath, { includeCover: true });
       const epubBytes = parsed?.cover?.bytes;
       if (!epubBytes || epubBytes.byteLength === 0) {
         return c.json({ error: 'No embedded cover found in EPUB file' }, 404);
