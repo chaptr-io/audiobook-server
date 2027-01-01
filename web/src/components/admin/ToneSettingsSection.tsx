@@ -1,6 +1,6 @@
 import { Bell, ChevronDown, ChevronUp, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
-import { type PlayerPreferencesPatch, usePlayerState } from '../../context/PlayerContext';
+import { type PlayerPreferencesPatch, usePlayerShallow } from '../../context/PlayerContext';
 import {
   clampSleepTimerFadeOutSec,
   formatShakeIntensityLabel,
@@ -804,7 +804,24 @@ export function ToneSettingsSection({
 }
 
 export function ConnectedToneSettingsSection() {
-  const player = usePlayerState();
+  const player = usePlayerShallow((s) => ({
+    shakeToResetSleepTimer: s.shakeToResetSleepTimer,
+    shakeToResetIntensity: s.shakeToResetIntensity,
+    shakeToResetWindowSec: s.shakeToResetWindowSec,
+    sleepTimerResetToneEnabled: s.sleepTimerResetToneEnabled,
+    sleepTimerResetTonePreset: s.sleepTimerResetTonePreset,
+    sleepTimerResetToneLoudness: s.sleepTimerResetToneLoudness,
+    sleepTimerResetToneDuckPercent: s.sleepTimerResetToneDuckPercent,
+    sleepTimerWarningToneEnabled: s.sleepTimerWarningToneEnabled,
+    sleepTimerWarningLeadSec: s.sleepTimerWarningLeadSec,
+    sleepTimerWarningTonePreset: s.sleepTimerWarningTonePreset,
+    sleepTimerWarningToneLoudness: s.sleepTimerWarningToneLoudness,
+    sleepTimerWarningToneDuckPercent: s.sleepTimerWarningToneDuckPercent,
+    sleepTimerFadeOutEnabled: s.sleepTimerFadeOutEnabled,
+    sleepTimerFadeOutSec: s.sleepTimerFadeOutSec,
+    updatePreferences: s.updatePreferences,
+    previewTone: s.previewTone,
+  }));
 
   return (
     <ToneSettingsSection

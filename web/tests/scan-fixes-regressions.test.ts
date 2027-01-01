@@ -89,7 +89,7 @@ describe('Scan fix regressions (web)', () => {
 
   it('NarratorsViews enables duplicate check when BrowseViewMenu opens', () => {
     const src = readFileSync(
-      join(import.meta.dir, '..', 'src', 'components', 'library', 'NarratorsViews.tsx'),
+      join(import.meta.dir, '..', 'src', 'pages', 'NarratorsPage.tsx'),
       'utf8'
     );
     expect(src).toContain('manageMenuOpen || viewMenuOpen || showMergeDuplicates');

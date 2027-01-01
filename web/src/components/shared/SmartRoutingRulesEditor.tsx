@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Info, Plus, Trash2 } from 'lucide-react';
 import { type Dispatch, type SetStateAction, useState } from 'react';
-import { ROUTING_RULE_FIELD_LABELS } from '../../lib/inbox-helpers';
+import { ROUTING_RULE_FIELD_LABELS, sanitizeRoutingRules } from '../../lib/inbox-helpers';
 import type { InboxRoutingRule, InboxRoutingRuleField, LibrarySummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Select } from '../ui/Select';
@@ -17,11 +17,7 @@ export interface SmartRoutingRulesEditorProps {
   disabled?: boolean;
 }
 
-export function sanitizeRoutingRules(rules: InboxRoutingRule[]): InboxRoutingRule[] {
-  return rules
-    .map((r) => ({ ...r, pattern: r.pattern.trim() }))
-    .filter((r) => r.pattern.length > 0 && r.libraryId.length > 0);
-}
+export { sanitizeRoutingRules };
 
 export function SmartRoutingRulesEditor({
   rules,

@@ -1,4 +1,4 @@
-import { formatScanCompletedSummary, JOB_LABELS } from '../components/batch/batch-toast-utils';
+import { formatScanCompletedSummary, JOB_LABELS } from './batch-job-labels';
 import type { BatchJob, EmbedJob, ScanProgress } from '../types/api';
 import type { DownloadToastSummary } from './download-toast';
 import { isBatchJobPaused, isBatchJobRunning, isEmbedRunning, isScanRunning } from './toast-stack';

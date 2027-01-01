@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Check, Layers, Loader2, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Loader2, Trash2, X } from 'lucide-react';
 import {
   type FormEvent,
   type MouseEvent,
@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useDownloads } from '../../context/DownloadsContext';
+import { useDownloadsShallow } from '../../context/DownloadsContext';
 import { usePageAmbientCover } from '../../context/PageAmbientContext';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
@@ -40,11 +40,6 @@ import {
 } from '../../lib/series-missing';
 import { detectSeriesSequenceGaps } from '../../lib/sort';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
-import {
-  computeGridColumnCount,
-  useContainerWidth,
-  useWindowVirtualizer,
-} from '../../lib/useWindowVirtualizer';
 import type {
   AudibleMissingBook,
   AudibleRegion,
@@ -54,7 +49,6 @@ import type {
   CustomSearchLink,
   LibrarySummary,
   SeriesDetail,
-  SeriesSummary,
 } from '../../types/api';
 import { BatchDeleteModal } from '../batch/BatchDeleteModal';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
@@ -62,7 +56,6 @@ import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
 import { Modal } from '../ui/Modal';
 import { CheckSeriesProvidersModal } from './CheckSeriesProvidersModal';
 import { SeriesBooksSection } from './SeriesBooksSection';
-import { SeriesCard } from './SeriesCard';
 import { SeriesDownloadModal } from './SeriesDownloadModal';
 import { SeriesMetadataHeader } from './SeriesMetadataHeader';
 import type { BookSelectionProps } from './selection-types';
@@ -71,194 +64,6 @@ export type { BookSelectionProps } from './selection-types';
 
 const SERIES_DETAIL_VIEW_MODE_KEY = 'abs_series_detail_view_mode';
 const SERIES_DETAIL_CARD_SIZE_KEY = 'abs_series_detail_card_size';
-
-export function SeriesGridView({
-  items,
-  libraryId,
-  coverVersions,
-}: {
-  items: SeriesSummary[];
-  libraryId?: string | null;
-  coverVersions: Record<string, number>;
-}) {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
-  const [selectedSeriesIds, setSelectedSeriesIds] = useState<Set<string>>(() => new Set());
-  const [checkingSelected, setCheckingSelected] = useState(false);
-
-  const toggleSeriesSelection = useCallback((seriesId: string) => {
-    setSelectedSeriesIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(seriesId)) next.delete(seriesId);
-      else next.add(seriesId);
-      return next;
-    });
-  }, []);
-
-  const handleCheckSelectedAudible = useCallback(async () => {
-    if (selectedSeriesIds.size === 0 || checkingSelected) return;
-    setCheckingSelected(true);
-    try {
-      await api.startCheckSeriesAudible({
-        seriesIds: Array.from(selectedSeriesIds),
-        region: readStoredAudibleRegion(),
-      });
-      setSelectedSeriesIds(new Set());
-    } catch {
-      // Batch job toast / error banner handles failure feedback
-    } finally {
-      setCheckingSelected(false);
-    }
-  }, [selectedSeriesIds, checkingSelected]);
-
-  const gridContainerRef = useRef<HTMLDivElement | null>(null);
-  const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
-  const gapPx = 16;
-  const minCardWidth = 192;
-  const columnCount = useMemo(
-    () => computeGridColumnCount(gridWidth, minCardWidth, gapPx, 640, windowWidth),
-    [gridWidth, windowWidth]
-  );
-  const colWidth =
-    gridWidth > 0 ? (gridWidth - (columnCount - 1) * gapPx) / columnCount : minCardWidth;
-  const rowHeight = Math.round(colWidth + 72 + gapPx);
-  const rowCount = Math.ceil(items.length / columnCount);
-
-  const virtual = useWindowVirtualizer({
-    count: items.length > 0 ? rowCount : 0,
-    rowHeight,
-    containerRef: gridContainerRef,
-    overscan: 4,
-    resetKey: `${columnCount}:${items.length}:${items[0]?.id ?? ''}:${items[items.length - 1]?.id ?? ''}`,
-  });
-
-  if (items.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-16 text-center">
-        <Layers className="mb-3 h-9 w-9 text-stone-600" />
-        <h3 className="text-base font-semibold text-stone-200">No series found</h3>
-        <p className="mt-1 max-w-md text-xs text-stone-400">
-          Series are detected from embedded audio tags,{' '}
-          <code className="text-amber-300">Author/Series/Book</code> folders,{' '}
-          <code className="text-amber-300">metadata.json</code>, or manual edits.
-        </p>
-      </div>
-    );
-  }
-
-  const hasSelection = selectedSeriesIds.size > 0;
-
-  return (
-    <div>
-      {isAdmin && hasSelection && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-stone-900/90 px-3.5 py-2 text-xs text-stone-200">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-amber-300">
-              {selectedSeriesIds.size} series selected
-            </span>
-            {selectedSeriesIds.size < items.length && (
-              <button
-                type="button"
-                onClick={() => setSelectedSeriesIds(new Set(items.map((s) => s.id)))}
-                className="text-stone-400 underline-offset-2 hover:text-stone-200 hover:underline"
-              >
-                Select all ({items.length})
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={checkingSelected}
-              onClick={() => void handleCheckSelectedAudible()}
-              title="Check selected series on Audible (and Hardcover audiobooks) for missing books, upcoming releases, and ratings"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
-            >
-              {checkingSelected ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Search className="h-3.5 w-3.5" />
-              )}
-              <span>{checkingSelected ? 'Checking Providers…' : 'Check Providers'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedSeriesIds(new Set())}
-              aria-label="Clear series selection"
-              className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-800 px-2.5 py-1.5 text-xs text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
-            >
-              <X className="h-3.5 w-3.5" />
-              <span>Clear</span>
-            </button>
-          </div>
-        </div>
-      )}
-      <div
-        ref={gridContainerRef}
-        style={{
-          paddingTop: virtual.topPadding,
-          paddingBottom: virtual.bottomPadding,
-        }}
-      >
-        {Array.from(
-          { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
-          (_, offset) => {
-            const rowIdx = virtual.startIndex + offset;
-            const rowItems = items.slice(rowIdx * columnCount, (rowIdx + 1) * columnCount);
-            const rowKey = rowItems[0]?.id ?? `row-${rowIdx}`;
-            return (
-              <div
-                key={rowKey}
-                style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
-                className={rowIdx < rowCount - 1 ? 'mb-4 grid gap-4' : 'grid gap-4'}
-              >
-                {rowItems.map((s) => {
-                  const isSelected = selectedSeriesIds.has(s.id);
-                  return (
-                    <div
-                      key={s.id}
-                      className={`group/series-select relative rounded-2xl ${
-                        isSelected ? 'ring-2 ring-amber-400' : ''
-                      }`}
-                    >
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            toggleSeriesSelection(s.id);
-                          }}
-                          aria-label={isSelected ? `Deselect ${s.name}` : `Select ${s.name}`}
-                          aria-pressed={isSelected}
-                          className={`absolute top-2 left-2 z-20 flex h-6 w-6 items-center justify-center rounded-md border transition ${
-                            isSelected
-                              ? 'border-amber-400 bg-amber-500 text-stone-950 opacity-100'
-                              : hasSelection
-                                ? 'border-stone-500 bg-stone-950/80 text-transparent opacity-100 hover:border-amber-400'
-                                : 'border-stone-500 bg-stone-950/80 text-transparent opacity-0 group-hover/series-select:opacity-100 focus:opacity-100 hover:border-amber-400'
-                          }`}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      <SeriesCard
-                        series={s}
-                        libraryId={libraryId}
-                        coverVersions={coverVersions}
-                        priority={rowIdx < 3}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          }
-        )}
-      </div>
-    </div>
-  );
-}
 
 function extractSeriesAuthors(books: SeriesDetail['books']): AuthorRef[] {
   const counts = new Map<string, { author: AuthorRef; count: number; firstIndex: number }>();
@@ -318,7 +123,12 @@ export function SeriesDetailView({
   const { id: seriesId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const downloads = useDownloads();
+  const downloads = useDownloadsShallow((s) => ({
+    items: s.items,
+    isOnline: s.isOnline,
+    getDownload: s.getDownload,
+    cancelDownloads: s.cancelDownloads,
+  }));
   const queryClient = useAppQueryClient();
   const isAdmin = user?.role === 'admin';
   const canDownload = canUserDownload(user);

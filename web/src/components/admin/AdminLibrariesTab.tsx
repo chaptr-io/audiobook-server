@@ -1,4 +1,4 @@
-import { LibrariesPage } from '../../pages/LibrariesPage';
+import { LibrariesManager } from './LibrariesManager';
 import type { LibrarySummary } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { SettingSwitch } from '../ui/SettingSwitch';
@@ -83,7 +83,7 @@ export function AdminLibrariesTab({
   return (
     <div className="space-y-4">
       <SettingsPanel title="Libraries" summary={`${libraries.length}`} overflowVisible>
-        <LibrariesPage
+        <LibrariesManager
           embedded
           libraries={libraries}
           activeLibraryId={activeLibraryId}

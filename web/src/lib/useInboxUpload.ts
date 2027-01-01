@@ -1,11 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { PreparedInboxUploadFile } from '../components/admin/InboxUploadModal';
 import type { AudibleRegion, BatchJob } from '../types/api';
 import { DownloadSpeedTracker } from './download-speed';
 import { queryKeys } from './query-keys';
 import type { PersistedUploadToastState } from './toast-persistence';
 import { buildUploadToastSummary, type InboxUploadFileEntry } from './upload-toast';
+
+export interface PreparedInboxUploadFile {
+  file: File;
+  relativePath: string;
+}
 
 export interface UseInboxUploadOptions {
   initialUpload?: PersistedUploadToastState | null;

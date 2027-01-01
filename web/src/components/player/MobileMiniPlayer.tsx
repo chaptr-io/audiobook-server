@@ -3,10 +3,64 @@ import type { CSSProperties, MutableRefObject, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
+import type { PlayerStateContextValue } from '../../context/player/types';
 import { formatClock } from '../../lib/format';
 import type { useLongPress } from '../../lib/useLongPress';
 import { BookCover } from '../library/BookCover';
 import { usePlayerScrubber } from './usePlayerScrubber';
+
+function MobileMiniPlayerProgressFillLive() {
+  const { scrubber } = usePlayerScrubber();
+  return (
+    <div
+      className="h-full w-full origin-left bg-amber-500 transition-transform duration-150"
+      style={{
+        transform: `scaleX(${Math.min(1, Math.max(0, scrubber.percent / 100))})`,
+      }}
+    />
+  );
+}
+
+function MobileMiniPlayerMetaLive({
+  hasChapters,
+  author,
+  sleepTimer,
+}: {
+  hasChapters: boolean;
+  author: string | null;
+  sleepTimer: PlayerStateContextValue['sleepTimer'];
+}) {
+  const { scrubber, centerLabel, sleepRemainingSec } = usePlayerScrubber();
+  const sleepLabel =
+    sleepTimer.kind === 'end_of_chapter'
+      ? 'EoC'
+      : sleepTimer.kind === 'minutes' && sleepRemainingSec !== null
+        ? formatClock(sleepRemainingSec)
+        : null;
+  return (
+    <>
+      <p className="mt-0.5 truncate text-xs leading-tight text-stone-400">
+        {hasChapters ? centerLabel : (author ?? centerLabel)}
+      </p>
+      <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] leading-tight tabular-nums">
+        <span className="text-stone-400">{formatClock(scrubber.value)}</span>
+        <span aria-hidden="true" className="text-stone-600">
+          /
+        </span>
+        <span className="text-stone-500">-{formatClock(scrubber.remaining)}</span>
+        {sleepLabel && (
+          <span className="inline-flex items-center gap-0.5 text-amber-400">
+            <span aria-hidden="true" className="text-stone-600">
+              •
+            </span>
+            <Moon className="h-2.5 w-2.5 shrink-0" />
+            <span>{sleepLabel}</span>
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
 
 export interface MobileMiniPlayerProps {
   miniBarRef: RefObject<HTMLDivElement | null>;
@@ -52,13 +106,6 @@ export function MobileMiniPlayer({
     sleepTimer: s.sleepTimer,
     isPreviewOnly: s.isPreviewOnly,
   }));
-  const { scrubber, centerLabel, sleepRemainingSec } = usePlayerScrubber();
-  const sleepLabel =
-    sleepTimer.kind === 'end_of_chapter'
-      ? 'EoC'
-      : sleepTimer.kind === 'minutes' && sleepRemainingSec !== null
-        ? formatClock(sleepRemainingSec)
-        : null;
   return (
     <div
       ref={miniBarRef}
@@ -75,12 +122,14 @@ export function MobileMiniPlayer({
         data-mobile-mini-player-progress="true"
         className="h-[2.5px] w-full overflow-hidden bg-stone-500/20"
       >
-        <div
-          className={`h-full w-full origin-left bg-amber-500 ${mobileExpanded ? '' : 'transition-transform duration-150'}`}
-          style={{
-            transform: `scaleX(${Math.min(1, Math.max(0, scrubber.percent / 100))})`,
-          }}
-        />
+        {mobileExpanded ? (
+          <div
+            className="h-full w-full origin-left bg-amber-500"
+            style={{ transform: 'scaleX(0)' }}
+          />
+        ) : (
+          <MobileMiniPlayerProgressFillLive />
+        )}
       </div>
       <div className="flex items-stretch">
         <button
@@ -112,25 +161,22 @@ export function MobileMiniPlayer({
                 </span>
               )}
             </div>
-            <p className="mt-0.5 truncate text-xs leading-tight text-stone-400">
-              {hasChapters ? centerLabel : (author ?? centerLabel)}
-            </p>
-            <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] leading-tight tabular-nums">
-              <span className="text-stone-400">{formatClock(scrubber.value)}</span>
-              <span aria-hidden="true" className="text-stone-600">
-                /
-              </span>
-              <span className="text-stone-500">-{formatClock(scrubber.remaining)}</span>
-              {sleepLabel && (
-                <span className="inline-flex items-center gap-0.5 text-amber-400">
-                  <span aria-hidden="true" className="text-stone-600">
-                    •
-                  </span>
-                  <Moon className="h-2.5 w-2.5 shrink-0" />
-                  <span>{sleepLabel}</span>
-                </span>
-              )}
-            </div>
+            {mobileExpanded ? (
+              <>
+                <p className="mt-0.5 truncate text-xs leading-tight text-stone-400">
+                  {author ?? '\u00A0'}
+                </p>
+                <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] leading-tight tabular-nums text-stone-500">
+                  &nbsp;
+                </div>
+              </>
+            ) : (
+              <MobileMiniPlayerMetaLive
+                hasChapters={hasChapters}
+                author={author}
+                sleepTimer={sleepTimer}
+              />
+            )}
           </div>
         </button>
 

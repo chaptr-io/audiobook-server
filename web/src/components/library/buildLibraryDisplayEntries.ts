@@ -21,6 +21,7 @@ import type { LibraryMatchFilter } from '../../lib/match-sources';
 import type { LibraryOrganizationFilter } from '../../lib/organization-status';
 import {
   compareSeriesSequence,
+  computeUserRatingSortPrior,
   getBookLastPlayedKey,
   getBookPrimarySeries,
   getBookPublishedSortKey,
@@ -134,6 +135,9 @@ export function buildLibraryDisplayEntries({
   statusFilter,
 }: BuildLibraryDisplayEntriesParams): LibraryDisplayEntry[] {
   if (isShowingRecentUpcoming) return [];
+
+  const userRatingPrior =
+    sort === 'my_rating' ? computeUserRatingSortPrior(filteredBooks) : undefined;
 
   const canIncludeMissingInMainView = canIncludeMissingBooksInMainView({
     effectiveShowMissing,
@@ -364,7 +368,8 @@ export function buildLibraryDisplayEntries({
         seriesBookCounts,
         seriesMissingReleasedCounts,
         seriesUpcomingReleaseDates,
-        ratingPrior
+        ratingPrior,
+        userRatingPrior
       )
     );
     return combined;
@@ -459,10 +464,11 @@ export function buildLibraryDisplayEntries({
       else missingCount++;
     }
 
-    const { avgRating, weightedRating, totalRatingCount } = computeSeriesRatingStats(
-      ordered,
-      seriesMissingEntries.map((e) => e.missing)
-    );
+    const { avgRating, weightedRating, totalRatingCount, avgUserRating, userRatedCount } =
+      computeSeriesRatingStats(
+        ordered,
+        seriesMissingEntries.map((e) => e.missing)
+      );
     const coverBooks = buildCollapsedSeriesCoverBooks(
       ordered,
       seriesMissingEntries.map((e) => ({
@@ -500,6 +506,8 @@ export function buildLibraryDisplayEntries({
       avgRating,
       weightedRating,
       totalRatingCount,
+      avgUserRating,
+      userRatedCount,
     });
   }
 
@@ -612,10 +620,11 @@ export function buildLibraryDisplayEntries({
             else missingCount++;
           }
 
-          const { avgRating, weightedRating, totalRatingCount } = computeSeriesRatingStats(
-            ownedInSeries,
-            entries.map((e) => e.missing)
-          );
+          const { avgRating, weightedRating, totalRatingCount, avgUserRating, userRatedCount } =
+            computeSeriesRatingStats(
+              ownedInSeries,
+              entries.map((e) => e.missing)
+            );
           const coverBooks = buildCollapsedSeriesCoverBooks(
             ownedInSeries,
             entries.map((e) => ({
@@ -650,6 +659,8 @@ export function buildLibraryDisplayEntries({
             avgRating,
             weightedRating,
             totalRatingCount,
+            avgUserRating,
+            userRatedCount,
           });
           representedSeriesIds.add(seriesId);
           continue;
@@ -684,7 +695,8 @@ export function buildLibraryDisplayEntries({
       seriesBookCounts,
       seriesMissingReleasedCounts,
       seriesUpcomingReleaseDates,
-      ratingPrior
+      ratingPrior,
+      userRatingPrior
     )
   );
   return combined;

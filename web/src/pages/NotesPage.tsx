@@ -3,15 +3,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { api } from '../lib/api';
+import { SERVER_RECONNECTED_EVENT } from '../lib/events';
+import {
+  readCachedNote,
+  USER_NOTE_SYNCED_EVENT,
+  type UserNoteSyncedEventDetail,
+  writeCachedNote,
+} from '../lib/notes-cache';
+import { deletePendingNoteIfUnchanged, savePendingNote } from '../lib/offline-db';
 
 export interface NotesPageProps {
   userId: string | null;
-}
-
-interface CachedNote {
-  content: string;
-  updatedAt: string | null;
-  pendingSync: boolean;
 }
 
 type SyncState = 'loading' | 'saved' | 'saving' | 'offline' | 'error';
@@ -19,31 +21,9 @@ type SyncState = 'loading' | 'saved' | 'saving' | 'offline' | 'error';
 const AUTO_SAVE_DEBOUNCE_MS = 600;
 const MAX_NOTE_LENGTH = 200_000;
 
-function getCacheKey(userId: string | null): string {
-  return `audiobook_user_note_v1:${userId ?? 'anon'}`;
-}
-
-function readCachedNote(userId: string | null): CachedNote | null {
-  try {
-    const raw = localStorage.getItem(getCacheKey(userId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedNote>;
-    if (typeof parsed.content !== 'string') return null;
-    return {
-      content: parsed.content,
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
-      pendingSync: Boolean(parsed.pendingSync),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedNote(userId: string | null, note: CachedNote): void {
-  try {
-    localStorage.setItem(getCacheKey(userId), JSON.stringify(note));
-  } catch {
-    // Ignore storage quota errors
+function notifyPendingSyncChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new window.CustomEvent('audiobook:pending-sync-changed'));
   }
 }
 
@@ -114,6 +94,11 @@ export function NotesPage({ userId }: NotesPageProps) {
           updatedAt: res.updatedAt,
           pendingSync: false,
         });
+        if (targetUserId) {
+          void deletePendingNoteIfUnchanged(targetUserId, textToSave).then(
+            notifyPendingSyncChanged
+          );
+        }
         if (mountedRef.current) {
           setUpdatedAt(res.updatedAt);
           updatedAtRef.current = res.updatedAt;
@@ -128,6 +113,9 @@ export function NotesPage({ userId }: NotesPageProps) {
           updatedAt: updatedAtRef.current,
           pendingSync: true,
         });
+        if (targetUserId) {
+          void savePendingNote(targetUserId, textToSave).then(notifyPendingSyncChanged);
+        }
         if (mountedRef.current) {
           if (!navigator.onLine) {
             setSyncState('offline');
@@ -220,6 +208,11 @@ export function NotesPage({ userId }: NotesPageProps) {
               updatedAt: res.updatedAt,
               pendingSync: false,
             });
+            if (flushUserId) {
+              void deletePendingNoteIfUnchanged(flushUserId, contentToSave).then(
+                notifyPendingSyncChanged
+              );
+            }
           })
           .catch(() => {
             const currentCached = readCachedNote(flushUserId);
@@ -229,7 +222,14 @@ export function NotesPage({ userId }: NotesPageProps) {
               updatedAt: currentCached.updatedAt,
               pendingSync: true,
             });
+            if (flushUserId) {
+              void savePendingNote(flushUserId, contentToSave).then(notifyPendingSyncChanged);
+            }
           });
+      } else if (pendingSyncRef.current && userIdRef.current) {
+        void savePendingNote(userIdRef.current, latestContentRef.current).then(
+          notifyPendingSyncChanged
+        );
       }
     };
   }, []);
@@ -270,7 +270,7 @@ export function NotesPage({ userId }: NotesPageProps) {
     };
   }, [loadFromServer, syncToServer, userId]);
 
-  // Auto-sync when coming back online
+  // Auto-sync when coming back online or when a background offline queue flush completes
   useEffect(() => {
     const handleOnline = () => {
       if (pendingSyncRef.current) {
@@ -282,11 +282,25 @@ export function NotesPage({ userId }: NotesPageProps) {
     const handleOffline = () => {
       setSyncState('offline');
     };
+    const handleBackgroundNoteSynced = (event: Event) => {
+      const detail = (event as CustomEvent<UserNoteSyncedEventDetail>).detail;
+      if (!detail || detail.userId !== userIdRef.current) return;
+      if (latestContentRef.current !== detail.content) return;
+      pendingSyncRef.current = false;
+      setUpdatedAt(detail.updatedAt);
+      updatedAtRef.current = detail.updatedAt;
+      setSyncState('saved');
+      setErrorMessage(null);
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener(SERVER_RECONNECTED_EVENT, handleOnline);
+    window.addEventListener(USER_NOTE_SYNCED_EVENT, handleBackgroundNoteSynced);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener(SERVER_RECONNECTED_EVENT, handleOnline);
+      window.removeEventListener(USER_NOTE_SYNCED_EVENT, handleBackgroundNoteSynced);
     };
   }, [loadFromServer, syncToServer]);
 
@@ -308,6 +322,9 @@ export function NotesPage({ userId }: NotesPageProps) {
 
     if (!navigator.onLine) {
       setSyncState('offline');
+      if (userId) {
+        void savePendingNote(userId, clamped).then(notifyPendingSyncChanged);
+      }
       return;
     }
 

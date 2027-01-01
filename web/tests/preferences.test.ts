@@ -12,6 +12,10 @@ import {
 } from '../src/context/player/preferences';
 import { DEFAULT_THEME_STYLE } from '../src/lib/theme-style';
 import { VISUAL_THEME_STORAGE_KEY } from '../src/lib/themes';
+import {
+  applyPendingPatchToServerPreferences,
+  mergePreferencePatches,
+} from '../src/lib/pending-preferences-cache';
 import type { PlayerPreferences } from '../src/types/api';
 
 function makeMemoryStorage(initial: Record<string, string> = {}): Storage {
@@ -364,5 +368,46 @@ describe('normalizePreferences', () => {
       { id: 'upcoming_releases', visible: true, allLibraries: true },
       { id: 'series', visible: true },
     ]);
+  });
+});
+
+describe('pending preferences patch merging & hydration overlay', () => {
+  it('deep-merges nested themeStyle and readerSettings across sequential offline edits', () => {
+    const first = mergePreferencePatches(null, {
+      rewindSec: 30,
+      themeStyle: { radius: 'sharp' },
+    });
+    const second = mergePreferencePatches(first, {
+      forwardSec: 45,
+      themeStyle: { borders: 'subtle' },
+    });
+
+    expect(second).toEqual({
+      rewindSec: 30,
+      forwardSec: 45,
+      themeStyle: { radius: 'sharp', borders: 'subtle' },
+    });
+  });
+
+  it('overlays unsynced local patch onto stale server snapshot during hydration', () => {
+    const baseServer = makeServerPrefs();
+    const staleServer = makeServerPrefs({
+      rewindSec: 15,
+      theme: 'warm-stone',
+      themeStyle: {
+        ...baseServer.themeStyle,
+        radius: 'rounded',
+        borders: 'default',
+      },
+    });
+    const overlaid = applyPendingPatchToServerPreferences(staleServer, {
+      rewindSec: 45,
+      themeStyle: { radius: 'sharp' },
+    });
+
+    expect(overlaid.rewindSec).toBe(45);
+    expect(overlaid.theme).toBe('warm-stone');
+    expect(overlaid.themeStyle.radius).toBe('sharp');
+    expect(overlaid.themeStyle.borders).toBe('default');
   });
 });

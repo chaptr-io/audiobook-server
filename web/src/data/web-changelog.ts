@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.15',
+    date: '2026-12-31',
+    title: 'Offline Sync, Ratings, & Frontend Performance',
+    changes: [
+      'Queued offline player preference and note edits in IndexedDB so they sync cleanly on reconnect (Web and Android WebView) without being overwritten by stale server snapshots',
+      'Fixed My Rating sorting for collapsed series groups using Bayesian weighted ratings',
+      'Reduced re-renders in MobileMiniPlayer, settings panels, and entity detail pages; virtualized long chapter, track, and job-result lists; migrated Book Detail to shared PageHeader',
+    ],
+  },
+  {
     version: '1.103.14',
     date: '2026-12-31',
     title: 'Server Concurrency, Narrator Batch Check & Refactoring',

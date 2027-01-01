@@ -309,4 +309,84 @@ describe('deleteBookAudio (IndexedDB)', () => {
       (globalThis as { window?: unknown }).window = origWindow;
     }
   });
+
+  test('flushes pendingPreferences and user-scoped pendingNotes with concurrent-edit guard', async () => {
+    let pendingPrefs: {
+      id: 'current';
+      patch: { rewindSec?: number };
+      updatedAt: string;
+      version: number;
+    } | null = {
+      id: 'current',
+      patch: { rewindSec: 45 },
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      version: 2,
+    };
+    const pendingNotes = new Map<string, { userId: string; content: string; updatedAt: string }>([
+      [
+        'user-a',
+        { userId: 'user-a', content: 'Offline note A', updatedAt: '2026-01-01T00:00:00.000Z' },
+      ],
+      [
+        'user-b',
+        { userId: 'user-b', content: 'Offline note B', updatedAt: '2026-01-01T00:00:00.000Z' },
+      ],
+    ]);
+    const syncedPatches: unknown[] = [];
+    const syncedNotes: string[] = [];
+    const noteEvents: unknown[] = [];
+
+    const result = await flushWebOfflineSyncQueueWithDeps({
+      listPendingProgress: async () => [],
+      putProgress: async () => {
+        throw new Error('unused');
+      },
+      deletePendingProgressIfUnchanged: async () => true,
+      updateOfflineBookProgress: async () => {},
+      listPendingSessions: async () => [],
+      upsertListeningSession: async () => ({ ok: true }) as never,
+      deletePendingSession: async () => {},
+      getPendingPreferencesPatch: async () => pendingPrefs,
+      updatePreferences: async (patch) => {
+        syncedPatches.push(patch);
+        return { rewindSec: 45 } as never;
+      },
+      deletePendingPreferencesPatchIfUnchanged: async (expectedVersion) => {
+        if (pendingPrefs && pendingPrefs.version <= expectedVersion) {
+          pendingPrefs = null;
+          return true;
+        }
+        return false;
+      },
+      listPendingNotes: async () => Array.from(pendingNotes.values()),
+      getCurrentUserId: () => 'user-a',
+      saveUserNote: async (content) => {
+        syncedNotes.push(content);
+        return { content, updatedAt: '2026-01-01T00:01:00.000Z' };
+      },
+      deletePendingNoteIfUnchanged: async (userId, expectedContent) => {
+        const current = pendingNotes.get(userId);
+        if (current && current.content === expectedContent) {
+          pendingNotes.delete(userId);
+          return true;
+        }
+        return false;
+      },
+      onNoteSynced: (detail) => {
+        noteEvents.push(detail);
+      },
+      countPendingSyncItems: async () => (pendingPrefs ? 1 : 0) + pendingNotes.size,
+    });
+
+    expect(syncedPatches).toEqual([{ rewindSec: 45 }]);
+    expect(pendingPrefs).toBeNull();
+    // Only user-a's note is flushed; user-b's pending note is untouched
+    expect(syncedNotes).toEqual(['Offline note A']);
+    expect(pendingNotes.has('user-a')).toBe(false);
+    expect(pendingNotes.has('user-b')).toBe(true);
+    expect(noteEvents).toEqual([
+      { userId: 'user-a', content: 'Offline note A', updatedAt: '2026-01-01T00:01:00.000Z' },
+    ]);
+    expect(result.remainingCount).toBe(1);
+  });
 });

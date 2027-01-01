@@ -1,7 +1,13 @@
 import type { BookDetail, Bookmark, EqPreset, Progress } from '../types/api';
+import {
+  clearStoredPendingPreferencesPatch,
+  mergePreferencePatches,
+  type PendingPreferencesPatchPayload,
+  writeStoredPendingPreferencesPatch,
+} from './pending-preferences-cache';
 
 const DB_NAME = 'audiobook_offline_v1';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 const STORE_BOOKS = 'books';
 const STORE_TRACK_BLOBS = 'trackBlobs';
 const STORE_PENDING_PROGRESS = 'pendingProgress';
@@ -10,6 +16,8 @@ const STORE_PENDING_BOOKMARKS = 'pendingBookmarks';
 const STORE_EBOOKS = 'ebooks';
 const STORE_PENDING_READING_PROGRESS = 'pendingReadingProgress';
 const STORE_EBOOK_ALIGNMENTS = 'ebookAlignments';
+const STORE_PENDING_PREFERENCES = 'pendingPreferences';
+const STORE_PENDING_NOTES = 'pendingNotes';
 const AUDIO_CACHE_NAME = 'audiobook-offline-audio-v1';
 const EBOOK_CACHE_NAME = 'audiobook-offline-ebooks-v1';
 
@@ -81,6 +89,19 @@ export interface PendingReadingProgressRecord {
   updatedAt: string;
 }
 
+export interface PendingPreferencesPatchRecord {
+  id: 'current';
+  patch: PendingPreferencesPatchPayload;
+  updatedAt: string;
+  version: number;
+}
+
+export interface PendingNoteRecord {
+  userId: string;
+  content: string;
+  updatedAt: string;
+}
+
 interface TrackBlobRecord {
   key: string;
   bookId: string;
@@ -125,6 +146,12 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_EBOOK_ALIGNMENTS)) {
         db.createObjectStore(STORE_EBOOK_ALIGNMENTS, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_PREFERENCES)) {
+        db.createObjectStore(STORE_PENDING_PREFERENCES, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_NOTES)) {
+        db.createObjectStore(STORE_PENDING_NOTES, { keyPath: 'userId' });
       }
     };
     req.onsuccess = () => {
@@ -689,13 +716,23 @@ export async function remapOfflineBookBookmarkId(
 }
 
 export async function countPendingSyncItems(): Promise<number> {
-  const [progressItems, sessionItems, bookmarkItems, readingItems] = await Promise.all([
-    listPendingProgress(),
-    listPendingSessions(),
-    listPendingBookmarkOps(),
-    listPendingReadingProgress(),
-  ]);
-  return progressItems.length + sessionItems.length + bookmarkItems.length + readingItems.length;
+  const [progressItems, sessionItems, bookmarkItems, readingItems, pendingPrefs, pendingNotes] =
+    await Promise.all([
+      listPendingProgress(),
+      listPendingSessions(),
+      listPendingBookmarkOps(),
+      listPendingReadingProgress(),
+      getPendingPreferencesPatch(),
+      listPendingNotes(),
+    ]);
+  return (
+    progressItems.length +
+    sessionItems.length +
+    bookmarkItems.length +
+    readingItems.length +
+    (pendingPrefs ? 1 : 0) +
+    pendingNotes.length
+  );
 }
 
 export type StorageUnavailableReason = 'insecure_context' | 'unsupported';
@@ -1019,7 +1056,133 @@ export async function getOfflineEbookAlignment(
   }
 }
 
+export async function savePendingPreferencesPatch(
+  patch: PendingPreferencesPatchPayload
+): Promise<PendingPreferencesPatchRecord | null> {
+  if (!patch || Object.keys(patch).length === 0) return null;
+  const nowIso = new Date().toISOString();
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_PREFERENCES, 'readwrite');
+    const store = tx.objectStore(STORE_PENDING_PREFERENCES);
+    const existing = (await idbRequest(store.get('current'))) as
+      | PendingPreferencesPatchRecord
+      | undefined;
+    const next: PendingPreferencesPatchRecord = {
+      id: 'current',
+      patch: mergePreferencePatches(existing?.patch, patch),
+      updatedAt: nowIso,
+      version: (existing?.version ?? 0) + 1,
+    };
+    store.put(next);
+    await idbTxDone(tx);
+    writeStoredPendingPreferencesPatch({
+      patch: next.patch,
+      updatedAt: next.updatedAt,
+      version: next.version,
+    });
+    void registerOfflineBackgroundSync();
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+export async function getPendingPreferencesPatch(): Promise<PendingPreferencesPatchRecord | null> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_PREFERENCES, 'readonly');
+    const rec = (await idbRequest(tx.objectStore(STORE_PENDING_PREFERENCES).get('current'))) as
+      | PendingPreferencesPatchRecord
+      | undefined;
+    if (!rec || !rec.patch || Object.keys(rec.patch).length === 0) return null;
+    return rec;
+  } catch {
+    return null;
+  }
+}
+
+export async function deletePendingPreferencesPatchIfUnchanged(
+  expectedVersion: number
+): Promise<boolean> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_PREFERENCES, 'readwrite');
+    const store = tx.objectStore(STORE_PENDING_PREFERENCES);
+    const current = (await idbRequest(store.get('current'))) as
+      | PendingPreferencesPatchRecord
+      | undefined;
+    if (!current) {
+      clearStoredPendingPreferencesPatch();
+      return true;
+    }
+    if (current.version <= expectedVersion) {
+      store.delete('current');
+      await idbTxDone(tx);
+      clearStoredPendingPreferencesPatch();
+      return true;
+    }
+    await idbTxDone(tx);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function savePendingNote(userId: string, content: string): Promise<void> {
+  if (!userId) return;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_NOTES, 'readwrite');
+    const record: PendingNoteRecord = {
+      userId,
+      content,
+      updatedAt: new Date().toISOString(),
+    };
+    tx.objectStore(STORE_PENDING_NOTES).put(record);
+    await idbTxDone(tx);
+    void registerOfflineBackgroundSync();
+  } catch {
+    // ignore
+  }
+}
+
+export async function listPendingNotes(): Promise<PendingNoteRecord[]> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_NOTES, 'readonly');
+    return ((await idbRequest(tx.objectStore(STORE_PENDING_NOTES).getAll())) ??
+      []) as PendingNoteRecord[];
+  } catch {
+    return [];
+  }
+}
+
+export async function deletePendingNoteIfUnchanged(
+  userId: string,
+  expectedContent: string
+): Promise<boolean> {
+  if (!userId) return true;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_NOTES, 'readwrite');
+    const store = tx.objectStore(STORE_PENDING_NOTES);
+    const current = (await idbRequest(store.get(userId))) as PendingNoteRecord | undefined;
+    if (!current) return true;
+    if (current.content === expectedContent) {
+      store.delete(userId);
+      await idbTxDone(tx);
+      return true;
+    }
+    await idbTxDone(tx);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function clearAllOfflineData(): Promise<void> {
+  clearStoredPendingPreferencesPatch();
   try {
     const db = await openDb();
     const tx = db.transaction(
@@ -1032,6 +1195,8 @@ export async function clearAllOfflineData(): Promise<void> {
         STORE_EBOOKS,
         STORE_PENDING_READING_PROGRESS,
         STORE_EBOOK_ALIGNMENTS,
+        STORE_PENDING_PREFERENCES,
+        STORE_PENDING_NOTES,
       ],
       'readwrite'
     );
@@ -1043,6 +1208,8 @@ export async function clearAllOfflineData(): Promise<void> {
     tx.objectStore(STORE_EBOOKS).clear();
     tx.objectStore(STORE_PENDING_READING_PROGRESS).clear();
     tx.objectStore(STORE_EBOOK_ALIGNMENTS).clear();
+    tx.objectStore(STORE_PENDING_PREFERENCES).clear();
+    tx.objectStore(STORE_PENDING_NOTES).clear();
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

@@ -282,7 +282,7 @@ self.addEventListener('fetch', (event) => {
 
 // Background Sync (PWA SyncManager) for queued offline progress, sessions, and bookmarks
 const OFFLINE_DB_NAME = 'audiobook_offline_v1';
-const OFFLINE_DB_VERSION = 4;
+const OFFLINE_DB_VERSION = 5;
 const OFFLINE_BG_SYNC_TAG = 'audiobook-offline-sync';
 const PERMANENT_SYNC_STATUSES = new Set([400, 404, 410, 422]);
 
@@ -315,6 +315,12 @@ function openOfflineDbInSw() {
       }
       if (!db.objectStoreNames.contains('ebookAlignments')) {
         db.createObjectStore('ebookAlignments', { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains('pendingPreferences')) {
+        db.createObjectStore('pendingPreferences', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('pendingNotes')) {
+        db.createObjectStore('pendingNotes', { keyPath: 'userId' });
       }
     };
     req.onsuccess = () => resolve(req.result);

@@ -2,7 +2,10 @@ import { AlertCircle, FileAudio, FolderOpen, FolderPlus, Trash2, Upload, X } fro
 import { type DragEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { isEbookFilename } from '../../lib/ebook-formats';
 import { formatBytes } from '../../lib/format';
+import type { PreparedInboxUploadFile } from '../../lib/useInboxUpload';
 import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
+
+export type { PreparedInboxUploadFile };
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 
@@ -11,11 +14,6 @@ export interface QueuedUploadFile {
   file: File;
   /** Relative path from folder picker/drop if available, otherwise null */
   sourceRelativePath: string | null;
-}
-
-export interface PreparedInboxUploadFile {
-  file: File;
-  relativePath: string;
 }
 
 const ACCEPTED_EXTENSIONS = new Set([

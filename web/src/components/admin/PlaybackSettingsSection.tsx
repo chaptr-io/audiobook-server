@@ -9,7 +9,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
-import { type PlayerPreferencesPatch, usePlayerState } from '../../context/PlayerContext';
+import { type PlayerPreferencesPatch, usePlayerShallow } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import { formatRate } from '../../lib/format';
 import {
@@ -1159,7 +1159,26 @@ export function PlaybackSettingsSection({
 }
 
 export function ConnectedPlaybackSettingsSection({ compact = false }: { compact?: boolean }) {
-  const player = usePlayerState();
+  const player = usePlayerShallow((s) => ({
+    useChapterTrack: s.useChapterTrack,
+    showChapterSkipButtons: s.showChapterSkipButtons,
+    rewindSec: s.rewindSec,
+    forwardSec: s.forwardSec,
+    longRewindSec: s.longRewindSec,
+    longForwardSec: s.longForwardSec,
+    smartRewindEnabled: s.smartRewindEnabled,
+    smartRewindMaxSec: s.smartRewindMaxSec,
+    autoPlayNextInSeries: s.autoPlayNextInSeries,
+    autoPlayNextIncludeDecimals: s.autoPlayNextIncludeDecimals,
+    headsetRewindToneEnabled: s.headsetRewindToneEnabled,
+    headsetRewindTonePreset: s.headsetRewindTonePreset,
+    headsetRewindToneLoudness: s.headsetRewindToneLoudness,
+    headsetRewindToneDuckPercent: s.headsetRewindToneDuckPercent,
+    updatePreferences: s.updatePreferences,
+    previewTone: s.previewTone,
+    defaultPlaybackRate: s.defaultPlaybackRate,
+    setDefaultPlaybackRate: s.setDefaultPlaybackRate,
+  }));
 
   return (
     <PlaybackSettingsSection

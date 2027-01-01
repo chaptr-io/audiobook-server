@@ -12,6 +12,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
 import {
+  getCachedLibraryNamesSnapshot,
+  isLibraryNamesCacheFresh,
+  loadCachedLibraryNames,
+} from '../../lib/audio-identify-cache';
+import {
   hasDetectedAudioDetails,
   parseSavedAudioTranscript,
 } from '../../lib/audio-transcript-parser';
@@ -188,44 +193,6 @@ const DIFF_BADGE_STYLES: Record<DetectedFieldDiffStatus, { label: string; classN
     className: 'bg-stone-800/80 text-stone-400 ring-stone-700/60',
   },
 };
-const LIBRARY_NAMES_CACHE_TTL_MS = 60_000;
-
-interface CachedLibraryNames {
-  fetchedAt: number;
-  narrators: string[];
-  authors: string[];
-}
-
-let cachedLibraryNames: CachedLibraryNames | null = null;
-let inflightLibraryNamesPromise: Promise<CachedLibraryNames | null> | null = null;
-
-function loadCachedLibraryNames(): Promise<CachedLibraryNames | null> {
-  if (
-    cachedLibraryNames &&
-    Date.now() - cachedLibraryNames.fetchedAt < LIBRARY_NAMES_CACHE_TTL_MS
-  ) {
-    return Promise.resolve(cachedLibraryNames);
-  }
-  if (inflightLibraryNamesPromise) {
-    return inflightLibraryNamesPromise;
-  }
-  inflightLibraryNamesPromise = Promise.all([api.listNarrators(), api.listAuthors()])
-    .then(([narratorsRes, authorsRes]) => {
-      const next: CachedLibraryNames = {
-        fetchedAt: Date.now(),
-        narrators: (narratorsRes.items ?? []).map((n) => n.name),
-        authors: (authorsRes.items ?? []).map((a) => a.name),
-      };
-      cachedLibraryNames = next;
-      return next;
-    })
-    .catch(() => cachedLibraryNames)
-    .finally(() => {
-      inflightLibraryNamesPromise = null;
-    });
-  return inflightLibraryNamesPromise;
-}
-
 function isRetryablePollError(err: unknown): boolean {
   if (err instanceof ApiError) {
     return err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500;
@@ -457,12 +424,13 @@ export function AudioIdentifyPanel({
 
   const handleRun = async (forceApi = false) => {
     if (!forceApi && savedTranscript) {
+      const cachedNames = getCachedLibraryNamesSnapshot();
       const parsed = parseSavedAudioTranscript(
         savedTranscript,
-        cachedLibraryNames
+        cachedNames
           ? {
-              knownNarrators: cachedLibraryNames.narrators,
-              knownAuthors: cachedLibraryNames.authors,
+              knownNarrators: cachedNames.narrators,
+              knownAuthors: cachedNames.authors,
             }
           : undefined
       );
@@ -474,8 +442,7 @@ export function AudioIdentifyPanel({
       onResultChange?.(parsed);
 
       if (
-        (!cachedLibraryNames ||
-          Date.now() - cachedLibraryNames.fetchedAt >= LIBRARY_NAMES_CACHE_TTL_MS) &&
+        !isLibraryNamesCacheFresh() &&
         (parsed.narrators.length > 0 || parsed.authors.length > 0)
       ) {
         void loadCachedLibraryNames().then((names) => {

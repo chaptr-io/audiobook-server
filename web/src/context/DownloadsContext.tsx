@@ -342,6 +342,9 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const syncNow = useCallback(async () => {
     if (isNativeAndroid()) {
       nativeSyncOfflineProgress();
+      void loadWebDownloads()
+        .then(({ flushWebPreferencesAndNotesQueue }) => flushWebPreferencesAndNotesQueue())
+        .catch(() => {});
       return;
     }
     if (syncingRef.current || !mountedRef.current) {

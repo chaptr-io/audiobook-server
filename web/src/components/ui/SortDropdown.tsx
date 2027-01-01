@@ -2,14 +2,10 @@ import { Popover } from '@base-ui/react/popover';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useId, useRef, useState } from 'react';
 import { getFloatingViewportPadding } from '../../lib/floating-viewport';
-import type { SortDirection } from '../../lib/sort';
+import type { SortDirection, SortDropdownOption } from '../../lib/sort';
 import { ScrollableMenuArea } from './ScrollableMenuArea';
 
-export interface SortDropdownOption<T extends string> {
-  value: T;
-  label: string;
-  defaultDirection: SortDirection;
-}
+export type { SortDropdownOption };
 
 interface SortDropdownProps<T extends string> {
   options: Array<SortDropdownOption<T>>;

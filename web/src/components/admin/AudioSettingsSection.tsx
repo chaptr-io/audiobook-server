@@ -1,7 +1,7 @@
 import { Volume2 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { usePlayerState } from '../../context/PlayerContext';
+import { usePlayerShallow } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
 import { type EqBands, type EqPresetId, formatEqPresetLabel } from '../../lib/audio-eq';
 import { formatVolumeBoostLabel, VOLUME_BOOST_PRESETS } from '../../lib/volume-boost';
@@ -187,7 +187,18 @@ export function ConnectedAudioSettingsSection({
   onBatchJobStarted?: (job: BatchJob) => void;
 }) {
   const { user } = useAuth();
-  const player = usePlayerState();
+  const player = usePlayerShallow((s) => ({
+    defaultVolumeBoostDb: s.defaultVolumeBoostDb,
+    setDefaultVolumeBoostDb: s.setDefaultVolumeBoostDb,
+    defaultAutoNormalizeEnabled: s.defaultAutoNormalizeEnabled,
+    setDefaultAutoNormalizeEnabled: s.setDefaultAutoNormalizeEnabled,
+    defaultDrcEnabled: s.defaultDrcEnabled,
+    setDefaultDrcEnabled: s.setDefaultDrcEnabled,
+    defaultEqPreset: s.defaultEqPreset,
+    defaultEqBands: s.defaultEqBands,
+    setDefaultEqPreset: s.setDefaultEqPreset,
+    setDefaultEqBand: s.setDefaultEqBand,
+  }));
 
   return (
     <AudioSettingsSection

@@ -1,4 +1,4 @@
-import type { DownloadEntry, DownloadStatus } from '../context/DownloadsContext';
+import type { DownloadEntry, DownloadStatus } from '../stores/downloads-store';
 import type { BookSummary } from '../types/api';
 
 export interface SeriesDownloadSummary {

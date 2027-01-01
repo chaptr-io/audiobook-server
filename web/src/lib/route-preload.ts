@@ -47,6 +47,10 @@ export const loadBrowseViews = createMemoizedLoader(
 );
 export const loadAuthorDetailPage = createMemoizedLoader(() => import('../pages/AuthorDetailPage'));
 export const loadAuthorsPage = createMemoizedLoader(() => import('../pages/AuthorsPage'));
+export const loadNarratorDetailPage = createMemoizedLoader(
+  () => import('../pages/NarratorDetailPage')
+);
+export const loadNarratorsPage = createMemoizedLoader(() => import('../pages/NarratorsPage'));
 export const loadBookDetailPage = createMemoizedLoader(() => import('../pages/BookDetailPage'));
 export const loadChangelogPage = createMemoizedLoader(() => import('../pages/ChangelogPage'));
 export const loadNotesPage = createMemoizedLoader(() => import('../pages/NotesPage'));

@@ -10,7 +10,7 @@ import { RecycleBinSection } from '../src/components/admin/RecycleBinSection';
 import { CustomizeHomeModal } from '../src/components/home/CustomizeHomeModal';
 import { HeaderTasksButton } from '../src/components/layout/HeaderTasksButton';
 import { MissingBookSearchLinksMenu } from '../src/components/library/MissingBookSearchLinksMenu';
-import { NarratorDetailView } from '../src/components/library/NarratorsViews';
+import { NarratorDetailView } from '../src/pages/NarratorDetailPage';
 import { AppearanceSyncPanel } from '../src/components/settings/AppearanceSyncPanel';
 import { AppToaster } from '../src/components/ui/AppToaster';
 import { Modal } from '../src/components/ui/Modal';
@@ -32,7 +32,7 @@ import {
   useScrollVirtualizer,
   useWindowVirtualizer,
 } from '../src/lib/useWindowVirtualizer';
-import { LibrariesPage } from '../src/pages/LibrariesPage';
+import { LibrariesPage } from '../src/components/admin/LibrariesManager';
 import { OrganizeFilesPage } from '../src/pages/OrganizeFilesPage';
 import { StatsPage } from '../src/pages/StatsPage';
 import {

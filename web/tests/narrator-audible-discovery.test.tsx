@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { NarratorDetailView } from '../src/components/library/NarratorsViews';
+import { NarratorDetailView } from '../src/pages/NarratorDetailPage';
 import { AuthProvider } from '../src/context/AuthContext';
 import { DownloadsProvider } from '../src/context/DownloadsContext';
 import { PlayerProvider } from '../src/context/PlayerContext';

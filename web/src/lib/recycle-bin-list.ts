@@ -1,6 +1,5 @@
-import type { SortDropdownOption } from '../components/ui/SortDropdown';
 import type { RecycledBookItem } from '../types/api';
-import type { SortDirection } from './sort';
+import type { SortDirection, SortDropdownOption } from './sort';
 
 export type RecycleBinSortField = 'trashedAt' | 'title' | 'author' | 'sizeBytes' | 'expiresAt';
 

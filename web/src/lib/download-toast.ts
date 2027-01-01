@@ -1,4 +1,4 @@
-import type { DownloadEntry, DownloadProgressMap } from '../context/DownloadsContext';
+import type { DownloadEntry, DownloadProgressMap } from '../stores/downloads-store';
 import { isActiveDownloadStatus } from './series-downloads';
 
 export interface DownloadToastSummary {

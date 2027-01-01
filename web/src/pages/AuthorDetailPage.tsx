@@ -29,7 +29,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { LazyRichTextEditor } from '../components/ui/LazyRichTextEditor';
 import { RichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
-import { useDownloads } from '../context/DownloadsContext';
+import { useDownloadsShallow } from '../context/DownloadsContext';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerSelector } from '../context/PlayerContext';
@@ -114,7 +114,11 @@ export function AuthorDetailPage({
   const { id: authorId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const downloads = useDownloads();
+  const downloads = useDownloadsShallow((s) => ({
+    items: s.items,
+    getDownload: s.getDownload,
+    cancelDownloads: s.cancelDownloads,
+  }));
   const canDownload = canUserDownload(user);
   const customSearchLinks = usePlayerSelector((s) => s.customSearchLinks);
   const isAdmin = isAdminProp || user?.role === 'admin';

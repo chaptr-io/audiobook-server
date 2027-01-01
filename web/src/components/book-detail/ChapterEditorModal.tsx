@@ -14,11 +14,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
 import { downloadBlobFile } from '../../lib/download-blob';
 import { formatClock } from '../../lib/format';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BatchJob, BookDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
@@ -132,12 +133,15 @@ function resolveTrackForBookTimestamp(
   };
 }
 
+const CHAPTER_EDITOR_ROW_HEIGHT = 41;
+
 function ChapterEditorTableBody({
   rows,
   sortedPreviewRows,
   totalDuration,
   previewPlaying,
   previewTimeSec,
+  scrollElementRef,
   onUpdateTitle,
   onUpdateStartText,
   onPreviewBookTimestamp,
@@ -150,6 +154,7 @@ function ChapterEditorTableBody({
   totalDuration: number;
   previewPlaying: boolean;
   previewTimeSec: number;
+  scrollElementRef: RefObject<HTMLDivElement | null>;
   onUpdateTitle: (localId: string, title: string) => void;
   onUpdateStartText: (localId: string, startText: string) => void;
   onPreviewBookTimestamp: (bookStartSec: number) => void;
@@ -162,9 +167,32 @@ function ChapterEditorTableBody({
     return findPlayingChapterLocalId(sortedPreviewRows, previewTimeSec);
   }, [previewPlaying, sortedPreviewRows, previewTimeSec]);
 
+  const { virtualItems, totalSize } = useScrollVirtualizer({
+    count: rows.length,
+    estimateSize: () => CHAPTER_EDITOR_ROW_HEIGHT,
+    scrollElementRef,
+    overscan: 8,
+    getItemKey: (index) => rows[index]?.localId ?? index,
+    fallbackViewportHeight: 520,
+  });
+
+  const paddingTop = virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const paddingBottom =
+    virtualItems.length > 0
+      ? Math.max(0, totalSize - virtualItems[virtualItems.length - 1]!.end)
+      : 0;
+
   return (
     <tbody>
-      {rows.map((row, idx) => {
+      {paddingTop > 0 && (
+        <tr aria-hidden="true">
+          <td colSpan={5} style={{ height: paddingTop, padding: 0, border: 0 }} />
+        </tr>
+      )}
+      {virtualItems.map((virtualRow) => {
+        const idx = virtualRow.index;
+        const row = rows[idx];
+        if (!row) return null;
         const nextRow = rows[idx + 1];
         const endSec = nextRow ? nextRow.startSec : totalDuration;
         const duration = Math.max(0, endSec - row.startSec);
@@ -173,7 +201,9 @@ function ChapterEditorTableBody({
         return (
           <tr
             key={row.localId}
-            className="border-b border-stone-800/50 odd:bg-stone-950/40 even:bg-stone-900/20"
+            className={`border-b border-stone-800/50 ${
+              idx % 2 === 0 ? 'bg-stone-950/40' : 'bg-stone-900/20'
+            }`}
           >
             <td className="px-2 py-1.5 text-center font-mono text-stone-500">{idx + 1}</td>
             <td className="px-2 py-1.5">
@@ -259,6 +289,11 @@ function ChapterEditorTableBody({
           </tr>
         );
       })}
+      {paddingBottom > 0 && (
+        <tr aria-hidden="true">
+          <td colSpan={5} style={{ height: paddingBottom, padding: 0, border: 0 }} />
+        </tr>
+      )}
     </tbody>
   );
 }
@@ -512,6 +547,8 @@ export function ChapterEditorModal({
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [silenceJobId, isOpen, detail.id, makeRow, onBatchJobStarted]);
+
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
 
   if (!isOpen) return null;
 
@@ -1113,7 +1150,7 @@ export function ChapterEditorModal({
         )}
 
         {/* Chapter Table */}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={tableScrollRef} className="min-h-0 flex-1 overflow-y-auto">
           {rows.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
               <p className="text-sm text-stone-400">No chapters yet.</p>
@@ -1139,6 +1176,7 @@ export function ChapterEditorModal({
                 totalDuration={totalDuration}
                 previewPlaying={previewPlaying}
                 previewTimeSec={previewTimeSec}
+                scrollElementRef={tableScrollRef}
                 onUpdateTitle={handleUpdateTitle}
                 onUpdateStartText={handleUpdateStartText}
                 onPreviewBookTimestamp={startPreviewAt}

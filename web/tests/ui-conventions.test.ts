@@ -102,9 +102,9 @@ describe('UI conventions', () => {
     const allowedWithoutDirectPageHeader = new Set([
       'pages/AuthorDetailPage.tsx',
       'pages/EbookReaderPage.tsx',
-      'pages/LibrariesPage.tsx',
       'pages/LibraryPage.tsx',
       'pages/MissingBookDetailPage.tsx',
+      'pages/NarratorDetailPage.tsx',
     ]);
 
     const violations: string[] = [];

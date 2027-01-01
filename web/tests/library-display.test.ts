@@ -451,4 +451,75 @@ describe('MissingBookEntry display sorting and alpha keys', () => {
       getSeriesSortMetaLine({ ...baseGroup, maxPublishedKey: null }, 'published', 'desc')
     ).toBeNull();
   });
+
+  it('sorts collapsed series groups, single books, and unrated entries by my_rating using Bayesian shrinkage', () => {
+    const userPrior = { mean: 4.0, weight: 2 };
+    const fiveStarSingleBook: LibraryDisplayEntry = {
+      kind: 'book',
+      key: 'book:single-5',
+      book: makeBook({ id: 'single-5', title: 'Single 5', userRating: 5 }),
+    };
+    const multiBookFiveStarSeries: LibraryDisplayEntry = {
+      kind: 'series',
+      key: 'series:multi-5',
+      seriesId: 'multi-5',
+      name: 'Multi 5 Series',
+      author: 'Author A',
+      books: [
+        makeBook({ id: 'm1', title: 'M1', userRating: 5 }),
+        makeBook({ id: 'm2', title: 'M2', userRating: 5 }),
+        makeBook({ id: 'm3', title: 'M3', userRating: 5 }),
+      ],
+      completedCount: 0,
+      totalDurationSec: 3600,
+      totalSizeBytes: 0,
+      minCreatedAt: '2026-01-01T00:00:00.000Z',
+      maxCreatedAt: '2026-01-01T00:00:00.000Z',
+      minPublishedKey: null,
+      maxPublishedKey: null,
+      maxLastPlayedKey: null,
+      avgRating: null,
+      weightedRating: null,
+      totalRatingCount: 0,
+      avgUserRating: 5.0,
+      userRatedCount: 3,
+    };
+    const unratedSeries: LibraryDisplayEntry = {
+      ...multiBookFiveStarSeries,
+      key: 'series:unrated',
+      seriesId: 'unrated',
+      name: 'AAA Unrated Series',
+      books: [makeBook({ id: 'u1', title: 'U1', userRating: null })],
+      avgUserRating: null,
+      userRatedCount: 0,
+    };
+    const missing = makeMissingEntry();
+
+    const sorted = [missing, unratedSeries, fiveStarSingleBook, multiBookFiveStarSeries].sort(
+      (a, b) =>
+        compareDisplayEntries(
+          a,
+          b,
+          'my_rating',
+          'desc',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          userPrior
+        )
+    );
+
+    // 3-book 5★ series (W=4.6) outranks 1-book 5★ (W=4.33); unrated/missing sort last
+    expect(sorted.map((e) => e.key)).toEqual([
+      'series:multi-5',
+      'book:single-5',
+      'series:unrated',
+      'missing:1',
+    ]);
+    expect(getSeriesSortMetaLine(multiBookFiveStarSeries, 'my_rating', 'desc')).toBe(
+      '★ 5.0 avg (3)'
+    );
+    expect(getSeriesSortMetaLine(unratedSeries, 'my_rating', 'desc')).toBeNull();
+  });
 });

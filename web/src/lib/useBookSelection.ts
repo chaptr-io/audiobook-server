@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BookSelectionProps } from '../components/library/BrowseViews';
 import type { BookSummary } from '../types/api';
 import { getSelectionProgressState } from './progress';
+
+export interface BookSelectionProps {
+  selectedIds: Set<string>;
+  selectionMode: boolean;
+  onToggleSelect: (book: BookSummary, orderedBooks: BookSummary[], shiftKey: boolean) => void;
+  onToggleSelectionMode?: () => void;
+  onVisibleBooksChange: (books: BookSummary[]) => void;
+}
 
 export interface UseBookSelectionOptions {
   books: BookSummary[];

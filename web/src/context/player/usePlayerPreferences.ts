@@ -25,7 +25,17 @@ import {
   writeStoredCustomSearchLinks,
   writeStoredSearchLinksLayout,
 } from '../../lib/external-links';
+import { getSyncErrorStatus, isPermanentSyncHttpStatus } from '../../lib/download-sync';
 import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
+import {
+  deletePendingPreferencesPatchIfUnchanged,
+  savePendingPreferencesPatch,
+} from '../../lib/offline-db';
+import {
+  applyPendingPatchToServerPreferences,
+  OFFLINE_PREFERENCES_SYNCED_EVENT,
+  readStoredPendingPreferencesPatch,
+} from '../../lib/pending-preferences-cache';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import { normalizeReaderSettings } from '../../lib/reader-settings';
 import { clampSmartRewindMaxSec } from '../../lib/smart-rewind';
@@ -221,8 +231,13 @@ export function usePlayerPreferences({
         .then((serverPrefs) => {
           if (!active || prefsVersionRef.current !== versionAtStart) return;
           setRemotePreferencesSnapshot(serverPrefs);
-          const normalized = resolveServerPreferencesForClient(
+          const pendingRecord = readStoredPendingPreferencesPatch();
+          const effectiveServerPrefs = applyPendingPatchToServerPreferences(
             serverPrefs,
+            pendingRecord?.patch
+          );
+          const normalized = resolveServerPreferencesForClient(
+            effectiveServerPrefs,
             prefsRef.current,
             isNativeAndroid(),
             appearanceSyncModeRef.current
@@ -474,10 +489,14 @@ export function usePlayerPreferences({
       if (Object.keys(networkPatch).length === 0) return;
       getNativeBridge()?.updatePreferences(JSON.stringify(toNativeBridgePreferencesPayload(next)));
 
+      const pendingBeforeRequest = readStoredPendingPreferencesPatch();
       void playerApi
         .updatePreferences(networkPatch)
         .then((saved) => {
           setRemotePreferencesSnapshot(saved);
+          if (pendingBeforeRequest) {
+            void deletePendingPreferencesPatchIfUnchanged(pendingBeforeRequest.version);
+          }
           if (prefsVersionRef.current !== nextVersion) return;
           const normalized = resolveServerPreferencesForClient(
             saved,
@@ -489,8 +508,15 @@ export function usePlayerPreferences({
           setPrefsState(normalized);
           writeStoredPreferences(normalized);
         })
-        .catch(() => {
-          // Optimistic value remains stored locally even if offline
+        .catch((err) => {
+          const status = getSyncErrorStatus(err);
+          if (status === null || !isPermanentSyncHttpStatus(status)) {
+            void savePendingPreferencesPatch(networkPatch).then(() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new window.CustomEvent('audiobook:pending-sync-changed'));
+              }
+            });
+          }
         });
     },
     [sleepWarningFiredKeyRef]
@@ -588,8 +614,10 @@ export function usePlayerPreferences({
   const applyRemotePreferences = useCallback(
     (remote: PlayerPreferences) => {
       setRemotePreferencesSnapshot(remote);
+      const pendingRecord = readStoredPendingPreferencesPatch();
+      const effectiveRemote = applyPendingPatchToServerPreferences(remote, pendingRecord?.patch);
       const normalized = resolveServerPreferencesForClient(
-        remote,
+        effectiveRemote,
         prefsRef.current,
         isNativeAndroid(),
         appearanceSyncModeRef.current
@@ -601,11 +629,23 @@ export function usePlayerPreferences({
       getNativeBridge()?.updatePreferences(
         JSON.stringify(toNativeBridgePreferencesPayload(normalized))
       );
-      hydrateDefaultEqFromServerPrefs(remote);
+      hydrateDefaultEqFromServerPrefs(effectiveRemote);
       onServerPrefsHydratedRef?.current(normalized);
     },
     [hydrateDefaultEqFromServerPrefs, onServerPrefsHydratedRef]
   );
+
+  useEffect(() => {
+    const handleOfflinePreferencesSynced = (event: Event) => {
+      const saved = (event as CustomEvent<PlayerPreferences>).detail;
+      if (!saved) return;
+      applyRemotePreferences(saved);
+    };
+    window.addEventListener(OFFLINE_PREFERENCES_SYNCED_EVENT, handleOfflinePreferencesSynced);
+    return () => {
+      window.removeEventListener(OFFLINE_PREFERENCES_SYNCED_EVENT, handleOfflinePreferencesSynced);
+    };
+  }, [applyRemotePreferences]);
 
   const setAppearanceSyncMode = useCallback(
     (mode: AppearanceSyncMode, strategy?: 'pull' | 'push') => {
@@ -627,10 +667,14 @@ export function usePlayerPreferences({
           mode
         );
         if (Object.keys(networkPatch).length === 0) return;
+        const pendingBeforePush = readStoredPendingPreferencesPatch();
         void playerApi
           .updatePreferences(networkPatch)
           .then((saved) => {
             setRemotePreferencesSnapshot(saved);
+            if (pendingBeforePush) {
+              void deletePendingPreferencesPatchIfUnchanged(pendingBeforePush.version);
+            }
             if (prefsVersionRef.current !== nextVersion) return;
             const normalized = resolveServerPreferencesForClient(
               saved,
@@ -642,8 +686,15 @@ export function usePlayerPreferences({
             setPrefsState(normalized);
             writeStoredPreferences(normalized);
           })
-          .catch(() => {
-            // Keep local appearance cached if offline
+          .catch((err) => {
+            const status = getSyncErrorStatus(err);
+            if (status === null || !isPermanentSyncHttpStatus(status)) {
+              void savePendingPreferencesPatch(networkPatch).then(() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('audiobook:pending-sync-changed'));
+                }
+              });
+            }
           });
         return;
       }

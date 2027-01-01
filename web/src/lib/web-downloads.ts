@@ -1,4 +1,4 @@
-import type { BookDetail, Progress } from '../types/api';
+import type { BookDetail, PlayerPreferences, Progress } from '../types/api';
 import { api } from './api';
 import { ApiError } from './api/client';
 import { buildCoverUrl } from './cover-url';
@@ -8,16 +8,26 @@ import {
   isPermanentSyncHttpStatus,
 } from './download-sync';
 import {
+  readCachedNote,
+  USER_NOTE_SYNCED_EVENT,
+  type UserNoteSyncedEventDetail,
+  writeCachedNote,
+} from './notes-cache';
+import {
   canStreamToAudioCache,
   countPendingSyncItems,
   deleteBookAudio,
   deletePendingBookmarkOp,
+  deletePendingNoteIfUnchanged,
+  deletePendingPreferencesPatchIfUnchanged,
   deletePendingProgressIfUnchanged,
   deletePendingReadingProgress,
   deletePendingSession,
   getOfflineBook,
+  getPendingPreferencesPatch,
   hasTrackAudio,
   listPendingBookmarkOps,
+  listPendingNotes,
   listPendingProgress,
   listPendingReadingProgress,
   listPendingSessions,
@@ -32,6 +42,7 @@ import {
   updateOfflineBookDetail,
   updateOfflineBookProgress,
 } from './offline-db';
+import { OFFLINE_PREFERENCES_SYNCED_EVENT } from './pending-preferences-cache';
 
 const TRACK_STREAM_STALL_TIMEOUT_MS = 30_000;
 
@@ -618,8 +629,30 @@ export interface OfflineSyncFlushDeps {
   listPendingReadingProgress?: typeof listPendingReadingProgress;
   upsertReadingProgress?: typeof api.upsertReadingProgress;
   deletePendingReadingProgress?: typeof deletePendingReadingProgress;
+  getPendingPreferencesPatch?: typeof getPendingPreferencesPatch;
+  updatePreferences?: typeof api.updatePreferences;
+  deletePendingPreferencesPatchIfUnchanged?: typeof deletePendingPreferencesPatchIfUnchanged;
+  onPreferencesSynced?: (prefs: PlayerPreferences) => void;
+  listPendingNotes?: typeof listPendingNotes;
+  getCurrentUserId?: () => string | null;
+  saveUserNote?: typeof api.saveUserNote;
+  deletePendingNoteIfUnchanged?: typeof deletePendingNoteIfUnchanged;
+  onNoteSynced?: (detail: UserNoteSyncedEventDetail) => void;
   registerOfflineBackgroundSync?: typeof registerOfflineBackgroundSync;
   countPendingSyncItems: typeof countPendingSyncItems;
+}
+
+const OFFLINE_OWNER_USER_ID_KEY = 'audiobook_offline_owner_user_id_v1';
+const LOGGED_OUT_OWNER_SENTINEL = '__logged_out__';
+
+function readActiveOfflineOwnerUserId(): string | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_OWNER_USER_ID_KEY);
+    if (!raw || raw === LOGGED_OUT_OWNER_SENTINEL) return null;
+    return raw;
+  } catch {
+    return null;
+  }
 }
 
 function isNetworkOrOfflineSyncError(status: number | null): boolean {
@@ -872,6 +905,71 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     }
   }
 
+  if (
+    !networkFailed &&
+    deps.getPendingPreferencesPatch &&
+    deps.updatePreferences &&
+    deps.deletePendingPreferencesPatchIfUnchanged
+  ) {
+    const pendingPrefs = await deps.getPendingPreferencesPatch();
+    if (pendingPrefs) {
+      try {
+        const saved = await deps.updatePreferences(pendingPrefs.patch);
+        await deps.deletePendingPreferencesPatchIfUnchanged(pendingPrefs.version);
+        deps.onPreferencesSynced?.(saved);
+      } catch (err) {
+        const status = getSyncErrorStatus(err);
+        if (status !== null && isPermanentSyncHttpStatus(status)) {
+          await deps.deletePendingPreferencesPatchIfUnchanged(pendingPrefs.version);
+        } else if (isNetworkOrOfflineSyncError(status)) {
+          networkFailed = true;
+        }
+      }
+    }
+  }
+
+  if (
+    !networkFailed &&
+    deps.listPendingNotes &&
+    deps.saveUserNote &&
+    deps.deletePendingNoteIfUnchanged
+  ) {
+    const activeUserId = deps.getCurrentUserId ? deps.getCurrentUserId() : null;
+    if (activeUserId) {
+      const pendingNotes = await deps.listPendingNotes();
+      for (const entry of pendingNotes) {
+        if (entry.userId !== activeUserId) continue;
+        try {
+          const saved = await deps.saveUserNote(entry.content);
+          const cleared = await deps.deletePendingNoteIfUnchanged(entry.userId, entry.content);
+          if (cleared) {
+            const currentCached = readCachedNote(entry.userId);
+            if (!currentCached || currentCached.content === entry.content) {
+              writeCachedNote(entry.userId, {
+                content: saved.content,
+                updatedAt: saved.updatedAt,
+                pendingSync: false,
+              });
+            }
+            deps.onNoteSynced?.({
+              userId: entry.userId,
+              content: saved.content,
+              updatedAt: saved.updatedAt,
+            });
+          }
+        } catch (err) {
+          const status = getSyncErrorStatus(err);
+          if (status !== null && isPermanentSyncHttpStatus(status)) {
+            await deps.deletePendingNoteIfUnchanged(entry.userId, entry.content);
+          } else if (isNetworkOrOfflineSyncError(status)) {
+            networkFailed = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
   const remainingCount = await deps.countPendingSyncItems();
   if (remainingCount > 0) {
     void deps.registerOfflineBackgroundSync?.();
@@ -879,7 +977,19 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
   return { syncedProgress, remainingCount };
 }
 
-export async function flushWebOfflineSyncQueue(): Promise<{
+function dispatchPreferencesSyncedEvent(prefs: PlayerPreferences): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new window.CustomEvent(OFFLINE_PREFERENCES_SYNCED_EVENT, { detail: prefs }));
+}
+
+function dispatchNoteSyncedEvent(detail: UserNoteSyncedEventDetail): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new window.CustomEvent(USER_NOTE_SYNCED_EVENT, { detail }));
+}
+
+export async function flushWebOfflineSyncQueue(options?: {
+  currentUserId?: string | null;
+}): Promise<{
   syncedProgress: Progress[];
   remainingCount: number;
 }> {
@@ -901,7 +1011,44 @@ export async function flushWebOfflineSyncQueue(): Promise<{
     listPendingReadingProgress,
     upsertReadingProgress: api.upsertReadingProgress,
     deletePendingReadingProgress,
+    getPendingPreferencesPatch,
+    updatePreferences: api.updatePreferences,
+    deletePendingPreferencesPatchIfUnchanged,
+    onPreferencesSynced: dispatchPreferencesSyncedEvent,
+    listPendingNotes,
+    getCurrentUserId: () => options?.currentUserId ?? readActiveOfflineOwnerUserId(),
+    saveUserNote: api.saveUserNote,
+    deletePendingNoteIfUnchanged,
+    onNoteSynced: dispatchNoteSyncedEvent,
     registerOfflineBackgroundSync,
+    countPendingSyncItems,
+  });
+}
+
+/**
+ * Lightweight reconnect flush for WebView-owned queues (preferences + user notes)
+ * used on native Android where audio progress/sessions/bookmarks are synced natively.
+ */
+export async function flushWebPreferencesAndNotesQueue(
+  currentUserId?: string | null
+): Promise<void> {
+  await flushWebOfflineSyncQueueWithDeps({
+    listPendingProgress: async () => [],
+    putProgress: api.putProgress,
+    deletePendingProgressIfUnchanged: async () => true,
+    updateOfflineBookProgress,
+    listPendingSessions: async () => [],
+    upsertListeningSession: api.upsertListeningSession,
+    deletePendingSession,
+    getPendingPreferencesPatch,
+    updatePreferences: api.updatePreferences,
+    deletePendingPreferencesPatchIfUnchanged,
+    onPreferencesSynced: dispatchPreferencesSyncedEvent,
+    listPendingNotes,
+    getCurrentUserId: () => currentUserId ?? readActiveOfflineOwnerUserId(),
+    saveUserNote: api.saveUserNote,
+    deletePendingNoteIfUnchanged,
+    onNoteSynced: dispatchNoteSyncedEvent,
     countPendingSyncItems,
   });
 }

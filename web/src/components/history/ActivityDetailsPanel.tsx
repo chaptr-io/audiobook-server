@@ -12,7 +12,7 @@ import {
   Shield,
   Sparkles,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ActivityLogEntry } from '../../lib/api/activity';
 import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
@@ -23,6 +23,7 @@ import {
   getHistoryJobResultLinkLabel,
   type HistoryJobResultItem,
 } from '../../lib/history-links';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookHistoryChange } from '../../types/api';
 import { ExpandableTaskItemRow } from '../batch/toasts/ExpandableTaskItemRow';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -279,6 +280,28 @@ function JobResultsList({
   }, [results, statusFilter, searchQuery]);
 
   const showControls = distinctStatuses.length > 1 || results.length >= 4;
+  const resultsScrollRef = useRef<HTMLDivElement | null>(null);
+  const { virtualItems, totalSize, measureElement } = useScrollVirtualizer({
+    count: filtered.length,
+    estimateSize: (index) => {
+      const item = filtered[index];
+      if (!item) return 38;
+      if (expandedKeys.has(item.rowKey)) return 140;
+      return item.r.message ? 52 : 38;
+    },
+    scrollElementRef: resultsScrollRef,
+    overscan: 8,
+    gap: 4,
+    getItemKey: (index) => filtered[index]?.rowKey ?? index,
+    fallbackViewportHeight: 288,
+  });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset scroll position when entry or filter changes
+  useEffect(() => {
+    if (resultsScrollRef.current) {
+      resultsScrollRef.current.scrollTop = 0;
+    }
+  }, [entry.id, statusFilter, searchQuery]);
 
   return (
     <div className="space-y-1.5">
@@ -349,49 +372,66 @@ function JobResultsList({
           No job items match the current filter.
         </div>
       ) : (
-        <ul className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-stone-800/60 bg-stone-950/60 p-2">
-          {filtered.map(({ r, rowKey }) => {
-            const itemHref = getHistoryJobResultHref(entry, r);
-            const linkLabel = getHistoryJobResultLinkLabel(entry);
-            const itemLabel = r.title ?? r.bookId ?? 'Item';
-            const status = r.status ?? 'succeeded';
-            const statusLabel =
-              status === 'succeeded' ? 'Succeeded' : status === 'failed' ? 'Failed' : 'Skipped';
-            const badgeClass =
-              status === 'succeeded'
-                ? 'theme-accent-2-pill'
-                : status === 'failed'
-                  ? 'bg-rose-500/15 text-rose-300'
-                  : 'bg-stone-800 text-stone-400';
-            return (
-              <ExpandableTaskItemRow
-                key={rowKey}
-                icon={
-                  status === 'succeeded' ? (
-                    <CheckCircle2 className="h-3 w-3" />
-                  ) : status === 'failed' ? (
-                    <AlertCircle className="h-3 w-3" />
-                  ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                  )
-                }
-                iconClassName={badgeClass}
-                title={itemLabel}
-                statusLabel={statusLabel}
-                statusBadgeClassName={badgeClass}
-                previewText={r.message}
-                message={r.message}
-                messageTone={status === 'failed' ? 'danger' : 'default'}
-                details={r.details}
-                href={itemHref}
-                linkLabel={linkLabel}
-                isExpanded={expandedKeys.has(rowKey)}
-                onToggle={() => toggleItemExpanded(rowKey)}
-                compact
-              />
-            );
-          })}
-        </ul>
+        <div
+          ref={resultsScrollRef}
+          className="thin-scrollbar max-h-72 overflow-y-auto rounded-lg border border-stone-800/60 bg-stone-950/60 p-2"
+        >
+          <ul className="relative" style={{ height: totalSize }}>
+            {virtualItems.map((virtualRow) => {
+              const item = filtered[virtualRow.index];
+              if (!item) return null;
+              const { r, rowKey } = item;
+              const itemHref = getHistoryJobResultHref(entry, r);
+              const linkLabel = getHistoryJobResultLinkLabel(entry);
+              const itemLabel = r.title ?? r.bookId ?? 'Item';
+              const status = r.status ?? 'succeeded';
+              const statusLabel =
+                status === 'succeeded' ? 'Succeeded' : status === 'failed' ? 'Failed' : 'Skipped';
+              const badgeClass =
+                status === 'succeeded'
+                  ? 'theme-accent-2-pill'
+                  : status === 'failed'
+                    ? 'bg-rose-500/15 text-rose-300'
+                    : 'bg-stone-800 text-stone-400';
+              return (
+                <ExpandableTaskItemRow
+                  key={rowKey}
+                  icon={
+                    status === 'succeeded' ? (
+                      <CheckCircle2 className="h-3 w-3" />
+                    ) : status === 'failed' ? (
+                      <AlertCircle className="h-3 w-3" />
+                    ) : (
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                    )
+                  }
+                  iconClassName={badgeClass}
+                  title={itemLabel}
+                  statusLabel={statusLabel}
+                  statusBadgeClassName={badgeClass}
+                  previewText={r.message}
+                  message={r.message}
+                  messageTone={status === 'failed' ? 'danger' : 'default'}
+                  details={r.details}
+                  href={itemHref}
+                  linkLabel={linkLabel}
+                  isExpanded={expandedKeys.has(rowKey)}
+                  onToggle={() => toggleItemExpanded(rowKey)}
+                  rowMeasureRef={measureElement}
+                  dataIndex={virtualRow.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                  compact
+                />
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );

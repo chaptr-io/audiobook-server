@@ -1,5 +1,4 @@
-import type { SortDropdownOption } from '../components/ui/SortDropdown';
-import type { DownloadEntry } from '../context/DownloadsContext';
+import type { DownloadEntry } from '../stores/downloads-store';
 import type { StorageUnavailableReason } from './offline-db';
 import { getBookProgressPct, isBookFinished, isBookInProgress } from './progress';
 import {
@@ -7,6 +6,7 @@ import {
   compareSeriesSequence,
   naturalCompare,
   type SortDirection,
+  type SortDropdownOption,
 } from './sort';
 
 export type DownloadsSortField = 'recent' | 'title' | 'author' | 'size' | 'duration' | 'progress';

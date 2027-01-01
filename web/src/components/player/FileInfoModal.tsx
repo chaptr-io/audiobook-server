@@ -1,4 +1,5 @@
 import { FileAudio, HardDrive, Info, Layers, Radio, Volume2, X } from 'lucide-react';
+import { useRef } from 'react';
 import { useDownloadEntry } from '../../context/DownloadsContext';
 import {
   formatBitrate,
@@ -8,6 +9,7 @@ import {
   formatSampleRate,
 } from '../../lib/audio-file-format';
 import { formatClock, formatDuration } from '../../lib/format';
+import { useScrollVirtualizer } from '../../lib/useWindowVirtualizer';
 import type { BookDetail, Track } from '../../types/api';
 import { Modal } from '../ui/Modal';
 
@@ -38,6 +40,94 @@ export interface FileInfoContentProps {
   currentTrack: Track | null;
   /** 'player' shows the playing/local copy; 'book-detail' shows the server's active version. */
   context?: 'player' | 'book-detail';
+}
+
+const TRACK_VIRTUALIZE_THRESHOLD = 20;
+const TRACK_ROW_ESTIMATE_HEIGHT = 52;
+
+function FileInfoTrackRow({
+  track,
+  isActive,
+  showBorderBottom,
+}: {
+  track: Track;
+  isActive: boolean;
+  showBorderBottom: boolean;
+}) {
+  const trackBitrate = formatBitrate(track.bitrate);
+  const trackSize = formatFileSize(track.sizeBytes);
+  return (
+    <div
+      className={`flex items-center justify-between gap-3 py-2 text-xs ${
+        showBorderBottom ? 'border-b border-stone-800/70' : ''
+      } ${isActive ? 'text-amber-400' : 'text-stone-300'}`}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-mono text-[11px]">
+          {track.trackIndex + 1}. {track.filename}
+        </div>
+        <div className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-stone-400">
+          <span>{formatClock(track.durationSec)}</span>
+          {trackSize && <span>· {trackSize}</span>}
+          {trackBitrate && <span>· {trackBitrate}</span>}
+        </div>
+      </div>
+      {isActive && (
+        <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
+          Playing
+        </span>
+      )}
+    </div>
+  );
+}
+
+function VirtualizedTracksList({
+  tracks,
+  activeTrackId,
+}: {
+  tracks: Track[];
+  activeTrackId: string | null;
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { virtualItems, totalSize, measureElement } = useScrollVirtualizer({
+    count: tracks.length,
+    estimateSize: () => TRACK_ROW_ESTIMATE_HEIGHT,
+    scrollElementRef: scrollRef,
+    overscan: 8,
+    getItemKey: (index) => tracks[index]?.id ?? index,
+    fallbackViewportHeight: 288,
+  });
+
+  return (
+    <div ref={scrollRef} className="thin-scrollbar max-h-72 overflow-y-auto pr-1">
+      <div className="relative" style={{ height: totalSize }}>
+        {virtualItems.map((virtualRow) => {
+          const track = tracks[virtualRow.index];
+          if (!track) return null;
+          return (
+            <div
+              key={virtualRow.key}
+              ref={measureElement}
+              data-index={virtualRow.index}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                transform: `translateY(${virtualRow.start}px)`,
+              }}
+            >
+              <FileInfoTrackRow
+                track={track}
+                isActive={activeTrackId === track.id}
+                showBorderBottom={virtualRow.index < tracks.length - 1}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function FileInfoContent({ book, currentTrack, context = 'player' }: FileInfoContentProps) {
@@ -169,37 +259,20 @@ export function FileInfoContent({ book, currentTrack, context = 'player' }: File
             <Layers className="h-3.5 w-3.5 text-amber-400" />
             All Tracks ({tracks.length})
           </div>
-          <div className="divide-y divide-stone-800/70">
-            {tracks.map((track) => {
-              const isActive = activeTrack?.id === track.id;
-              const trackBitrate = formatBitrate(track.bitrate);
-              const trackSize = formatFileSize(track.sizeBytes);
-              return (
-                <div
+          {tracks.length > TRACK_VIRTUALIZE_THRESHOLD ? (
+            <VirtualizedTracksList tracks={tracks} activeTrackId={activeTrack?.id ?? null} />
+          ) : (
+            <div>
+              {tracks.map((track, idx) => (
+                <FileInfoTrackRow
                   key={track.id}
-                  className={`flex items-center justify-between gap-3 py-2 text-xs ${
-                    isActive ? 'text-amber-400' : 'text-stone-300'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-mono text-[11px]">
-                      {track.trackIndex + 1}. {track.filename}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-stone-400">
-                      <span>{formatClock(track.durationSec)}</span>
-                      {trackSize && <span>· {trackSize}</span>}
-                      {trackBitrate && <span>· {trackBitrate}</span>}
-                    </div>
-                  </div>
-                  {isActive && (
-                    <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
-                      Playing
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  track={track}
+                  isActive={activeTrack?.id === track.id}
+                  showBorderBottom={idx < tracks.length - 1}
+                />
+              ))}
+            </div>
+          )}
         </section>
       )}
     </div>

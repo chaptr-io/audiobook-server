@@ -26,6 +26,8 @@ import {
   loadInboxPage,
   loadIssuesPage,
   loadLibraryPage,
+  loadNarratorDetailPage,
+  loadNarratorsPage,
   loadNotesPage,
   loadSearchResultsPage,
   loadSettingsPage,
@@ -55,10 +57,10 @@ import type { EmbedSeriesTarget, ManualMatchTarget, QuickMatchTarget } from './W
 
 const LibraryPage = lazy(() => loadLibraryPage().then((m) => ({ default: m.LibraryPage })));
 const NarratorDetailView = lazy(() =>
-  loadBrowseViews().then((m) => ({ default: m.NarratorDetailView }))
+  loadNarratorDetailPage().then((m) => ({ default: m.NarratorDetailView }))
 );
 const NarratorsGridView = lazy(() =>
-  loadBrowseViews().then((m) => ({ default: m.NarratorsGridView }))
+  loadNarratorsPage().then((m) => ({ default: m.NarratorsGridView }))
 );
 const SeriesDetailView = lazy(() =>
   loadBrowseViews().then((m) => ({ default: m.SeriesDetailView }))

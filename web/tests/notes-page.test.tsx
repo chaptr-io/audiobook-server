@@ -250,4 +250,38 @@ describe('NotesPage (DOM behavioral tests)', () => {
     expect(cachedA.content).toBe('Unsaved edit for A');
     expect(cachedA.pendingSync).toBe(true);
   });
+
+  it('updates mounted NotesPage when USER_NOTE_SYNCED_EVENT fires for matching user and content', async () => {
+    localStorage.setItem(
+      'audiobook_user_note_v1:user-a',
+      JSON.stringify({
+        content: 'Offline draft',
+        updatedAt: null,
+        pendingSync: true,
+      })
+    );
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+
+    const { getByRole, findByText } = render(
+      <MemoryRouter>
+        <NotesPage userId="user-a" />
+      </MemoryRouter>
+    );
+
+    expect((getByRole('textbox') as HTMLTextAreaElement).value).toBe('Offline draft');
+
+    await act(async () => {
+      window.dispatchEvent(
+        new window.CustomEvent('audiobook:user-note-synced', {
+          detail: {
+            userId: 'user-a',
+            content: 'Offline draft',
+            updatedAt: '2026-04-01T12:00:00.000Z',
+          },
+        })
+      );
+    });
+
+    expect(await findByText(/Saved/i)).toBeTruthy();
+  });
 });

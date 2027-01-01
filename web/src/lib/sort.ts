@@ -4,6 +4,12 @@ import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from './p
 
 export type SortDirection = 'asc' | 'desc';
 
+export interface SortDropdownOption<T extends string> {
+  value: T;
+  label: string;
+  defaultDirection: SortDirection;
+}
+
 export type LibrarySort =
   | 'title'
   | 'author'
@@ -142,6 +148,35 @@ export const DEFAULT_RATING_SORT_PRIOR: RatingSortPrior = {
 
 const MIN_RATING_PRIOR_WEIGHT = 20;
 const MAX_RATING_PRIOR_WEIGHT = 100;
+
+export const DEFAULT_USER_RATING_SORT_PRIOR: RatingSortPrior = {
+  mean: 4.0,
+  weight: 2,
+};
+
+/**
+ * Derives a library-calibrated Bayesian prior (C, m) from user-rated books.
+ * - C (mean): unweighted mean userRating across user-rated books (fallback 4.0 when < 3 rated books).
+ * - m (weight): constant smoothing weight (2 books) so a 1-book series doesn't outrank a multi-book series.
+ */
+export function computeUserRatingSortPrior(
+  books: ReadonlyArray<Pick<BookSummary, 'userRating'>>
+): RatingSortPrior {
+  let sum = 0;
+  let count = 0;
+  for (const book of books) {
+    if (
+      typeof book.userRating === 'number' &&
+      Number.isFinite(book.userRating) &&
+      book.userRating > 0
+    ) {
+      sum += book.userRating;
+      count++;
+    }
+  }
+  const mean = count >= 3 ? sum / count : DEFAULT_USER_RATING_SORT_PRIOR.mean;
+  return { mean, weight: DEFAULT_USER_RATING_SORT_PRIOR.weight };
+}
 
 /**
  * Derives a library-calibrated Bayesian prior (C, m) from rated books.

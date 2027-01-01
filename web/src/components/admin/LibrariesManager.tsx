@@ -16,22 +16,22 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Modal } from '../components/ui/Modal';
-import { ScrollableMenuArea } from '../components/ui/ScrollableMenuArea';
+import { Modal } from '../ui/Modal';
+import { ScrollableMenuArea } from '../ui/ScrollableMenuArea';
 import {
   arrayMove,
   SortableDragHandle,
   SortableListContext,
   SortableRow,
-} from '../components/ui/SortableList';
-import { ApiError, api } from '../lib/api';
-import { getEffectiveFolderMappings, PROTOCOL_SCHEME } from '../lib/client-paths';
-import { LibraryIcon } from '../lib/library-icons';
+} from '../ui/SortableList';
+import { ApiError, api } from '../../lib/api';
+import { getEffectiveFolderMappings, PROTOCOL_SCHEME } from '../../lib/client-paths';
+import { LibraryIcon } from '../../lib/library-icons';
 import { Menu } from '@base-ui/react/menu';
-import { getFloatingViewportPadding } from '../lib/floating-viewport';
-import type { LibrarySummary } from '../types/api';
+import { getFloatingViewportPadding } from '../../lib/floating-viewport';
+import type { LibrarySummary } from '../../types/api';
 
-interface LibrariesPageProps {
+interface LibrariesManagerProps {
   libraries: LibrarySummary[];
   activeLibraryId: string | null;
   scanningLibraryIds: Set<string>;
@@ -48,7 +48,7 @@ interface LibrariesPageProps {
   onLibraryDeleted: (deletedId: string, deletedName: string) => void;
 }
 
-export function LibrariesPage({
+export function LibrariesManager({
   libraries,
   activeLibraryId,
   scanningLibraryIds,
@@ -63,7 +63,7 @@ export function LibrariesPage({
   onOrganizeLibrary,
   onLibrariesReordered,
   onLibraryDeleted,
-}: LibrariesPageProps) {
+}: LibrariesManagerProps) {
   const effectiveByFolderId = useMemo(() => {
     const mappings = getEffectiveFolderMappings(libraries);
     return new Map(mappings.map((m) => [m.folderId, m]));
@@ -557,3 +557,5 @@ export function LibrariesPage({
     </section>
   );
 }
+
+export { LibrariesManager as LibrariesPage };

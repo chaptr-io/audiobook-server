@@ -9,15 +9,19 @@ import {
   countPendingSyncItems,
   deleteOfflineBook,
   deletePendingBookmarkOp,
+  deletePendingNoteIfUnchanged,
+  deletePendingPreferencesPatchIfUnchanged,
   deletePendingProgressIfUnchanged,
   deletePendingSession,
   getOfflineBook,
+  getPendingPreferencesPatch,
   getPendingProgress,
   getTrackAudioBlob,
   hasTrackAudio,
   isUpdatedAtOlderOrEqual,
   listOfflineBooks,
   listPendingBookmarkOps,
+  listPendingNotes,
   listPendingProgress,
   listPendingSessions,
   type OfflineBookRecord,
@@ -25,6 +29,8 @@ import {
   remapOfflineBookBookmarkId,
   remapPendingBookmarkOpIds,
   savePendingBookmarkOp,
+  savePendingNote,
+  savePendingPreferencesPatch,
   savePendingProgress,
   savePendingSession,
   saveTrackAudio,
@@ -1005,6 +1011,51 @@ describe('Real fake-indexeddb offline-db & web-downloads integration', () => {
         expect(getByTestId('pos').textContent).toBe('333');
       });
       expect((await getOfflineBook('book-sync'))?.detail.progress?.positionSec).toBe(333);
+    });
+  });
+
+  describe('pendingPreferences & pendingNotes stores (IDB v5)', () => {
+    it('merges sequential preference patches, guards deletions by version/content, and clears on clearAllOfflineData', async () => {
+      const first = await savePendingPreferencesPatch({
+        rewindSec: 30,
+        themeStyle: { radius: 'sharp' },
+      });
+      expect(first?.version).toBe(1);
+
+      const second = await savePendingPreferencesPatch({
+        forwardSec: 45,
+        themeStyle: { borders: 'subtle' },
+      });
+      expect(second?.version).toBe(2);
+      expect(second?.patch).toEqual({
+        rewindSec: 30,
+        forwardSec: 45,
+        themeStyle: { radius: 'sharp', borders: 'subtle' },
+      });
+
+      await savePendingNote('user-1', 'Draft v1');
+      expect(await countPendingSyncItems()).toBe(2);
+
+      // Stale version delete does not clear newer patch
+      expect(await deletePendingPreferencesPatchIfUnchanged(1)).toBe(false);
+      expect((await getPendingPreferencesPatch())?.version).toBe(2);
+
+      // Stale content delete does not clear newer note
+      await savePendingNote('user-1', 'Draft v2');
+      expect(await deletePendingNoteIfUnchanged('user-1', 'Draft v1')).toBe(false);
+      expect((await listPendingNotes())[0]?.content).toBe('Draft v2');
+
+      // Matching version/content deletes cleanly
+      expect(await deletePendingPreferencesPatchIfUnchanged(2)).toBe(true);
+      expect(await deletePendingNoteIfUnchanged('user-1', 'Draft v2')).toBe(true);
+      expect(await countPendingSyncItems()).toBe(0);
+
+      // clearAllOfflineData wipes both stores
+      await savePendingPreferencesPatch({ rewindSec: 10 });
+      await savePendingNote('user-2', 'Secret note');
+      expect(await countPendingSyncItems()).toBe(2);
+      await clearAllOfflineData();
+      expect(await countPendingSyncItems()).toBe(0);
     });
   });
 });

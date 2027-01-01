@@ -1,5 +1,6 @@
 import type {
   AudibleRegion,
+  InboxRoutingRule,
   InboxRoutingRuleField,
   InboxStagedItem,
   InboxSuggestionMatchType,
@@ -19,6 +20,12 @@ export const ROUTING_RULE_FIELD_LABELS: Array<{ value: InboxRoutingRuleField; la
   { value: 'publisher', label: 'Publisher' },
   { value: 'keyword', label: 'Any Keyword' },
 ];
+
+export function sanitizeRoutingRules(rules: InboxRoutingRule[]): InboxRoutingRule[] {
+  return rules
+    .map((r) => ({ ...r, pattern: r.pattern.trim() }))
+    .filter((r) => r.pattern.length > 0 && r.libraryId.length > 0);
+}
 
 export function getSuggestionBadgeClass(matchType: InboxSuggestionMatchType): string {
   switch (matchType) {

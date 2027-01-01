@@ -1,4 +1,4 @@
-import type { DownloadEntry } from '../context/DownloadsContext';
+import type { DownloadEntry } from '../stores/downloads-store';
 import type { BatchJob, EmbedJob, ScanProgress } from '../types/api';
 import type { DownloadToastSummary } from './download-toast';
 import { isActiveDownloadStatus } from './series-downloads';

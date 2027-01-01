@@ -1,5 +1,5 @@
 import type { InboxRoutingRule } from '../types/api';
-import { sanitizeRoutingRules } from '../components/shared/SmartRoutingRulesEditor';
+import { sanitizeRoutingRules } from './inbox-helpers';
 
 /** Compare two string arrays in order (after trimming each element). */
 export function areStringListsEqual(a: readonly string[], b: readonly string[]): boolean {
