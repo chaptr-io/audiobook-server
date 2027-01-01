@@ -1,15 +1,9 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { bookEbooks, books, progress, tracks } from '../db/schema';
-import { getBookHistoryEnabled } from '../lib/app-settings';
-import { archiveBookCover } from '../lib/cover-history';
-import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
-import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { resolveBookEbookAbsPath } from '../lib/ebook-files';
 import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../lib/ebook-metadata';
-import { extractAndResizeCover } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshot,
   parseCachedFileMetadataSnapshot,
@@ -25,12 +19,9 @@ import { inspectBookMetadataSources } from '../lib/metadata-sources';
 import { normalizeStringList, serializeStringListJson } from '../lib/metadata-utils';
 import { resolveCoverPath, resolvePathInsideRoot } from '../lib/path-safety';
 import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
-import {
-  readSidecarMetadata,
-  resolveSidecarMetadataPath,
-  syncCachedCoverMtime,
-} from '../lib/sidecar';
+import { readSidecarMetadata, resolveSidecarMetadataPath } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
+import { activateBookCoverFromFile } from '../services/book-cover-service';
 import { recordBookDiff } from '../services/book-history';
 import { getNonPrimaryVersionIds } from '../services/book-versions';
 import { importFileMetadataForBook } from '../services/file-metadata-import';
@@ -44,7 +35,7 @@ import {
   syncBookRelations,
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
-import { syncBookSidecars } from './browse/shared';
+import { syncBookSidecars } from '../services/sidecar-sync';
 import { BookSummarySchema, ErrorSchema, MetadataSourcesResponseSchema } from './schemas';
 
 const getMetadataSourcesRoute = createRoute({
@@ -651,45 +642,16 @@ export function registerBookMetadataSourceRoutes(
 
     let coverUpdated = false;
     if (body.importCover) {
-      const coverFilename = `${id}.jpg`;
-      const cachedCoverPath = join(deps.config.coversDir, coverFilename);
-      let sourceCoverInput: string | null = null;
-
       const sidecarCover = findExistingSidecarCoverPath(bookRootDir, book.relativePath);
       if (sidecarCover && existsSync(sidecarCover)) {
-        sourceCoverInput = sidecarCover;
-      }
-
-      if (sourceCoverInput) {
-        const historyEnabled = getBookHistoryEnabled(deps.db);
-        if (historyEnabled) {
-          archiveBookCover(deps.config.coversDir, id, book.coverPath, book.coverHash);
-        }
-        const ok = await extractAndResizeCover(sourceCoverInput, cachedCoverPath);
-        if (ok) {
-          syncCachedCoverMtime(cachedCoverPath, sourceCoverInput);
-          invalidateCoverThumbnail(deps.config.coversDir, id);
-          const cachedMeta = inspectImageFile(cachedCoverPath);
-          const coverHash = toCoverHashToken(cachedMeta?.sha256);
-          const coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedCoverPath);
-          if (historyEnabled) {
-            archiveBookCover(deps.config.coversDir, id, coverFilename, coverHash);
-          }
-          const coverUpdatedAt = new Date().toISOString();
-          deps.db
-            .update(books)
-            .set({
-              coverPath: coverFilename,
-              coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
-              coverHash,
-              coverPaletteJson,
-              coverUpdatedAt,
-              updatedAt: coverUpdatedAt,
-            })
-            .where(eq(books.id, id))
-            .run();
-          coverUpdated = true;
-        }
+        const activated = await activateBookCoverFromFile({
+          deps,
+          book,
+          sourceFilePath: sidecarCover,
+          syncMtimeFromPath: sidecarCover,
+          emitEvent: false,
+        });
+        coverUpdated = activated !== null;
       }
     }
 

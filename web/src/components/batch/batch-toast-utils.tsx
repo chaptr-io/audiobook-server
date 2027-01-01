@@ -30,6 +30,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   merge_narrators: 'Merge Duplicate Narrators',
   check_series_audible: 'Check Series on Audible',
   check_authors_audible: 'Check Authors on Audible',
+  check_narrators_audible: 'Check Narrators on Audible',
   import_file_metadata: 'Import File Metadata',
   check_file_metadata: 'Check File Metadata',
   analyze_loudness: 'Analyze Loudness',
@@ -76,6 +77,7 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'match_authors' ||
     kind === 'check_series_audible' ||
     kind === 'check_authors_audible' ||
+    kind === 'check_narrators_audible' ||
     kind === 'refresh_ratings' ||
     kind === 'align_ebook'
   ) {

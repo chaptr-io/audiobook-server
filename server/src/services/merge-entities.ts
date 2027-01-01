@@ -537,6 +537,7 @@ function startBatchMergeEntityJob(
         'match_authors',
         'check_series_audible',
         'check_authors_audible',
+        'check_narrators_audible',
         'recycle_restore',
         'recycle_delete',
         'prune_missing',

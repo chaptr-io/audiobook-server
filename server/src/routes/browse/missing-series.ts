@@ -19,6 +19,7 @@ import {
   type DiscoveredSeriesCandidate,
   discoverSeriesFromProviders,
 } from '../../lib/series-discovery';
+import { parseCachedAudibleMissingBooks } from './shared';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { AudibleRegionSchema, ErrorSchema, MissingSeriesDetailResponseSchema } from '../schemas';
 import { loadUnmonitoredMissingKeySet } from './shared';
@@ -74,13 +75,7 @@ function setCachedDiscovery(cacheKey: string, candidate: DiscoveredSeriesCandida
 }
 
 function parseAudibleMissingArray(raw: string | null): RawAuthorAudibleMissingItem[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RawAuthorAudibleMissingItem[]) : [];
-  } catch {
-    return [];
-  }
+  return parseCachedAudibleMissingBooks(raw, { includeSeriesName: true }) ?? [];
 }
 
 function dedupeStrings(values: Array<string | null | undefined>): string[] {

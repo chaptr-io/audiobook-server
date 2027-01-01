@@ -31,8 +31,8 @@ import {
   syncBookRelations,
 } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
-import { serializeBookSummary, serializeProgress } from '../books';
-import { syncBookSidecars } from '../browse/shared';
+import { serializeBookSummary, serializeProgress } from '../../lib/serializers';
+import { syncBookSidecars } from '../../services/sidecar-sync';
 import { batchManualMatchRoute, batchMetadataRoute, batchProgressRoute } from './schemas';
 
 export function applyStringListPatch(

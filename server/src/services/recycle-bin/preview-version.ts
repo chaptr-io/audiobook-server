@@ -8,6 +8,7 @@ import {
   resolvePathInsideRoot,
 } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
+import type { RecycledPlaybackDetail } from './preview-schema';
 import { getBookRootDir } from '../libraries';
 import { RECYCLED_INBOX_AUDIO_MIME_TYPES } from './types';
 
@@ -86,7 +87,7 @@ export function resolveRecycledVersionPreviewFile(
 export function getRecycledVersionPlaybackDetail(
   deps: Pick<AppDependencies, 'db' | 'config'>,
   versionId: string
-): Record<string, unknown> | null {
+): RecycledPlaybackDetail | null {
   const ctx = resolveRecycledVersionContext(deps, versionId);
   if (!ctx || !existsSync(ctx.recycleAbsDir)) return null;
 

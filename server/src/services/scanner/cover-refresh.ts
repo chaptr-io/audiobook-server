@@ -39,6 +39,7 @@ export interface RefreshBookCoverParams {
 
 export interface RefreshBookCoverResult extends BookCoverState {
   coverRefreshed: boolean;
+  hasExternalCover: boolean;
 }
 
 export async function refreshBookCover(
@@ -204,5 +205,6 @@ export async function refreshBookCover(
     coverHash,
     coverPaletteJson,
     coverRefreshed,
+    hasExternalCover: Boolean(externalCover),
   };
 }

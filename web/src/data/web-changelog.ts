@@ -7,6 +7,26 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.14',
+    date: '2026-12-31',
+    title: 'Server Concurrency, Narrator Batch Check & Refactoring',
+    changes: [
+      'Wired loudness, silence detection, Whisper slicing, ffprobe, cover extraction, and audio conversion into the shared media subprocess limiter without re-entrant deadlocks.',
+      'Added the check_narrators_audible batch job (POST /api/narrators/batch/check-audible) with live toast progress and cached Audible missing-book parsing.',
+      'Hardened chained symlink checks in file-transfer, unified cover activation into BookCoverService, typed recycle-bin previews, and cleaned up server layer and helper duplication.',
+    ],
+  },
+  {
+    version: '1.103.13',
+    date: '2026-12-31',
+    title: 'Server Security, Sync & Async I/O Hardening',
+    changes: [
+      'Hardened Whisper alignment and S2S settings import with SSRF/DNS-pinning validation, and kept synced companion ebooks isolated in managed storage.',
+      'Converted EPUB text extraction, chapter/loudness sidecar writes, and 50–150 MiB ebook/alignment I/O to non-blocking async operations.',
+      'Added book-history revert mutation locking, temp-sweep symlink guards, Android < 1.22.0 series/author ebook filtering, and overallPositionSec on collection shelf items.',
+    ],
+  },
+  {
     version: '1.103.12',
     date: '2026-12-31',
     title: 'Dependency & Fontsource v6 Updates',

@@ -131,7 +131,7 @@ describe('Multi-format ebooks (PDF, FB2, FB2.ZIP, CBZ)', () => {
 
     // Server-to-server sync accepts PDF and preserves .pdf extension
     const syncPdf = makeSamplePdf('Updated PDF', 'Martin Kleppmann');
-    const synced = writeSyncBookEbookBytes(ctx.deps, pdfBook!.id, syncPdf, {
+    const synced = await writeSyncBookEbookBytes(ctx.deps, pdfBook!.id, syncPdf, {
       filename: 'DDIA-v2.pdf',
     });
     expect(synced).not.toBeNull();

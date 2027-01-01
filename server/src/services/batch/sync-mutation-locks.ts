@@ -28,6 +28,7 @@ export const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
   merge_narrators: 'Merge Duplicate Narrators',
   check_series_audible: 'Check Series on Audible',
   check_authors_audible: 'Check Authors on Audible',
+  check_narrators_audible: 'Check Narrators on Audible',
   import_file_metadata: 'Import File Metadata',
   check_file_metadata: 'Check File Metadata',
   analyze_loudness: 'Analyze Loudness',

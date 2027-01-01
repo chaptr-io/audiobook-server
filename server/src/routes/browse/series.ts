@@ -19,6 +19,7 @@ import {
   searchAudibleSeriesBooks,
 } from '../../lib/audible';
 import { getInboxConfig } from '../../lib/app-settings';
+import { compareSemver, extractAndroidAppVersion } from '../../lib/android-client-version';
 import { generateId } from '../../lib/crypto';
 import { safeClientError } from '../../lib/error-response';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
@@ -30,7 +31,7 @@ import {
   isContentRestricted,
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
-import { buildBookCoverUrl } from '../../lib/serializers';
+import { buildBookCoverUrl, serializeBookSummary } from '../../lib/serializers';
 import {
   discoverSeriesFromProviders,
   SERIES_DISCOVERY_PROVIDERS,
@@ -56,8 +57,8 @@ import {
   normalizeEntityTypography,
   refreshBookSummaries,
 } from '../../services/relations';
+import { syncBookSidecars } from '../../services/sidecar-sync';
 import type { AppDependencies, HonoEnv } from '../../types';
-import { serializeBookSummary } from '../books';
 import {
   AudibleRegionSchema,
   BatchJobSchema,
@@ -84,7 +85,6 @@ import {
   idParam,
   libraryFilterQuery,
   searchQuery,
-  syncBookSidecars,
 } from './shared';
 import { loadAccessibleTrackedBooksForSeries } from './tracked-books';
 
@@ -1174,31 +1174,44 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     rows.sort((a, b) => compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title));
 
-    const progressMap = getUserProgressMap(
-      deps,
-      auth.userId,
-      rows.map((r) => r.book.id)
-    );
     const relMap = loadBookRelationsMap(
       deps.db,
       rows.map((r) => r.book.id)
     );
+
+    // COMPAT(android < 1.22.0): Older Android APKs expect playable audio tracks on
+    // series detail books; omit 0-track ebook-only books for those clients.
+    const androidVersion = extractAndroidAppVersion(
+      c.req.header('user-agent'),
+      c.req.header('x-app-version')
+    );
+    const legacyAndroidAudioOnly =
+      androidVersion !== null && compareSemver(androidVersion, '1.22.0') < 0;
+    const visibleRows = legacyAndroidAudioOnly
+      ? rows.filter((r) => (relMap.get(r.book.id)?.trackCount ?? 0) > 0)
+      : rows;
+
+    const progressMap = getUserProgressMap(
+      deps,
+      auth.userId,
+      visibleRows.map((r) => r.book.id)
+    );
     const orgStatusMap =
-      auth.role === 'admin' && rows.length > 0
+      auth.role === 'admin' && visibleRows.length > 0
         ? evaluateBooksOrganizationStatus(
             deps.db,
-            rows.map((r) => r.book),
+            visibleRows.map((r) => r.book),
             relMap
           )
         : null;
 
     const seriesTrackOffsets = computeProgressTrackOffsets(
       deps.db,
-      rows.map(({ book }) => progressMap.get(book.id))
+      visibleRows.map(({ book }) => progressMap.get(book.id))
     );
     let completedCount = 0;
     let totalDurationSec = 0;
-    const serializedBooks = rows.map(({ book, sequence }) => {
+    const serializedBooks = visibleRows.map(({ book, sequence }) => {
       const p = progressMap.get(book.id);
       if (p?.isFinished) completedCount++;
       totalDurationSec += book.durationSec;

@@ -27,12 +27,13 @@ import {
   isContentRestricted,
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
-import { buildBookCoverUrl } from '../../lib/serializers';
+import { buildBookCoverUrl, serializeBookSummary } from '../../lib/serializers';
+import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
 import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import { MergeEntityError, mergeNarratorGroup } from '../../services/merge-entities';
 import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
+import { syncBookSidecars } from '../../services/sidecar-sync';
 import type { AppDependencies, HonoEnv } from '../../types';
-import { serializeBookSummary } from '../books';
 import {
   AudibleRegionSchema,
   BatchJobSchema,
@@ -51,7 +52,6 @@ import {
   libraryFilterQuery,
   parseCachedAudibleMissingBooks,
   searchQuery,
-  syncBookSidecars,
 } from './shared';
 
 // ─── Narrator Routes ──────────────────────────────────────────────────────────
@@ -745,6 +745,94 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       includeHardcover: Boolean(includeHardcover),
       persist: true,
     });
+  });
+
+  const batchCheckNarratorsAudibleRoute = createRoute({
+    method: 'post',
+    path: '/narrators/batch/check-audible',
+    tags: ['Browse'],
+    summary: 'Queue sequential Audible missing-book checks for multiple narrators (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [tolerateOptionalJsonBody] as const,
+    request: {
+      body: {
+        required: false,
+        content: {
+          'application/json': {
+            schema: z.object({
+              narratorIds: z.array(z.string().uuid()).min(1).max(2000).optional(),
+              libraryId: z.string().uuid().optional(),
+              region: AudibleRegionSchema.optional().default('us'),
+              onlyUnchecked: z.boolean().optional().default(false),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      202: {
+        description: 'Batch narrator Audible check job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
+      400: {
+        description: 'No narrators to check',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(batchCheckNarratorsAudibleRoute, (c) => {
+    const body = c.req.valid('json') ?? {};
+    const region = body.region ?? 'us';
+    const onlyUnchecked = body.onlyUnchecked ?? false;
+
+    let targetNarratorIds: string[];
+    if (body.narratorIds && body.narratorIds.length > 0) {
+      targetNarratorIds = Array.from(new Set(body.narratorIds));
+    } else if (body.libraryId) {
+      const rows = deps.db
+        .selectDistinct({ narratorId: bookNarrators.narratorId })
+        .from(bookNarrators)
+        .innerJoin(
+          books,
+          and(
+            eq(bookNarrators.bookId, books.id),
+            eq(books.libraryId, body.libraryId),
+            isNull(books.missingAt),
+            isNull(books.trashedAt)
+          )
+        )
+        .all();
+      targetNarratorIds = rows.map((r) => r.narratorId);
+    } else {
+      const rows = deps.db
+        .selectDistinct({ narratorId: bookNarrators.narratorId })
+        .from(bookNarrators)
+        .innerJoin(
+          books,
+          and(eq(bookNarrators.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
+        )
+        .all();
+      targetNarratorIds = rows.map((r) => r.narratorId);
+    }
+
+    if (targetNarratorIds.length === 0) {
+      return c.json({ error: 'No narrators found to check' }, 400);
+    }
+
+    const job = deps.batchJobs.startBatchCheckNarratorsAudible(targetNarratorIds, {
+      region,
+      onlyUnchecked,
+    });
+    return c.json(job, 202);
   });
 
   router.openapi(updateNarratorRoute, async (c) => {

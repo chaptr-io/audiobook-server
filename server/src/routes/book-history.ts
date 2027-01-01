@@ -34,7 +34,7 @@ import { toCoverHashToken } from '../lib/serializers';
 import {
   deleteSidecarCover,
   resolveSidecarMetadataPath,
-  writeSidecarChapters,
+  writeSidecarChaptersAsync,
   writeSidecarCoverAsync,
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
@@ -61,8 +61,8 @@ import {
   syncBookRelations,
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
-import { serializeBookSummary } from './books';
-import { syncBookSidecars } from './browse/shared';
+import { serializeBookSummary } from '../lib/serializers';
+import { syncBookSidecars } from '../services/sidecar-sync';
 import {
   BookHistoryResponseSchema,
   BookPathHistoryResponseSchema,
@@ -208,6 +208,10 @@ const revertBookHistoryRoute = createRoute({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
     404: { description: 'Not found', content: { 'application/json': { schema: ErrorSchema } } },
+    409: {
+      description: 'Conflicting job or mutation in progress for this book',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -551,212 +555,227 @@ export function registerBookHistoryRoutes(
     }
 
     let coverSidecarWritten = false;
-    if (coverRevertTarget.apply) {
-      const historyEnabled = getBookHistoryEnabled(deps.db);
-      if (historyEnabled) {
-        archiveBookCover(deps.config.coversDir, id, existing.coverPath, existing.coverHash);
-      }
-
-      if (coverRevertTarget.beforeHash) {
-        const archivedPath = resolveArchivedBookCoverPath(
-          deps.config.coversDir,
-          id,
-          coverRevertTarget.beforeHash
-        );
-        if (!archivedPath || !existsSync(archivedPath)) {
-          return c.json({ error: 'Previous cover image is no longer archived' }, 400);
-        }
-        const coverFilename = `${id}.jpg`;
-        const cachedDestPath = join(deps.config.coversDir, coverFilename);
-        mkdirSync(dirname(cachedDestPath), { recursive: true });
-        copyFileSync(archivedPath, cachedDestPath);
-        invalidateCoverThumbnail(deps.config.coversDir, id);
-
-        const cachedMeta = inspectImageFile(cachedDestPath);
-        const restoredHash = toCoverHashToken(cachedMeta?.sha256) ?? coverRevertTarget.beforeHash;
-        patch.coverPath = coverFilename;
-        patch.coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
-        patch.coverHash = restoredHash;
-        patch.coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDestPath);
-
-        if (writeSidecar && getWriteSidecarCover(deps.db)) {
-          const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-          coverSidecarWritten =
-            (await writeSidecarCoverAsync(
-              bookRootDir,
-              existing.relativePath,
-              '.jpg',
-              readFileSync(cachedDestPath),
-              cachedDestPath
-            )) !== null;
-        }
-      } else {
-        const existingCoverPath = resolveCoverPath(deps.config.coversDir, existing.coverPath);
-        if (existingCoverPath && existsSync(existingCoverPath)) {
-          rmSync(existingCoverPath, { force: true });
-        }
-        if (writeSidecar && getWriteSidecarCover(deps.db)) {
-          const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-          deleteSidecarCover(bookRootDir, existing.relativePath);
-        }
-        invalidateCoverThumbnail(deps.config.coversDir, id);
-        patch.coverPath = null;
-        patch.coverMime = null;
-        patch.coverHash = null;
-        patch.coverPaletteJson = null;
-      }
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'book_history_revert',
+      bookId: existing.id,
+      libraryId: existing.libraryId,
+    });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409);
     }
 
-    const nowIso = new Date().toISOString();
-    let siblingBookIds: string[] = [];
-    const tx = deps.sqlite.transaction(() => {
-      if (relationsTouched) {
-        const summaries = syncBookRelations(
-          deps.db,
-          id,
-          {
-            authors: nextAuthors,
-            narrators: nextNarrators,
-            series: nextSeries,
-          },
-          nowIso,
-          { updateEntityCasing: true }
-        );
-        siblingBookIds = summaries.siblingBookIds;
-        patch.author = summaries.authorSummary;
-        patch.narrator = summaries.narratorSummary;
-        patch.series = summaries.seriesSummary;
-        patch.seriesIndex = summaries.seriesIndexSummary;
-      }
-
-      if (mappedChaptersToInsert !== null) {
-        if (replaceChapterTrackIds.length > 0) {
-          deps.db
-            .delete(chapters)
-            .where(and(eq(chapters.bookId, id), inArray(chapters.trackId, replaceChapterTrackIds)))
-            .run();
-        }
-        for (const ch of mappedChaptersToInsert) {
-          deps.db
-            .insert(chapters)
-            .values({
-              id: generateId(),
-              bookId: id,
-              trackId: ch.trackId,
-              chapterIndex: ch.chapterIndex,
-              title: ch.title,
-              startSec: ch.startSec,
-              endSec: ch.endSec,
-            })
-            .run();
-        }
-        patch.chaptersUpdatedAt = nowIso;
-      }
-
+    try {
       if (coverRevertTarget.apply) {
-        patch.coverUpdatedAt = nowIso;
-      }
-      const revertedOnlyCoverOrChapters =
-        !relationsTouched &&
-        Object.keys(patch).every((k) =>
-          [
-            'coverPath',
-            'coverMime',
-            'coverHash',
-            'coverPaletteJson',
-            'coverUpdatedAt',
-            'chaptersUpdatedAt',
-          ].includes(k)
-        );
-      if (!revertedOnlyCoverOrChapters) {
-        patch.metadataUpdatedAt = nowIso;
-      }
+        const historyEnabled = getBookHistoryEnabled(deps.db);
+        if (historyEnabled) {
+          archiveBookCover(deps.config.coversDir, id, existing.coverPath, existing.coverHash);
+        }
 
-      patch.updatedAt = nowIso;
-      deps.db.update(books).set(patch).where(eq(books.id, id)).run();
-      if (relationsTouched) {
-        cleanupOrphanedEntities(deps.db);
-      }
-    });
-    tx();
-
-    if (siblingBookIds.length > 0) {
-      await syncBookSidecars(deps, siblingBookIds);
-    }
-
-    if (revertedNormalizedChapters !== null) {
-      deps.batchJobs.clearSilenceDetectResultsForBook(id);
-    }
-
-    const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
-    const revertChanges = diffBookSnapshots(snapshotBook(existing), snapshotBook(updatedBook));
-    if (
-      beforeChapters !== null &&
-      revertedNormalizedChapters !== null &&
-      !chaptersSnapshotsEqual(beforeChapters, revertedNormalizedChapters)
-    ) {
-      revertChanges.push({
-        field: 'chapters',
-        before: beforeChapters,
-        after: revertedNormalizedChapters,
-        revertible: true,
-      });
-    }
-    recordBookHistory(deps.db, {
-      bookId: id,
-      action: 'revert',
-      source: 'revert',
-      changes: revertChanges,
-      actor: { userId: auth.userId, username: auth.username },
-    });
-
-    const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
-    let sidecarWritten = coverSidecarWritten;
-    if (writeSidecar && getWriteSidecarMetadata(deps.db)) {
-      sidecarWritten = (await syncBookSidecars(deps, [id])) > 0 || sidecarWritten;
-      if (revertedNormalizedChapters !== null) {
-        const bookRootDir = getBookRootDir(deps.db, deps.config, updatedBook);
-        const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
-        if (sidecarPath) {
-          const chaptersSidecarWritten = writeSidecarChapters(
-            sidecarPath,
-            revertedNormalizedChapters
+        if (coverRevertTarget.beforeHash) {
+          const archivedPath = resolveArchivedBookCoverPath(
+            deps.config.coversDir,
+            id,
+            coverRevertTarget.beforeHash
           );
-          sidecarWritten = sidecarWritten || chaptersSidecarWritten;
+          if (!archivedPath || !existsSync(archivedPath)) {
+            return c.json({ error: 'Previous cover image is no longer archived' }, 400);
+          }
+          const coverFilename = `${id}.jpg`;
+          const cachedDestPath = join(deps.config.coversDir, coverFilename);
+          mkdirSync(dirname(cachedDestPath), { recursive: true });
+          copyFileSync(archivedPath, cachedDestPath);
+          invalidateCoverThumbnail(deps.config.coversDir, id);
+
+          const cachedMeta = inspectImageFile(cachedDestPath);
+          const restoredHash = toCoverHashToken(cachedMeta?.sha256) ?? coverRevertTarget.beforeHash;
+          patch.coverPath = coverFilename;
+          patch.coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
+          patch.coverHash = restoredHash;
+          patch.coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDestPath);
+
+          if (writeSidecar && getWriteSidecarCover(deps.db)) {
+            const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+            coverSidecarWritten =
+              (await writeSidecarCoverAsync(
+                bookRootDir,
+                existing.relativePath,
+                '.jpg',
+                readFileSync(cachedDestPath),
+                cachedDestPath
+              )) !== null;
+          }
+        } else {
+          const existingCoverPath = resolveCoverPath(deps.config.coversDir, existing.coverPath);
+          if (existingCoverPath && existsSync(existingCoverPath)) {
+            rmSync(existingCoverPath, { force: true });
+          }
+          if (writeSidecar && getWriteSidecarCover(deps.db)) {
+            const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+            deleteSidecarCover(bookRootDir, existing.relativePath);
+          }
+          invalidateCoverThumbnail(deps.config.coversDir, id);
+          patch.coverPath = null;
+          patch.coverMime = null;
+          patch.coverHash = null;
+          patch.coverPaletteJson = null;
         }
       }
+
+      const nowIso = new Date().toISOString();
+      let siblingBookIds: string[] = [];
+      const tx = deps.sqlite.transaction(() => {
+        if (relationsTouched) {
+          const summaries = syncBookRelations(
+            deps.db,
+            id,
+            {
+              authors: nextAuthors,
+              narrators: nextNarrators,
+              series: nextSeries,
+            },
+            nowIso,
+            { updateEntityCasing: true }
+          );
+          siblingBookIds = summaries.siblingBookIds;
+          patch.author = summaries.authorSummary;
+          patch.narrator = summaries.narratorSummary;
+          patch.series = summaries.seriesSummary;
+          patch.seriesIndex = summaries.seriesIndexSummary;
+        }
+
+        if (mappedChaptersToInsert !== null) {
+          if (replaceChapterTrackIds.length > 0) {
+            deps.db
+              .delete(chapters)
+              .where(
+                and(eq(chapters.bookId, id), inArray(chapters.trackId, replaceChapterTrackIds))
+              )
+              .run();
+          }
+          for (const ch of mappedChaptersToInsert) {
+            deps.db
+              .insert(chapters)
+              .values({
+                id: generateId(),
+                bookId: id,
+                trackId: ch.trackId,
+                chapterIndex: ch.chapterIndex,
+                title: ch.title,
+                startSec: ch.startSec,
+                endSec: ch.endSec,
+              })
+              .run();
+          }
+          patch.chaptersUpdatedAt = nowIso;
+        }
+
+        if (coverRevertTarget.apply) {
+          patch.coverUpdatedAt = nowIso;
+        }
+        const revertedOnlyCoverOrChapters =
+          !relationsTouched &&
+          Object.keys(patch).every((k) =>
+            [
+              'coverPath',
+              'coverMime',
+              'coverHash',
+              'coverPaletteJson',
+              'coverUpdatedAt',
+              'chaptersUpdatedAt',
+            ].includes(k)
+          );
+        if (!revertedOnlyCoverOrChapters) {
+          patch.metadataUpdatedAt = nowIso;
+        }
+
+        patch.updatedAt = nowIso;
+        deps.db.update(books).set(patch).where(eq(books.id, id)).run();
+        if (relationsTouched) {
+          cleanupOrphanedEntities(deps.db);
+        }
+      });
+      tx();
+
+      if (siblingBookIds.length > 0) {
+        await syncBookSidecars(deps, siblingBookIds);
+      }
+
+      if (revertedNormalizedChapters !== null) {
+        deps.batchJobs.clearSilenceDetectResultsForBook(id);
+      }
+
+      const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
+      const revertChanges = diffBookSnapshots(snapshotBook(existing), snapshotBook(updatedBook));
+      if (
+        beforeChapters !== null &&
+        revertedNormalizedChapters !== null &&
+        !chaptersSnapshotsEqual(beforeChapters, revertedNormalizedChapters)
+      ) {
+        revertChanges.push({
+          field: 'chapters',
+          before: beforeChapters,
+          after: revertedNormalizedChapters,
+          revertible: true,
+        });
+      }
+      recordBookHistory(deps.db, {
+        bookId: id,
+        action: 'revert',
+        source: 'revert',
+        changes: revertChanges,
+        actor: { userId: auth.userId, username: auth.username },
+      });
+
+      const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
+      let sidecarWritten = coverSidecarWritten;
+      if (writeSidecar && getWriteSidecarMetadata(deps.db)) {
+        sidecarWritten = (await syncBookSidecars(deps, [id])) > 0 || sidecarWritten;
+        if (revertedNormalizedChapters !== null) {
+          const bookRootDir = getBookRootDir(deps.db, deps.config, updatedBook);
+          const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
+          if (sidecarPath) {
+            const chaptersSidecarWritten = await writeSidecarChaptersAsync(
+              sidecarPath,
+              revertedNormalizedChapters
+            );
+            sidecarWritten = sidecarWritten || chaptersSidecarWritten;
+          }
+        }
+      }
+
+      const userProgress = deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, id)))
+        .get();
+
+      deps.events.emitLibraryUpdated('book_updated', id);
+      if (coverRevertTarget.apply) {
+        deps.events.emitLibraryUpdated('cover_updated', id);
+      }
+
+      const orgStatusMap = evaluateBooksOrganizationStatus(
+        deps.db,
+        [updatedBook],
+        updatedRel ? new Map([[updatedBook.id, updatedRel]]) : undefined
+      );
+
+      return c.json(
+        {
+          book: serializeBookSummary(
+            updatedBook,
+            userProgress,
+            updatedRel,
+            orgStatusMap.get(updatedBook.id) ?? null
+          ),
+          revertedFields,
+          sidecarWritten,
+        },
+        200
+      );
+    } finally {
+      lock.release();
     }
-
-    const userProgress = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, id)))
-      .get();
-
-    deps.events.emitLibraryUpdated('book_updated', id);
-    if (coverRevertTarget.apply) {
-      deps.events.emitLibraryUpdated('cover_updated', id);
-    }
-
-    const orgStatusMap = evaluateBooksOrganizationStatus(
-      deps.db,
-      [updatedBook],
-      updatedRel ? new Map([[updatedBook.id, updatedRel]]) : undefined
-    );
-
-    return c.json(
-      {
-        book: serializeBookSummary(
-          updatedBook,
-          userProgress,
-          updatedRel,
-          orgStatusMap.get(updatedBook.id) ?? null
-        ),
-        revertedFields,
-        sidecarWritten,
-      },
-      200
-    );
   });
 
   router.openapi(getBookPathHistoryRoute, (c) => {

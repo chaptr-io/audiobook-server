@@ -1,8 +1,16 @@
-import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { type FileHandle, open, utimes } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createAbortError } from './ffprobe';
-import { isInsideRoot } from './path-safety';
+import { isInsideRoot, isRealPathInsideAnyRoot } from './path-safety';
 import { MOVE_TMP_PREFIX } from './temp-names';
 
 export const COPY_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB double-buffered sequential chunks (saturates SMB/NFS)
@@ -254,7 +262,12 @@ function collectDirectoryEntries(
       const resolvedTarget = isAbsolute(linkTarget)
         ? resolve(linkTarget)
         : resolve(dirname(srcEntry), linkTarget);
-      if (!isInsideRoot(srcRoot, resolvedTarget)) {
+      const lexicalSafe = isInsideRoot(srcRoot, resolvedTarget);
+      const realSafe = existsSync(resolvedTarget)
+        ? isRealPathInsideAnyRoot([srcRoot], resolvedTarget)
+        : !existsSync(dirname(resolvedTarget)) ||
+          isRealPathInsideAnyRoot([srcRoot], dirname(resolvedTarget));
+      if (!lexicalSafe || !realSafe) {
         throw new Error(`Refusing to copy escaping symlink "${rel}" -> "${linkTarget}"`);
       }
       // Preserve relative in-root symlinks; rewrite absolute in-root symlinks to destination root

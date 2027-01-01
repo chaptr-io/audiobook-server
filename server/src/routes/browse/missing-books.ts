@@ -28,7 +28,7 @@ import {
 } from '../../lib/permissions';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { AudibleRegionSchema, ErrorSchema, MissingBookDetailResponseSchema } from '../schemas';
-import { loadUnmonitoredMissingKeySet } from './shared';
+import { loadUnmonitoredMissingKeySet, parseCachedAudibleMissingBooks } from './shared';
 
 interface RawAudibleMissingItem {
   asin?: string;
@@ -113,13 +113,7 @@ async function fetchEnrichedAudibleMetadata(
 }
 
 function parseAudibleMissingArray(raw: string | null | undefined): RawAudibleMissingItem[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RawAudibleMissingItem[]) : [];
-  } catch {
-    return [];
-  }
+  return parseCachedAudibleMissingBooks(raw, { includeSeriesName: true }) ?? [];
 }
 
 function parsePublishedYear(publishedDate: string | null | undefined): number | null {

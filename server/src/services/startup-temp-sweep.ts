@@ -6,6 +6,7 @@ import { isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import { books, libraryFolders } from '../db/schema';
+import { isRealPathInsideAnyRoot } from '../lib/path-safety';
 import {
   CONVERT_TMP_PREFIX,
   CUE_TMP_PREFIX,
@@ -245,7 +246,7 @@ export function sweepLibraryAndInboxTemps(
   const preservedOrgTempDirs: string[] = [];
   const { referencedBookPaths, roots } = collectLibrarySweepContext(params);
 
-  const walk = (currentDir: string, relPrefix: string, depth: number) => {
+  const walk = (root: string, currentDir: string, relPrefix: string, depth: number) => {
     if (depth > maxDepth) return;
     let entries;
     try {
@@ -255,12 +256,14 @@ export function sweepLibraryAndInboxTemps(
     }
 
     for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
       const name = entry.name;
       if (name === '.recycle-bin' || name === '.git' || name === 'node_modules') continue;
       const absPath = join(currentDir, name);
       const relPath = relPrefix ? `${relPrefix}/${name}` : name;
 
       if (name.startsWith(ORG_DIR_TMP_PREFIX)) {
+        if (!isRealPathInsideAnyRoot([root], absPath)) continue;
         if (!isOlderThanCutoff(absPath, cutoffMs)) continue;
         if (entry.isDirectory()) {
           let inner: string[] = [];
@@ -287,6 +290,7 @@ export function sweepLibraryAndInboxTemps(
       }
 
       if (isTempFilename(name)) {
+        if (!isRealPathInsideAnyRoot([root], absPath)) continue;
         if (!isOlderThanCutoff(absPath, cutoffMs)) continue;
         try {
           rmSync(absPath, { recursive: true, force: true });
@@ -298,14 +302,14 @@ export function sweepLibraryAndInboxTemps(
       }
 
       if (entry.isDirectory()) {
-        walk(absPath, relPath, depth + 1);
+        walk(root, absPath, relPath, depth + 1);
       }
     }
   };
 
   for (const root of roots) {
     if (!existsSync(root)) continue;
-    walk(root, '', 0);
+    walk(root, root, '', 0);
   }
 
   return { removedLibraryTemp, preservedOrgTempDirs };
@@ -326,7 +330,12 @@ export async function sweepLibraryAndInboxTempsAsync(
   const preservedOrgTempDirs: string[] = [];
   const { referencedBookPaths, roots } = collectLibrarySweepContext(params);
 
-  const walk = async (currentDir: string, relPrefix: string, depth: number): Promise<void> => {
+  const walk = async (
+    root: string,
+    currentDir: string,
+    relPrefix: string,
+    depth: number
+  ): Promise<void> => {
     if (signal?.aborted || depth > maxDepth) return;
     let entries;
     try {
@@ -337,12 +346,14 @@ export async function sweepLibraryAndInboxTempsAsync(
 
     for (const entry of entries) {
       if (signal?.aborted) return;
+      if (entry.isSymbolicLink()) continue;
       const name = entry.name;
       if (name === '.recycle-bin' || name === '.git' || name === 'node_modules') continue;
       const absPath = join(currentDir, name);
       const relPath = relPrefix ? `${relPrefix}/${name}` : name;
 
       if (name.startsWith(ORG_DIR_TMP_PREFIX)) {
+        if (!isRealPathInsideAnyRoot([root], absPath)) continue;
         if (!(await isOlderThanCutoffAsync(absPath, cutoffMs))) continue;
         if (entry.isDirectory()) {
           let inner: string[] = [];
@@ -369,6 +380,7 @@ export async function sweepLibraryAndInboxTempsAsync(
       }
 
       if (isTempFilename(name)) {
+        if (!isRealPathInsideAnyRoot([root], absPath)) continue;
         if (!(await isOlderThanCutoffAsync(absPath, cutoffMs))) continue;
         try {
           await rm(absPath, { recursive: true, force: true });
@@ -380,7 +392,7 @@ export async function sweepLibraryAndInboxTempsAsync(
       }
 
       if (entry.isDirectory()) {
-        await walk(absPath, relPath, depth + 1);
+        await walk(root, absPath, relPath, depth + 1);
       }
     }
   };
@@ -388,7 +400,7 @@ export async function sweepLibraryAndInboxTempsAsync(
   for (const root of roots) {
     if (signal?.aborted) break;
     if (!existsSync(root)) continue;
-    await walk(root, '', 0);
+    await walk(root, root, '', 0);
   }
 
   return { removedLibraryTemp, preservedOrgTempDirs };

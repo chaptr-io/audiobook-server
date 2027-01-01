@@ -1,15 +1,18 @@
-import { randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { authors, bookAuthors, bookSeries, books, series, tracks } from '../../../db/schema';
 import {
-  getAutoMatchSettings,
-  getBookHistoryEnabled,
-  getGoogleBooksApiKey,
-  getWriteSidecarCover,
-} from '../../../lib/app-settings';
+  authors,
+  bookAuthors,
+  bookNarrators,
+  bookSeries,
+  books,
+  narrators,
+  series,
+  tracks,
+} from '../../../db/schema';
+import { getAutoMatchSettings, getGoogleBooksApiKey } from '../../../lib/app-settings';
 import {
   type AudibleRegion,
   countReleasedMissingBooks,
@@ -20,13 +23,12 @@ import {
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
   searchAudibleAuthorBooks,
+  searchAudibleNarratorBooks,
   searchAudibleSeriesBooks,
   searchAudnexusAuthors,
 } from '../../../lib/audible';
 import type { QuickMatchBookInput } from '../../../lib/audible-match';
 import { runAutoMatchForBook } from '../../../lib/auto-match';
-import { archiveBookCover } from '../../../lib/cover-history';
-import { extractCoverPaletteJsonFromFile } from '../../../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import { createAbortError, extractAndResizeCover, isAbortError } from '../../../lib/ffprobe';
 import { inspectImageFile } from '../../../lib/image-info';
@@ -47,12 +49,11 @@ import {
   resolveSeriesTrackedLibraryId,
   syncHardcoverTrackedBooksForSeries,
 } from '../../../lib/series-hardcover-sync';
-import { writeSidecarCoverAsync } from '../../../lib/sidecar';
 import { syncBookSidecars } from '../../sidecar-sync';
+import { activateBookCoverFromBytes } from '../../book-cover-service';
 import { recordBookDiff } from '../../book-history';
 import type { BatchJobState } from '../../events';
 import { getAnyAdminHardcoverToken } from '../../hardcover-sync';
-import { getBookRootDir } from '../../libraries';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
@@ -506,59 +507,28 @@ export function startBatchQuickMatch(
           }
 
           const updatedBook = host.db.select().from(books).where(eq(books.id, bookId)).get()!;
-          const bookRootDir = getBookRootDir(host.db, host.config, updatedBook);
 
           if (writeSidecar) {
             await syncBookSidecars(host, [bookId]);
           }
 
           if (remoteCover) {
-            const ext = remoteCover.ext;
-            const tempPath = join(tmpdir(), `batch-match-cover-${bookId}-${randomUUID()}${ext}`);
             try {
-              writeFileSync(tempPath, remoteCover.bytes);
-              const historyEnabled = getBookHistoryEnabled(host.db);
-              if (historyEnabled) {
-                archiveBookCover(host.config.coversDir, bookId, book.coverPath, book.coverHash);
-              }
-              const coverFilename = `${bookId}.jpg`;
-              const cachedDest = join(host.config.coversDir, coverFilename);
-              const resized = await extractAndResizeCover(tempPath, cachedDest);
-              if (resized) {
-                if (getWriteSidecarCover(host.db)) {
-                  await writeSidecarCoverAsync(
-                    bookRootDir,
-                    updatedBook.relativePath,
-                    ext,
-                    remoteCover.bytes,
-                    cachedDest
-                  );
-                }
-                invalidateCoverThumbnail(host.config.coversDir, bookId);
-
-                const meta = inspectImageFile(cachedDest);
-                const newCoverHash = toCoverHashToken(meta?.sha256);
-                const newCoverPaletteJson = await extractCoverPaletteJsonFromFile(cachedDest);
-                if (historyEnabled) {
-                  archiveBookCover(host.config.coversDir, bookId, coverFilename, newCoverHash);
-                }
-                const coverUpdatedAt = new Date().toISOString();
-                host.db
-                  .update(books)
-                  .set({
-                    coverPath: coverFilename,
-                    coverMime: meta?.mimeType ?? 'image/jpeg',
-                    coverHash: newCoverHash,
-                    coverPaletteJson: newCoverPaletteJson,
-                    coverUpdatedAt,
-                    updatedAt: coverUpdatedAt,
-                  })
-                  .where(eq(books.id, bookId))
-                  .run();
-                host.events.emitLibraryUpdated('cover_updated', bookId);
-              }
-            } finally {
-              rmSync(tempPath, { force: true });
+              await activateBookCoverFromBytes({
+                deps: host,
+                book: {
+                  ...updatedBook,
+                  coverPath: book.coverPath,
+                  coverHash: book.coverHash,
+                },
+                imageBytes: remoteCover.bytes,
+                ext: remoteCover.ext,
+                tempPrefix: 'batch-match-cover',
+                writeSidecar: true,
+                emitEvent: true,
+              });
+            } catch {
+              // Cover activation is best-effort during batch quick-match
             }
           }
 
@@ -1083,6 +1053,190 @@ export function startBatchCheckAuthorsAudible(
               unreleasedAuthorCount > 0 && {
                 label: 'Upcoming',
                 value: String(unreleasedAuthorCount),
+              },
+              missing.length > 0 && {
+                label: 'Missing titles',
+                value: formatTruncatedList(
+                  missing.map((m) => m.title),
+                  5
+                ),
+                fullWidth: true,
+              },
+            ]),
+          };
+        },
+        signal
+      ),
+    {
+      conflictingKinds: [
+        'merge_authors',
+        'merge_narrators',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+        'backup',
+        'backup_restore',
+      ],
+    }
+  );
+}
+
+export function startBatchCheckNarratorsAudible(
+  host: BatchJobHost,
+  narratorIds: string[],
+  options: { region?: AudibleRegion; onlyUnchecked?: boolean } = {}
+): BatchJobState {
+  const resolvedOptions = {
+    region: (options.region ?? 'us') as AudibleRegion,
+    onlyUnchecked: options.onlyUnchecked ?? false,
+  };
+
+  return host.launchQueueableJob(
+    'check_narrators_audible',
+    narratorIds,
+    resolvedOptions,
+    (jobId, queue, signal) =>
+      host.runSequentialNarratorJob(
+        jobId,
+        queue,
+        async (narratorId, narratorRow, jobSignal, itemOptions) => {
+          if (jobSignal.aborted) {
+            throw createAbortError('Narrator Audible check cancelled');
+          }
+          if (!narratorRow) {
+            return { status: 'failed', message: 'Narrator not found' };
+          }
+          if (
+            itemOptions.onlyUnchecked &&
+            narratorRow.audibleCheckedAt &&
+            narratorRow.audibleCheckedRegion === itemOptions.region
+          ) {
+            return {
+              status: 'skipped',
+              message: 'Already checked',
+              details: buildItemDetails([
+                { label: 'Region', value: itemOptions.region.toUpperCase() },
+              ]),
+            };
+          }
+
+          const ownedRows = host.db
+            .select({
+              bookId: books.id,
+              title: books.title,
+              asin: books.asin,
+              language: books.language,
+            })
+            .from(bookNarrators)
+            .innerJoin(
+              books,
+              and(
+                eq(bookNarrators.bookId, books.id),
+                isNull(books.missingAt),
+                isNull(books.trashedAt)
+              )
+            )
+            .where(eq(bookNarrators.narratorId, narratorId))
+            .all();
+
+          if (ownedRows.length === 0) {
+            return { status: 'skipped', message: 'No books for narrator' };
+          }
+
+          const relMap = loadBookRelationsMap(
+            host.db,
+            ownedRows.map((b) => b.bookId)
+          );
+
+          const preferredLanguage = inferPreferredLanguage(
+            ownedRows.map((b) => b.language),
+            itemOptions.region
+          );
+
+          const currentForNarratorSearch = host.getJobRef(jobId);
+          if (currentForNarratorSearch && currentForNarratorSearch.currentBookId === narratorId) {
+            host.applyBookTelemetry(currentForNarratorSearch, {
+              stage: 'Searching Audible catalog',
+              bookFraction: 0.35,
+            });
+          }
+
+          const fetchFn = host.getFetchFn();
+          const audibleBooks = await searchAudibleNarratorBooks({
+            narratorName: narratorRow.name,
+            region: itemOptions.region,
+            language: preferredLanguage,
+            fetchFn,
+            signal: jobSignal,
+          });
+          if (jobSignal.aborted) {
+            throw createAbortError('Narrator Audible check cancelled');
+          }
+
+          // Mirror single-narrator refresh: exclude exact owned ASINs across the entire library
+          // while allowing alternate-narrator editions to surface.
+          const allLibraryAsins = host.db
+            .select({ asin: books.asin })
+            .from(books)
+            .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
+            .all()
+            .map((r) => r.asin)
+            .filter((a): a is string => Boolean(a));
+
+          const ownedForFilter = [
+            ...ownedRows.map((b) => ({
+              asin: b.asin,
+              title: b.title,
+              series: (relMap.get(b.bookId)?.seriesList ?? []).map((s) => ({
+                name: s.name,
+                sequence: s.sequence,
+              })),
+            })),
+            ...allLibraryAsins.map((asin) => ({
+              asin,
+              title: '',
+              series: [] as Array<{ name: string; sequence: string | null }>,
+            })),
+          ];
+
+          const missing = filterMissingAudibleAuthorBooks(audibleBooks, ownedForFilter);
+          const releasedCount = countReleasedMissingBooks(missing);
+          const now = new Date().toISOString();
+
+          host.db
+            .update(narrators)
+            .set({
+              audibleMissingCount: releasedCount,
+              audibleMissingJson: JSON.stringify(missing),
+              audibleCheckedAt: now,
+              audibleCheckedRegion: itemOptions.region,
+              updatedAt: now,
+            })
+            .where(eq(narrators.id, narratorId))
+            .run();
+
+          const unreleasedCount = Math.max(0, missing.length - releasedCount);
+          return {
+            status: 'succeeded',
+            message:
+              releasedCount > 0
+                ? `${releasedCount} missing released ${releasedCount === 1 ? 'book' : 'books'}`
+                : 'Up to date',
+            details: buildItemDetails([
+              { label: 'Region', value: itemOptions.region.toUpperCase() },
+              {
+                label: 'Catalog',
+                value: `${ownedRows.length} owned · ${audibleBooks.length} on Audible`,
+              },
+              {
+                label: 'Missing (released)',
+                value: String(releasedCount),
+                tone: releasedCount > 0 ? 'warning' : 'positive',
+              },
+              unreleasedCount > 0 && {
+                label: 'Upcoming',
+                value: String(unreleasedCount),
               },
               missing.length > 0 && {
                 label: 'Missing titles',

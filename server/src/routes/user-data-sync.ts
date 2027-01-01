@@ -1486,9 +1486,9 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     return c.json({ ok: true, ...written }, 200);
   });
 
-  router.openapi(getSyncBookEbookAssetRoute, (c) => {
+  router.openapi(getSyncBookEbookAssetRoute, async (c) => {
     const { bookId } = c.req.valid('param');
-    const asset = readSyncBookEbookBytes(deps, bookId);
+    const asset = await readSyncBookEbookBytes(deps, bookId);
     if (!asset) {
       return c.json({ error: 'Book ebook not found' }, 404);
     }
@@ -1519,16 +1519,16 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_EBOOK_BYTES) {
       return c.json({ error: 'Invalid EPUB payload size' }, 400);
     }
-    const written = writeSyncBookEbookBytes(deps, bookId, buf, { filename });
+    const written = await writeSyncBookEbookBytes(deps, bookId, buf, { filename });
     if (!written) {
       return c.json({ error: 'Book not found or invalid EPUB' }, 404);
     }
     return c.json({ ok: true, ...written }, 200);
   });
 
-  router.openapi(getSyncBookEbookAlignmentAssetRoute, (c) => {
+  router.openapi(getSyncBookEbookAlignmentAssetRoute, async (c) => {
     const { bookId } = c.req.valid('param');
-    const asset = readSyncBookAlignmentBytes(deps, bookId);
+    const asset = await readSyncBookAlignmentBytes(deps, bookId);
     if (!asset) {
       return c.json({ error: 'Book ebook alignment not found' }, 404);
     }
@@ -1552,7 +1552,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     }
     const rawDur = c.req.header('x-asset-duration-ms');
     const durationMs = rawDur ? Number(rawDur) : null;
-    const written = writeSyncBookAlignmentBytes(deps, bookId, buf, {
+    const written = await writeSyncBookAlignmentBytes(deps, bookId, buf, {
       ebookSha256: c.req.header('x-asset-ebook-sha256') ?? null,
       versionId: c.req.header('x-asset-version-id') ?? null,
       whisperModel: c.req.header('x-asset-whisper-model') ?? null,

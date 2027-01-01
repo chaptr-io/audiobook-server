@@ -33,6 +33,7 @@ import {
   getAccessScopeEtagKey,
 } from '../lib/permissions';
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
+import { parseCachedAudibleMissingBooks } from './browse/shared';
 import { buildBookCoverUrl, serializeBookSummary } from '../lib/serializers';
 import { queryInChunks } from '../lib/sql-chunks';
 import { createAuthMiddleware } from '../middleware/auth';
@@ -203,13 +204,7 @@ function isUpcomingReleaseDate(
 }
 
 function parseAudibleMissingJson(raw: string | null | undefined): RawAudibleMissingBook[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RawAudibleMissingBook[]) : [];
-  } catch {
-    return [];
-  }
+  return parseCachedAudibleMissingBooks(raw, { includeSeriesName: true }) ?? [];
 }
 
 export function createSearchRoutes(deps: AppDependencies) {

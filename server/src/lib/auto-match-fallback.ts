@@ -1,6 +1,11 @@
 import type { AutoMatchSettings } from './app-settings';
 import type { AudibleBookMatch, AudibleRegion, FetchLike } from './audible';
-import type { scoreAudibleCandidate } from './audible-match';
+import {
+  type AudibleMatchConfidenceDTO,
+  type QuickMatchBookInput,
+  scoreAudibleCandidate,
+  toConfidenceDTO,
+} from './audible-match';
 import {
   type ExternalMetadataProvider,
   type ProviderSearchRequestTrace,
@@ -154,4 +159,64 @@ export async function runExternalProviderFallbackCascade(
     attempts,
     winningProvider,
   };
+}
+
+export interface InteractiveMatchScorerOptions {
+  scoreInput: QuickMatchBookInput;
+  sortMode: 'confidence_then_score' | 'score_only';
+  skipSort?: boolean;
+  confidenceKey: (item: AudibleBookMatch) => string;
+  transformItem?: (item: AudibleBookMatch) => AudibleBookMatch;
+}
+
+/**
+ * Memoized interactive candidate scorer/formatter shared by library (`book-audible.ts`)
+ * and inbox (`inbox.ts`) metadata search endpoints while preserving each route's
+ * confidence-map key format, sort tie-breakers, and optional entity canonicalization.
+ */
+export function createInteractiveMatchScorer(options: InteractiveMatchScorerOptions) {
+  const cache = new WeakMap<AudibleBookMatch, AudibleMatchScore>();
+
+  const getScore = (item: AudibleBookMatch): AudibleMatchScore => {
+    let cached = cache.get(item);
+    if (!cached) {
+      cached = scoreAudibleCandidate(options.scoreInput, item);
+      cache.set(item, cached);
+    }
+    return cached;
+  };
+
+  const sortCandidates = (candidates: AudibleBookMatch[]): AudibleBookMatch[] => {
+    if (options.skipSort) return candidates;
+    return [...candidates].sort((a, b) => {
+      const sa = getScore(a);
+      const sb = getScore(b);
+      if (
+        options.sortMode === 'confidence_then_score' &&
+        sb.confidencePercent !== sa.confidencePercent
+      ) {
+        return sb.confidencePercent - sa.confidencePercent;
+      }
+      return sb.score - sa.score;
+    });
+  };
+
+  const rankAndFormat = (
+    candidates: AudibleBookMatch[],
+    transformItem = options.transformItem
+  ): {
+    items: AudibleBookMatch[];
+    confidences: Record<string, AudibleMatchConfidenceDTO>;
+  } => {
+    const sorted = sortCandidates(candidates);
+    const items: AudibleBookMatch[] = [];
+    const confidences: Record<string, AudibleMatchConfidenceDTO> = {};
+    for (const item of sorted) {
+      confidences[options.confidenceKey(item)] = toConfidenceDTO(getScore(item));
+      items.push(transformItem ? transformItem(item) : item);
+    }
+    return { items, confidences };
+  };
+
+  return { getScore, sortCandidates, rankAndFormat };
 }

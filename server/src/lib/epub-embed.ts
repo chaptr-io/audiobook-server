@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync }
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix } from 'node:path';
 import { strFromU8, strToU8, type Unzipped, unzipSync, type Zippable, zipSync } from 'fflate';
-import { MAX_EBOOK_BYTES, validateEpubBuffer } from './ebook-files';
+import { MAX_EBOOK_BYTES, validateEbookBuffer } from './ebook-formats';
 import { decodeHtmlEntities } from './epub-text-extract';
 import { unzipAsync, zipAsync } from './fflate-async';
 import { EMBED_TMP_PREFIX } from './temp-names';
@@ -592,7 +592,7 @@ export function embedEpubMetadataBuffer(
   epubBytes: Uint8Array,
   input: EpubEmbedMetadataInput
 ): EpubEmbedBufferResult {
-  const valid = validateEpubBuffer(epubBytes);
+  const valid = validateEbookBuffer(epubBytes, 'book.epub');
   if (!valid.ok) {
     throw new Error(valid.error);
   }
@@ -620,7 +620,7 @@ export async function embedEpubMetadataBufferAsync(
   epubBytes: Uint8Array,
   input: EpubEmbedMetadataInput
 ): Promise<EpubEmbedBufferResult> {
-  const valid = validateEpubBuffer(epubBytes);
+  const valid = validateEbookBuffer(epubBytes, 'book.epub');
   if (!valid.ok) {
     throw new Error(valid.error);
   }

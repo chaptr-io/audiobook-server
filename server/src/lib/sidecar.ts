@@ -1201,6 +1201,20 @@ export async function writeSidecarMetadataAsync(
 /**
  * Updates only the `chapters` field in a book's metadata.json sidecar, preserving all other fields.
  */
+function buildSidecarChaptersPayload(
+  existing: Record<string, unknown>,
+  chapters: SidecarChapterEntry[]
+): Record<string, unknown> {
+  return {
+    ...existing,
+    chapters: chapters.map((ch) => ({
+      title: ch.title,
+      startSec: Math.round(ch.startSec * 1000) / 1000,
+      endSec: Math.round(ch.endSec * 1000) / 1000,
+    })),
+  };
+}
+
 export function writeSidecarChapters(
   sidecarPath: string,
   chapters: SidecarChapterEntry[],
@@ -1208,15 +1222,24 @@ export function writeSidecarChapters(
 ): boolean {
   try {
     const existing = readExistingSidecarObjectForMerge(sidecarPath);
-    const payload: Record<string, unknown> = {
-      ...existing,
-      chapters: chapters.map((ch) => ({
-        title: ch.title,
-        startSec: Math.round(ch.startSec * 1000) / 1000,
-        endSec: Math.round(ch.endSec * 1000) / 1000,
-      })),
-    };
+    const payload = buildSidecarChaptersPayload(existing, chapters);
     writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
+    return true;
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write chapters sidecar ${sidecarPath}:`, err);
+    return false;
+  }
+}
+
+export async function writeSidecarChaptersAsync(
+  sidecarPath: string,
+  chapters: SidecarChapterEntry[],
+  options?: { allowCreateDir?: boolean }
+): Promise<boolean> {
+  try {
+    const existing = await readExistingSidecarObjectForMergeAsync(sidecarPath);
+    const payload = buildSidecarChaptersPayload(existing, chapters);
+    await writeFileAtomicAsync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
     return true;
   } catch (err) {
     console.warn(`[sidecar] Failed to write chapters sidecar ${sidecarPath}:`, err);
@@ -1227,6 +1250,31 @@ export function writeSidecarChapters(
 /**
  * Updates only the `loudness` field in a book's metadata.json sidecar, preserving all other fields.
  */
+function buildSidecarLoudnessPayload(
+  existing: Record<string, unknown>,
+  loudness: SidecarLoudness | null
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = { ...existing };
+  if (
+    loudness !== null &&
+    Number.isFinite(loudness.integratedLufs) &&
+    Number.isFinite(loudness.truePeakDb)
+  ) {
+    payload['loudness'] = {
+      integratedLufs: Math.round(loudness.integratedLufs * 100) / 100,
+      truePeakDb: Math.round(loudness.truePeakDb * 100) / 100,
+      lra:
+        typeof loudness.lra === 'number' && Number.isFinite(loudness.lra)
+          ? Math.round(loudness.lra * 100) / 100
+          : null,
+      analyzedAt: normalizeMatchTimestamp(loudness.analyzedAt),
+    };
+  } else {
+    delete payload['loudness'];
+  }
+  return payload;
+}
+
 export function writeSidecarLoudness(
   sidecarPath: string,
   loudness: SidecarLoudness | null,
@@ -1234,25 +1282,24 @@ export function writeSidecarLoudness(
 ): boolean {
   try {
     const existing = readExistingSidecarObjectForMerge(sidecarPath);
-    const payload: Record<string, unknown> = { ...existing };
-    if (
-      loudness !== null &&
-      Number.isFinite(loudness.integratedLufs) &&
-      Number.isFinite(loudness.truePeakDb)
-    ) {
-      payload['loudness'] = {
-        integratedLufs: Math.round(loudness.integratedLufs * 100) / 100,
-        truePeakDb: Math.round(loudness.truePeakDb * 100) / 100,
-        lra:
-          typeof loudness.lra === 'number' && Number.isFinite(loudness.lra)
-            ? Math.round(loudness.lra * 100) / 100
-            : null,
-        analyzedAt: normalizeMatchTimestamp(loudness.analyzedAt),
-      };
-    } else {
-      delete payload['loudness'];
-    }
+    const payload = buildSidecarLoudnessPayload(existing, loudness);
     writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
+    return true;
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write loudness sidecar ${sidecarPath}:`, err);
+    return false;
+  }
+}
+
+export async function writeSidecarLoudnessAsync(
+  sidecarPath: string,
+  loudness: SidecarLoudness | null,
+  options?: { allowCreateDir?: boolean }
+): Promise<boolean> {
+  try {
+    const existing = await readExistingSidecarObjectForMergeAsync(sidecarPath);
+    const payload = buildSidecarLoudnessPayload(existing, loudness);
+    await writeFileAtomicAsync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
     return true;
   } catch (err) {
     console.warn(`[sidecar] Failed to write loudness sidecar ${sidecarPath}:`, err);

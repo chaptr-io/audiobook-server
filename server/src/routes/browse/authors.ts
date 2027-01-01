@@ -11,6 +11,7 @@ import {
   series,
 } from '../../db/schema';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
+import { compareSemver, extractAndroidAppVersion } from '../../lib/android-client-version';
 import { isTranslatorAuthor, normalizeAuthorRole } from '../../lib/metadata-utils';
 import { naturalCompare } from '../../lib/natural-sort';
 import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
@@ -20,15 +21,15 @@ import {
   isContentRestricted,
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
-import { buildBookCoverUrl } from '../../lib/serializers';
+import { buildBookCoverUrl, serializeBookSummary } from '../../lib/serializers';
 import { MergeEntityError, mergeAuthorGroup } from '../../services/merge-entities';
 import {
   compareSeriesSequence,
   loadBookRelationsMap,
   refreshBookSummaries,
 } from '../../services/relations';
+import { syncBookSidecars } from '../../services/sidecar-sync';
 import type { AppDependencies, HonoEnv } from '../../types';
-import { serializeBookSummary } from '../books';
 import { AuthorDetailSchema, AuthorSummarySchema, BatchJobSchema, ErrorSchema } from '../schemas';
 import { registerAuthorAudibleRoutes } from './author-audible';
 import { registerAuthorImageRoutes } from './author-images';
@@ -40,7 +41,6 @@ import {
   parseCachedAudibleMissingBooks,
   resolveAuthorImageFullPath,
   searchQuery,
-  syncBookSidecars,
 } from './shared';
 
 // ─── Author Routes ────────────────────────────────────────────────────────────
@@ -960,19 +960,32 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       return c.json({ error: 'Author not found' }, 404);
     }
 
-    const progressMap = getUserProgressMap(
-      deps,
-      auth.userId,
-      authorBooks.map((b) => b.id)
-    );
     const relMap = loadBookRelationsMap(
       deps.db,
       authorBooks.map((b) => b.id)
     );
 
+    // COMPAT(android < 1.22.0): Older Android APKs expect playable audio tracks on
+    // author detail books; omit 0-track ebook-only books for those clients.
+    const androidVersion = extractAndroidAppVersion(
+      c.req.header('user-agent'),
+      c.req.header('x-app-version')
+    );
+    const legacyAndroidAudioOnly =
+      androidVersion !== null && compareSemver(androidVersion, '1.22.0') < 0;
+    const visibleAuthorBooks = legacyAndroidAudioOnly
+      ? authorBooks.filter((b) => (relMap.get(b.id)?.trackCount ?? 0) > 0)
+      : authorBooks;
+
+    const progressMap = getUserProgressMap(
+      deps,
+      auth.userId,
+      visibleAuthorBooks.map((b) => b.id)
+    );
+
     // Order all books by primary series + sequence (matching Audiobookshelf's author view),
     // with standalone books afterwards sorted by published year then title.
-    authorBooks.sort((x, y) => {
+    visibleAuthorBooks.sort((x, y) => {
       const sx = relMap.get(x.id)?.seriesList[0] ?? null;
       const sy = relMap.get(y.id)?.seriesList[0] ?? null;
       if (sx && sy) {
@@ -996,12 +1009,12 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     const authorTrackOffsets = computeProgressTrackOffsets(
       deps.db,
-      authorBooks.map((b) => progressMap.get(b.id))
+      visibleAuthorBooks.map((b) => progressMap.get(b.id))
     );
     let completedCount = 0;
     let totalDurationSec = 0;
     const serializedByBookId = new Map<string, ReturnType<typeof serializeBookSummary>>();
-    const serializedBooks = authorBooks.map((b) => {
+    const serializedBooks = visibleAuthorBooks.map((b) => {
       const p = progressMap.get(b.id);
       if (p?.isFinished) completedCount++;
       totalDurationSec += b.durationSec;
@@ -1017,7 +1030,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       string,
       { id: string; name: string; entries: Array<{ book: Book; sequence: string | null }> }
     >();
-    for (const b of authorBooks) {
+    for (const b of visibleAuthorBooks) {
       const rel = relMap.get(b.id);
       for (const sEntry of rel?.seriesList ?? []) {
         let group = seriesGroups.get(sEntry.id);

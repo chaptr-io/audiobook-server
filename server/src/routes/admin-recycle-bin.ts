@@ -23,6 +23,7 @@ import {
   restoreRecycledBooks,
 } from '../services/recycle-bin';
 import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
+import { RecycledPlaybackDetailSchema } from '../services/recycle-bin/preview-schema';
 import type { AppDependencies, HonoEnv } from '../types';
 import { BatchJobSchema, BookVersionIdSchema, BookVersionSchema, ErrorSchema } from './schemas';
 
@@ -304,7 +305,7 @@ const recycledInboxPlaybackRoute = createRoute({
       description: 'Playback metadata for the recycled inbox item',
       content: {
         'application/json': {
-          schema: z.record(z.string(), z.unknown()),
+          schema: RecycledPlaybackDetailSchema,
         },
       },
     },
@@ -417,7 +418,7 @@ const recycledVersionPlaybackRoute = createRoute({
       description: 'Playback metadata for the recycled audio version',
       content: {
         'application/json': {
-          schema: z.record(z.string(), z.unknown()),
+          schema: RecycledPlaybackDetailSchema,
         },
       },
     },

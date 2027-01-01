@@ -236,7 +236,7 @@ function countChanges(result: UserDataImportResult | undefined): number {
   );
 }
 
-function combineAbortSignals(parent: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+function createTimeoutSignal(parent: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs);
   return parent ? AbortSignal.any([parent, timeout]) : timeout;
 }
@@ -403,7 +403,7 @@ async function pullRemoteAssets(
       return;
     }
     try {
-      const assetSignal = combineAbortSignals(signal, 30_000);
+      const assetSignal = createTimeoutSignal(signal, 30_000);
       const res = await fetchImpl(
         `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.sourceBookKey)}`,
         {
@@ -468,7 +468,7 @@ async function pullRemoteAssets(
       return;
     }
     try {
-      const assetSignal = combineAbortSignals(signal, 30_000);
+      const assetSignal = createTimeoutSignal(signal, 30_000);
       const res = await fetchImpl(
         `${baseUrl}/api/user-data/assets/author-image/${encodeURIComponent(item.sourceAuthorId)}`,
         {
@@ -519,7 +519,7 @@ async function pullRemoteAssets(
         return;
       }
       try {
-        const assetSignal = combineAbortSignals(signal, 120_000);
+        const assetSignal = createTimeoutSignal(signal, 120_000);
         const res = await fetchImpl(
           `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.sourceBookKey)}`,
           {
@@ -540,7 +540,7 @@ async function pullRemoteAssets(
           reportAssetProgress();
           return;
         }
-        const written = writeSyncBookEbookBytes(deps, item.targetBookId, bytes, {
+        const written = await writeSyncBookEbookBytes(deps, item.targetBookId, bytes, {
           filename: item.expectedFilename,
         });
         if (written) {
@@ -565,7 +565,7 @@ async function pullRemoteAssets(
         return;
       }
       try {
-        const assetSignal = combineAbortSignals(signal, 60_000);
+        const assetSignal = createTimeoutSignal(signal, 60_000);
         const res = await fetchImpl(
           `${baseUrl}/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.sourceBookKey)}`,
           {
@@ -586,7 +586,7 @@ async function pullRemoteAssets(
           reportAssetProgress();
           return;
         }
-        const written = writeSyncBookAlignmentBytes(deps, item.targetBookId, bytes, {
+        const written = await writeSyncBookAlignmentBytes(deps, item.targetBookId, bytes, {
           ebookSha256: item.expectedEbookSha256,
           versionId: item.expectedVersionId,
           whisperModel: item.expectedWhisperModel,
@@ -685,7 +685,7 @@ async function pushLocalAssets(
           headers,
           body: new Uint8Array(asset.bytes),
           redirect: 'error',
-          signal: combineAbortSignals(signal, 30_000),
+          signal: createTimeoutSignal(signal, 30_000),
         }
       );
       if (pushRes.ok) {
@@ -737,7 +737,7 @@ async function pushLocalAssets(
           },
           body: new Uint8Array(asset.bytes),
           redirect: 'error',
-          signal: combineAbortSignals(signal, 30_000),
+          signal: createTimeoutSignal(signal, 30_000),
         }
       );
       if (pushRes.ok) {
@@ -767,7 +767,7 @@ async function pushLocalAssets(
         reportAssetProgress();
         return;
       }
-      const asset = readSyncBookEbookBytes(deps, item.sourceBookKey);
+      const asset = await readSyncBookEbookBytes(deps, item.sourceBookKey);
       if (!asset) {
         outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
         reportAssetProgress();
@@ -786,7 +786,7 @@ async function pushLocalAssets(
             },
             body: new Uint8Array(asset.bytes),
             redirect: 'error',
-            signal: combineAbortSignals(signal, 120_000),
+            signal: createTimeoutSignal(signal, 120_000),
           }
         );
         if (pushRes.ok) {
@@ -810,7 +810,7 @@ async function pushLocalAssets(
         reportAssetProgress();
         return;
       }
-      const asset = readSyncBookAlignmentBytes(deps, item.sourceBookKey);
+      const asset = await readSyncBookAlignmentBytes(deps, item.sourceBookKey);
       if (!asset) {
         outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
         reportAssetProgress();
@@ -833,7 +833,7 @@ async function pushLocalAssets(
             headers,
             body: new Uint8Array(asset.bytes),
             redirect: 'error',
-            signal: combineAbortSignals(signal, 60_000),
+            signal: createTimeoutSignal(signal, 60_000),
           }
         );
         if (pushRes.ok) {
@@ -889,7 +889,7 @@ export async function executeRemoteSyncWithToken(
           'Accept-Encoding': 'gzip',
         },
         redirect: 'error',
-        signal: combineAbortSignals(params.signal, 60_000),
+        signal: createTimeoutSignal(params.signal, 60_000),
       });
     } catch (err) {
       throw new RemoteSyncError(
@@ -1069,7 +1069,7 @@ export async function executeRemoteSyncWithToken(
             headers,
             body: bodyPayload,
             redirect: 'error',
-            signal: combineAbortSignals(params.signal, 60_000),
+            signal: createTimeoutSignal(params.signal, 60_000),
           });
         } catch (err) {
           throw new RemoteSyncError(
@@ -1635,7 +1635,7 @@ export class UserRemoteSyncService {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
           redirect: 'error',
-          signal: combineAbortSignals(syncSignal, 15_000),
+          signal: createTimeoutSignal(syncSignal, 15_000),
         });
       } catch (err) {
         if (syncSignal.aborted) {

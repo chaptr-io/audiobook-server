@@ -14,6 +14,7 @@ import { compareSemver, extractAndroidAppVersion } from '../lib/android-client-v
 import { type CoverAmbientPalette, parseCoverPaletteJson } from '../lib/cover-palette';
 import { generateId } from '../lib/crypto';
 import { canAccessBook } from '../lib/permissions';
+import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { createAuthMiddleware } from '../middleware/auth';
 import {
   evaluateSmartCollection,
@@ -48,6 +49,7 @@ const ShelfBookItemSchema = z
       .object({
         trackId: z.string().nullable(),
         positionSec: z.number(),
+        overallPositionSec: z.number(),
         isFinished: z.boolean(),
       })
       .nullable(),
@@ -173,6 +175,7 @@ export interface SerializedShelfBook {
   progress: {
     trackId: string | null;
     positionSec: number;
+    overallPositionSec: number;
     isFinished: boolean;
   } | null;
 }
@@ -228,6 +231,7 @@ export function serializeShelfBooks(
     .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, accessibleIds)))
     .all();
   const progMap = new Map(progRows.map((p) => [p.bookId, p]));
+  const trackOffsets = computeProgressTrackOffsets(deps.db, progRows);
 
   const out: SerializedShelfBook[] = [];
   for (const entry of orderedEntries) {
@@ -255,6 +259,7 @@ export function serializeShelfBooks(
         ? {
             trackId: p.trackId,
             positionSec: p.positionSec,
+            overallPositionSec: (trackOffsets.get(b.id) ?? 0) + p.positionSec,
             isFinished: p.isFinished,
           }
         : null,

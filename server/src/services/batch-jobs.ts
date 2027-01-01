@@ -2,7 +2,16 @@ import type { Database } from 'bun:sqlite';
 import { eq, inArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import { type Author, authors, type Book, books, type Series, series } from '../db/schema';
+import {
+  type Author,
+  authors,
+  type Book,
+  books,
+  type Narrator,
+  narrators,
+  type Series,
+  series,
+} from '../db/schema';
 import { getGoogleBooksApiKey } from '../lib/app-settings';
 import type { AudibleRegion, FetchLike } from '../lib/audible';
 import type { AudioIdentifyResult } from '../lib/audio-identify';
@@ -38,6 +47,7 @@ import {
 } from './batch/retry-payload';
 import {
   startBatchCheckAuthorsAudible,
+  startBatchCheckNarratorsAudible,
   startBatchCheckSeriesAudible,
   startBatchMatchAuthors,
   startBatchQuickMatch,
@@ -163,6 +173,7 @@ const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
   'check_file_metadata',
   'check_series_audible',
   'check_authors_audible',
+  'check_narrators_audible',
   'match_authors',
   'convert',
   'organize',
@@ -366,6 +377,8 @@ export class BatchJobManager {
         this.runSequentialSeriesJob(jobId, queue, worker, signal),
       runSequentialAuthorJob: (jobId, queue, worker, signal) =>
         this.runSequentialAuthorJob(jobId, queue, worker, signal),
+      runSequentialNarratorJob: (jobId, queue, worker, signal) =>
+        this.runSequentialNarratorJob(jobId, queue, worker, signal),
       enqueueAnalyzeLoudness: (bookIds) => {
         if (bookIds.length > 0) {
           this.startBatchAnalyzeLoudness(bookIds);
@@ -835,6 +848,8 @@ export class BatchJobManager {
           return startBatchCheckSeriesAudible(this.host, [], {});
         case 'check_authors_audible':
           return startBatchCheckAuthorsAudible(this.host, [], {});
+        case 'check_narrators_audible':
+          return startBatchCheckNarratorsAudible(this.host, [], {});
         case 'match_authors':
           return startBatchMatchAuthors(this.host, [], {});
       }
@@ -1132,6 +1147,20 @@ export class BatchJobManager {
       authorIds: Array.from(new Set(authorIds)),
       options: { ...options },
     });
+  }
+
+  startBatchCheckNarratorsAudible(
+    narratorIds: string[],
+    options: { region?: AudibleRegion; onlyUnchecked?: boolean } = {}
+  ): BatchJobState {
+    return this.attachRetryPayload(
+      startBatchCheckNarratorsAudible(this.host, narratorIds, options),
+      {
+        kind: 'check_narrators_audible',
+        narratorIds: Array.from(new Set(narratorIds)),
+        options: { ...options },
+      }
+    );
   }
 
   startBatchMatchAuthors(
@@ -1774,6 +1803,27 @@ export class BatchJobManager {
       queue,
       (chunkIds) => this.db.select().from(authors).where(inArray(authors.id, chunkIds)).all(),
       (id) => this.db.select().from(authors).where(eq(authors.id, id)).get(),
+      worker,
+      signal
+    );
+  }
+
+  private runSequentialNarratorJob<TOptions>(
+    jobId: string,
+    queue: BatchQueueItem<TOptions>[],
+    worker: (
+      narratorId: string,
+      narrator: Narrator | undefined,
+      signal: AbortSignal,
+      options: TOptions
+    ) => Promise<BatchWorkerOutcome>,
+    signal: AbortSignal
+  ): Promise<BatchJobState> {
+    return this.runSequentialEntityJob(
+      jobId,
+      queue,
+      (chunkIds) => this.db.select().from(narrators).where(inArray(narrators.id, chunkIds)).all(),
+      (id) => this.db.select().from(narrators).where(eq(narrators.id, id)).get(),
       worker,
       signal
     );

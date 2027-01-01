@@ -89,7 +89,7 @@ import { registerBookEmbedRoutes } from './book-embed';
 import { registerBookFileRoutes } from './book-files';
 import { registerBookHistoryRoutes } from './book-history';
 import { registerBookMetadataSourceRoutes } from './book-metadata-sources';
-import { syncBookSidecars } from './browse/shared';
+import { syncBookSidecars } from '../services/sidecar-sync';
 import {
   BookDetailSchema,
   BookSummarySchema,

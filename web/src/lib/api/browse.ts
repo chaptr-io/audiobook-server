@@ -244,6 +244,12 @@ export const browseApi = {
       },
       ...(options?.signal ? { signal: options.signal } : {}),
     }),
+  startCheckNarratorsAudible: (options?: {
+    narratorIds?: string[];
+    libraryId?: string;
+    region?: AudibleRegion;
+    onlyUnchecked?: boolean;
+  }) => typedRequest('post', '/api/narrators/batch/check-audible', { body: options ?? {} }),
   updateNarrator: (id: string, data: { name: string }) =>
     typedRequest('patch', '/api/narrators/{id}', { params: { id }, body: data }),
 

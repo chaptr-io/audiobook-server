@@ -16,6 +16,11 @@ import {
 import { naturalCompare } from '../../lib/natural-sort';
 import { isRealPathInsideAnyRoot, isStrictlyInsideRoot } from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
+import type {
+  RecycledPlaybackChapter,
+  RecycledPlaybackDetail,
+  RecycledPlaybackTrack,
+} from './preview-schema';
 import {
   RECYCLED_INBOX_AUDIO_MIME_TYPES,
   type RecycleBinMediaKind,
@@ -266,7 +271,7 @@ export function resolveRecycledInboxPreviewFile(
 export async function getRecycledInboxPlaybackDetail(
   deps: Pick<AppDependencies, 'db'>,
   itemId: string
-): Promise<Record<string, unknown> | null> {
+): Promise<RecycledPlaybackDetail | null> {
   const item = deps.db
     .select()
     .from(recycledInboxItems)
@@ -281,8 +286,8 @@ export async function getRecycledInboxPlaybackDetail(
   const encodedId = encodeURIComponent(item.id);
   const coverUrl = `/api/admin/recycle-bin/inbox/${encodedId}/cover`;
 
-  const tracksOut: Array<Record<string, unknown>> = [];
-  const chaptersOut: Array<Record<string, unknown>> = [];
+  const tracksOut: RecycledPlaybackTrack[] = [];
+  const chaptersOut: RecycledPlaybackChapter[] = [];
   let totalDurationSec = 0;
   let totalSizeBytes = 0;
   let chapterIdx = 0;

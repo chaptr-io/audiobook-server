@@ -16,7 +16,7 @@ import { rewriteCueFileReferences } from '../../lib/cue';
 import {
   resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
-  saveBookEbookBytes,
+  saveBookEbookBytesAsync,
   syncScannedBookEbook,
 } from '../../lib/ebook-files';
 import { isEbookFilename, validateEbookBuffer } from '../../lib/ebook-formats';
@@ -39,7 +39,7 @@ import {
   resolveSidecarMetadataPath,
   SIDECAR_COVER_EXTENSIONS,
   writeSidecarCoverAsync,
-  writeSidecarMetadata,
+  writeSidecarMetadataAsync,
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
 import {
@@ -409,7 +409,7 @@ export async function executeInboxImportItem(
       } else {
         // Standalone single-file audiobook or read-only folder: store in managed ebooks dir
         const fullEbookBytes = await readFileAsync(epubSrcAbs);
-        const saved = saveBookEbookBytes(
+        const saved = await saveBookEbookBytesAsync(
           db,
           deps.config,
           targetBook,
@@ -1070,7 +1070,7 @@ export async function executeInboxImportItem(
     if (writeSidecarMeta) {
       const sidecarPath = join(targetAbs, 'metadata.json');
       snapshotPreexistingFile(sidecarPath);
-      sidecarWritten = writeSidecarMetadata(sidecarPath, {
+      sidecarWritten = await writeSidecarMetadataAsync(sidecarPath, {
         title: item.title,
         subtitle: item.subtitle,
         author: item.authors.join(', ') || null,

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readFile, stat, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, desc, eq, isNull } from 'drizzle-orm';
@@ -18,7 +19,7 @@ import {
   MAX_EBOOK_BYTES,
   resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
-  saveBookEbookBytes,
+  saveBookEbookBytesAsync,
 } from '../lib/ebook-files';
 import { detectEbookFormat, isEpubFormat, validateEbookBuffer } from '../lib/ebook-formats';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
@@ -380,7 +381,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     return c.json(serializeBookEbook(ebook, alignmentRow), 200);
   });
 
-  router.openapi(getBookEbookFileRoute, (c) => {
+  router.openapi(getBookEbookFileRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const { v } = c.req.valid('query');
@@ -403,7 +404,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.body(null, 304, { ETag: etag });
     }
 
-    const st = statSync(absPath);
+    const st = await stat(absPath);
     const versionToken = ebook.sha256.slice(0, 12);
     const cacheControl =
       v && v === versionToken ? 'private, max-age=31536000, immutable' : 'private, no-cache';
@@ -499,7 +500,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     }
 
     try {
-      const saved = saveBookEbookBytes(
+      const saved = await saveBookEbookBytesAsync(
         deps.db,
         deps.config,
         book,
@@ -668,7 +669,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     return c.json({ jobId: job.jobId, status: job.status }, 202);
   });
 
-  router.openapi(getBookEbookAlignmentRoute, (c) => {
+  router.openapi(getBookEbookAlignmentRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const { versionId } = c.req.valid('query');
@@ -723,7 +724,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.body(null, 304, { ETag: etag });
     }
 
-    const raw = readFileSync(absPath, 'utf8');
+    const raw = await readFile(absPath, 'utf8');
     return new Response(raw, {
       status: 200,
       headers: {
@@ -734,7 +735,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     });
   });
 
-  router.openapi(deleteBookEbookAlignmentRoute, (c) => {
+  router.openapi(deleteBookEbookAlignmentRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
@@ -758,7 +759,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         const absPath = resolveAlignmentAbsPath(deps.config, r.alignmentPath);
         if (absPath && existsSync(absPath)) {
           try {
-            unlinkSync(absPath);
+            await unlink(absPath);
           } catch {
             // ignore
           }
@@ -770,7 +771,7 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         const sidecarAbs = resolve(bookDirAbs, ALIGNMENT_SIDECAR_FILENAME);
         if (existsSync(sidecarAbs) && isRealPathInsideAnyRoot([rootDir], sidecarAbs)) {
           try {
-            unlinkSync(sidecarAbs);
+            await unlink(sidecarAbs);
           } catch {
             // ignore read-only mount
           }

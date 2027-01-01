@@ -1,21 +1,7 @@
-function decodeNumericEntity(raw: string, radix: 10 | 16): string {
-  const code = Number.parseInt(raw, radix);
-  if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return '';
-  if (code >= 0xd800 && code <= 0xdfff) return '';
-  return String.fromCodePoint(code);
-}
+import { decodeHtmlEntities as decodeHtmlEntitiesShared } from '../html-entities';
 
 function decodeHtmlEntities(input: string): string {
-  // Decode &amp; LAST so &amp;lt;script&amp;gt; becomes &lt;script&gt; instead of <script>.
-  return input
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&#(\d+);/g, (_m, dec: string) => decodeNumericEntity(dec, 10))
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => decodeNumericEntity(hex, 16))
-    .replace(/&amp;/gi, '&');
+  return decodeHtmlEntitiesShared(input, { invalidNumeric: 'empty' });
 }
 
 export function stripHtmlToText(html: string | null | undefined): string | null {

@@ -36,7 +36,7 @@ import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
 import { loadBookSidecarChapters, syncBookSidecars } from './sidecar-sync';
 import { getWriteSidecarMetadata } from '../lib/app-settings';
-import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
+import { resolveSidecarMetadataPath, writeSidecarChaptersAsync } from '../lib/sidecar';
 import { getBookRootDir } from './libraries';
 import { mapOverallPositionToVersion, resolveBookVersion } from './book-versions';
 
@@ -2708,7 +2708,7 @@ export async function importUserData(
         const sidecarPath = resolveSidecarMetadataPath(rootDir, cb.relativePath);
         if (sidecarPath) {
           const bookChaps = loadBookSidecarChapters(deps.db, cb.id);
-          writeSidecarChapters(sidecarPath, bookChaps);
+          await writeSidecarChaptersAsync(sidecarPath, bookChaps);
         }
       }
     }

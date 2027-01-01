@@ -1,17 +1,14 @@
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { bookEbooks, books, progress, tracks, userHardcoverBooks } from '../db/schema';
 import {
   getAudioIdentifyResolvedConfig,
   getAutoMatchSettings,
-  getBookHistoryEnabled,
   getGoogleBooksApiKey,
-  getWriteSidecarCover,
 } from '../lib/app-settings';
 import {
+  createInteractiveMatchScorer,
   formatMetadataProviderLabel,
   hasSeriesOrSequenceConfirmation,
   isCleanAudibleCandidateScore,
@@ -31,21 +28,14 @@ import {
   searchAudibleCatalog,
 } from '../lib/audible';
 import {
-  type AudibleMatchConfidenceDTO,
   type AudibleSearchQuery,
   buildQuickMatchSearchQueries,
   buildSuggestedSearchQueries,
   type QuickMatchBookInput,
   scoreAudibleCandidate,
-  toConfidenceDTO,
 } from '../lib/audible-match';
 import { resolveAudibleRegionSearchOrder, searchAudibleAcrossRegions } from '../lib/auto-match';
-import { archiveBookCover } from '../lib/cover-history';
-import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
-import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
-import { extractAndResizeCover } from '../lib/ffprobe';
 import { HardcoverClient, scoreBookMatch } from '../lib/hardcover';
-import { inspectImageFile } from '../lib/image-info';
 import { normalizeMatchSourceUrl } from '../lib/match-status';
 import {
   getMatchKey,
@@ -63,10 +53,11 @@ import {
 } from '../lib/metadata-utils';
 import { canAccessBook } from '../lib/permissions';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
-import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
-import { resolveSidecarMetadataPath, writeSidecarCoverAsync } from '../lib/sidecar';
+import { serializeBookSummary } from '../lib/serializers';
+import { resolveSidecarMetadataPath } from '../lib/sidecar';
 import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
+import { activateBookCoverFromBytes } from '../services/book-cover-service';
 import { recordBookDiff } from '../services/book-history';
 import { getNonPrimaryVersionIds } from '../services/book-versions';
 import { getUserHardcoverToken } from '../services/hardcover-sync';
@@ -85,7 +76,7 @@ import {
   syncBookRelations,
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
-import { syncBookSidecars } from './browse/shared';
+import { syncBookSidecars } from '../services/sidecar-sync';
 import {
   AudibleBookMatchSchema,
   AudibleMatchConfidenceSchema,
@@ -742,28 +733,13 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     const autoMatchSettings = getAutoMatchSettings(deps.db);
 
-    const scoreAndSort = (candidates: AudibleBookMatch[]) => {
-      const scored = candidates.map((item) => ({
-        item,
-        scored: scoreAudibleCandidate(scoreInput, item),
-      }));
-      scored.sort((a, b) => {
-        if (b.scored.confidencePercent !== a.scored.confidencePercent) {
-          return b.scored.confidencePercent - a.scored.confidencePercent;
-        }
-        return b.scored.score - a.scored.score;
-      });
-      const items: AudibleBookMatch[] = [];
-      const confidences: Record<string, AudibleMatchConfidenceDTO> = {};
-      for (const entry of scored) {
-        items.push(entry.item);
-        confidences[getMatchKey(entry.item)] = toConfidenceDTO(entry.scored);
-      }
-      return {
-        items,
-        confidences,
-      };
-    };
+    const interactiveScorer = createInteractiveMatchScorer({
+      scoreInput,
+      sortMode: 'confidence_then_score',
+      confidenceKey: (item) => getMatchKey(item),
+    });
+    const scoreAndSort = (candidates: AudibleBookMatch[]) =>
+      interactiveScorer.rankAndFormat(candidates);
 
     const bookHasSequence = Boolean(
       book.seriesIndex?.trim() ||
@@ -1590,65 +1566,27 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     let coverUpdated = false;
     let coverError: string | null = null;
     if (body.coverUrl) {
-      let tempPath: string | null = null;
       try {
         const matchSource = body.source ?? 'audible';
         const { bytes, ext } =
           matchSource === 'audible'
             ? await fetchAudibleCoverImage(body.coverUrl, deps.fetchFn ?? fetch, c.req.raw.signal)
             : await fetchRemoteImage(body.coverUrl, deps.fetchFn ?? fetch, c.req.raw.signal);
-        tempPath = join(tmpdir(), `match-cover-${id}-${Date.now()}${ext}`);
-        writeFileSync(tempPath, bytes);
-
-        const historyEnabled = getBookHistoryEnabled(deps.db);
-        if (historyEnabled) {
-          archiveBookCover(deps.config.coversDir, id, existing.coverPath, existing.coverHash);
-        }
-
-        const coverFilename = `${id}.jpg`;
-        const cachedCoverPath = join(deps.config.coversDir, coverFilename);
-        const ok = await extractAndResizeCover(tempPath, cachedCoverPath);
-        if (!ok) {
+        const activated = await activateBookCoverFromBytes({
+          deps,
+          book: existing,
+          imageBytes: bytes,
+          ext,
+          tempPrefix: 'match-cover',
+          writeSidecar: true,
+          emitEvent: false,
+        });
+        if (!activated) {
           throw new Error('Failed to process downloaded cover image.');
         }
-
-        if (getWriteSidecarCover(deps.db)) {
-          const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-          await writeSidecarCoverAsync(
-            bookRootDir,
-            existing.relativePath,
-            ext,
-            bytes,
-            cachedCoverPath
-          );
-        }
-
-        const cachedMeta = inspectImageFile(cachedCoverPath);
-        const coverHash = toCoverHashToken(cachedMeta?.sha256);
-        const coverPaletteJson = await extractCoverPaletteJsonFromFile(cachedCoverPath);
-        if (historyEnabled) {
-          archiveBookCover(deps.config.coversDir, id, coverFilename, coverHash);
-        }
-        invalidateCoverThumbnail(deps.config.coversDir, id);
-        const coverUpdatedAt = new Date().toISOString();
-        deps.db
-          .update(books)
-          .set({
-            coverPath: coverFilename,
-            coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
-            coverHash,
-            coverPaletteJson,
-            coverUpdatedAt,
-            updatedAt: coverUpdatedAt,
-          })
-          .where(eq(books.id, id))
-          .run();
-
         coverUpdated = true;
       } catch (err) {
         coverError = err instanceof Error ? err.message : 'Failed to download Audible cover';
-      } finally {
-        if (tempPath) rmSync(tempPath, { force: true });
       }
     }
 

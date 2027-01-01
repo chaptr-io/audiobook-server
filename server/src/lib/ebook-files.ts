@@ -10,6 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { mkdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
@@ -335,28 +336,32 @@ export function saveBookEbookBytes(
   let targetAbsPath = '';
   let fellBackToManaged = false;
 
-  const rootDir = resolve(getBookRootDir(db, config, book));
-  const bookDirAbs = resolveBookFolderDirForSidecar(rootDir, book.relativePath);
-  if (bookDirAbs) {
-    const candidateAbs = resolve(bookDirAbs, safeFilename);
-    if (
-      isInsideRoot(bookDirAbs, candidateAbs) &&
-      isRealPathInsideAnyRoot([rootDir], candidateAbs)
-    ) {
-      try {
-        writeFileAtomically(candidateAbs, bytes);
-        storageKind = 'library';
-        folderId = book.folderId ?? null;
-        relativePath = normalizeRelPosix(toPosixRelPath(rootDir, candidateAbs));
-        targetAbsPath = candidateAbs;
-      } catch (err) {
-        if (!isReadOnlyFsError(err)) {
-          throw err;
+  // HTTP server-to-server sync (`source === 'sync'`) must never mutate host library folders;
+  // keep synced companion ebooks in DATA_DIR-managed storage so they remain portable and re-exportable.
+  if (source !== 'sync') {
+    const rootDir = resolve(getBookRootDir(db, config, book));
+    const bookDirAbs = resolveBookFolderDirForSidecar(rootDir, book.relativePath);
+    if (bookDirAbs) {
+      const candidateAbs = resolve(bookDirAbs, safeFilename);
+      if (
+        isInsideRoot(bookDirAbs, candidateAbs) &&
+        isRealPathInsideAnyRoot([rootDir], candidateAbs)
+      ) {
+        try {
+          writeFileAtomically(candidateAbs, bytes);
+          storageKind = 'library';
+          folderId = book.folderId ?? null;
+          relativePath = normalizeRelPosix(toPosixRelPath(rootDir, candidateAbs));
+          targetAbsPath = candidateAbs;
+        } catch (err) {
+          if (!isReadOnlyFsError(err)) {
+            throw err;
+          }
+          fellBackToManaged = true;
         }
+      } else {
         fellBackToManaged = true;
       }
-    } else {
-      fellBackToManaged = true;
     }
   }
 
@@ -392,6 +397,156 @@ export function saveBookEbookBytes(
             const parent = dirname(prevAbs);
             if (isInsideRoot(config.ebooksDir, parent) && isEmptyDir(parent)) {
               rmSync(parent, { recursive: true, force: true });
+            }
+          }
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+  }
+
+  const row: BookEbookRow = {
+    bookId: book.id,
+    storageKind,
+    folderId,
+    relativePath,
+    filename: safeFilename,
+    mimeType: getEbookMimeType(safeFilename),
+    sizeBytes,
+    mtimeMs,
+    sha256,
+    source,
+    createdAt: existing?.createdAt ?? nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (existing) {
+    db.update(bookEbooks)
+      .set({
+        storageKind: row.storageKind,
+        folderId: row.folderId,
+        relativePath: row.relativePath,
+        filename: row.filename,
+        mimeType: row.mimeType,
+        sizeBytes: row.sizeBytes,
+        mtimeMs: row.mtimeMs,
+        sha256: row.sha256,
+        source: row.source,
+        updatedAt: row.updatedAt,
+      })
+      .where(eq(bookEbooks.bookId, book.id))
+      .run();
+  } else {
+    db.insert(bookEbooks).values(row).run();
+  }
+
+  return { ebook: row, fellBackToManaged };
+}
+
+async function writeFileAtomicallyAsync(targetAbsPath: string, bytes: Uint8Array): Promise<void> {
+  const dir = dirname(targetAbsPath);
+  await mkdir(dir, { recursive: true });
+  const tmpPath = join(
+    dir,
+    `.ebook-tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+  try {
+    await writeFile(tmpPath, bytes);
+    await rename(tmpPath, targetAbsPath);
+  } catch (err) {
+    try {
+      await unlink(tmpPath);
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+}
+
+/**
+ * Non-blocking async variant of `saveBookEbookBytes` for up to 150 MiB companion ebooks
+ * so uploads, inbox imports, and S2S sync never stall Bun's event loop.
+ */
+export async function saveBookEbookBytesAsync(
+  db: AppDatabase,
+  config: AppConfig,
+  book: Pick<Book, 'id' | 'title' | 'libraryId' | 'folderId' | 'relativePath' | 'isSingleFile'>,
+  bytes: Uint8Array,
+  rawFilename: string | null | undefined,
+  source: 'upload' | 'sync' = 'upload'
+): Promise<SaveUploadedEbookResult> {
+  const existing = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
+  const safeFilename = resolveCanonicalEbookFilename(db, book, rawFilename);
+  const sha256 = computeBufferSha256(bytes);
+  const nowIso = new Date().toISOString();
+
+  let storageKind: 'library' | 'managed' = 'managed';
+  let folderId: string | null = null;
+  let relativePath = '';
+  let targetAbsPath = '';
+  let fellBackToManaged = false;
+
+  // HTTP server-to-server sync (`source === 'sync'`) must never mutate host library folders;
+  // keep synced companion ebooks in DATA_DIR-managed storage so they remain portable and re-exportable.
+  if (source !== 'sync') {
+    const rootDir = resolve(getBookRootDir(db, config, book));
+    const bookDirAbs = resolveBookFolderDirForSidecar(rootDir, book.relativePath);
+    if (bookDirAbs) {
+      const candidateAbs = resolve(bookDirAbs, safeFilename);
+      if (
+        isInsideRoot(bookDirAbs, candidateAbs) &&
+        isRealPathInsideAnyRoot([rootDir], candidateAbs)
+      ) {
+        try {
+          await writeFileAtomicallyAsync(candidateAbs, bytes);
+          storageKind = 'library';
+          folderId = book.folderId ?? null;
+          relativePath = normalizeRelPosix(toPosixRelPath(rootDir, candidateAbs));
+          targetAbsPath = candidateAbs;
+        } catch (err) {
+          if (!isReadOnlyFsError(err)) {
+            throw err;
+          }
+          fellBackToManaged = true;
+        }
+      } else {
+        fellBackToManaged = true;
+      }
+    }
+  }
+
+  if (!targetAbsPath) {
+    const managedRel = `${book.id}/${safeFilename}`;
+    const managedAbs = resolvePathInsideRoot(config.ebooksDir, managedRel, { strict: true });
+    if (!managedAbs) {
+      throw new Error('Failed to resolve managed ebook path');
+    }
+    await writeFileAtomicallyAsync(managedAbs, bytes);
+    storageKind = 'managed';
+    folderId = null;
+    relativePath = managedRel;
+    targetAbsPath = managedAbs;
+  }
+
+  const st = await stat(targetAbsPath);
+  const mtimeMs = Math.trunc(st.mtimeMs);
+  const sizeBytes = bytes.byteLength;
+
+  if (existing) {
+    const prevAbs = resolveBookEbookAbsPath(db, config, book, existing);
+    if (prevAbs && prevAbs !== targetAbsPath && existsSync(prevAbs)) {
+      if (
+        existing.storageKind === 'managed' ||
+        existing.source === 'upload' ||
+        existing.source === 'sync'
+      ) {
+        try {
+          await unlink(prevAbs);
+          if (existing.storageKind === 'managed') {
+            const parent = dirname(prevAbs);
+            if (isInsideRoot(config.ebooksDir, parent) && isEmptyDir(parent)) {
+              await rm(parent, { recursive: true, force: true });
             }
           }
         } catch {

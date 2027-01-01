@@ -25,7 +25,8 @@ import {
 } from '../schemas';
 import { saveAuthorPortraitBytes } from './author-images';
 import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './shared';
-import { idParam, syncBookSidecars } from './shared';
+import { syncBookSidecars } from '../../services/sidecar-sync';
+import { idParam } from './shared';
 
 const getAuthorAudibleMissingRoute = createRoute({
   method: 'get',

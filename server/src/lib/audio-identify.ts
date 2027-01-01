@@ -452,7 +452,7 @@ async function readBoundedJson<T>(res: Response, maxBytes = MAX_API_RESPONSE_BYT
   return JSON.parse(text) as T;
 }
 
-async function fetchOpenAICompatibleSafe(
+export async function fetchOpenAICompatibleSafe(
   endpointUrl: string,
   init: {
     method: 'GET' | 'POST';

@@ -69,6 +69,11 @@ export type BatchJobRetryPayload =
       authorIds: string[];
       options: { region?: AudibleRegion; onlyUnchecked?: boolean };
     }
+  | {
+      kind: 'check_narrators_audible';
+      narratorIds: string[];
+      options: { region?: AudibleRegion; onlyUnchecked?: boolean };
+    }
   | { kind: 'match_authors'; authorIds: string[]; options: BatchMatchAuthorsOptions }
   | {
       kind: 'inbox_scan';
@@ -137,6 +142,10 @@ export interface RetryableJobLauncher {
   ): BatchJobState;
   startBatchCheckAuthorsAudible(
     authorIds: string[],
+    options?: { region?: AudibleRegion; onlyUnchecked?: boolean }
+  ): BatchJobState;
+  startBatchCheckNarratorsAudible(
+    narratorIds: string[],
     options?: { region?: AudibleRegion; onlyUnchecked?: boolean }
   ): BatchJobState;
   startBatchMatchAuthors(authorIds: string[], options?: BatchMatchAuthorsOptions): BatchJobState;
@@ -272,6 +281,11 @@ export function pruneSucceededFromRetryPayload(
         ...payload,
         authorIds: pruneIdList(payload.authorIds, succeededIds),
       };
+    case 'check_narrators_audible':
+      return {
+        ...payload,
+        narratorIds: pruneIdList(payload.narratorIds, succeededIds),
+      };
     case 'merge_authors': {
       const remaining = payload.merges.filter((m) => !succeededIds.has(m.targetAuthorId));
       return remaining.length > 0 ? { ...payload, merges: remaining } : payload;
@@ -381,6 +395,15 @@ export function mergeRetryPayloads(
         authorIds: mergeUniqueIds(
           existing.authorIds,
           (incoming as Extract<BatchJobRetryPayload, { kind: 'check_authors_audible' }>).authorIds
+        ),
+      };
+    case 'check_narrators_audible':
+      return {
+        ...existing,
+        narratorIds: mergeUniqueIds(
+          existing.narratorIds,
+          (incoming as Extract<BatchJobRetryPayload, { kind: 'check_narrators_audible' }>)
+            .narratorIds
         ),
       };
     case 'match_authors':
@@ -525,6 +548,11 @@ export function dispatchRetryPayload(
     case 'check_authors_audible':
       return launcher.startBatchCheckAuthorsAudible(
         filterIdsForRetry(payload.authorIds, previousJob),
+        payload.options
+      );
+    case 'check_narrators_audible':
+      return launcher.startBatchCheckNarratorsAudible(
+        filterIdsForRetry(payload.narratorIds, previousJob),
         payload.options
       );
     case 'match_authors':

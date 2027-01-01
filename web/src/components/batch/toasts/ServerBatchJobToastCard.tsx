@@ -613,9 +613,11 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
       ? 'Checked Audible for missing books, upcoming releases, and updated ratings for matched owned books in each series.'
       : job.kind === 'check_authors_audible'
         ? 'Checked Audible for missing books and upcoming releases by each author.'
-        : job.kind === 'refresh_ratings'
-          ? 'Fetched the latest ratings from Audible (or fallback metadata providers) for each book.'
-          : null;
+        : job.kind === 'check_narrators_audible'
+          ? 'Checked Audible for missing books and upcoming releases by each narrator.'
+          : job.kind === 'refresh_ratings'
+            ? 'Fetched the latest ratings from Audible (or fallback metadata providers) for each book.'
+            : null;
 
   return (
     <div className={getToastCardClassName()}>

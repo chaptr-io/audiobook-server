@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
-import { validateEpubBuffer } from './ebook-files';
+import { validateEbookBuffer } from './ebook-formats';
 import { decodeHtmlEntities } from './epub-text-extract';
 import { unzipAsync } from './fflate-async';
 import { parsePublishedDateString } from './metadata-utils';
@@ -517,7 +517,7 @@ export function extractEpubMetadataFromBuffer(
   epubBytes: Uint8Array,
   options: { includeCover?: boolean } = {}
 ): EpubParsedMetadata | null {
-  const valid = validateEpubBuffer(epubBytes);
+  const valid = validateEbookBuffer(epubBytes, 'book.epub');
   if (!valid.ok) return null;
 
   const MAX_META_ENTRY_BYTES = 4 * 1024 * 1024; // 4 MiB
@@ -614,7 +614,7 @@ export async function extractEpubMetadataFromBufferAsync(
   epubBytes: Uint8Array,
   options: { includeCover?: boolean } = {}
 ): Promise<EpubParsedMetadata | null> {
-  const valid = validateEpubBuffer(epubBytes);
+  const valid = validateEbookBuffer(epubBytes, 'book.epub');
   if (!valid.ok) return null;
 
   const MAX_META_ENTRY_BYTES = 4 * 1024 * 1024; // 4 MiB

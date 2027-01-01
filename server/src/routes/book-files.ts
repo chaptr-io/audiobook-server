@@ -23,7 +23,7 @@ import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { buildAttachmentDisposition } from '../lib/range';
 import { isStandaloneAudioRelativePath } from '../lib/series-folder';
 import { getWriteSidecarMetadata } from '../lib/app-settings';
-import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
+import { resolveSidecarMetadataPath, writeSidecarChaptersAsync } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import {
   type BookHistoryChange,
@@ -548,7 +548,7 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       if (chaptersChanged && getWriteSidecarMetadata(deps.db)) {
         const sidecarPath = resolveSidecarMetadataPath(bookRootDir, book.relativePath);
         if (sidecarPath) {
-          writeSidecarChapters(
+          await writeSidecarChaptersAsync(
             sidecarPath,
             afterChaptersForSidecar.map((ch) => ({
               title: ch.title,

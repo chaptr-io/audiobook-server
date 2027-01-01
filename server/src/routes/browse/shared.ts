@@ -42,6 +42,12 @@ export interface NormalizedCachedAuthorAudibleMissingBook extends NormalizedCach
  * lacking newer fields (`narrators`, `audibleUrl`, or valid `region`) still satisfy
  * `AudibleSeriesMissingBookSchema` / `AudibleAuthorMissingBookSchema` at runtime.
  */
+const MAX_PARSED_AUDIBLE_MISSING_CACHE = 2_000;
+const parsedAudibleMissingCache = new Map<
+  string,
+  ReadonlyArray<NormalizedCachedAudibleMissingBook | NormalizedCachedAuthorAudibleMissingBook>
+>();
+
 export function parseCachedAudibleMissingBooks(
   raw: string | null | undefined,
   options: { includeSeriesName: true }
@@ -55,6 +61,12 @@ export function parseCachedAudibleMissingBooks(
   options?: { includeSeriesName?: boolean }
 ): Array<NormalizedCachedAudibleMissingBook | NormalizedCachedAuthorAudibleMissingBook> | null {
   if (!raw) return null;
+  const includeSeriesName = Boolean(options?.includeSeriesName);
+  const cacheKey = `${includeSeriesName ? '1' : '0'}:${raw}`;
+  const cached = parsedAudibleMissingCache.get(cacheKey);
+  if (cached) {
+    return cached.map((entry) => ({ ...entry }));
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -118,7 +130,7 @@ export function parseCachedAudibleMissingBooks(
       region,
       audibleUrl,
     };
-    if (options?.includeSeriesName) {
+    if (includeSeriesName) {
       out.push({
         ...base,
         seriesName: typeof rec.seriesName === 'string' ? rec.seriesName : null,
@@ -130,7 +142,12 @@ export function parseCachedAudibleMissingBooks(
       out.push(base);
     }
   }
-  return out;
+  if (parsedAudibleMissingCache.size >= MAX_PARSED_AUDIBLE_MISSING_CACHE) {
+    const oldestKey = parsedAudibleMissingCache.keys().next().value;
+    if (oldestKey !== undefined) parsedAudibleMissingCache.delete(oldestKey);
+  }
+  parsedAudibleMissingCache.set(cacheKey, out);
+  return out.map((entry) => ({ ...entry }));
 }
 
 export const idParam = z.object({ id: z.string().uuid() });

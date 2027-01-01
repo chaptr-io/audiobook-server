@@ -14,9 +14,11 @@ import {
   INBOX_ROUTING_RULE_FIELDS,
   setInboxConfig,
 } from '../lib/app-settings';
-import { runExternalProviderFallbackCascade } from '../lib/auto-match-fallback';
+import {
+  createInteractiveMatchScorer,
+  runExternalProviderFallbackCascade,
+} from '../lib/auto-match-fallback';
 import { type AudibleBookMatch, combineTitleWithSeriesSearchPhrase } from '../lib/audible';
-import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
 import { searchAudibleAcrossRegions } from '../lib/auto-match';
 import {
   getMatchKey,
@@ -1299,35 +1301,22 @@ export function createInboxRoutes(deps: AppDependencies) {
 
     const autoMatchSettings = getAutoMatchSettings(deps.db);
 
-    const scoreCache = new WeakMap<AudibleBookMatch, ReturnType<typeof scoreAudibleCandidate>>();
-    const getScored = (item: AudibleBookMatch) => {
-      let cached = scoreCache.get(item);
-      if (!cached) {
-        cached = scoreAudibleCandidate(scoreBookInput, item);
-        scoreCache.set(item, cached);
-      }
-      return cached;
-    };
-
-    const scoreItems = (items: AudibleBookMatch[]): AudibleBookMatch[] => {
-      if (!cleanTitle && !cleanAuthor && !cleanNarrator && !cleanSeries) return items;
-      return [...items].sort((a, b) => getScored(b).score - getScored(a).score);
-    };
+    const interactiveScorer = createInteractiveMatchScorer({
+      scoreInput: scoreBookInput,
+      sortMode: 'score_only',
+      skipSort: !cleanTitle && !cleanAuthor && !cleanNarrator && !cleanSeries,
+      confidenceKey: (item) => `${item.source}:${getMatchKey(item)}`,
+    });
+    const getScored = interactiveScorer.getScore;
+    const scoreItems = interactiveScorer.sortCandidates;
 
     const formatSearchPayload = (rankedItems: AudibleBookMatch[]) => {
       const entityCache = loadCanonicalEntityCache(deps.db);
-      const items: AudibleBookMatch[] = [];
-      const confidences: Record<string, ReturnType<typeof toConfidenceDTO>> = {};
-      for (const item of rankedItems) {
-        const dto = toConfidenceDTO(getScored(item));
-        items.push({
-          ...item,
-          authors: canonicalizeAuthorList(item.authors, entityCache),
-          narrators: canonicalizeNarratorList(item.narrators, entityCache),
-        });
-        confidences[`${item.source}:${getMatchKey(item)}`] = dto;
-      }
-      return { items, confidences };
+      return interactiveScorer.rankAndFormat(rankedItems, (item) => ({
+        ...item,
+        authors: canonicalizeAuthorList(item.authors, entityCache),
+        narrators: canonicalizeNarratorList(item.narrators, entityCache),
+      }));
     };
 
     const isConfidentMatch = (items: AudibleBookMatch[], threshold: number): boolean => {

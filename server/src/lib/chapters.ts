@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import type { ProbedChapter } from './ffprobe';
+import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import type { SidecarChapterEntry } from './sidecar';
 import { FFMPEG_SINGLE_THREAD_ARGS } from './spawn-utils';
 
@@ -433,133 +434,149 @@ export async function detectSilenceChapters(
     const trackName = basename(track.absPath);
     emitProgress(trackIndex, trackName, 0, silenceCount, true);
 
-    const proc = Bun.spawn(
-      [
-        'ffmpeg',
-        '-nostdin',
-        '-hide_banner',
-        ...FFMPEG_SINGLE_THREAD_ARGS,
-        '-i',
-        track.absPath,
-        '-vn',
-        '-af',
-        `silencedetect=noise=${noiseDb}dB:d=${minSilenceSec}`,
-        '-f',
-        'null',
-        '-',
-      ],
-      {
-        stdout: 'ignore',
-        stderr: 'pipe',
-      }
-    );
+    await mediaSubprocessLimiter.run(
+      async () => {
+        if (signal?.aborted) {
+          throw new Error('Silence detection cancelled');
+        }
+        const proc = Bun.spawn(
+          [
+            'ffmpeg',
+            '-nostdin',
+            '-hide_banner',
+            ...FFMPEG_SINGLE_THREAD_ARGS,
+            '-i',
+            track.absPath,
+            '-vn',
+            '-af',
+            `silencedetect=noise=${noiseDb}dB:d=${minSilenceSec}`,
+            '-f',
+            'null',
+            '-',
+          ],
+          {
+            stdout: 'ignore',
+            stderr: 'pipe',
+          }
+        );
 
-    let timedOut = false;
-    let killEscalationTimer: ReturnType<typeof setTimeout> | null = null;
-    const terminateProcess = () => {
-      try {
-        proc.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-      if (!killEscalationTimer) {
-        killEscalationTimer = setTimeout(() => {
+        let timedOut = false;
+        let killEscalationTimer: ReturnType<typeof setTimeout> | null = null;
+        const terminateProcess = () => {
           try {
-            proc.kill('SIGKILL');
+            proc.kill('SIGTERM');
           } catch {
             // ignore
           }
-        }, 2000);
-        killEscalationTimer.unref?.();
-      }
-    };
-    const onAbort = () => {
-      terminateProcess();
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      terminateProcess();
-    }, effectiveTrackTimeoutMs);
-
-    try {
-      // Parse silencedetect output incrementally line-by-line to keep memory O(1)
-      // even for very long or noisy audio files.
-      const MAX_LINE_BUFFER_CHARS = 64 * 1024;
-      const intervals: Array<{ startSec: number; endSec: number; durationSec: number }> = [];
-      let pendingStart: number | null = null;
-      let lineBuf = '';
-      const decoder = new TextDecoder();
-      const reader = proc.stderr.getReader();
-      let trackLiveSilences = 0;
-      let lastTrackTimeSec = 0;
-
-      const processLine = (line: string): boolean => {
-        let sawEvent = false;
-        const parsed = parseSilenceDetectLine(line, pendingStart);
-        pendingStart = parsed.pendingStart;
-        if (parsed.interval) {
-          intervals.push(parsed.interval);
-          trackLiveSilences++;
-          sawEvent = true;
-        }
-        const timeSec = parseFfmpegTimeSec(line);
-        if (timeSec !== null) {
-          lastTrackTimeSec = timeSec;
-          sawEvent = true;
-        }
-        return sawEvent;
-      };
-
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          lineBuf += decoder.decode(value, { stream: true });
-          const parts = lineBuf.split(/\r\n|\n|\r/);
-          lineBuf = parts.pop() ?? '';
-          if (lineBuf.length > MAX_LINE_BUFFER_CHARS) {
-            lineBuf = lineBuf.slice(-MAX_LINE_BUFFER_CHARS);
+          if (!killEscalationTimer) {
+            killEscalationTimer = setTimeout(() => {
+              try {
+                proc.kill('SIGKILL');
+              } catch {
+                // ignore
+              }
+            }, 2000);
+            killEscalationTimer.unref?.();
           }
-          let sawAny = false;
-          for (const line of parts) {
-            if (processLine(line)) sawAny = true;
-          }
-          if (sawAny) {
-            emitProgress(trackIndex, trackName, lastTrackTimeSec, silenceCount + trackLiveSilences);
-          }
-        }
-        lineBuf += decoder.decode();
-        if (lineBuf.trim()) {
-          processLine(lineBuf);
-        }
-      } finally {
-        reader.releaseLock();
-      }
+        };
+        const onAbort = () => {
+          terminateProcess();
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
 
-      const exitCode = await proc.exited;
-      if (signal?.aborted) {
-        throw new Error('Silence detection cancelled');
-      }
-      if (timedOut) {
-        throw new Error(`ffmpeg silencedetect timed out after ${Math.round(timeoutMs / 1000)}s`);
-      }
-      if (exitCode !== 0) {
-        throw new Error(`ffmpeg silencedetect exited with code ${exitCode}`);
-      }
+        const timer = setTimeout(() => {
+          timedOut = true;
+          terminateProcess();
+        }, effectiveTrackTimeoutMs);
 
-      silenceCount += intervals.length;
-      for (const iv of intervals) {
-        const midpoint = bookOffset + (iv.startSec + iv.endSec) / 2;
-        allSplitPoints.push(roundMs(midpoint));
-      }
-      emitProgress(trackIndex, trackName, Math.max(0, track.durationSec), silenceCount, true);
-    } finally {
-      clearTimeout(timer);
-      if (killEscalationTimer) clearTimeout(killEscalationTimer);
-      signal?.removeEventListener('abort', onAbort);
-    }
+        try {
+          // Parse silencedetect output incrementally line-by-line to keep memory O(1)
+          // even for very long or noisy audio files.
+          const MAX_LINE_BUFFER_CHARS = 64 * 1024;
+          const intervals: Array<{ startSec: number; endSec: number; durationSec: number }> = [];
+          let pendingStart: number | null = null;
+          let lineBuf = '';
+          const decoder = new TextDecoder();
+          const reader = proc.stderr.getReader();
+          let trackLiveSilences = 0;
+          let lastTrackTimeSec = 0;
+
+          const processLine = (line: string): boolean => {
+            let sawEvent = false;
+            const parsed = parseSilenceDetectLine(line, pendingStart);
+            pendingStart = parsed.pendingStart;
+            if (parsed.interval) {
+              intervals.push(parsed.interval);
+              trackLiveSilences++;
+              sawEvent = true;
+            }
+            const timeSec = parseFfmpegTimeSec(line);
+            if (timeSec !== null) {
+              lastTrackTimeSec = timeSec;
+              sawEvent = true;
+            }
+            return sawEvent;
+          };
+
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              lineBuf += decoder.decode(value, { stream: true });
+              const parts = lineBuf.split(/\r\n|\n|\r/);
+              lineBuf = parts.pop() ?? '';
+              if (lineBuf.length > MAX_LINE_BUFFER_CHARS) {
+                lineBuf = lineBuf.slice(-MAX_LINE_BUFFER_CHARS);
+              }
+              let sawAny = false;
+              for (const line of parts) {
+                if (processLine(line)) sawAny = true;
+              }
+              if (sawAny) {
+                emitProgress(
+                  trackIndex,
+                  trackName,
+                  lastTrackTimeSec,
+                  silenceCount + trackLiveSilences
+                );
+              }
+            }
+            lineBuf += decoder.decode();
+            if (lineBuf.trim()) {
+              processLine(lineBuf);
+            }
+          } finally {
+            reader.releaseLock();
+          }
+
+          const exitCode = await proc.exited;
+          if (signal?.aborted) {
+            throw new Error('Silence detection cancelled');
+          }
+          if (timedOut) {
+            throw new Error(
+              `ffmpeg silencedetect timed out after ${Math.round(timeoutMs / 1000)}s`
+            );
+          }
+          if (exitCode !== 0) {
+            throw new Error(`ffmpeg silencedetect exited with code ${exitCode}`);
+          }
+
+          silenceCount += intervals.length;
+          for (const iv of intervals) {
+            const midpoint = bookOffset + (iv.startSec + iv.endSec) / 2;
+            allSplitPoints.push(roundMs(midpoint));
+          }
+          emitProgress(trackIndex, trackName, Math.max(0, track.durationSec), silenceCount, true);
+        } finally {
+          clearTimeout(timer);
+          if (killEscalationTimer) clearTimeout(killEscalationTimer);
+          signal?.removeEventListener('abort', onAbort);
+        }
+      },
+      signal,
+      MEDIA_PRIORITY_BACKGROUND
+    );
 
     bookOffset += Math.max(0, track.durationSec);
   }

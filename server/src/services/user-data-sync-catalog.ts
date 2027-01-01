@@ -37,6 +37,7 @@ import {
   filterMissingAudibleAuthorBooks,
   filterMissingAudibleSeriesBooks,
 } from '../lib/audible/missing-books';
+import { validateAudioIdentifyBaseUrlSyntax } from '../lib/audio-identify';
 import { mapBookChaptersToTracks } from '../lib/chapters';
 import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/book-discovery';
 import { generateId } from '../lib/crypto';
@@ -2346,6 +2347,20 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
         }
       }
 
+      let safeOpenaiBaseUrl =
+        typeof existingParsed.openaiBaseUrl === 'string' && existingParsed.openaiBaseUrl.trim()
+          ? existingParsed.openaiBaseUrl.trim()
+          : 'https://api.openai.com/v1';
+      try {
+        validateAudioIdentifyBaseUrlSyntax(srcAudioId.openaiBaseUrl);
+        safeOpenaiBaseUrl = srcAudioId.openaiBaseUrl.trim();
+      } catch (err) {
+        console.warn(
+          '[user-data-sync-catalog] Ignoring unsafe openaiBaseUrl from sync snapshot:',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+
       const mergedAudioId = {
         ...existingParsed,
         enabled: Boolean(existingParsed.enabled),
@@ -2355,7 +2370,7 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
             : null,
         provider: srcAudioId.provider,
         geminiModel: srcAudioId.geminiModel,
-        openaiBaseUrl: srcAudioId.openaiBaseUrl,
+        openaiBaseUrl: safeOpenaiBaseUrl,
         openaiModel: srcAudioId.openaiModel,
         introSeconds: Math.max(15, Math.min(180, Math.round(srcAudioId.introSeconds))),
         outroSeconds: Math.max(0, Math.min(120, Math.round(srcAudioId.outroSeconds))),

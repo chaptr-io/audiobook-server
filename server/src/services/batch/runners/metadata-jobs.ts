@@ -26,7 +26,7 @@ import { inspectImageFile } from '../../../lib/image-info';
 import { analyzeBookLoudness } from '../../../lib/loudness';
 import { resolveCoverPath, resolvePathInsideRoot } from '../../../lib/path-safety';
 import { toCoverHashToken } from '../../../lib/serializers';
-import { resolveSidecarMetadataPath, writeSidecarLoudness } from '../../../lib/sidecar';
+import { resolveSidecarMetadataPath, writeSidecarLoudnessAsync } from '../../../lib/sidecar';
 import { getNonPrimaryVersionIds } from '../../book-versions';
 import type { BatchJobItemResult, BatchJobState, EmbedJobState } from '../../events';
 import { importFileMetadataForBook } from '../../file-metadata-import';
@@ -585,7 +585,7 @@ export function startBatchAnalyzeLoudness(
                       );
                       const sidecarUpdated =
                         sidecarPath && getWriteSidecarMetadata(host.db)
-                          ? writeSidecarLoudness(sidecarPath, {
+                          ? await writeSidecarLoudnessAsync(sidecarPath, {
                               integratedLufs: measurement.integratedLufs,
                               truePeakDb: measurement.truePeakDb,
                               lra: measurement.lra,

@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { AppConfig } from '../../../config';
 import type { AppDatabase } from '../../../db';
-import type { Author, Book, Series } from '../../../db/schema';
+import type { Author, Book, Narrator, Series } from '../../../db/schema';
 import type { FetchLike } from '../../../lib/audible';
 import type { AudioIdentifyResult } from '../../../lib/audio-identify';
 import type { SilenceDetectResult } from '../../../lib/chapters';
@@ -141,6 +141,17 @@ export interface BatchJobHost {
     worker: (
       authorId: string,
       author: Author | undefined,
+      signal: AbortSignal,
+      options: TOptions
+    ) => Promise<BatchWorkerOutcome>,
+    signal: AbortSignal
+  ): Promise<BatchJobState>;
+  runSequentialNarratorJob<TOptions>(
+    jobId: string,
+    queue: BatchQueueItem<TOptions>[],
+    worker: (
+      narratorId: string,
+      narrator: Narrator | undefined,
       signal: AbortSignal,
       options: TOptions
     ) => Promise<BatchWorkerOutcome>,

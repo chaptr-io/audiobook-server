@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname } from 'node:path';
 import { readId3v2MultiValueTagsAsync } from './id3v2';
 import { extractEmbeddedCoverBytes, inspectImageBytes } from './image-info';
+import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import {
   parseDelimitedStringList,
   parseLooseBoolean,
@@ -425,74 +426,83 @@ export async function probeAudioFile(
     throw createAbortError('Audio probe cancelled');
   }
 
-  const proc = Bun.spawn(
-    [
-      'ffprobe',
-      '-v',
-      'error',
-      '-print_format',
-      'json',
-      '-show_format',
-      '-show_streams',
-      '-show_chapters',
-      filePath,
-    ],
-    {
-      stdout: 'pipe',
-      stderr: 'pipe',
-    }
-  );
+  const { stdout, stderr, exitCode, timedOut } = await mediaSubprocessLimiter.run(
+    async () => {
+      if (signal?.aborted) {
+        throw createAbortError('Audio probe cancelled');
+      }
+      const proc = Bun.spawn(
+        [
+          'ffprobe',
+          '-v',
+          'error',
+          '-print_format',
+          'json',
+          '-show_format',
+          '-show_streams',
+          '-show_chapters',
+          filePath,
+        ],
+        {
+          stdout: 'pipe',
+          stderr: 'pipe',
+        }
+      );
 
-  let timedOut = false;
-  let clearKillEscalation: () => void = () => {};
-  let terminated = false;
-  const terminate = () => {
-    if (!terminated) {
-      terminated = true;
-      clearKillEscalation = killSubprocessWithEscalation(proc);
-    }
-  };
-  const onAbort = () => terminate();
-  signal?.addEventListener('abort', onAbort, { once: true });
-  if (signal?.aborted) terminate();
+      let timedOut = false;
+      let clearKillEscalation: () => void = () => {};
+      let terminated = false;
+      const terminate = () => {
+        if (!terminated) {
+          terminated = true;
+          clearKillEscalation = killSubprocessWithEscalation(proc);
+        }
+      };
+      const onAbort = () => terminate();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) terminate();
 
-  const timeoutTimer =
-    timeoutMs > 0
-      ? setTimeout(() => {
-          timedOut = true;
+      const timeoutTimer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              timedOut = true;
+              terminate();
+            }, timeoutMs)
+          : null;
+      timeoutTimer?.unref?.();
+
+      try {
+        const [outResult, errResult, code] = await Promise.allSettled([
+          readBoundedUtf8Stream(proc.stdout, MAX_FFPROBE_STDOUT_BYTES, {
+            failOnExceed: true,
+            label: 'ffprobe stdout',
+          }),
+          readBoundedUtf8Stream(proc.stderr, MAX_FFPROBE_STDERR_BYTES, {
+            failOnExceed: false,
+            label: 'ffprobe stderr',
+          }),
+          proc.exited,
+        ]);
+        if (outResult.status === 'rejected') {
           terminate();
-        }, timeoutMs)
-      : null;
-  timeoutTimer?.unref?.();
-
-  let stdout: string;
-  let stderr: string;
-  let exitCode: number;
-  try {
-    const [outResult, errResult, code] = await Promise.allSettled([
-      readBoundedUtf8Stream(proc.stdout, MAX_FFPROBE_STDOUT_BYTES, {
-        failOnExceed: true,
-        label: 'ffprobe stdout',
-      }),
-      readBoundedUtf8Stream(proc.stderr, MAX_FFPROBE_STDERR_BYTES, {
-        failOnExceed: false,
-        label: 'ffprobe stderr',
-      }),
-      proc.exited,
-    ]);
-    if (outResult.status === 'rejected') {
-      terminate();
-      await proc.exited.catch(() => {});
-      throw outResult.reason;
-    }
-    stdout = outResult.value;
-    stderr = errResult.status === 'fulfilled' ? errResult.value : '';
-    exitCode = code.status === 'fulfilled' ? code.value : -1;
-  } finally {
-    if (timeoutTimer) clearTimeout(timeoutTimer);
-    clearKillEscalation();
-    signal?.removeEventListener('abort', onAbort);
-  }
+          await proc.exited.catch(() => {});
+          throw outResult.reason;
+        }
+        return {
+          stdout: outResult.value,
+          stderr: errResult.status === 'fulfilled' ? errResult.value : '',
+          exitCode: code.status === 'fulfilled' ? code.value : -1,
+          timedOut,
+        };
+      } finally {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        clearKillEscalation();
+        signal?.removeEventListener('abort', onAbort);
+      }
+    },
+    signal,
+    MEDIA_PRIORITY_BACKGROUND
+  );
 
   if (signal?.aborted) {
     throw createAbortError('Audio probe cancelled');
@@ -713,64 +723,80 @@ export async function extractAndResizeCover(
     }
   }
 
-  const proc = Bun.spawn(
-    [
-      'ffmpeg',
-      '-nostdin',
-      '-y',
-      '-v',
-      'error',
-      ...FFMPEG_SINGLE_THREAD_ARGS,
-      '-i',
-      ffmpegInputPath,
-      '-map',
-      '0:v:0',
-      '-an',
-      '-frames:v',
-      '1',
-      '-vf',
-      `scale='min(${MAX_COVER_DIMENSION},iw)':'min(${MAX_COVER_DIMENSION},ih)':force_original_aspect_ratio=decrease`,
-      '-q:v',
-      '2',
-      tmpPath,
-    ],
-    {
-      stdout: 'ignore',
-      stderr: 'ignore',
-    }
-  );
-
-  let timedOut = false;
-  let clearKillEscalation: () => void = () => {};
-  let terminated = false;
-  const terminate = () => {
-    if (!terminated) {
-      terminated = true;
-      clearKillEscalation = killSubprocessWithEscalation(proc);
-    }
-  };
-  const onAbort = () => terminate();
-  signal?.addEventListener('abort', onAbort, { once: true });
-  if (signal?.aborted) terminate();
-
-  const timeoutTimer =
-    timeoutMs > 0
-      ? setTimeout(() => {
-          timedOut = true;
-          terminate();
-        }, timeoutMs)
-      : null;
-  timeoutTimer?.unref?.();
-
   let renamedTmp = false;
   let exitCode: number;
+  let timedOut = false;
   try {
     try {
-      exitCode = await proc.exited;
+      const spawnRes = await mediaSubprocessLimiter.run(
+        async () => {
+          if (signal?.aborted) {
+            throw createAbortError('Cover extraction cancelled');
+          }
+          const proc = Bun.spawn(
+            [
+              'ffmpeg',
+              '-nostdin',
+              '-y',
+              '-v',
+              'error',
+              ...FFMPEG_SINGLE_THREAD_ARGS,
+              '-i',
+              ffmpegInputPath,
+              '-map',
+              '0:v:0',
+              '-an',
+              '-frames:v',
+              '1',
+              '-vf',
+              `scale='min(${MAX_COVER_DIMENSION},iw)':'min(${MAX_COVER_DIMENSION},ih)':force_original_aspect_ratio=decrease`,
+              '-q:v',
+              '2',
+              tmpPath,
+            ],
+            {
+              stdout: 'ignore',
+              stderr: 'ignore',
+            }
+          );
+
+          let localTimedOut = false;
+          let clearKillEscalation: () => void = () => {};
+          let terminated = false;
+          const terminate = () => {
+            if (!terminated) {
+              terminated = true;
+              clearKillEscalation = killSubprocessWithEscalation(proc);
+            }
+          };
+          const onAbort = () => terminate();
+          signal?.addEventListener('abort', onAbort, { once: true });
+          if (signal?.aborted) terminate();
+
+          const timeoutTimer =
+            timeoutMs > 0
+              ? setTimeout(() => {
+                  localTimedOut = true;
+                  terminate();
+                }, timeoutMs)
+              : null;
+          timeoutTimer?.unref?.();
+
+          try {
+            const code = await proc.exited;
+            return { exitCode: code, timedOut: localTimedOut };
+          } finally {
+            if (timeoutTimer) clearTimeout(timeoutTimer);
+            clearKillEscalation();
+            signal?.removeEventListener('abort', onAbort);
+          }
+        },
+        signal,
+        MEDIA_PRIORITY_BACKGROUND
+      );
+      exitCode = spawnRes.exitCode;
+      timedOut = spawnRes.timedOut;
     } finally {
-      if (timeoutTimer) clearTimeout(timeoutTimer);
-      clearKillEscalation();
-      signal?.removeEventListener('abort', onAbort);
       if (localSrcPath) {
         rmSync(localSrcPath, { force: true });
       }

@@ -1,4 +1,5 @@
 import { isSafeRemoteImageUrl } from './audible/remote-image';
+import { decodeHtmlEntities } from './html-entities';
 import { readStreamWithLimit } from './read-body';
 
 export interface CoverImageSearchResult {
@@ -33,17 +34,6 @@ function isValidHttpUrl(value: unknown): value is string {
   } catch {
     return false;
   }
-}
-
-function decodeHtmlEntities(input: string): string {
-  // Decode &amp; last so &amp;lt; does not double-decode to <
-  return input
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
 }
 
 export async function searchBingImages(

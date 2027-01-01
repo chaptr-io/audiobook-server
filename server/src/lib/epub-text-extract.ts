@@ -1,5 +1,9 @@
 import { posix } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8 } from 'fflate';
+import { unzipAsync } from './fflate-async';
+import { decodeHtmlEntities } from './html-entities';
+
+export { decodeHtmlEntities };
 
 export interface EpubExtractedSentence {
   spineIndex: number;
@@ -12,40 +16,6 @@ export interface EpubExtractedSentence {
 export interface EpubExtractedBook {
   spineCount: number;
   sentences: EpubExtractedSentence[];
-}
-
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-  mdash: '—',
-  ndash: '–',
-  hellip: '…',
-  lsquo: '‘',
-  rsquo: '’',
-  ldquo: '“',
-  rdquo: '”',
-};
-
-export function decodeHtmlEntities(input: string): string {
-  return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (match, entity: string) => {
-    if (entity.startsWith('#x') || entity.startsWith('#X')) {
-      const code = Number.parseInt(entity.slice(2), 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : match;
-    }
-    if (entity.startsWith('#')) {
-      const code = Number.parseInt(entity.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : match;
-    }
-    return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
-  });
 }
 
 /**
@@ -140,10 +110,10 @@ const MAX_ZIP_ENTRIES_EXTRACTED = 2000;
  * Unzips an EPUB buffer (2-pass filtered + bounded) and extracts all linear spine
  * sentences with their spine index, OPF-relative href, and normalized character offsets.
  */
-export function extractEpubSentences(epubBytes: Uint8Array): EpubExtractedBook {
+export async function extractEpubSentences(epubBytes: Uint8Array): Promise<EpubExtractedBook> {
   let metaTotal = 0;
   let metaCount = 0;
-  const metaFiles = unzipSync(epubBytes, {
+  const metaFiles = await unzipAsync(epubBytes, {
     filter: (file) => {
       const lower = file.name.toLowerCase();
       if (lower !== 'meta-inf/container.xml' && !lower.endsWith('.opf')) return false;
@@ -233,7 +203,7 @@ export function extractEpubSentences(epubBytes: Uint8Array): EpubExtractedBook {
   let spineCount = 0;
   const files =
     neededPathsLower.size > 0
-      ? unzipSync(epubBytes, {
+      ? await unzipAsync(epubBytes, {
           filter: (file) => {
             const lower = file.name.replace(/^\/+/, '').toLowerCase();
             if (!neededPathsLower.has(lower)) return false;

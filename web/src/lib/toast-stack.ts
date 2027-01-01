@@ -651,7 +651,7 @@ export function getBatchJobEntityLabel(kind: BatchJobKind): string | null {
   if (kind === 'match_authors' || kind === 'check_authors_audible' || kind === 'merge_authors') {
     return 'Author';
   }
-  if (kind === 'merge_narrators') return 'Narrator';
+  if (kind === 'merge_narrators' || kind === 'check_narrators_audible') return 'Narrator';
   if (
     kind === 'inbox_scan' ||
     kind === 'backup' ||
@@ -686,7 +686,7 @@ export function getBatchJobItemHref(
   if (kind === 'match_authors' || kind === 'check_authors_audible' || kind === 'merge_authors') {
     return paths.authorDetail(encodedId);
   }
-  if (kind === 'merge_narrators') {
+  if (kind === 'merge_narrators' || kind === 'check_narrators_audible') {
     return paths.narratorDetail(encodedId);
   }
   if (kind === 'check_series_audible') {

@@ -176,6 +176,7 @@ export type BatchJobKind =
   | 'merge_narrators'
   | 'check_series_audible'
   | 'check_authors_audible'
+  | 'check_narrators_audible'
   | 'import_file_metadata'
   | 'check_file_metadata'
   | 'organize'

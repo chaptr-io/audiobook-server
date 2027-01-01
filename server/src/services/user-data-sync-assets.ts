@@ -9,7 +9,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
 import { authors, bookEbookAlignments, bookEbooks, books } from '../db/schema';
@@ -21,7 +21,7 @@ import {
   EBOOK_MIME_TYPE,
   MAX_EBOOK_BYTES,
   resolveBookEbookAbsPath,
-  saveBookEbookBytes,
+  saveBookEbookBytesAsync,
 } from '../lib/ebook-files';
 import { validateEbookBuffer } from '../lib/ebook-formats';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
@@ -501,10 +501,16 @@ export function writeSyncAuthorImageBytes(
   return { imageHash };
 }
 
-export function readSyncBookEbookBytes(
+export async function readSyncBookEbookBytes(
   deps: AppDependencies,
   bookId: string
-): { bytes: Buffer; sha256: string; filename: string; mime: string; updatedAt: string } | null {
+): Promise<{
+  bytes: Buffer;
+  sha256: string;
+  filename: string;
+  mime: string;
+  updatedAt: string;
+} | null> {
   const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book || book.trashedAt) return null;
   const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
@@ -512,9 +518,9 @@ export function readSyncBookEbookBytes(
   const absPath = resolveBookEbookAbsPath(deps.db, deps.config, book, ebook);
   if (!absPath || !existsSync(absPath)) return null;
   try {
-    const st = statSync(absPath);
+    const st = await stat(absPath);
     if (!st.isFile() || st.size <= 0 || st.size > SYNC_MAX_EBOOK_BYTES) return null;
-    const bytes = readFileSync(absPath);
+    const bytes = await readFile(absPath);
     return {
       bytes,
       sha256: ebook.sha256,
@@ -527,18 +533,18 @@ export function readSyncBookEbookBytes(
   }
 }
 
-export function writeSyncBookEbookBytes(
+export async function writeSyncBookEbookBytes(
   deps: AppDependencies,
   bookId: string,
   bytes: Uint8Array,
   options?: { filename?: string | null }
-): { sha256: string; filename: string } | null {
+): Promise<{ sha256: string; filename: string } | null> {
   if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_EBOOK_BYTES) return null;
   const valid = validateEbookBuffer(bytes, options?.filename ?? undefined);
   if (!valid.ok) return null;
   const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book || book.trashedAt) return null;
-  const saved = saveBookEbookBytes(
+  const saved = await saveBookEbookBytesAsync(
     deps.db,
     deps.config,
     book,
@@ -550,10 +556,10 @@ export function writeSyncBookEbookBytes(
   return { sha256: saved.ebook.sha256, filename: saved.ebook.filename };
 }
 
-export function readSyncBookAlignmentBytes(
+export async function readSyncBookAlignmentBytes(
   deps: AppDependencies,
   bookId: string
-): {
+): Promise<{
   bytes: Buffer;
   ebookSha256: string;
   versionId: string;
@@ -562,7 +568,7 @@ export function readSyncBookAlignmentBytes(
   whisperModel: string | null;
   durationMs: number | null;
   updatedAt: string;
-} | null {
+} | null> {
   const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
   if (!ebook) return null;
   const row = deps.db
@@ -582,9 +588,9 @@ export function readSyncBookAlignmentBytes(
   const absPath = resolveAlignmentAbsPath(deps.config, row.alignmentPath);
   if (!absPath || !existsSync(absPath)) return null;
   try {
-    const st = statSync(absPath);
+    const st = await stat(absPath);
     if (!st.isFile() || st.size <= 0 || st.size > SYNC_MAX_ALIGNMENT_BYTES) return null;
-    const bytes = readFileSync(absPath);
+    const bytes = await readFile(absPath);
     return {
       bytes,
       ebookSha256: row.ebookSha256,
@@ -600,7 +606,7 @@ export function readSyncBookAlignmentBytes(
   }
 }
 
-export function writeSyncBookAlignmentBytes(
+export async function writeSyncBookAlignmentBytes(
   deps: AppDependencies,
   bookId: string,
   bytes: Uint8Array,
@@ -611,7 +617,7 @@ export function writeSyncBookAlignmentBytes(
     durationMs?: number | null;
     updatedAt?: string | null;
   } = {}
-): { cueCount: number; matchedRatio: number } | null {
+): Promise<{ cueCount: number; matchedRatio: number } | null> {
   if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_ALIGNMENT_BYTES) return null;
   const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book || book.trashedAt) return null;
@@ -632,13 +638,13 @@ export function writeSyncBookAlignmentBytes(
   const absPath = resolveAlignmentAbsPath(deps.config, relPath);
   if (!absPath) return null;
 
-  mkdirSync(dirname(absPath), { recursive: true });
+  await mkdir(dirname(absPath), { recursive: true });
   const tmpPath = `${absPath}.sync-tmp-${process.pid}-${Date.now()}-${randomUUID()}`;
   try {
-    writeFileSync(tmpPath, bytes);
-    renameSync(tmpPath, absPath);
+    await writeFile(tmpPath, bytes);
+    await rename(tmpPath, absPath);
   } catch (err) {
-    rmSync(tmpPath, { force: true });
+    await rm(tmpPath, { force: true }).catch(() => {});
     throw err;
   }
 

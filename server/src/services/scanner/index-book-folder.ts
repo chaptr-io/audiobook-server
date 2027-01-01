@@ -1,40 +1,32 @@
 import type { Database } from 'bun:sqlite';
 import { statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, libraries, libraryFolders } from '../../db/schema';
 import { getScanUsePathFallback, getWriteSidecarCover } from '../../lib/app-settings';
-import { extractCoverPaletteJsonFromFile } from '../../lib/cover-palette';
-import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { syncScannedBookEbook } from '../../lib/ebook-files';
 import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../../lib/ebook-metadata';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
-import { extractAndResizeCover, isAbortError, type ProbeResult } from '../../lib/ffprobe';
+import { isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshotFromProbe,
   serializeCachedFileMetadataSnapshot,
 } from '../../lib/file-metadata-sync';
-import { extractEmbeddedCoverBytes, inspectImageFile } from '../../lib/image-info';
+import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { compareTracks } from '../../lib/natural-sort';
 import { isStrictlyInsideRoot } from '../../lib/path-safety';
-import { toCoverHashToken } from '../../lib/serializers';
 import {
   readSidecarMetadataAsync,
   resolveSidecarMetadataPath,
   type SidecarMetadata,
-  syncCachedCoverMtime,
-  writeSidecarCoverFromBytesOrCacheAsync,
 } from '../../lib/sidecar';
 import { restoreArchivedUserDataForBook } from '../progress-archive';
 import { resolveCanonicalBookEntities, syncBookRelations } from '../relations';
-import {
-  findExternalCover,
-  resolveBookMetadata,
-  resolveEffectiveChaptersForBook,
-} from './metadata-resolver';
+import { refreshBookCover } from './cover-refresh';
+import { resolveBookMetadata, resolveEffectiveChaptersForBook } from './metadata-resolver';
 import { upsertBookTracksAndChapters } from './track-chapter-upsert';
 import type { IndexBookFolderResult, RescanBookResult } from './types';
 import {
@@ -212,44 +204,27 @@ export async function indexBookFolderEntry(
       ? await extractEpubMetadataFromFileAsync(primaryEpubPath, { includeCover: true })
       : null;
 
-  let coverPath: string | null = null;
-  let coverMime: string | null = null;
-  let coverHash: string | null = null;
-  let coverPaletteJson: string | null = null;
-  const externalCover = findExternalCover(group, group.imagesByDir);
   const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
-  const coverSource =
-    externalCover ?? embeddedTrack?.prep.file.absPath ?? (epubMeta?.cover ? primaryEpubPath : null);
-  const preExtractedCoverBytes =
-    !externalCover && !embeddedTrack && epubMeta?.cover ? epubMeta.cover.bytes : null;
-
-  if (coverSource) {
-    const coverFilename = `${bookId}.jpg`;
-    const destPath = join(ctx.config.coversDir, coverFilename);
-    const ok = await extractAndResizeCover(
-      coverSource,
-      destPath,
-      params.signal,
-      preExtractedCoverBytes
-    );
-    if (ok) {
-      if (externalCover && coverSource === externalCover) {
-        syncCachedCoverMtime(destPath, externalCover);
-      } else if (getWriteSidecarCover(ctx.db)) {
-        await writeSidecarCoverFromBytesOrCacheAsync({
-          audiobooksDir: group.folderFullPath,
-          bookRelativePath: group.bookRelPath,
-          cachedCoverPath: destPath,
-        });
-      }
-      invalidateCoverThumbnail(ctx.config.coversDir, bookId);
-      const cachedMeta = inspectImageFile(destPath);
-      coverPath = coverFilename;
-      coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
-      coverHash = toCoverHashToken(cachedMeta?.sha256);
-      coverPaletteJson = await extractCoverPaletteJsonFromFile(destPath);
-    }
-  }
+  const coverResult = await refreshBookCover({
+    coversDir: ctx.config.coversDir,
+    bookId,
+    group,
+    existingCover: {
+      coverPath: null,
+      coverMime: null,
+      coverHash: null,
+      coverPaletteJson: null,
+    },
+    embeddedCoverTrackAbsPath: embeddedTrack?.prep.file.absPath ?? null,
+    embeddedCoverEpubAbsPath: epubMeta?.cover ? primaryEpubPath : null,
+    anyProbed: true,
+    forceCheck: true,
+    getPreExtractedBytes: async (coverSource) =>
+      epubMeta?.cover && coverSource === primaryEpubPath ? epubMeta.cover.bytes : null,
+    signal: params.signal,
+    writeSidecarCover: getWriteSidecarCover(ctx.db),
+  });
+  const { coverPath, coverMime, coverHash, coverPaletteJson, hasExternalCover } = coverResult;
 
   let fileMetadataJson: string | null = null;
   const primaryTrackPayload = trackPayloads[0] ?? null;
@@ -359,7 +334,7 @@ export async function indexBookFolderEntry(
         loudnessAnalyzedAt: resolvedMeta.finalLoudnessAnalyzedAt,
         metadataUpdatedAt: sidecar ? nowIso : null,
         chaptersUpdatedAt: sidecar?.chapters !== undefined ? nowIso : null,
-        coverUpdatedAt: coverPath && externalCover ? nowIso : null,
+        coverUpdatedAt: coverPath && hasExternalCover ? nowIso : null,
         missingAt: null,
         createdAt: nowIso,
         updatedAt: nowIso,

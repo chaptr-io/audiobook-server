@@ -1,12 +1,5 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
@@ -20,7 +13,12 @@ import {
 } from '../db/schema';
 import { getAudioIdentifyResolvedConfig } from '../lib/app-settings';
 import type { FetchLike } from '../lib/audible';
-import { ensureVulkanWhisperModelLoaded, isVulkanWhisperBaseUrl } from '../lib/audio-identify';
+import {
+  ensureVulkanWhisperModelLoaded,
+  fetchOpenAICompatibleSafe,
+  isVulkanWhisperBaseUrl,
+  validateAudioIdentifyBaseUrlSyntax,
+} from '../lib/audio-identify';
 import {
   alignTranscriptToEpubSentences,
   type EbookAlignmentMapV1,
@@ -37,6 +35,7 @@ import {
 } from '../lib/ebook-files';
 import { MAX_EBOOK_BYTES } from '../lib/ebook-formats';
 import { killSubprocessWithEscalation } from '../lib/spawn-utils';
+import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from '../lib/media-concurrency';
 import { extractEpubSentences } from '../lib/epub-text-extract';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { pickBookVersion, listBookVersions } from './book-versions';
@@ -182,73 +181,84 @@ async function sliceAudioChunk(
   if (signal?.aborted) {
     throw new DOMException('Alignment cancelled', 'AbortError');
   }
-  const codecArgs =
-    format === 'wav' ? ['-acodec', 'pcm_s16le', '-f', 'wav'] : ['-b:a', '64k', '-f', 'mp3'];
-  const proc = Bun.spawn(
-    [
-      'ffmpeg',
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-ss',
-      String(Math.max(0, startSec)),
-      '-t',
-      String(Math.max(1, durationSec)),
-      '-i',
-      inputAbsPath,
-      '-vn',
-      '-ac',
-      '1',
-      '-ar',
-      '16000',
-      ...codecArgs,
-      'pipe:1',
-    ],
-    {
-      stdout: 'pipe',
-      stderr: 'pipe',
-    }
+  return mediaSubprocessLimiter.run(
+    async () => {
+      if (signal?.aborted) {
+        throw new DOMException('Alignment cancelled', 'AbortError');
+      }
+      const codecArgs =
+        format === 'wav' ? ['-acodec', 'pcm_s16le', '-f', 'wav'] : ['-b:a', '64k', '-f', 'mp3'];
+      const proc = Bun.spawn(
+        [
+          'ffmpeg',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-ss',
+          String(Math.max(0, startSec)),
+          '-t',
+          String(Math.max(1, durationSec)),
+          '-i',
+          inputAbsPath,
+          '-vn',
+          '-ac',
+          '1',
+          '-ar',
+          '16000',
+          ...codecArgs,
+          'pipe:1',
+        ],
+        {
+          stdout: 'pipe',
+          stderr: 'pipe',
+        }
+      );
+
+      const SLICE_TIMEOUT_MS = 120_000;
+      let clearKillEscalation: () => void = () => {};
+      let terminated = false;
+      let timedOut = false;
+      const terminate = () => {
+        if (!terminated) {
+          terminated = true;
+          clearKillEscalation = killSubprocessWithEscalation(proc);
+        }
+      };
+      const onAbort = () => terminate();
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        terminate();
+      }, SLICE_TIMEOUT_MS);
+      timeout.unref?.();
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        const [stdoutBuf, stderrText, exitCode] = await Promise.all([
+          new Response(proc.stdout).arrayBuffer(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        if (signal?.aborted) {
+          throw new DOMException('Alignment cancelled', 'AbortError');
+        }
+        if (timedOut) {
+          throw new Error(`ffmpeg slice timed out after ${SLICE_TIMEOUT_MS}ms`);
+        }
+        if (exitCode !== 0) {
+          throw new Error(
+            `ffmpeg slice failed (code ${exitCode}): ${stderrText.trim().slice(0, 200)}`
+          );
+        }
+        return new Uint8Array(stdoutBuf);
+      } finally {
+        clearTimeout(timeout);
+        clearKillEscalation();
+        signal?.removeEventListener('abort', onAbort);
+      }
+    },
+    signal,
+    MEDIA_PRIORITY_BACKGROUND
   );
-
-  const SLICE_TIMEOUT_MS = 120_000;
-  let clearKillEscalation: () => void = () => {};
-  let terminated = false;
-  let timedOut = false;
-  const terminate = () => {
-    if (!terminated) {
-      terminated = true;
-      clearKillEscalation = killSubprocessWithEscalation(proc);
-    }
-  };
-  const onAbort = () => terminate();
-  const timeout = setTimeout(() => {
-    timedOut = true;
-    terminate();
-  }, SLICE_TIMEOUT_MS);
-  timeout.unref?.();
-  signal?.addEventListener('abort', onAbort, { once: true });
-
-  try {
-    const [stdoutBuf, stderrText, exitCode] = await Promise.all([
-      new Response(proc.stdout).arrayBuffer(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    if (signal?.aborted) {
-      throw new DOMException('Alignment cancelled', 'AbortError');
-    }
-    if (timedOut) {
-      throw new Error(`ffmpeg slice timed out after ${SLICE_TIMEOUT_MS}ms`);
-    }
-    if (exitCode !== 0) {
-      throw new Error(`ffmpeg slice failed (code ${exitCode}): ${stderrText.trim().slice(0, 200)}`);
-    }
-    return new Uint8Array(stdoutBuf);
-  } finally {
-    clearTimeout(timeout);
-    clearKillEscalation();
-    signal?.removeEventListener('abort', onAbort);
-  }
 }
 
 async function transcribeChunkWithWhisper(params: {
@@ -260,7 +270,7 @@ async function transcribeChunkWithWhisper(params: {
   chunkFormat: 'wav' | 'mp3';
   chunkDurationSec: number;
   chunkOffsetSec: number;
-  fetchFn: FetchLike;
+  fetchFn?: FetchLike;
   signal?: AbortSignal;
 }): Promise<TranscriptSegment[]> {
   const form = new FormData();
@@ -292,13 +302,16 @@ async function transcribeChunkWithWhisper(params: {
   params.signal?.addEventListener('abort', onOuterAbort, { once: true });
 
   try {
-    const res = await params.fetchFn(params.endpoint, {
-      method: 'POST',
-      headers,
-      body: form,
-      redirect: 'error',
-      signal: controller.signal,
-    });
+    const res = await fetchOpenAICompatibleSafe(
+      params.endpoint,
+      {
+        method: 'POST',
+        headers,
+        body: form,
+        signal: controller.signal,
+      },
+      params.fetchFn
+    );
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(
@@ -355,7 +368,7 @@ export async function alignBookEbook(params: {
 }): Promise<AlignBookEbookResult> {
   const { db, config, bookId, signal, onProgress } = params;
   const mode: EbookAlignMode = params.mode ?? 'fast';
-  const fetchFn = params.fetchFn ?? fetch;
+  const customFetchFn = params.fetchFn;
   const startedMs = Date.now();
 
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
@@ -380,6 +393,7 @@ export async function alignBookEbook(params: {
       'Whisper / OpenAI-compatible transcription URL is not configured in Admin → Integrations.'
     );
   }
+  validateAudioIdentifyBaseUrlSyntax(rawBaseUrl);
   const whisperEndpoint = rawBaseUrl.endsWith('/audio/transcriptions')
     ? rawBaseUrl
     : `${rawBaseUrl}/audio/transcriptions`;
@@ -403,7 +417,7 @@ export async function alignBookEbook(params: {
       model: whisperModel,
       headers: baseHeaders,
       modelsDir: '/whisper-models',
-      fetchFn,
+      fetchFn: customFetchFn,
       signal,
     });
   }
@@ -446,8 +460,8 @@ export async function alignBookEbook(params: {
       `EPUB file exceeds maximum supported size (${Math.round(MAX_EBOOK_BYTES / (1024 * 1024))} MiB)`
     );
   }
-  let epubBytes: Uint8Array | null = new Uint8Array(readFileSync(epubAbsPath));
-  const extracted = extractEpubSentences(epubBytes);
+  let epubBytes: Uint8Array | null = new Uint8Array(await readFile(epubAbsPath));
+  const extracted = await extractEpubSentences(epubBytes);
   epubBytes = null;
   if (extracted.sentences.length === 0) {
     throw new Error('Could not extract readable text sentences from the EPUB');
@@ -595,7 +609,7 @@ export async function alignBookEbook(params: {
       chunkFormat,
       chunkDurationSec: chunk.durationSec,
       chunkOffsetSec: chunk.overallOffsetSec,
-      fetchFn,
+      fetchFn: customFetchFn,
       signal,
     });
     allSegments.push(...segs);

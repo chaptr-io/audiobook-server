@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { createAbortError } from './ffprobe';
+import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import { FFMPEG_SINGLE_THREAD_ARGS } from './spawn-utils';
 
 export interface LoudnessMeasurement {
@@ -214,6 +215,22 @@ export const MAX_LOUDNESS_STDERR_BYTES = 512 * 1024;
 const LOUDNESS_KILL_ESCALATION_MS = 3_000;
 
 export async function spawnFfmpegEbur128(
+  args: string[],
+  stdinBlob?: Blob,
+  signal?: AbortSignal,
+  onTimeSec?: (timeSec: number) => void,
+  timeoutMs = DEFAULT_LOUDNESS_TIMEOUT_MS
+): Promise<LoudnessAnalysisResult> {
+  if (signal?.aborted) throw createAbortError('Loudness analysis cancelled');
+
+  return mediaSubprocessLimiter.run(
+    () => runFfmpegEbur128Subprocess(args, stdinBlob, signal, onTimeSec, timeoutMs),
+    signal,
+    MEDIA_PRIORITY_BACKGROUND
+  );
+}
+
+async function runFfmpegEbur128Subprocess(
   args: string[],
   stdinBlob?: Blob,
   signal?: AbortSignal,

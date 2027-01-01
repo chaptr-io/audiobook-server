@@ -1,5 +1,5 @@
 import { basename, extname } from 'node:path';
-import type { AudibleBookMatch } from './audible';
+import type { AudibleBookMatch } from './audible/core';
 import { isDramatizedText } from './dramatized';
 import {
   AUTHOR_ROLE_SUFFIX_PATTERN,

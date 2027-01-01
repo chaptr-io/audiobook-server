@@ -11,7 +11,7 @@ import { generateId } from '../lib/crypto';
 import { parseCueSheet } from '../lib/cue';
 import { resolvePathInsideRoot } from '../lib/path-safety';
 import { getWriteSidecarMetadata } from '../lib/app-settings';
-import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
+import { resolveSidecarMetadataPath, writeSidecarChaptersAsync } from '../lib/sidecar';
 import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
 import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
@@ -432,7 +432,7 @@ export function registerBookChapterRoutes(
     const sidecarPath = resolveSidecarMetadataPath(bookRootDir, book.relativePath);
     const sidecarUpdated =
       sidecarPath && getWriteSidecarMetadata(deps.db)
-        ? writeSidecarChapters(sidecarPath, normalizedBookChapters)
+        ? await writeSidecarChaptersAsync(sidecarPath, normalizedBookChapters)
         : false;
 
     deps.batchJobs.clearSilenceDetectResultsForBook(id);

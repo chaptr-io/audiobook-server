@@ -36,8 +36,8 @@ function createSyntheticEpub(): Uint8Array {
 }
 
 describe('epub-text-extract', () => {
-  it('extracts linear spine sentences with accurate offsets and entity decoding', () => {
-    const extracted = extractEpubSentences(createSyntheticEpub());
+  it('extracts linear spine sentences with accurate offsets and entity decoding', async () => {
+    const extracted = await extractEpubSentences(createSyntheticEpub());
     expect(extracted.spineCount).toBe(2);
     expect(extracted.sentences.length).toBe(3);
     expect(extracted.sentences[0]).toMatchObject({

@@ -1031,6 +1031,11 @@ cmd_pack() {
         printf '\n'
       done
     fi
+    if [[ -f "$ROOT_DIR/.agents/pack-exclusions.md" ]]; then
+      printf '\n---\n\n<!-- .agents/pack-exclusions.md -->\n\n'
+      cat "$ROOT_DIR/.agents/pack-exclusions.md"
+      printf '\n'
+    fi
   } > "$inst_file"
 
   npx --yes repomix --instruction-file-path "$inst_file" "$@"

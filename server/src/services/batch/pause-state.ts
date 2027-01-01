@@ -25,6 +25,7 @@ export const PAUSABLE_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set<Batch
   'check_file_metadata',
   'check_series_audible',
   'check_authors_audible',
+  'check_narrators_audible',
   'match_authors',
   'convert',
 ]);
@@ -52,6 +53,7 @@ export type BatchJobPauseState =
   | { kind: 'check_file_metadata'; queue: BatchQueueItem<BatchCheckFileMetadataOptions>[] }
   | { kind: 'check_series_audible'; queue: BatchQueueItem<{ region?: AudibleRegion }>[] }
   | { kind: 'check_authors_audible'; queue: BatchQueueItem<{ region?: AudibleRegion }>[] }
+  | { kind: 'check_narrators_audible'; queue: BatchQueueItem<{ region?: AudibleRegion }>[] }
   | { kind: 'match_authors'; queue: BatchQueueItem<BatchMatchAuthorsOptions>[] }
   | { kind: 'convert'; bookIds: string[]; options: BatchConvertJobOptions };
 

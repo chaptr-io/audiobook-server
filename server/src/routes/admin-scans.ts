@@ -6,7 +6,7 @@ import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { getBookHistoryChangesByScanRun } from '../services/book-history';
 import { loadBookRelationsMap } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
-import { serializeBookSummary } from './books';
+import { serializeBookSummary } from '../lib/serializers';
 import {
   BatchJobSchema,
   ErrorSchema,
