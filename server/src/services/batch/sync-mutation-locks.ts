@@ -60,6 +60,8 @@ export interface SyncMutationLockDeps {
   hasRunningJobKind: (kinds: readonly BatchJobKind[]) => BatchJobState | null;
   hasActiveJobKind: (kinds: readonly BatchJobKind[]) => BatchJobState | null;
   onMutationReleased: () => void;
+  /** Optional override for backup restore staging state (defaults to backup module check). */
+  isRestoreStagingInFlight?: () => boolean;
 }
 
 export class SyncMutationLockRegistry {
@@ -105,7 +107,8 @@ export class SyncMutationLockRegistry {
   tryAcquireSyncMutation(
     scope: SyncMutationScope
   ): { ok: true; release: () => void } | { ok: false; reason: string } {
-    if (isRestoreStagingInFlight()) {
+    const restoreStagingInFlight = this.deps.isRestoreStagingInFlight ?? isRestoreStagingInFlight;
+    if (restoreStagingInFlight()) {
       return {
         ok: false,
         reason: 'A backup restore is in progress. Please wait until it finishes.',
@@ -230,9 +233,10 @@ export class SyncMutationLockRegistry {
 
   hasScanConflictingJob(libraryId?: string): boolean {
     const activeEmbeds = this.deps.embedder?.getActiveJobs?.() ?? [];
+    const restoreStagingInFlight = this.deps.isRestoreStagingInFlight ?? isRestoreStagingInFlight;
     return (
       this.deps.isOrganizingLibrary(libraryId) ||
-      isRestoreStagingInFlight() ||
+      restoreStagingInFlight() ||
       activeEmbeds.length > 0 ||
       this.hasActiveSyncMutation(libraryId) ||
       Boolean(

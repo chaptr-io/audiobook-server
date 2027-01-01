@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.9',
+    date: '2026-12-31',
+    title: 'Property-Checker Coverage for Locks & Auth Refresh',
+    changes: [
+      'Added exhaustive state-machine property tests for SyncMutationLockRegistry and refresh-token rotation',
+    ],
+  },
+  {
     version: '1.103.8',
     date: '2026-12-31',
     title: 'Non-blocking async EPUB/ebook archive processing',
