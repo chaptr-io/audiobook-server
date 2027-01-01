@@ -9,7 +9,7 @@ import {
   inArray,
   isNotNull,
   isNull,
-  like,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -96,6 +96,38 @@ const listBooksRoute = createRoute({
   },
 });
 
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+function buildFormatSqlCondition(
+  format: 'audio' | 'ebook' | 'audio_only' | 'ebook_only' | 'hybrid'
+): SQL<unknown> {
+  const hasAudioSql = sql`EXISTS (
+    SELECT 1 FROM tracks t
+    LEFT JOIN book_versions bv ON bv.id = t.version_id
+    WHERE t.book_id = ${books.id}
+      AND t.missing_at IS NULL
+      AND (t.version_id IS NULL OR (bv.is_primary = 1 AND bv.trashed_at IS NULL))
+  )`;
+  const hasEbookSql = sql`EXISTS (
+    SELECT 1 FROM book_ebooks eb
+    WHERE eb.book_id = ${books.id}
+  )`;
+  switch (format) {
+    case 'audio':
+      return hasAudioSql;
+    case 'ebook':
+      return hasEbookSql;
+    case 'audio_only':
+      return sql`(${hasAudioSql} AND NOT ${hasEbookSql})`;
+    case 'ebook_only':
+      return sql`(NOT ${hasAudioSql} AND ${hasEbookSql})`;
+    case 'hybrid':
+      return sql`(${hasAudioSql} AND ${hasEbookSql})`;
+  }
+}
+
 export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies): void {
   router.openapi(listBooksRoute, (c) => {
     const auth = c.get('auth');
@@ -104,18 +136,32 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     const omitDescription = query.compact === 'true';
     const scope = buildAccessibleBooksConditions(auth, query.libraryId);
 
-    const bookStamp = scope.impossible
-      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '', fileMetaCheckedCount: 0 }
+    const bookStampBase = scope.impossible
+      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '' }
       : deps.db
           .select({
             count: sql<number>`count(*)`,
             maxUpdatedAt: sql<string>`coalesce(max(${books.updatedAt}), '')`,
             maxCreatedAt: sql<string>`coalesce(max(${books.createdAt}), '')`,
-            fileMetaCheckedCount: sql<number>`coalesce(sum(case when ${books.fileMetadataJson} is not null then 1 else 0 end), 0)`,
           })
           .from(books)
           .where(scope.conditions.length > 0 ? and(...scope.conditions) : undefined)
           .get();
+
+    const fileMetaCheckedCount = scope.impossible
+      ? 0
+      : (deps.db
+          .select({ count: sql<number>`count(*)` })
+          .from(books)
+          .where(and(isNotNull(books.fileMetadataJson), ...scope.conditions))
+          .get()?.count ?? 0);
+
+    const bookStamp = {
+      count: bookStampBase?.count ?? 0,
+      maxUpdatedAt: bookStampBase?.maxUpdatedAt ?? '',
+      maxCreatedAt: bookStampBase?.maxCreatedAt ?? '',
+      fileMetaCheckedCount,
+    };
 
     const progressStamp = deps.db
       .select({
@@ -288,30 +334,30 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       intersectIds(rows.map((r) => r.bookId));
     }
     const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
-    const hasFormatFilter = Boolean(effectiveFormat && effectiveFormat !== 'all');
-    const canPaginateInSql =
-      effectiveSort !== 'relevance' &&
-      effectiveSort !== 'series' &&
-      !query.tag &&
-      !query.genre &&
-      !hasFormatFilter &&
-      query.inProgress !== 'true' &&
-      query.organized === undefined &&
-      query.fileMetadataSync === undefined;
-    const useSqlInProgressJoin = false;
+    const activeFormatFilter =
+      effectiveFormat && effectiveFormat !== 'all' ? effectiveFormat : null;
     const inProgressCondition = and(
       eq(progress.userId, auth.userId),
       eq(progress.isFinished, false),
       or(gt(progress.positionSec, 0), isNotNull(progress.trackId))
     );
 
-    let inProgressRankMap: Map<string, number> | null = null;
-    if (query.inProgress === 'true') {
+    const computeActiveInProgressSortedIds = (): string[] => {
       const audioRows = deps.db
-        .select({ bookId: progress.bookId, updatedAt: progress.serverUpdatedAt })
+        .select({
+          bookId: progress.bookId,
+          trackId: progress.trackId,
+          positionSec: progress.positionSec,
+          updatedAt: progress.serverUpdatedAt,
+        })
         .from(progress)
         .where(inProgressCondition)
         .all();
+      const audioOffsets = computeProgressTrackOffsets(deps.db, audioRows);
+      const startedAudioRows = audioRows.filter(
+        (r) => (audioOffsets.get(r.bookId) ?? 0) + Math.max(0, r.positionSec ?? 0) > 0
+      );
+
       const finishedBookIds = new Set(
         deps.db
           .select({ bookId: progress.bookId })
@@ -328,17 +374,28 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         .filter((r) => !finishedBookIds.has(r.bookId));
 
       const mergedByBook = new Map<string, string>();
-      for (const r of [...audioRows, ...readingRows]) {
+      for (const r of [...startedAudioRows, ...readingRows]) {
         const prev = mergedByBook.get(r.bookId);
         if (!prev || r.updatedAt > prev) {
           mergedByBook.set(r.bookId, r.updatedAt);
         }
       }
-      const sortedIds = Array.from(mergedByBook.entries())
+      return Array.from(mergedByBook.entries())
         .sort((a, b) => b[1].localeCompare(a[1]))
         .map(([bookId]) => bookId);
+    };
+
+    let inProgressRankMap: Map<string, number> | null = null;
+    let excludedInProgressIdSet: Set<string> | null = null;
+    if (query.inProgress === 'true') {
+      const sortedIds = computeActiveInProgressSortedIds();
       inProgressRankMap = new Map(sortedIds.map((bookId, idx) => [bookId, idx]));
       intersectIds(sortedIds);
+    } else if (query.inProgress === 'false') {
+      const activeIds = computeActiveInProgressSortedIds();
+      if (activeIds.length > 0) {
+        excludedInProgressIdSet = new Set(activeIds);
+      }
     }
 
     if (allowedBookIds !== null && (allowedBookIds as Set<string>).size === 0) {
@@ -348,6 +405,18 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     const conditions: Array<SQL<unknown> | undefined> = [...scope.conditions];
     if (!includeMissing) {
       conditions.push(isNull(books.missingAt));
+    }
+    if (activeFormatFilter) {
+      conditions.push(buildFormatSqlCondition(activeFormatFilter));
+    }
+    let largeExcludedIdSet: Set<string> | null = null;
+    if (excludedInProgressIdSet !== null) {
+      const excludedArr = Array.from(excludedInProgressIdSet);
+      if (excludedArr.length <= 400) {
+        conditions.push(notInArray(books.id, excludedArr));
+      } else {
+        largeExcludedIdSet = excludedInProgressIdSet;
+      }
     }
     let largeAllowedIdSet: Set<string> | null = null;
     if (allowedBookIds !== null) {
@@ -379,26 +448,27 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
           largeFtsIdSet = new Set(ftsIds);
         }
       } else {
-        const pattern = `%${query.search}%`;
+        const pattern = `%${escapeLikePattern(query.search)}%`;
         conditions.push(
           or(
-            like(books.title, pattern),
-            like(books.subtitle, pattern),
-            like(books.author, pattern),
-            like(books.narrator, pattern),
-            like(books.series, pattern),
-            like(books.publisher, pattern),
-            like(books.description, pattern),
-            like(books.genresJson, pattern),
-            like(books.tagsJson, pattern),
-            like(books.asin, pattern),
-            like(books.isbn, pattern)
+            sql`${books.title} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.subtitle} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.author} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.narrator} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.series} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.publisher} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.description} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.genresJson} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.tagsJson} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.asin} LIKE ${pattern} ESCAPE '\\'`,
+            sql`${books.isbn} LIKE ${pattern} ESCAPE '\\'`
           )
         );
       }
     }
     if (query.author) {
-      conditions.push(like(books.author, `%${query.author}%`));
+      const authorPattern = `%${escapeLikePattern(query.author)}%`;
+      conditions.push(sql`${books.author} LIKE ${authorPattern} ESCAPE '\\'`);
     }
     if (query.matched !== undefined) {
       conditions.push(
@@ -427,91 +497,113 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       scanCacheJson: sql<string | null>`null`,
     };
 
+    const hasPostSqlFilters =
+      Boolean(query.tag) ||
+      Boolean(query.genre) ||
+      query.organized !== undefined ||
+      query.fileMetadataSync !== undefined;
+
+    const canPaginateInSql =
+      effectiveSort !== 'relevance' &&
+      effectiveSort !== 'series' &&
+      !hasPostSqlFilters &&
+      query.inProgress !== 'true';
+
     let total: number;
     let paged: Array<typeof books.$inferSelect>;
     let orgStatusMap: Map<string, boolean> | null = null;
     let preloadedRelMap: ReturnType<typeof loadBookRelationsMap> | null = null;
 
     const effectiveCanPaginateInSql =
-      canPaginateInSql && largeFtsIdSet === null && largeAllowedIdSet === null;
+      canPaginateInSql &&
+      largeFtsIdSet === null &&
+      largeAllowedIdSet === null &&
+      largeExcludedIdSet === null;
 
-    if (query.inProgress === 'true' && !effectiveCanPaginateInSql && inProgressRankMap === null) {
-      const rows = deps.db
-        .select({ bookId: progress.bookId })
-        .from(progress)
-        .where(inProgressCondition)
-        .orderBy(desc(progress.serverUpdatedAt))
-        .all();
-      inProgressRankMap = new Map(rows.map((r, idx) => [r.bookId, idx]));
-      if (inProgressRankMap.size === 0) {
-        return c.json({ total: 0, limit: query.limit, offset: query.offset, items: [] }, 200);
-      }
-      if (largeAllowedIdSet !== null) {
-        const intersected = new Set<string>();
-        for (const id of largeAllowedIdSet) {
-          if (inProgressRankMap.has(id)) intersected.add(id);
-        }
-        largeAllowedIdSet = intersected;
-      } else if (largeFtsIdSet !== null) {
-        const intersected = new Set<string>();
-        for (const id of largeFtsIdSet) {
-          if (inProgressRankMap.has(id)) intersected.add(id);
-        }
-        largeFtsIdSet = intersected;
-      }
-    }
+    const canSliceFtsIdsBeforeHydration =
+      effectiveSort === 'relevance' &&
+      ftsRankMap !== null &&
+      !hasPostSqlFilters &&
+      query.inProgress !== 'true';
 
     if (effectiveCanPaginateInSql) {
-      if (useSqlInProgressJoin) {
-        const joinedWhere = whereClause
-          ? and(whereClause, inProgressCondition)
-          : inProgressCondition;
-        total =
-          deps.db
-            .select({ count: sql<number>`count(*)` })
-            .from(books)
-            .innerJoin(progress, eq(progress.bookId, books.id))
-            .where(joinedWhere)
-            .get()?.count ?? 0;
-        if (total === 0 || query.offset >= total) {
-          return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
-        }
-        const sqlOrderBy = !query.sort ? desc(progress.serverUpdatedAt) : orderBy;
-        paged = deps.db
-          .select(listBookColumns)
-          .from(books)
-          .innerJoin(progress, eq(progress.bookId, books.id))
-          .where(joinedWhere)
-          .orderBy(sqlOrderBy, asc(books.title))
-          .limit(query.limit)
-          .offset(query.offset)
-          .all();
-      } else {
-        total =
-          deps.db
-            .select({ count: sql<number>`count(*)` })
-            .from(books)
-            .where(whereClause)
-            .get()?.count ?? 0;
-        if (total === 0 || query.offset >= total) {
-          return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
-        }
-        paged = deps.db
-          .select(listBookColumns)
+      total =
+        deps.db
+          .select({ count: sql<number>`count(*)` })
           .from(books)
           .where(whereClause)
-          .orderBy(orderBy, asc(books.title))
-          .limit(query.limit)
-          .offset(query.offset)
-          .all();
+          .get()?.count ?? 0;
+      if (total === 0 || query.offset >= total) {
+        return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
       }
+      paged = deps.db
+        .select(listBookColumns)
+        .from(books)
+        .where(whereClause)
+        .orderBy(orderBy, asc(books.title))
+        .limit(query.limit)
+        .offset(query.offset)
+        .all();
+    } else if (canSliceFtsIdsBeforeHydration && ftsRankMap !== null) {
+      let matchingIds: string[];
+      if (largeFtsIdSet !== null) {
+        const allowedFilter = largeAllowedIdSet;
+        const excludedFilter = largeExcludedIdSet;
+        const candidateIds = Array.from(largeFtsIdSet).filter(
+          (id) =>
+            (!allowedFilter || allowedFilter.has(id)) &&
+            (!excludedFilter || !excludedFilter.has(id))
+        );
+        matchingIds = queryInChunks(candidateIds, (chunk) =>
+          deps.db
+            .select({ id: books.id })
+            .from(books)
+            .where(
+              whereClause ? and(whereClause, inArray(books.id, chunk)) : inArray(books.id, chunk)
+            )
+            .all()
+            .map((r) => r.id)
+        );
+      } else {
+        matchingIds = deps.db
+          .select({ id: books.id })
+          .from(books)
+          .where(whereClause)
+          .all()
+          .map((r) => r.id);
+        if (largeExcludedIdSet !== null) {
+          matchingIds = matchingIds.filter((id) => !largeExcludedIdSet!.has(id));
+        }
+      }
+      matchingIds.sort(
+        (a, b) =>
+          (ftsRankMap!.get(a) ?? Number.MAX_SAFE_INTEGER) -
+          (ftsRankMap!.get(b) ?? Number.MAX_SAFE_INTEGER)
+      );
+      total = matchingIds.length;
+      const slicedIds = matchingIds.slice(query.offset, query.offset + query.limit);
+      if (slicedIds.length === 0) {
+        return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
+      }
+      const hydrated = deps.db
+        .select(listBookColumns)
+        .from(books)
+        .where(inArray(books.id, slicedIds))
+        .all();
+      const hydratedById = new Map(hydrated.map((b) => [b.id, b]));
+      paged = slicedIds
+        .map((id) => hydratedById.get(id))
+        .filter((b): b is typeof books.$inferSelect => b !== undefined);
     } else {
       let allMatched: Array<typeof books.$inferSelect>;
       if (largeFtsIdSet !== null) {
         const allowedFilter = largeAllowedIdSet;
-        const idsToFetch = allowedFilter
-          ? Array.from(largeFtsIdSet).filter((id) => allowedFilter.has(id))
-          : Array.from(largeFtsIdSet);
+        const excludedFilter = largeExcludedIdSet;
+        const idsToFetch = Array.from(largeFtsIdSet).filter(
+          (id) =>
+            (!allowedFilter || allowedFilter.has(id)) &&
+            (!excludedFilter || !excludedFilter.has(id))
+        );
         allMatched = queryInChunks(idsToFetch, (chunk) =>
           deps.db
             .select(listBookColumns)
@@ -522,7 +614,11 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
             .all()
         );
       } else if (largeAllowedIdSet !== null) {
-        allMatched = queryInChunks(Array.from(largeAllowedIdSet), (chunk) =>
+        const excludedFilter = largeExcludedIdSet;
+        const idsToFetch = excludedFilter
+          ? Array.from(largeAllowedIdSet).filter((id) => !excludedFilter.has(id))
+          : Array.from(largeAllowedIdSet);
+        allMatched = queryInChunks(idsToFetch, (chunk) =>
           deps.db
             .select(listBookColumns)
             .from(books)
@@ -538,6 +634,9 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
           .where(whereClause)
           .orderBy(orderBy, asc(books.title))
           .all();
+        if (largeExcludedIdSet !== null) {
+          allMatched = allMatched.filter((b) => !largeExcludedIdSet!.has(b.id));
+        }
       }
 
       if (query.inProgress === 'true' && !query.sort && inProgressRankMap) {
@@ -582,28 +681,18 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
 
       if (query.organized !== undefined) {
         const wantOrganized = query.organized === 'true';
-        orgStatusMap = evaluateBooksOrganizationStatus(deps.db, allMatched);
-        allMatched = allMatched.filter((b) => (orgStatusMap!.get(b.id) ?? false) === wantOrganized);
-      }
-
-      if (hasFormatFilter) {
-        preloadedRelMap =
-          preloadedRelMap ??
-          loadBookRelationsMap(
+        if (query.fileMetadataSync !== undefined) {
+          preloadedRelMap = loadBookRelationsMap(
             deps.db,
             allMatched.map((b) => b.id)
           );
-        allMatched = allMatched.filter((b) => {
-          const rel = preloadedRelMap!.get(b.id);
-          const hasAudio = (rel?.trackCount ?? 0) > 0;
-          const hasEbook = rel?.hasEbook ?? false;
-          if (effectiveFormat === 'audio') return hasAudio;
-          if (effectiveFormat === 'ebook') return hasEbook;
-          if (effectiveFormat === 'audio_only') return hasAudio && !hasEbook;
-          if (effectiveFormat === 'ebook_only') return !hasAudio && hasEbook;
-          if (effectiveFormat === 'hybrid') return hasAudio && hasEbook;
-          return true;
-        });
+        }
+        orgStatusMap = evaluateBooksOrganizationStatus(
+          deps.db,
+          allMatched,
+          preloadedRelMap ?? undefined
+        );
+        allMatched = allMatched.filter((b) => (orgStatusMap!.get(b.id) ?? false) === wantOrganized);
       }
 
       if (query.fileMetadataSync !== undefined) {

@@ -449,17 +449,38 @@ export async function runScanSingleLibrary(
     }
 
     const existingTracksByPath = new Map<string, Track>();
+    const existingTrackIds = new Set<string>();
     for (const t of existingTracks) {
       existingTracksByPath.set(pathKey(t.folderId, t.relativePath), t);
+      existingTrackIds.add(t.id);
     }
+
+    const isUnderSkippedInaccessibleDir = (folderId: string | null, relPath: string): boolean => {
+      if (!folderId) return false;
+      const prefixes = skippedInaccessibleDirsByFolder.get(folderId);
+      if (!prefixes || prefixes.length === 0) return false;
+      const normRel = relPath.replace(/\/+$/, '');
+      return prefixes.some((prefix) => normRel === prefix || normRel.startsWith(`${prefix}/`));
+    };
 
     const discoveredPathSet = new Set(allAudioFiles.map((f) => pathKey(f.folderId, f.relPath)));
 
     // Candidate pool for moved/renamed track recovery: existing primary tracks NOT present at their old path.
     // Never include alternate or recycled version tracks (they live in .versions/ or .recycle-bin/).
     const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
+    const activePrimaryTrackCountByBookId = new Map<string, number>();
+    const addTrackToActivePrimaryCount = (t: Track) => {
+      if (t.missingAt !== null) return;
+      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) return;
+      if (isUnderSkippedInaccessibleDir(t.folderId, t.relativePath)) return;
+      activePrimaryTrackCountByBookId.set(
+        t.bookId,
+        (activePrimaryTrackCountByBookId.get(t.bookId) ?? 0) + 1
+      );
+    };
     const unmatchedByFingerprint = new Map<string, Track[]>();
     for (const t of existingTracks) {
+      addTrackToActivePrimaryCount(t);
       if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
       if (!discoveredPathSet.has(pathKey(t.folderId, t.relativePath))) {
         const list = unmatchedByFingerprint.get(t.fingerprint) ?? [];
@@ -530,6 +551,7 @@ export async function runScanSingleLibrary(
       return null;
     };
 
+    const hydratedCrossLibraryBookIds = new Set<string>();
     const claimCrossLibraryMovedTrack = (fingerprint: string): Track | undefined => {
       const crossMatch = findCrossLibraryMovedTrack(fingerprint);
       if (!crossMatch) return undefined;
@@ -538,22 +560,61 @@ export async function runScanSingleLibrary(
       if (crossMatch.book.libraryId) {
         crossLibraryBookSourceLib.set(crossMatch.book.id, crossMatch.book.libraryId);
       }
-      if (!existingRelationsMap.has(crossMatch.book.id)) {
-        const crossRel = loadBookRelationsMap(deps.db, [crossMatch.book.id], {
-          includeMediaStats: false,
-        }).get(crossMatch.book.id);
-        if (crossRel) {
-          existingRelationsMap.set(crossMatch.book.id, crossRel);
+      if (!hydratedCrossLibraryBookIds.has(crossMatch.book.id)) {
+        hydratedCrossLibraryBookIds.add(crossMatch.book.id);
+
+        // Hydrate all tracks for this cross-library book so unmoved/deleted tracks
+        // are properly reconciled by reconcileUnseenTracks at the end of the scan.
+        const crossBookTracks = deps.db
+          .select()
+          .from(tracks)
+          .where(eq(tracks.bookId, crossMatch.book.id))
+          .all();
+        for (const t of crossBookTracks) {
+          if (!existingTrackIds.has(t.id)) {
+            existingTrackIds.add(t.id);
+            existingTracks.push(t);
+            addTrackToActivePrimaryCount(t);
+          }
         }
-      }
-      const hasProg = deps.db
-        .select({ bookId: progress.bookId })
-        .from(progress)
-        .where(eq(progress.bookId, crossMatch.book.id))
-        .limit(1)
-        .get();
-      if (hasProg) {
-        booksWithProgress.add(crossMatch.book.id);
+
+        // Hydrate companion ebook row so removed library EPUBs are cleaned up.
+        if (!existingEbooksByBookId.has(crossMatch.book.id)) {
+          const crossEbook = deps.db
+            .select()
+            .from(bookEbooks)
+            .where(eq(bookEbooks.bookId, crossMatch.book.id))
+            .get();
+          if (crossEbook) {
+            existingEbooksByBookId.set(crossMatch.book.id, crossEbook);
+          }
+        }
+
+        if (!existingRelationsMap.has(crossMatch.book.id)) {
+          const crossRel = loadBookRelationsMap(deps.db, [crossMatch.book.id], {
+            includeMediaStats: false,
+          }).get(crossMatch.book.id);
+          if (crossRel) {
+            existingRelationsMap.set(crossMatch.book.id, crossRel);
+          }
+        }
+
+        const hasProg =
+          deps.db
+            .select({ bookId: progress.bookId })
+            .from(progress)
+            .where(eq(progress.bookId, crossMatch.book.id))
+            .limit(1)
+            .get() ??
+          deps.db
+            .select({ bookId: readingProgress.bookId })
+            .from(readingProgress)
+            .where(eq(readingProgress.bookId, crossMatch.book.id))
+            .limit(1)
+            .get();
+        if (hasProg) {
+          booksWithProgress.add(crossMatch.book.id);
+        }
       }
       return crossMatch.track;
     };
@@ -920,6 +981,11 @@ export async function runScanSingleLibrary(
               !booksWithProgress.has(c.id)
           )
         : [];
+      // Synchronously reserve absorbed standalone candidates before Stage 3 async I/O so
+      // concurrent workers cannot claim them as targetBook while we are about to delete them.
+      for (const candidate of mergedStandaloneCandidates) {
+        claimedBookIds.add(candidate.id);
+      }
 
       // Build sortable track data
       const trackPayloads = preparedTracks.map((prep) => {
@@ -1344,11 +1410,25 @@ export async function runScanSingleLibrary(
         sourceLibraryId !== null &&
         sourceLibraryId !== library.id;
 
+      const previousActiveTrackCount =
+        !isNewBook && targetBook !== null ? (activePrimaryTrackCountByBookId.get(bookId) ?? 0) : 0;
+      const removedTracksCount =
+        !isNewBook && targetBook !== null
+          ? Math.max(0, previousActiveTrackCount - trackPayloads.length)
+          : 0;
+      const tracksRemoved = removedTracksCount > 0;
+      const durationChanged =
+        !isNewBook &&
+        targetBook !== null &&
+        Math.abs(totalDurationSec - (targetBook.durationSec ?? 0)) > 0.01;
+
       const anyChanged =
         isNewBook ||
         bookWasRenamed ||
         movedFromOtherLibrary ||
         anyProbed ||
+        tracksRemoved ||
+        durationChanged ||
         coverRefreshed ||
         metadataChanged ||
         anyTrackMoved ||
@@ -1374,6 +1454,11 @@ export async function runScanSingleLibrary(
           updateReasons.push(groupIsFolderBook ? 'Folder renamed/moved' : 'File renamed/moved');
         } else if (anyTrackMoved) {
           updateReasons.push('Track file moved');
+        }
+        if (tracksRemoved) {
+          updateReasons.push(
+            removedTracksCount === 1 ? '1 track removed' : `${removedTracksCount} tracks removed`
+          );
         }
         if (anyProbed) {
           const newTracksCount = preparedTracks.filter((p) => p.existingTrack === null).length;
@@ -1802,7 +1887,11 @@ export async function runScanSingleLibrary(
         if (afterBook) {
           const extraChanges: BookHistoryChange[] = [];
           if (beforeTrackCount !== null) {
-            const afterTrackCount = deps.countActiveTracks(bookId);
+            // reconcileUnseenTracks runs after the book loop, so use trackPayloads.length
+            // when tracks were removed to avoid counting soon-to-be-marked-missing tracks.
+            const afterTrackCount = tracksRemoved
+              ? trackPayloads.length
+              : deps.countActiveTracks(bookId);
             if (beforeTrackCount !== afterTrackCount) {
               extraChanges.push({
                 field: 'trackCount',
@@ -1900,7 +1989,7 @@ export async function runScanSingleLibrary(
         booksUnchanged++;
       }
       if (coverRefreshed) coversRefreshed++;
-      if (chaptersChangedFromCue) chaptersUpdated++;
+      if (chaptersChangedFromCue || chaptersChangedFromSidecar) chaptersUpdated++;
       if (sidecar !== null) sidecarsRead++;
 
       let flushedBooksThisStep = false;
@@ -2016,14 +2105,6 @@ export async function runScanSingleLibrary(
     // Never mark alternate or recycled version tracks as missing (they live in .versions/ or .recycle-bin/)
     let booksMissing = 0;
     const markedMissingBooks: Book[] = [];
-    const isUnderSkippedInaccessibleDir = (folderId: string | null, relPath: string): boolean => {
-      if (!folderId) return false;
-      const prefixes = skippedInaccessibleDirsByFolder.get(folderId);
-      if (!prefixes || prefixes.length === 0) return false;
-      const normRel = relPath.replace(/\/+$/, '');
-      return prefixes.some((prefix) => normRel === prefix || normRel.startsWith(`${prefix}/`));
-    };
-
     const existingTracksForReconcile =
       skippedInaccessibleDirsByFolder.size > 0
         ? existingTracks.filter((t) => !isUnderSkippedInaccessibleDir(t.folderId, t.relativePath))

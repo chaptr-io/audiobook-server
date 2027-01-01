@@ -9,7 +9,17 @@ export type LibrarySection =
 
 export function extractLibraryIdFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/library\/([^/]+)(?:\/|$)/);
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+export function isBooksBrowsePathname(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  return normalized === '/library' || /^\/library\/[^/]+\/books$/.test(normalized);
 }
 
 export function extractLibrarySection(pathname: string): LibrarySection | null {

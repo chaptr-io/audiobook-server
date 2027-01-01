@@ -15,14 +15,19 @@ import { getDefaultOrganizationConfig } from '../lib/app-settings';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { invalidateInboxListingCache } from '../services/inbox';
 import {
-  deleteLibraryFolderWithCleanup,
+  cleanupDeletedBookCovers,
+  type DeletedBookCoverRef,
+  deleteLibraryFolderInTx,
   deleteLibraryWithCleanup,
   getLibraryWithStats,
   LIBRARY_ICONS,
   listLibrariesWithStats,
   normalizeClientPath,
   normalizeFolderPath,
+  validateLibraryFolderOverlaps,
+  validateLibraryFolderSafety,
 } from '../services/libraries';
+import { cleanupOrphanedEntities } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
   ErrorSchema,
@@ -458,6 +463,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
       organizationConfigJson = serializeLibraryOrganizationConfig(mergedOrg);
     }
 
+    const protectedDirs = [deps.config.DATA_DIR, deps.config.coversDir];
     const normalizedFolders: Array<{ fullPath: string; clientPath: string | null }> = [];
     const seenPaths = new Set<string>();
     for (const f of body.folders) {
@@ -469,12 +475,28 @@ export function createLibraryRoutes(deps: AppDependencies) {
       if (dirErr) {
         return c.json({ error: dirErr }, 400);
       }
+      const safetyErr = validateLibraryFolderSafety(norm, protectedDirs);
+      if (safetyErr) {
+        return c.json({ error: safetyErr }, 400);
+      }
       const clientRes = normalizeClientPath(f.clientPath);
       if (clientRes.error) {
         return c.json({ error: clientRes.error }, 400);
       }
       seenPaths.add(norm);
       normalizedFolders.push({ fullPath: norm, clientPath: clientRes.value });
+    }
+
+    const allExistingFolders = deps.db
+      .select({ libraryId: libraryFolders.libraryId, fullPath: libraryFolders.fullPath })
+      .from(libraryFolders)
+      .all();
+    const overlapErr = validateLibraryFolderOverlaps(
+      normalizedFolders.map((f) => f.fullPath),
+      allExistingFolders
+    );
+    if (overlapErr) {
+      return c.json({ error: overlapErr }, 400);
     }
 
     const existing = deps.db.select({ displayOrder: libraries.displayOrder }).from(libraries).all();
@@ -491,7 +513,8 @@ export function createLibraryRoutes(deps: AppDependencies) {
           id: libId,
           name: body.name,
           icon: body.icon,
-          usePathFallback: body.usePathFallback,
+          // COMPAT: usePathFallback is now global in app_settings; keep column default.
+          usePathFallback: false,
           organizationConfigJson,
           displayOrder: nextOrder,
           createdAt: nowIso,
@@ -576,7 +599,25 @@ export function createLibraryRoutes(deps: AppDependencies) {
     const nowIso = new Date().toISOString();
 
     if (body.folders !== undefined) {
+      const protectedDirs = [deps.config.DATA_DIR, deps.config.coversDir];
       const seenPaths = new Set<string>();
+      const seenInputIds = new Set<string>();
+      const claimedExistingIds = new Set<string>();
+
+      // Pass 1: reject duplicate input folder IDs and reserve all explicit matchedById IDs
+      // so path-based fallback matching cannot collide with an explicitly referenced folder.
+      for (const f of body.folders) {
+        if (f.id) {
+          if (seenInputIds.has(f.id)) {
+            return c.json({ error: `Duplicate folder ID: ${f.id}` }, 400);
+          }
+          seenInputIds.add(f.id);
+          if (existingById.has(f.id)) {
+            claimedExistingIds.add(f.id);
+          }
+        }
+      }
+
       const plannedFolders: Array<{
         matchedExistingId: string | null;
         fullPath: string;
@@ -591,14 +632,24 @@ export function createLibraryRoutes(deps: AppDependencies) {
         seenPaths.add(norm);
 
         const matchedById = f.id ? existingById.get(f.id) : undefined;
-        const matchedByPath = existingByPath.get(norm);
-        const matched = matchedById ?? matchedByPath ?? null;
+        let matched = matchedById ?? null;
+        if (!matched) {
+          const candidateByPath = existingByPath.get(norm);
+          if (candidateByPath && !claimedExistingIds.has(candidateByPath.id)) {
+            matched = candidateByPath;
+            claimedExistingIds.add(candidateByPath.id);
+          }
+        }
 
-        // Validate disk existence for new or changed paths
+        // Validate disk existence & path safety for new or changed paths
         if (!matched || matched.fullPath !== norm) {
           const dirErr = validateDirectoryExists(norm);
           if (dirErr) {
             return c.json({ error: dirErr }, 400);
+          }
+          const safetyErr = validateLibraryFolderSafety(norm, protectedDirs);
+          if (safetyErr) {
+            return c.json({ error: safetyErr }, 400);
           }
         }
 
@@ -618,6 +669,19 @@ export function createLibraryRoutes(deps: AppDependencies) {
           fullPath: norm,
           clientPath: resolvedClientPath,
         });
+      }
+
+      const allExistingFolders = deps.db
+        .select({ libraryId: libraryFolders.libraryId, fullPath: libraryFolders.fullPath })
+        .from(libraryFolders)
+        .all();
+      const overlapErr = validateLibraryFolderOverlaps(
+        plannedFolders.map((p) => p.fullPath),
+        allExistingFolders,
+        id
+      );
+      if (overlapErr) {
+        return c.json({ error: overlapErr }, 400);
       }
 
       const keptIds = new Set(
@@ -640,15 +704,28 @@ export function createLibraryRoutes(deps: AppDependencies) {
           409
         );
       }
-
-      // Delete removed folders (with cover + orphan cleanup)
-      for (const oldFolder of existingFolders) {
-        if (!keptIds.has(oldFolder.id)) {
-          deleteLibraryFolderWithCleanup(deps.db, deps.sqlite, deps.config.coversDir, oldFolder.id);
-        }
+      if (hasStructuralFolderChange && deps.batchJobs.hasScanConflictingJob(id)) {
+        return c.json(
+          {
+            error:
+              'Cannot modify folders while a conflicting maintenance or file job is in progress',
+          },
+          409
+        );
       }
 
+      const removedFolderIds = existingFolders
+        .filter((oldFolder) => !keptIds.has(oldFolder.id))
+        .map((oldFolder) => oldFolder.id);
+      const removedBookCovers: DeletedBookCoverRef[] = [];
+
       const tx = deps.sqlite.transaction(() => {
+        // Delete removed folders atomically with updates/inserts; cover files are
+        // deleted from disk only after the transaction commits.
+        for (const folderId of removedFolderIds) {
+          removedBookCovers.push(...deleteLibraryFolderInTx(deps.db, folderId));
+        }
+
         // Two-pass path update so swapping/shifting existing folder paths never collides on
         // the unique (library_id, full_path) index mid-update.
         const foldersToUpdate = plannedFolders.filter((p) => {
@@ -692,14 +769,20 @@ export function createLibraryRoutes(deps: AppDependencies) {
           .set({
             name: body.name ?? existing.name,
             icon: body.icon ?? existing.icon,
-            usePathFallback: body.usePathFallback ?? existing.usePathFallback,
             organizationConfigJson: nextOrganizationConfigJson,
             updatedAt: nowIso,
           })
           .where(eq(libraries.id, id))
           .run();
+
+        if (removedFolderIds.length > 0) {
+          cleanupOrphanedEntities(deps.db);
+        }
       });
       tx();
+      if (removedBookCovers.length > 0) {
+        cleanupDeletedBookCovers(deps.config.coversDir, removedBookCovers);
+      }
       invalidateInboxListingCache();
     } else {
       deps.db
@@ -707,7 +790,6 @@ export function createLibraryRoutes(deps: AppDependencies) {
         .set({
           name: body.name ?? existing.name,
           icon: body.icon ?? existing.icon,
-          usePathFallback: body.usePathFallback ?? existing.usePathFallback,
           organizationConfigJson: nextOrganizationConfigJson,
           updatedAt: nowIso,
         })
@@ -735,6 +817,15 @@ export function createLibraryRoutes(deps: AppDependencies) {
     if (deps.batchJobs.isOrganizingLibrary(id)) {
       return c.json(
         { error: 'Cannot delete a library while file organization is in progress' },
+        409
+      );
+    }
+    if (deps.batchJobs.hasScanConflictingJob(id)) {
+      return c.json(
+        {
+          error:
+            'Cannot delete a library while a conflicting maintenance or file job is in progress',
+        },
         409
       );
     }

@@ -202,6 +202,7 @@ function LibraryWorkspace() {
     persistActiveLibraryId,
     books,
     catalogBooks,
+    progressOverrides,
     setBooks,
     seriesList,
     authorsList,
@@ -1032,6 +1033,7 @@ function LibraryWorkspace() {
                         librariesLoaded={librariesLoaded}
                         books={books}
                         catalogBooks={catalogBooks}
+                        progressOverrides={progressOverrides}
                         seriesList={seriesList}
                         authorsList={authorsList}
                         narratorsList={narratorsList}

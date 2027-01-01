@@ -87,6 +87,7 @@ import type {
   BatchJob,
   BookSummary,
   LibrarySummary,
+  Progress,
   SeriesSummary,
   TrackedBookSummary,
 } from '../types/api';
@@ -158,6 +159,7 @@ export function getSelectedGroupedSeriesIds(
 interface LibraryPageProps {
   books: BookSummary[];
   catalogBooks?: BookSummary[];
+  progressOverrides?: Record<string, Progress>;
   seriesList: SeriesSummary[];
   trackedBooks?: TrackedBookSummary[];
   onRemoveTrackedBook?: (id: string) => Promise<void> | void;
@@ -203,6 +205,7 @@ interface LibraryPageProps {
 export function LibraryPage({
   books,
   catalogBooks,
+  progressOverrides,
   seriesList,
   trackedBooks = [],
   onRemoveTrackedBook,
@@ -442,8 +445,13 @@ export function LibraryPage({
     const orgStatuses = allLibrariesOrgStatusQuery.data?.statuses;
     return rawAllLibrariesBooks.map((book) => {
       const current = currentById.get(book.id);
+      const overrideProgress = progressOverrides?.[book.id];
       const nextProgress =
-        current && current.progress !== book.progress ? current.progress : book.progress;
+        overrideProgress !== undefined
+          ? overrideProgress
+          : current && current.progress !== book.progress
+            ? current.progress
+            : book.progress;
       const nextIsOrganized =
         orgStatuses !== undefined
           ? (orgStatuses[book.id] ?? null)
@@ -460,6 +468,7 @@ export function LibraryPage({
     hasAllLibrariesData,
     rawAllLibrariesBooks,
     books,
+    progressOverrides,
     allLibrariesOrgStatusQuery.data?.statuses,
   ]);
 
@@ -520,6 +529,35 @@ export function LibraryPage({
     writeStoredCardSize(CARD_SIZE_STORAGE_KEY, cardSizePx);
   }, [cardSizePx]);
 
+  const seriesLibraryIdById = useMemo(() => {
+    const map = new Map<string, string>();
+    const bookLibById = new Map<string, string>();
+    for (const b of effectiveBooks) {
+      if (b.libraryId) bookLibById.set(b.id, b.libraryId);
+    }
+    for (const s of effectiveSeriesList) {
+      if (libraryId && s.books.some((b) => bookLibById.get(b.id) === libraryId)) {
+        map.set(s.id, libraryId);
+        continue;
+      }
+      const firstBookLib = s.books.map((b) => bookLibById.get(b.id)).find(Boolean);
+      if (firstBookLib) {
+        map.set(s.id, firstBookLib);
+      } else if (s.trackedLibraryId) {
+        map.set(s.id, s.trackedLibraryId);
+      }
+    }
+    return map;
+  }, [effectiveBooks, effectiveSeriesList, libraryId]);
+
+  const resolveSeriesLibraryId = useCallback(
+    (seriesId: string): string | null => {
+      if (!effectiveShowAllLibraries) return libraryId;
+      return seriesLibraryIdById.get(seriesId) ?? libraryId;
+    },
+    [effectiveShowAllLibraries, libraryId, seriesLibraryIdById]
+  );
+
   const {
     seriesMissingReleasedCounts,
     seriesUpcomingReleaseDates,
@@ -576,6 +614,7 @@ export function LibraryPage({
     issueOptions,
     statusPills,
     ratingPrior,
+    userRatingPrior,
     seriesBookCounts,
     filteredBooks,
     totalVisibleDurationSec,
@@ -601,6 +640,7 @@ export function LibraryPage({
     audibleRegion,
     customSearchLinks,
     paths,
+    resolveSeriesLibraryId,
     unmonitoredKeys,
     showUnmonitoredMissing,
     showMissingInLibrary: effectiveShowMissing,
@@ -694,6 +734,10 @@ export function LibraryPage({
       if (entry.trackedBookId || !entry.seriesId || !entry.seriesName || !entry.seriesHref) {
         continue;
       }
+      if (libraryId && effectiveShowAllLibraries) {
+        const ownerLib = seriesLibraryIdById.get(entry.seriesId);
+        if (ownerLib && ownerLib !== libraryId) continue;
+      }
       out.push({
         key: entry.key,
         seriesId: entry.seriesId,
@@ -709,18 +753,20 @@ export function LibraryPage({
     allLibrariesReleaseInputs,
     allMissingReleasedBooks,
     allUpcomingBooks,
+    libraryId,
+    effectiveShowAllLibraries,
+    seriesLibraryIdById,
   ]);
 
   const handleToggleShowUnmonitored = useCallback(() => {
     setShowUnmonitoredMissing((prev) => !prev);
   }, []);
 
-  const filteredBooksRef = useRef(filteredBooks);
-  filteredBooksRef.current = filteredBooks;
+  const visualOrderedBooksRef = useRef<BookSummary[]>(filteredBooks);
 
   const handleBookCardToggleSelect = useCallback(
     (e: MouseEvent, book: BookSummary) => {
-      onToggleSelect(book, filteredBooksRef.current, e.shiftKey);
+      onToggleSelect(book, visualOrderedBooksRef.current, e.shiftKey);
     },
     [onToggleSelect]
   );
@@ -765,10 +811,12 @@ export function LibraryPage({
         seriesMissingReleasedCounts,
         seriesUpcomingReleaseDates,
         ratingPrior,
+        userRatingPrior,
         sort,
         sortDir,
         search: deferredSearch,
         selectedType,
+        selectedFormat,
         selectedRating,
         selectedMyRating,
         selectedAuthor,
@@ -791,9 +839,11 @@ export function LibraryPage({
       groupSeries,
       isShowingRecentUpcoming,
       ratingPrior,
+      userRatingPrior,
       selectedAuthor,
       selectedCodecs.length,
       selectedFileMetadata,
+      selectedFormat,
       selectedGenre,
       selectedIssue,
       selectedMatch,
@@ -908,6 +958,37 @@ export function LibraryPage({
     viewMode,
   ]);
 
+  const visualOrderedBooks = useMemo(() => {
+    if (viewMode === 'list') {
+      const seen = new Set<string>();
+      const out: BookSummary[] = [];
+      for (const row of listRows) {
+        if (row.kind === 'book' && !seen.has(row.book.id)) {
+          seen.add(row.book.id);
+          out.push(row.book);
+        }
+      }
+      return out;
+    }
+    const seen = new Set<string>();
+    const out: BookSummary[] = [];
+    for (const entry of displayEntries) {
+      if (entry.kind === 'book' && !seen.has(entry.book.id)) {
+        seen.add(entry.book.id);
+        out.push(entry.book);
+      } else if (entry.kind === 'series') {
+        for (const b of entry.books) {
+          if (!seen.has(b.id)) {
+            seen.add(b.id);
+            out.push(b);
+          }
+        }
+      }
+    }
+    return out;
+  }, [displayEntries, listRows, viewMode]);
+  visualOrderedBooksRef.current = visualOrderedBooks;
+
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLTableSectionElement | null>(null);
   const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
@@ -920,6 +1001,9 @@ export function LibraryPage({
   const hasSortMetaLine =
     sort === 'size' ||
     sort === 'duration' ||
+    sort === 'progress' ||
+    sort === 'rating' ||
+    sort === 'my_rating' ||
     sort === 'published' ||
     sort === 'recent' ||
     sort === 'last_played' ||
@@ -1286,7 +1370,10 @@ export function LibraryPage({
                             const seriesTargetLibraryId = effectiveShowAllLibraries
                               ? entry.books.some((b) => b.libraryId === libraryId)
                                 ? libraryId
-                                : (entry.books.find((b) => b.libraryId)?.libraryId ?? libraryId)
+                                : (entry.books.find((b) => b.libraryId)?.libraryId ??
+                                  (entry.seriesId
+                                    ? resolveSeriesLibraryId(entry.seriesId)
+                                    : libraryId))
                               : libraryId;
                             return (
                               <CollapsedSeriesGridCard
@@ -1372,7 +1459,7 @@ export function LibraryPage({
                 listContainerRef={listContainerRef}
                 listVirtual={listVirtual}
                 listRows={listRows}
-                filteredBooks={filteredBooks}
+                filteredBooks={visualOrderedBooks}
                 sort={sort}
                 sortDir={sortDir}
                 hideAuthorFilter={hideAuthorFilter}
@@ -1383,6 +1470,8 @@ export function LibraryPage({
                 selectionMode={selectionMode}
                 coverVersions={coverVersions}
                 paths={paths}
+                libraryId={libraryId}
+                resolveSeriesLibraryId={resolveSeriesLibraryId}
                 onToggleSelect={onToggleSelect}
                 onToggleSelectBooks={onToggleSelectBooks}
                 onToggleSeriesExpanded={handleToggleSeriesExpanded}

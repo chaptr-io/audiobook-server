@@ -6,6 +6,7 @@ import {
   bookVersions,
   listeningSessions,
   progress,
+  readingProgress,
   series,
   tracks,
   users,
@@ -88,6 +89,19 @@ export function buildLibraryStats(
   );
   const progressByBook = new Map(userProgressRows.map((p) => [p.bookId, p]));
 
+  const userReadingProgressRows = queryInChunks(bookIds, (chunk) =>
+    db
+      .select({
+        bookId: readingProgress.bookId,
+        fraction: readingProgress.fraction,
+      })
+      .from(readingProgress)
+      .where(and(eq(readingProgress.userId, auth.userId), inArray(readingProgress.bookId, chunk)))
+      .all()
+  );
+  const readingFractionByBook = new Map(userReadingProgressRows.map((r) => [r.bookId, r.fraction]));
+  const inProgressBookIds = new Set<string>();
+
   let totalDurationSec = 0;
   let finishedCount = 0;
   let finishedDurationSec = 0;
@@ -106,7 +120,11 @@ export function buildLibraryStats(
     const overallPosSec = p
       ? (progressTrackOffsets.get(b.id) ?? 0) + Math.max(0, p.positionSec ?? 0)
       : 0;
-    const isInProg = !isFin && overallPosSec > 0;
+    const readingFrac = readingFractionByBook.get(b.id) ?? 0;
+    const isInProg = !isFin && (overallPosSec > 0 || readingFrac > 0);
+    if (isInProg) {
+      inProgressBookIds.add(b.id);
+    }
 
     if (isFin) {
       finishedCount++;
@@ -146,6 +164,7 @@ export function buildLibraryStats(
         seriesId: series.id,
         seriesName: series.name,
         audibleMissingCount: series.audibleMissingCount,
+        ignoreMissingReleased: series.ignoreMissingReleased,
       })
       .from(bookSeries)
       .innerJoin(series, eq(bookSeries.seriesId, series.id))
@@ -155,7 +174,14 @@ export function buildLibraryStats(
 
   const seriesAcc = new Map<
     string,
-    { id: string; name: string; bookCount: number; finishedCount: number; missingCount: number }
+    {
+      id: string;
+      name: string;
+      bookCount: number;
+      finishedCount: number;
+      inProgressBookCount: number;
+      missingCount: number;
+    }
   >();
   for (const r of seriesBookRows) {
     let entry = seriesAcc.get(r.seriesId);
@@ -165,13 +191,16 @@ export function buildLibraryStats(
         name: r.seriesName,
         bookCount: 0,
         finishedCount: 0,
-        missingCount: Math.max(0, r.audibleMissingCount ?? 0),
+        inProgressBookCount: 0,
+        missingCount: r.ignoreMissingReleased ? 0 : Math.max(0, r.audibleMissingCount ?? 0),
       };
       seriesAcc.set(r.seriesId, entry);
     }
     entry.bookCount++;
     if (progressByBook.get(r.bookId)?.isFinished) {
       entry.finishedCount++;
+    } else if (inProgressBookIds.has(r.bookId)) {
+      entry.inProgressBookCount++;
     }
   }
 
@@ -183,7 +212,7 @@ export function buildLibraryStats(
     totalMissingAudibleBooks += s.missingCount;
     if (s.bookCount > 0 && s.finishedCount >= s.bookCount) {
       completedSeries++;
-    } else if (s.finishedCount > 0) {
+    } else if (s.finishedCount > 0 || s.inProgressBookCount > 0) {
       inProgressSeries++;
     } else {
       unstartedSeries++;
@@ -192,13 +221,16 @@ export function buildLibraryStats(
 
   const topSeries = Array.from(seriesAcc.values())
     .sort((a, b) => {
-      const aInProg = a.finishedCount > 0 && a.finishedCount < a.bookCount ? 1 : 0;
-      const bInProg = b.finishedCount > 0 && b.finishedCount < b.bookCount ? 1 : 0;
+      const aInProg =
+        (a.finishedCount > 0 || a.inProgressBookCount > 0) && a.finishedCount < a.bookCount ? 1 : 0;
+      const bInProg =
+        (b.finishedCount > 0 || b.inProgressBookCount > 0) && b.finishedCount < b.bookCount ? 1 : 0;
       if (bInProg !== aInProg) return bInProg - aInProg;
       if (b.missingCount !== a.missingCount) return b.missingCount - a.missingCount;
       return b.bookCount - a.bookCount;
     })
-    .slice(0, 8);
+    .slice(0, 8)
+    .map(({ inProgressBookCount: _omit, ...rest }) => rest);
 
   let serverHealth: ServerMediaHealth | null = null;
   if (auth.role === 'admin') {
@@ -287,7 +319,7 @@ export function buildLibraryStats(
       .get();
     const recentSessionsAgg = db
       .select({
-        totalSessions: sql<number>`COUNT(*)`,
+        totalSessions: sql<number>`COALESCE(SUM(CASE WHEN ${listeningSessions.timeListeningSec} >= 1 THEN 1 ELSE 0 END), 0)`,
         activeUsers: sql<number>`COUNT(DISTINCT CASE WHEN ${listeningSessions.timeListeningSec} >= 1 THEN ${listeningSessions.userId} END)`,
         totalSec: sql<number>`COALESCE(SUM(CASE WHEN ${listeningSessions.timeListeningSec} >= 1 THEN ${listeningSessions.timeListeningSec} ELSE 0 END), 0)`,
       })

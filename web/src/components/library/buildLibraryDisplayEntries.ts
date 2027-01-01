@@ -43,6 +43,7 @@ export interface CanIncludeMissingInMainViewParams {
   selectedOrganization: LibraryOrganizationFilter;
   selectedFileMetadata: LibraryFileMetadataFilter;
   selectedCodecsCount: number;
+  selectedFormat?: 'all' | 'audio' | 'ebook' | 'audio_only' | 'ebook_only' | 'hybrid';
 }
 
 export function canIncludeMissingBooksInMainView({
@@ -56,9 +57,13 @@ export function canIncludeMissingBooksInMainView({
   selectedOrganization,
   selectedFileMetadata,
   selectedCodecsCount,
+  selectedFormat = 'all',
 }: CanIncludeMissingInMainViewParams): boolean {
+  const formatCompatible =
+    selectedFormat === 'all' || selectedFormat === 'audio' || selectedFormat === 'audio_only';
   return (
     effectiveShowMissing &&
+    formatCompatible &&
     !selectedIssue &&
     statusFilter === 'all' &&
     !selectedMyRating &&
@@ -85,10 +90,12 @@ export interface BuildLibraryDisplayEntriesParams {
   seriesMissingReleasedCounts: ReadonlyMap<string, number>;
   seriesUpcomingReleaseDates: ReadonlyMap<string, string>;
   ratingPrior: RatingSortPrior;
+  userRatingPrior?: RatingSortPrior;
   sort: LibrarySort;
   sortDir: SortDirection;
   search: string;
   selectedType: LibraryTypeFilter;
+  selectedFormat?: 'all' | 'audio' | 'ebook' | 'audio_only' | 'ebook_only' | 'hybrid';
   selectedRating: LibraryRatingFilter;
   selectedMyRating: LibraryMyRatingFilter;
   selectedAuthor: string;
@@ -117,10 +124,12 @@ export function buildLibraryDisplayEntries({
   seriesMissingReleasedCounts,
   seriesUpcomingReleaseDates,
   ratingPrior,
+  userRatingPrior: userRatingPriorProp,
   sort,
   sortDir,
   search,
   selectedType,
+  selectedFormat = 'all',
   selectedRating,
   selectedMyRating,
   selectedAuthor,
@@ -137,7 +146,9 @@ export function buildLibraryDisplayEntries({
   if (isShowingRecentUpcoming) return [];
 
   const userRatingPrior =
-    sort === 'my_rating' ? computeUserRatingSortPrior(filteredBooks) : undefined;
+    sort === 'my_rating'
+      ? (userRatingPriorProp ?? computeUserRatingSortPrior(filteredBooks))
+      : undefined;
 
   const canIncludeMissingInMainView = canIncludeMissingBooksInMainView({
     effectiveShowMissing,
@@ -150,6 +161,7 @@ export function buildLibraryDisplayEntries({
     selectedOrganization,
     selectedFileMetadata,
     selectedCodecsCount,
+    selectedFormat,
   });
 
   const searchLower = search.trim().toLowerCase();
@@ -237,6 +249,10 @@ export function buildLibraryDisplayEntries({
     }
     return out;
   };
+
+  for (const [seriesId, list] of monitoredMissingBySeriesId.entries()) {
+    monitoredMissingBySeriesId.set(seriesId, dedupeMissingEntries(list));
+  }
 
   const buildEmptyTrackedSeriesEntry = (
     s: Pick<SeriesSummary, 'id' | 'name' | 'tracked' | 'trackedAuthorHint' | 'createdAt'>,
@@ -375,7 +391,17 @@ export function buildLibraryDisplayEntries({
     return combined;
   }
 
-  const includeMissingForSeries = !allowMissingInLibrary || showMissingInLibrary;
+  const includeMissingForSeries = allowMissingInLibrary
+    ? showMissingInLibrary && canIncludeMissingInMainView
+    : canIncludeMissingInMainView ||
+      (!selectedIssue &&
+        statusFilter === 'all' &&
+        (selectedFormat === 'all' ||
+          selectedFormat === 'audio' ||
+          selectedFormat === 'audio_only'));
+  const hasMissingFacetOrSearchFilter = Boolean(
+    searchLower || authorFilterLower || narratorFilterLower || selectedRating
+  );
 
   const groups = new Map<string, { id: string | null; name: string; books: BookSummary[] }>();
   const standalone: SingleBookEntry[] = [];
@@ -402,8 +428,11 @@ export function buildLibraryDisplayEntries({
   const combined: LibraryDisplayEntry[] = [...standalone];
 
   for (const [key, g] of groups.entries()) {
-    const seriesMissingEntries =
+    const rawSeriesMissingEntries =
       g.id && includeMissingForSeries ? (monitoredMissingBySeriesId.get(g.id) ?? []) : [];
+    const seriesMissingEntries = hasMissingFacetOrSearchFilter
+      ? rawSeriesMissingEntries.filter(matchesMissingEntryFilters)
+      : rawSeriesMissingEntries;
     const hasMissingBooks = seriesMissingEntries.length > 0;
     // In default "All" view, 1-book series render directly as a book card to avoid an extra click,
     // unless the series has monitored missing books (so it groups as a series card linking to SeriesDetailView).

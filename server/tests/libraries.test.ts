@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { getScanUsePathFallback, setScanUsePathFallback } from '../src/lib/app-settings';
 import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -482,8 +482,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       Authorization: `Bearer ${regular.body.accessToken}`,
     };
 
-    const dirA = join(ctx.audiobooksDir, 'win-drive');
-    const dirB = join(ctx.audiobooksDir, 'unc-share');
+    const tempRoot = dirname(ctx.audiobooksDir);
+    const dirA = join(tempRoot, 'win-drive');
+    const dirB = join(tempRoot, 'unc-share');
     mkdirSync(dirA, { recursive: true });
     mkdirSync(dirB, { recursive: true });
 

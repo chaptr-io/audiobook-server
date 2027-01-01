@@ -342,7 +342,7 @@ export function hasExplicitLibraryFilterParams(searchParams: URLSearchParams): b
 }
 
 export function hasAnyPersistedLibraryFilters(filters: PersistedLibraryFilters): boolean {
-  return Object.keys(filters).length > 0;
+  return Object.keys(sanitizePersistedLibraryFilters(filters, true)).length > 0;
 }
 
 export function sanitizePersistedLibraryFilters(
@@ -498,9 +498,10 @@ export function savePersistedLibraryFilters(
   if (!storage) return;
   const key = SHARED_LIBRARY_FILTERS_STORAGE_KEY;
   const legacyKey = getLegacyLibraryFiltersStorageKey(libraryId);
+  const sanitized = sanitizePersistedLibraryFilters(filters, true);
   try {
-    if (hasAnyPersistedLibraryFilters(filters)) {
-      storage.setItem(key, JSON.stringify(filters));
+    if (Object.keys(sanitized).length > 0) {
+      storage.setItem(key, JSON.stringify(sanitized));
     } else {
       storage.removeItem(key);
     }

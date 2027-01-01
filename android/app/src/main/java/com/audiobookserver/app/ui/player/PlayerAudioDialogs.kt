@@ -57,12 +57,14 @@ import kotlin.math.roundToInt
 internal fun OfflineSpeedDialog(
     currentRate: Float,
     defaultRate: Float,
+    hasExplicitBookOverride: Boolean = false,
     onSetRate: (Double) -> Unit,
     onResetToDefault: () -> Unit = { onSetRate(defaultRate.toDouble()) },
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
-    val hasBookOverride = kotlin.math.abs(currentRate - defaultRate) >= 0.005f
+    val hasBookOverride =
+        hasExplicitBookOverride || kotlin.math.abs(currentRate - defaultRate) >= 0.005f
     var draftRate by remember { mutableFloatStateOf(currentRate.coerceIn(0.5f, 3.0f)) }
     LaunchedEffect(currentRate) {
         draftRate = currentRate.coerceIn(0.5f, 3.0f)
@@ -199,6 +201,9 @@ internal fun OfflineVolumeBoostDialog(
     currentEqBands: List<Float>,
     defaultEqPreset: String,
     defaultEqBands: List<Float>,
+    hasExplicitLevelingOverride: Boolean = false,
+    hasExplicitBoostOverride: Boolean = false,
+    hasExplicitEqOverride: Boolean = false,
     onSetAudioLeveling: (Boolean) -> Unit,
     onSetDrcEnabled: (Boolean) -> Unit,
     onSetBoostDb: (Int) -> Unit,
@@ -236,8 +241,15 @@ internal fun OfflineVolumeBoostDialog(
             eqPresets.firstOrNull { it.first == defaultEqPreset }?.third ?: listOf(0f, 0f, 0f, 0f, 0f)
         }
     }
-    val hasBookEqOverride = remember(currentEqPreset, activeBands, defaultEqPreset, resolvedDefaultBands) {
-        currentEqPreset != defaultEqPreset ||
+    val hasBookEqOverride = remember(
+        hasExplicitEqOverride,
+        currentEqPreset,
+        activeBands,
+        defaultEqPreset,
+        resolvedDefaultBands,
+    ) {
+        hasExplicitEqOverride ||
+            currentEqPreset != defaultEqPreset ||
             activeBands.indices.any { idx ->
                 kotlin.math.abs(activeBands[idx] - resolvedDefaultBands.getOrElse(idx) { 0f }) > 0.01f
             }
@@ -382,7 +394,9 @@ internal fun OfflineVolumeBoostDialog(
                         )
                     }
                     val hasLevelingOverride =
-                        autoNormalizeEnabled != defaultAutoNormalizeEnabled || drcEnabled != defaultDrcEnabled
+                        hasExplicitLevelingOverride ||
+                            autoNormalizeEnabled != defaultAutoNormalizeEnabled ||
+                            drcEnabled != defaultDrcEnabled
                     if (hasLevelingOverride) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -413,7 +427,8 @@ internal fun OfflineVolumeBoostDialog(
 
                 HorizontalDivider(color = theme.border)
 
-                val hasBoostOverride = currentBoostDb != defaultBoostDb
+                val hasBoostOverride =
+                    hasExplicitBoostOverride || currentBoostDb != defaultBoostDb
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

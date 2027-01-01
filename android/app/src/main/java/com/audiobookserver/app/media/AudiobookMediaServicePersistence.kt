@@ -322,6 +322,7 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
     )
 
     val cachedPrefs = getCachedServicePrefs()
+    val bookOverride = book?.id?.let { app.serverConfigStore.getBookAudioOverride(it) }
     val snap = NativePlayerStateSnapshot(
         bookId = book?.id,
         activeVersionId = book?.activeVersionId,
@@ -349,6 +350,12 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
         eqBands = cachedPrefs.eqBands,
         defaultEqPreset = cachedPrefs.defaultEqPreset,
         defaultEqBands = cachedPrefs.defaultEqBands,
+        hasBookRateOverride = bookOverride?.playbackRate != null,
+        hasBookBoostOverride = bookOverride?.volumeBoostDb != null,
+        hasBookLevelingOverride =
+            bookOverride?.autoNormalizeEnabled != null || bookOverride?.drcEnabled != null,
+        hasBookEqOverride =
+            bookOverride?.eqPreset != null || bookOverride?.eqBandsJson != null,
         sleepTimerKind = sleepTimer.kindName(),
         sleepRemainingSec = sleepTimer.remainingSeconds(),
         sleepDurationSec = sleepTimer.configuredDurationSeconds(),

@@ -32,16 +32,23 @@ export function getBookSeriesSequence(
 
 export function SeriesSequenceBadge({
   sequence,
-  className = 'right-1.5 top-1.5 px-1.5 py-0.5 text-[10px] @[160px]:right-2 @[160px]:top-2 @[160px]:px-2 @[160px]:text-[11px]',
+  inline = false,
+  className,
 }: {
   sequence: string | null | undefined;
+  inline?: boolean;
   className?: string;
 }) {
   const cleaned = normalizeSequence(sequence);
   if (!cleaned) return null;
+  const resolvedClass =
+    className ??
+    (inline
+      ? 'px-1.5 py-0.5 text-[10px] @[160px]:px-2 @[160px]:text-[11px]'
+      : 'absolute right-1.5 top-1.5 px-1.5 py-0.5 text-[10px] @[160px]:right-2 @[160px]:top-2 @[160px]:px-2 @[160px]:text-[11px]');
   return (
     <div
-      className={`pointer-events-none absolute rounded-full bg-stone-950/90 font-semibold text-stone-100 shadow ${className}`}
+      className={`pointer-events-none rounded-full bg-stone-950/90 font-semibold text-stone-100 shadow ${resolvedClass}`}
     >
       #{cleaned}
     </div>
@@ -256,16 +263,19 @@ export const BookCard = memo(function BookCard({
           </div>
         )}
 
-        {book.dramatized && (
-          <div
-            title="Dramatized adaptation"
-            className="pointer-events-none absolute right-1.5 top-1.5 rounded-full bg-violet-950/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-200 shadow ring-1 ring-violet-400/40 @[140px]:right-2 @[140px]:top-2 @[140px]:px-2 @[140px]:text-[10px]"
-          >
-            Dramatized
+        {(book.dramatized || resolvedSequence) && (
+          <div className="pointer-events-none absolute right-1.5 top-1.5 flex items-center gap-1 @[140px]:right-2 @[140px]:top-2">
+            {book.dramatized && (
+              <div
+                title="Dramatized adaptation"
+                className="rounded-full bg-violet-950/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-200 shadow ring-1 ring-violet-400/40 @[140px]:px-2 @[140px]:text-[10px]"
+              >
+                Dramatized
+              </div>
+            )}
+            <SeriesSequenceBadge sequence={resolvedSequence} inline />
           </div>
         )}
-
-        <SeriesSequenceBadge sequence={resolvedSequence} />
 
         {(hasStarted || isFinished) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-stone-950/80 @[180px]:h-1">

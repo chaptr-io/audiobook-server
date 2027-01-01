@@ -24,6 +24,10 @@ export interface NativePlayerStateSnapshot {
   eqBands?: number[];
   defaultEqPreset?: string;
   defaultEqBands?: number[];
+  hasBookRateOverride?: boolean;
+  hasBookBoostOverride?: boolean;
+  hasBookLevelingOverride?: boolean;
+  hasBookEqOverride?: boolean;
   sleepTimerKind: 'off' | 'minutes' | 'end_of_chapter';
   sleepRemainingSec: number | null;
   sleepDurationSec?: number | null;

@@ -21,7 +21,7 @@ import {
   getSeriesProgressSummary,
   type MissingBookEntry,
 } from '../../lib/library-display';
-import type { libraryPaths } from '../../lib/library-routes';
+import { libraryPaths } from '../../lib/library-routes';
 import { getBookProgressPct, isBookFinished, isBookInProgress } from '../../lib/progress';
 import {
   buildMissingBookDetailHref,
@@ -59,6 +59,8 @@ interface LibraryListTableProps {
   selectionMode: boolean;
   coverVersions: Record<string, number>;
   paths: ReturnType<typeof libraryPaths>;
+  libraryId?: string | null;
+  resolveSeriesLibraryId?: (seriesId: string) => string | null;
   onToggleSelect: (book: BookSummary, orderedBooks: BookSummary[], shiftKey: boolean) => void;
   onToggleSelectBooks: (books: BookSummary[]) => void;
   onToggleSeriesExpanded: (seriesKey: string) => void;
@@ -334,6 +336,7 @@ function LibraryListMissingBookRow({
   checkboxCellClass,
   indented,
   isAdmin,
+  libraryId,
   removingTrackedBookId,
   onRemoveTrackedBook,
 }: {
@@ -342,6 +345,7 @@ function LibraryListMissingBookRow({
   checkboxCellClass: string;
   indented: boolean;
   isAdmin?: boolean;
+  libraryId?: string | null;
   removingTrackedBookId?: string | null;
   onRemoveTrackedBook?: (id: string) => void;
 }) {
@@ -355,8 +359,10 @@ function LibraryListMissingBookRow({
     asin: missing.asin,
     seriesId: entry.seriesId,
     sequence: missing.sequence,
+    libraryId,
   });
   const internalHref = detailHref ?? entry.seriesHref;
+  const hasSafeExternalUrl = /^https?:\/\//i.test(missing.audibleUrl);
   const linkState =
     detailHref && !trackedBookId
       ? {
@@ -406,7 +412,7 @@ function LibraryListMissingBookRow({
             >
               {thumbnailContent}
             </Link>
-          ) : (
+          ) : hasSafeExternalUrl ? (
             <a
               href={missing.audibleUrl}
               target="_blank"
@@ -416,6 +422,10 @@ function LibraryListMissingBookRow({
             >
               {thumbnailContent}
             </a>
+          ) : (
+            <div className="relative block h-11 w-11 shrink-0 overflow-hidden rounded border border-dashed border-amber-500/40 bg-stone-950/80 shadow">
+              {thumbnailContent}
+            </div>
           )}
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -436,7 +446,7 @@ function LibraryListMissingBookRow({
                 >
                   {missing.title}
                 </Link>
-              ) : (
+              ) : hasSafeExternalUrl ? (
                 <a
                   href={missing.audibleUrl}
                   target="_blank"
@@ -445,6 +455,10 @@ function LibraryListMissingBookRow({
                 >
                   {missing.title}
                 </a>
+              ) : (
+                <span className="block min-w-0 truncate text-sm font-medium text-stone-200">
+                  {missing.title}
+                </span>
               )}
             </div>
             <div className="mt-0.5 flex min-w-0 items-center gap-x-1.5 text-[11px] text-stone-400">
@@ -624,12 +638,12 @@ function LibraryListSeriesRow({
           onToggleSeriesExpanded(entry.key);
         }
       }}
-      className={`${canExpand || (!isTrackedEmpty && selectionMode) ? 'cursor-pointer ' : ''}scroll-mt-24 select-none border-b border-stone-800/70 transition [-webkit-touch-callout:none] last:border-b-0 ${
+      className={`${canExpand || (!isEmptySeries && selectionMode) ? 'cursor-pointer ' : ''}scroll-mt-24 select-none border-b border-stone-800/70 transition [-webkit-touch-callout:none] last:border-b-0 ${
         allSelected ? 'bg-amber-500/10' : 'bg-stone-900/40 hover:bg-stone-900/80'
       }`}
     >
       <td className={checkboxCellClass}>
-        {isTrackedEmpty ? (
+        {isEmptySeries ? (
           <span className="inline-block h-5 w-5" aria-hidden="true" />
         ) : (
           <button
@@ -686,7 +700,7 @@ function LibraryListSeriesRow({
             aria-label={`Open ${entry.name} series`}
             onClick={(e) => {
               e.stopPropagation();
-              if (!isTrackedEmpty && (selectionMode || e.shiftKey)) {
+              if (!isEmptySeries && (selectionMode || e.shiftKey)) {
                 e.preventDefault();
                 onToggleSelectBooks(entry.books);
               }
@@ -779,6 +793,10 @@ function LibraryListSeriesRow({
           <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
             Tracked
           </span>
+        ) : isEmptySeries ? (
+          <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+            Missing
+          </span>
         ) : progress.isComplete ? (
           <span className="theme-accent-2-pill inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
             <CheckCircle2 className="h-3 w-3" />
@@ -822,6 +840,8 @@ export function LibraryListTable({
   selectionMode,
   coverVersions,
   paths,
+  libraryId,
+  resolveSeriesLibraryId,
   onToggleSelect,
   onToggleSelectBooks,
   onToggleSeriesExpanded,
@@ -930,7 +950,7 @@ export function LibraryListTable({
                 : undefined;
               return (
                 <LibraryListBookRow
-                  key={row.book.id}
+                  key={row.key}
                   book={row.book}
                   filteredBooks={filteredBooks}
                   sort={sort}
@@ -948,6 +968,9 @@ export function LibraryListTable({
             }
 
             if (row.kind === 'missing') {
+              const missingLibId = row.entry.seriesId
+                ? (resolveSeriesLibraryId?.(row.entry.seriesId) ?? libraryId)
+                : libraryId;
               return (
                 <LibraryListMissingBookRow
                   key={row.key}
@@ -956,6 +979,7 @@ export function LibraryListTable({
                   checkboxCellClass={checkboxCellClass}
                   indented={row.indented}
                   isAdmin={isAdmin}
+                  libraryId={missingLibId}
                   removingTrackedBookId={removingTrackedBookId}
                   onRemoveTrackedBook={onRemoveTrackedBook}
                 />
@@ -969,6 +993,9 @@ export function LibraryListTable({
             const isActiveSeries = Boolean(
               activeBookId && entry.books.some((b) => b.id === activeBookId)
             );
+            const seriesPaths = entry.seriesId
+              ? libraryPaths(resolveSeriesLibraryId?.(entry.seriesId) ?? libraryId)
+              : paths;
 
             return (
               <LibraryListSeriesRow
@@ -983,7 +1010,7 @@ export function LibraryListTable({
                 isActiveSeries={isActiveSeries}
                 isPlaying={isPlaying}
                 coverVersions={coverVersions}
-                paths={paths}
+                paths={seriesPaths}
                 priority={rowIdx < 12}
                 onToggleSelectBooks={onToggleSelectBooks}
                 onToggleSeriesExpanded={onToggleSeriesExpanded}

@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.22.2',
+    date: '2027-01-01',
+    title: 'Offline Library & Player Accessibility Polish',
+    changes: [
+      'Fixed offline player sheet state sync, removed book detail flash on expand, isolated cover caching per server, and surfaced incomplete/failed downloads for cleanup',
+      'Showed explicit per-book audio override badges even when matching defaults and suppressed TalkBack traversal behind player overlays',
+    ],
+  },
+  {
     version: '1.22.1',
     date: '2026-12-31',
     title: 'Player Dialogs, Offline Parity & Slider Performance',

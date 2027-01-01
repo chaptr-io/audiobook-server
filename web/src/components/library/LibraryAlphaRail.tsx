@@ -53,7 +53,7 @@ export function LibraryAlphaRail({
   return (
     <nav
       aria-label="Jump to letter"
-      className="sticky top-[calc(var(--app-header-height,65px)+1.5rem)] hidden max-h-[calc(100vh-var(--app-header-height,65px)-var(--app-player-height,0px)-3rem)] shrink-0 flex-col items-center overflow-y-auto rounded-xl border border-stone-800/70 bg-stone-900/60 px-1 py-1.5 backdrop-blur md:flex"
+      className="sticky top-[calc(var(--app-sticky-top,65px)+4rem)] hidden max-h-[calc(100dvh-var(--app-sticky-top,65px)-4rem-max(var(--app-player-height,0px)+var(--app-bottom-nav-height,0px),var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px))-1rem)] shrink-0 flex-col items-center overflow-y-auto rounded-xl border border-stone-800/70 bg-stone-900/60 px-1 py-1.5 backdrop-blur md:flex"
     >
       {orderedAlphaKeys.map((letter) => {
         const hasItems = availableAlphaLetters.has(letter);

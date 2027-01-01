@@ -116,6 +116,7 @@ export interface WorkspaceRoutesProps {
   librariesLoaded?: boolean;
   books: BookSummary[];
   catalogBooks?: BookSummary[];
+  progressOverrides?: Record<string, Progress>;
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
@@ -221,6 +222,7 @@ export function WorkspaceRoutes({
   librariesLoaded = true,
   books,
   catalogBooks,
+  progressOverrides,
   seriesList,
   authorsList,
   narratorsList,
@@ -321,6 +323,7 @@ export function WorkspaceRoutes({
           <LibraryPage
             books={books}
             catalogBooks={catalogBooks}
+            progressOverrides={progressOverrides}
             seriesList={seriesList}
             trackedBooks={trackedBooks}
             onRemoveTrackedBook={onRemoveTrackedBook}

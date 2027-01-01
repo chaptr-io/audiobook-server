@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -367,9 +369,17 @@ fun OfflineNowPlayingSheet(
                     },
             )
 
+            val suppressUnderlyingAccessibility = controlsLocked || activePanel != null
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (suppressUnderlyingAccessibility) {
+                            Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .graphicsLayer {
                         alpha = PlayerSheetVisuals.fullContentAlpha(motionState.progress)
                     }

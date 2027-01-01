@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
-import { rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { realpathSync, rmSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -86,6 +86,120 @@ export function normalizeFolderPath(rawPath: string): string {
     return resolved.replace(/\/+$/, '');
   }
   return resolved;
+}
+
+const FORBIDDEN_SYSTEM_LIBRARY_DIRS = [
+  '/etc',
+  '/proc',
+  '/sys',
+  '/dev',
+  '/bin',
+  '/sbin',
+  '/usr',
+  '/lib',
+  '/lib64',
+  '/boot',
+  '/root',
+  '/app',
+];
+
+function resolveCanonicalPath(p: string): string {
+  const abs = resolve(p);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+function pathIsSameOrInsideCaseInsensitive(child: string, parent: string): boolean {
+  const c = child.toLowerCase();
+  const p = parent.toLowerCase();
+  const prefix = p.endsWith(sep) ? p : p + sep;
+  return c === p || c.startsWith(prefix);
+}
+
+/**
+ * Validates that a library folder path (after symlink resolution) is not the
+ * filesystem root, a sensitive OS/application directory, or overlapping with
+ * protected server data directories (DATA_DIR, coversDir, etc.).
+ */
+export function validateLibraryFolderSafety(
+  dirPath: string,
+  protectedDirs: readonly string[]
+): string | null {
+  const canon = resolveCanonicalPath(dirPath);
+  if (canon === resolve(canon, '..')) {
+    return 'Library folder cannot be the filesystem root directory';
+  }
+  for (const sysDir of FORBIDDEN_SYSTEM_LIBRARY_DIRS) {
+    const sysResolved = resolveCanonicalPath(sysDir);
+    if (pathIsSameOrInsideCaseInsensitive(canon, sysResolved)) {
+      return `Library folder cannot be inside system directory "${sysDir}"`;
+    }
+  }
+  for (const rawProtected of protectedDirs) {
+    const trimmed = rawProtected.trim();
+    if (!trimmed) continue;
+    const protectedResolved = resolveCanonicalPath(trimmed);
+    if (
+      pathIsSameOrInsideCaseInsensitive(canon, protectedResolved) ||
+      pathIsSameOrInsideCaseInsensitive(protectedResolved, canon)
+    ) {
+      return `Library folder cannot overlap with server data directory "${trimmed}"`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Validates that candidate library folders do not overlap (equal, ancestor, or
+ * descendant after symlink resolution) with each other or with existing folders
+ * belonging to other libraries.
+ */
+export function validateLibraryFolderOverlaps(
+  candidatePaths: ReadonlyArray<string>,
+  existingFolders: ReadonlyArray<{ libraryId: string; fullPath: string }>,
+  excludeLibraryId?: string
+): string | null {
+  const resolvedCandidates = candidatePaths.map((raw) => ({
+    raw,
+    resolved: resolveCanonicalPath(raw),
+  }));
+
+  for (let i = 0; i < resolvedCandidates.length; i++) {
+    const a = resolvedCandidates[i]!;
+    for (let j = i + 1; j < resolvedCandidates.length; j++) {
+      const b = resolvedCandidates[j]!;
+      if (a.resolved.toLowerCase() === b.resolved.toLowerCase()) {
+        return `Duplicate library folder path: "${b.raw}" resolves to the same directory as "${a.raw}"`;
+      }
+      if (
+        pathIsSameOrInsideCaseInsensitive(a.resolved, b.resolved) ||
+        pathIsSameOrInsideCaseInsensitive(b.resolved, a.resolved)
+      ) {
+        return `Library folders cannot overlap: "${a.raw}" and "${b.raw}" are nested`;
+      }
+    }
+  }
+
+  for (const existing of existingFolders) {
+    if (excludeLibraryId && existing.libraryId === excludeLibraryId) continue;
+    const existingResolved = resolveCanonicalPath(existing.fullPath);
+    for (const candidate of resolvedCandidates) {
+      if (candidate.resolved.toLowerCase() === existingResolved.toLowerCase()) {
+        return `Library folder "${candidate.raw}" is already used by another library`;
+      }
+      if (pathIsSameOrInsideCaseInsensitive(candidate.resolved, existingResolved)) {
+        return `Library folder "${candidate.raw}" cannot be inside existing library folder "${existing.fullPath}"`;
+      }
+      if (pathIsSameOrInsideCaseInsensitive(existingResolved, candidate.resolved)) {
+        return `Library folder "${candidate.raw}" cannot contain existing library folder "${existing.fullPath}"`;
+      }
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -379,8 +493,8 @@ export function listLibrariesWithStats(
     .from(books)
     .where(
       options.excludeExplicit
-        ? and(isNull(books.missingAt), eq(books.explicit, false))
-        : isNull(books.missingAt)
+        ? and(isNull(books.missingAt), isNull(books.trashedAt), eq(books.explicit, false))
+        : and(isNull(books.missingAt), isNull(books.trashedAt))
     )
     .groupBy(books.libraryId)
     .all();
@@ -445,8 +559,13 @@ export function getLibraryWithStats(
     .from(books)
     .where(
       options.excludeExplicit
-        ? and(eq(books.libraryId, libraryId), isNull(books.missingAt), eq(books.explicit, false))
-        : and(eq(books.libraryId, libraryId), isNull(books.missingAt))
+        ? and(
+            eq(books.libraryId, libraryId),
+            isNull(books.missingAt),
+            isNull(books.trashedAt),
+            eq(books.explicit, false)
+          )
+        : and(eq(books.libraryId, libraryId), isNull(books.missingAt), isNull(books.trashedAt))
     )
     .get();
 
@@ -474,6 +593,28 @@ export function getLibraryWithStats(
   };
 }
 
+export interface DeletedBookCoverRef {
+  id: string;
+  coverPath: string | null;
+}
+
+export function cleanupDeletedBookCovers(
+  coversDir: string,
+  deletedBooks: ReadonlyArray<DeletedBookCoverRef>
+): void {
+  for (const b of deletedBooks) {
+    const coverAbs = resolveCoverPath(coversDir, b.coverPath);
+    if (coverAbs) {
+      try {
+        rmSync(coverAbs, { force: true });
+      } catch {
+        // ignore cover cleanup failure
+      }
+    }
+    invalidateCoverThumbnail(coversDir, b.id);
+  }
+}
+
 export function deleteLibraryWithCleanup(
   db: AppDatabase,
   sqlite: Database,
@@ -499,19 +640,29 @@ export function deleteLibraryWithCleanup(
   });
   tx();
 
-  for (const b of libBooks) {
-    const coverAbs = resolveCoverPath(coversDir, b.coverPath);
-    if (coverAbs) {
-      try {
-        rmSync(coverAbs, { force: true });
-      } catch {
-        // ignore cover cleanup failure
-      }
-    }
-    invalidateCoverThumbnail(coversDir, b.id);
-  }
+  cleanupDeletedBookCovers(coversDir, libBooks);
 
   return true;
+}
+
+/**
+ * Archives user data and deletes a library folder row inside an active SQLite
+ * transaction. Caller MUST invoke `cleanupOrphanedEntities(db)` before commit
+ * and `cleanupDeletedBookCovers(coversDir, returned)` after commit.
+ */
+export function deleteLibraryFolderInTx(db: AppDatabase, folderId: string): DeletedBookCoverRef[] {
+  const folderBooks = db
+    .select({ id: books.id, coverPath: books.coverPath })
+    .from(books)
+    .where(eq(books.folderId, folderId))
+    .all();
+
+  archiveBooksUserData(
+    db,
+    folderBooks.map((b) => b.id)
+  );
+  db.delete(libraryFolders).where(eq(libraryFolders.id, folderId)).run();
+  return folderBooks;
 }
 
 export function deleteLibraryFolderWithCleanup(
@@ -520,31 +671,12 @@ export function deleteLibraryFolderWithCleanup(
   coversDir: string,
   folderId: string
 ): void {
-  const folderBooks = db
-    .select({ id: books.id, coverPath: books.coverPath })
-    .from(books)
-    .where(eq(books.folderId, folderId))
-    .all();
-
+  let folderBooks: DeletedBookCoverRef[] = [];
   const tx = sqlite.transaction(() => {
-    archiveBooksUserData(
-      db,
-      folderBooks.map((b) => b.id)
-    );
-    db.delete(libraryFolders).where(eq(libraryFolders.id, folderId)).run();
+    folderBooks = deleteLibraryFolderInTx(db, folderId);
     cleanupOrphanedEntities(db);
   });
   tx();
 
-  for (const b of folderBooks) {
-    const coverAbs = resolveCoverPath(coversDir, b.coverPath);
-    if (coverAbs) {
-      try {
-        rmSync(coverAbs, { force: true });
-      } catch {
-        // ignore cover cleanup failure
-      }
-    }
-    invalidateCoverThumbnail(coversDir, b.id);
-  }
+  cleanupDeletedBookCovers(coversDir, folderBooks);
 }

@@ -21,6 +21,7 @@ import { formatBytes, formatDuration } from '../../lib/format';
 import { formatLibraryHeaderCount, type LibraryDisplayEntry } from '../../lib/library-display';
 import { formatAudioCodecLabel } from '../../lib/series-metadata';
 import {
+  LIBRARY_FORMAT_LABELS,
   LIBRARY_MY_RATING_LABELS,
   type LibraryMyRatingFilter,
   type LibraryStatusFilter,
@@ -474,13 +475,13 @@ export function LibraryToolbar({
                 onChange: (nextSort, nextDir) => onSortChange(nextSort as LibrarySort, nextDir),
               }}
               authors={hideAuthorFilter ? [] : authorOptions}
-              genres={genreOptions}
-              tags={tagOptions}
+              genres={isShowingMissingBooks ? [] : genreOptions}
+              tags={isShowingMissingBooks ? [] : tagOptions}
               narrators={hideNarratorFilter ? [] : narratorOptions}
-              matchOptions={matchOptions}
-              organizationOptions={organizationOptions}
-              fileMetadataOptions={fileMetadataOptions}
-              codecOptions={codecOptions}
+              matchOptions={isShowingMissingBooks ? [] : matchOptions}
+              organizationOptions={isShowingMissingBooks ? [] : organizationOptions}
+              fileMetadataOptions={isShowingMissingBooks ? [] : fileMetadataOptions}
+              codecOptions={isShowingMissingBooks ? [] : codecOptions}
               issues={issueOptions}
               selectedAuthor={hideAuthorFilter ? '' : selectedAuthor}
               selectedGenre={selectedGenre}
@@ -1031,6 +1032,16 @@ export function LibraryToolbar({
               className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
             >
               {LIBRARY_TYPE_LABELS[selectedType]}
+              <X className="h-3 w-3" />
+            </button>
+          )}
+          {selectedFormat !== 'all' && (
+            <button
+              type="button"
+              onClick={() => onUpdateQueryParam('format', null)}
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
+            >
+              Format: {LIBRARY_FORMAT_LABELS[selectedFormat]}
               <X className="h-3 w-3" />
             </button>
           )}

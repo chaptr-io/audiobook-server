@@ -1,5 +1,17 @@
-import { and, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { searchBookIdsFts } from '../../db/fts';
 import { books, libraries, libraryFolders, progress } from '../../db/schema';
 import { canAccessLibrary } from '../../lib/permissions';
 import { queryInChunks } from '../../lib/sql-chunks';
@@ -13,6 +25,47 @@ import {
   loadBookRelations,
   MAX_ABS_ITEMS_LIMIT,
 } from './routes-shared';
+
+const {
+  fileMetadataJson: _dropAbsFileMetadata,
+  scanCacheJson: _dropAbsScanCache,
+  audioTranscript: _dropAbsTranscript,
+  ...absBaseBookColumns
+} = getTableColumns(books);
+
+const absLightBookColumns = {
+  ...absBaseBookColumns,
+  fileMetadataJson: sql<string | null>`null`,
+  scanCacheJson: sql<string | null>`null`,
+  audioTranscript: sql<string | null>`null`,
+};
+
+function decodeAbsFilterValue(encodedVal: string): string {
+  let raw = encodedVal;
+  try {
+    raw = decodeURIComponent(encodedVal);
+  } catch {
+    raw = encodedVal;
+  }
+  const normalizedB64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(normalizedB64)) {
+    return raw;
+  }
+  const padded =
+    normalizedB64.length % 4 === 0
+      ? normalizedB64
+      : normalizedB64 + '='.repeat(4 - (normalizedB64.length % 4));
+  const buf = Buffer.from(padded, 'base64');
+  // Verify exact round-trip and printable UTF-8 (no replacement chars or C0 control chars)
+  if (buf.toString('base64').replace(/=+$/, '') !== normalizedB64.replace(/=+$/, '')) {
+    return raw;
+  }
+  const decoded = buf.toString('utf8');
+  if (!decoded || /[\uFFFD\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(decoded)) {
+    return raw;
+  }
+  return decoded;
+}
 
 export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   router.get('/api/libraries', (c) => {
@@ -61,9 +114,9 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       const libBooks = filterAccessibleBooks(
         auth,
         deps.db
-          .select()
+          .select(absLightBookColumns)
           .from(books)
-          .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
+          .where(and(eq(books.libraryId, libId), isNull(books.trashedAt), isNull(books.missingAt)))
           .all()
       );
       const bookIds = libBooks.map((b) => b.id);
@@ -140,23 +193,11 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     const isDesc = c.req.query('desc') === '1' || c.req.query('desc') === 'true';
     const filterParam = c.req.query('filter')?.trim() ?? '';
 
-    const {
-      fileMetadataJson: _dropFileMetadata,
-      scanCacheJson: _dropScanCache,
-      audioTranscript: _dropTranscript,
-      ...lightBookColumns
-    } = getTableColumns(books);
     const rawBooks = deps.db
-      .select(lightBookColumns)
+      .select(absLightBookColumns)
       .from(books)
-      .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
-      .all()
-      .map((b) => ({
-        ...b,
-        fileMetadataJson: null,
-        scanCacheJson: null,
-        audioTranscript: null,
-      }));
+      .where(and(eq(books.libraryId, libId), isNull(books.trashedAt), isNull(books.missingAt)))
+      .all();
 
     let accessible = filterAccessibleBooks(auth, rawBooks);
 
@@ -164,14 +205,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       const dotIdx = filterParam.indexOf('.');
       const group = dotIdx >= 0 ? filterParam.slice(0, dotIdx) : filterParam;
       const encodedVal = dotIdx >= 0 ? filterParam.slice(dotIdx + 1) : '';
-      let filterVal = '';
-      if (encodedVal) {
-        try {
-          filterVal = Buffer.from(decodeURIComponent(encodedVal), 'base64').toString('utf8');
-        } catch {
-          filterVal = encodedVal;
-        }
-      }
+      const filterVal = encodedVal ? decodeAbsFilterValue(encodedVal) : '';
       const filterLower = filterVal.toLowerCase();
 
       if (filterVal) {
@@ -336,7 +370,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     ];
 
     const continueListeningCandidates = deps.db
-      .select({ book: books, prog: progress })
+      .select({ book: absLightBookColumns, prog: progress })
       .from(books)
       .innerJoin(progress, eq(progress.bookId, books.id))
       .where(
@@ -360,7 +394,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       .map((r) => r.book);
 
     const recentlyAddedBooks = deps.db
-      .select()
+      .select(absLightBookColumns)
       .from(books)
       .where(and(...accessibleBookConds))
       .orderBy(desc(books.createdAt))
@@ -424,28 +458,58 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       return c.json({ error: 'Library not found' }, 404);
     }
 
-    const q = (c.req.query('q') ?? '').trim().toLowerCase();
+    const rawQuery = (c.req.query('q') ?? '').trim();
+    const q = rawQuery.toLowerCase();
     if (!q) {
       return c.json({ book: [], authors: [], series: [], tags: [], narrators: [] });
     }
 
-    const libBooks = filterAccessibleBooks(
-      auth,
-      deps.db
-        .select()
-        .from(books)
-        .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
-        .all()
-    );
+    const baseConds = [
+      eq(books.libraryId, libId),
+      isNull(books.trashedAt),
+      isNull(books.missingAt),
+    ];
+    const ftsIds = searchBookIdsFts(deps.sqlite, rawQuery, {
+      libraryId: libId,
+      includeMissing: false,
+    });
 
-    const matchedBooks = libBooks
-      .filter(
-        (b) =>
-          b.title.toLowerCase().includes(q) ||
-          (b.author ?? '').toLowerCase().includes(q) ||
-          (b.series ?? '').toLowerCase().includes(q)
-      )
-      .slice(0, 25);
+    let matchedBooks: Array<typeof books.$inferSelect>;
+    if (ftsIds !== null) {
+      if (ftsIds.length === 0) {
+        matchedBooks = [];
+      } else {
+        const candidateIds = ftsIds.slice(0, 100);
+        const rows = deps.db
+          .select(absLightBookColumns)
+          .from(books)
+          .where(and(...baseConds, inArray(books.id, candidateIds)))
+          .all();
+        const accessibleById = new Map(filterAccessibleBooks(auth, rows).map((b) => [b.id, b]));
+        matchedBooks = candidateIds
+          .map((id) => accessibleById.get(id))
+          .filter((b): b is typeof books.$inferSelect => b !== undefined)
+          .slice(0, 25);
+      }
+    } else {
+      const escaped = rawQuery.replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escaped}%`;
+      const rows = deps.db
+        .select(absLightBookColumns)
+        .from(books)
+        .where(
+          and(
+            ...baseConds,
+            or(
+              sql`${books.title} LIKE ${pattern} ESCAPE '\\'`,
+              sql`${books.author} LIKE ${pattern} ESCAPE '\\'`,
+              sql`${books.series} LIKE ${pattern} ESCAPE '\\'`
+            )
+          )
+        )
+        .all();
+      matchedBooks = filterAccessibleBooks(auth, rows).slice(0, 25);
+    }
 
     const rels = loadBookRelations(
       deps,

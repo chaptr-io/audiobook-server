@@ -26,6 +26,7 @@ import {
 import {
   extractLibraryIdFromPath,
   extractLibrarySection,
+  isBooksBrowsePathname,
   libraryPaths,
   readStoredLibraryAllLibraries,
 } from '../lib/library-routes';
@@ -228,7 +229,7 @@ export function useLibraryWorkspaceData({
   const loadAllRef = useRef<() => Promise<void>>(async () => {});
   const loadLibrariesRef = useRef<() => Promise<void>>(async () => {});
 
-  const isHomeRoute = extractLibrarySection(pathname) === 'home';
+  const isHomeRoute = extractLibrarySection(pathname) === 'home' || pathname === '/';
   const isHomeRouteRef = useRef(isHomeRoute);
   isHomeRouteRef.current = isHomeRoute;
   const librariesRef = useRef(libraries);
@@ -263,6 +264,10 @@ export function useLibraryWorkspaceData({
   booksRef.current = books;
   const seriesListRef = useRef(seriesList);
   seriesListRef.current = seriesList;
+  const authorsListRef = useRef(authorsList);
+  authorsListRef.current = authorsList;
+  const narratorsListRef = useRef(narratorsList);
+  narratorsListRef.current = narratorsList;
 
   useEffect(() => {
     const currentBooks = booksRef.current;
@@ -410,7 +415,7 @@ export function useLibraryWorkspaceData({
     const controller = new AbortController();
     loadAllAbortRef.current = controller;
 
-    const cancelLibraryQueries = (libId: string) =>
+    const cancelLibraryQueries = (libId: string, includeAllLibraries = false) =>
       Promise.all([
         queryClient.cancelQueries({ queryKey: queryKeys.books.list(libId, !isAdmin) }),
         queryClient.cancelQueries({ queryKey: queryKeys.series.list(libId) }),
@@ -418,13 +423,25 @@ export function useLibraryWorkspaceData({
         queryClient.cancelQueries({ queryKey: queryKeys.narrators.list(libId) }),
         queryClient.cancelQueries({ queryKey: queryKeys.books.tracked(libId) }),
         queryClient.cancelQueries({ queryKey: queryKeys.books.missing(libId) }),
+        ...(includeAllLibraries
+          ? [
+              queryClient.cancelQueries({ queryKey: queryKeys.books.list(null, !isAdmin) }),
+              queryClient.cancelQueries({ queryKey: queryKeys.series.list(null) }),
+              queryClient.cancelQueries({ queryKey: queryKeys.books.tracked(null) }),
+            ]
+          : []),
       ]);
+
+    const reuseAllLibrariesBooks =
+      isBooksBrowsePathname(pathnameRef.current) &&
+      librariesRef.current.length > 1 &&
+      readStoredLibraryAllLibraries();
 
     if (prevLibraryId && prevLibraryId !== targetLibraryId) {
       void cancelLibraryQueries(prevLibraryId);
     } else if (isSameLibrarySwitch) {
       // Cancel in-flight fetches for this library so forced reloads never join a stale pre-mutation promise.
-      await cancelLibraryQueries(targetLibraryId);
+      await cancelLibraryQueries(targetLibraryId, reuseAllLibrariesBooks);
       if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
         return;
       }
@@ -433,6 +450,8 @@ export function useLibraryWorkspaceData({
     // Seed from cached snapshot when switching libraries, or clear stale data if uncached.
     // When reloading the already-loaded library, bypass the in-memory route cache so
     // post-mutation/scan reloads always revalidate against the server (ETag 304 when unchanged).
+    let seededBrowseAuthors = authorsListRef.current.length > 0;
+    let seededBrowseNarrators = narratorsListRef.current.length > 0;
     if (!isSameLibrarySwitch) {
       const cached = readCachedHomeSnapshot(targetLibraryId);
       setProgressOverrides({});
@@ -450,35 +469,42 @@ export function useLibraryWorkspaceData({
         setHasFullLibraryData(false);
       }
       const cachedBrowse = readCachedBrowseLists(targetLibraryId);
-      setAuthorsList(cachedBrowse?.authors ?? []);
-      setNarratorsList(cachedBrowse?.narrators ?? []);
+      const nextAuthors = cachedBrowse?.authors ?? [];
+      const nextNarrators = cachedBrowse?.narrators ?? [];
+      seededBrowseAuthors = nextAuthors.length > 0;
+      seededBrowseNarrators = nextNarrators.length > 0;
+      setAuthorsList(nextAuthors);
+      setNarratorsList(nextNarrators);
       setTrackedBooks([]);
       setMissingBooks([]);
       setOrphanedMissingTracks(0);
     }
 
     let networkCompleted = false;
+    let idbSnapshotPromise: Promise<void> | null = null;
     if (!hasFullLibraryDataRef.current) {
-      void readCachedFullLibrarySnapshot(targetLibraryId).then((idbSnapshot) => {
-        if (
-          !idbSnapshot ||
-          networkCompleted ||
-          requestId !== loadAllRequestIdRef.current ||
-          controller.signal.aborted
-        ) {
-          return;
-        }
-        setCatalogBooks(idbSnapshot.books);
-        setSeriesList(idbSnapshot.seriesList);
-        if (Array.isArray(idbSnapshot.trackedBooks)) {
-          setTrackedBooks(idbSnapshot.trackedBooks);
-        }
-        loadedLibraryIdRef.current = idbSnapshot.libraryId;
-        setLoadedLibraryId(idbSnapshot.libraryId);
-        hasFullLibraryDataRef.current = true;
-        setHasFullLibraryData(true);
-        setLoading(false);
-      });
+      idbSnapshotPromise = readCachedFullLibrarySnapshot(targetLibraryId)
+        .then((idbSnapshot) => {
+          if (
+            !idbSnapshot ||
+            networkCompleted ||
+            requestId !== loadAllRequestIdRef.current ||
+            controller.signal.aborted
+          ) {
+            return;
+          }
+          setCatalogBooks(idbSnapshot.books);
+          setSeriesList(idbSnapshot.seriesList);
+          if (Array.isArray(idbSnapshot.trackedBooks)) {
+            setTrackedBooks(idbSnapshot.trackedBooks);
+          }
+          loadedLibraryIdRef.current = idbSnapshot.libraryId;
+          setLoadedLibraryId(idbSnapshot.libraryId);
+          hasFullLibraryDataRef.current = true;
+          setHasFullLibraryData(true);
+          setLoading(false);
+        })
+        .catch(() => {});
     }
 
     setError(null);
@@ -538,31 +564,44 @@ export function useLibraryWorkspaceData({
     if (prioritizeAuthors) startAuthorsFetch();
     if (prioritizeNarrators) startNarratorsFetch();
 
-    const reuseAllLibrariesBooks =
-      extractLibrarySection(pathnameRef.current) === 'books' &&
-      librariesRef.current.length > 1 &&
-      readStoredLibraryAllLibraries();
     const allLibrariesBooksStaleTime = hasFullLibraryDataRef.current
       ? catalogStaleTime
       : DEFAULT_QUERY_STALE_TIME_MS;
 
     try {
-      const [booksRes, seriesRes] = await Promise.all([
-        reuseAllLibrariesBooks
-          ? queryClient
-              .fetchQuery({
+      const [booksRes, seriesRes] = reuseAllLibrariesBooks
+        ? await (async () => {
+            const [allBooksRes, allSeriesRes] = await Promise.all([
+              queryClient.fetchQuery({
                 queryKey: queryKeys.books.list(null, !isAdmin),
                 queryFn: ({ signal }) =>
                   booksApi.listAllBooks(isAdmin ? { includeOrgStatus: false } : undefined, signal),
                 staleTime: allLibrariesBooksStaleTime,
-              })
-              .then((allBooksRes) => {
-                const items = allBooksRes.items.filter((b) => b.libraryId === targetLibraryId);
-                const scoped = { total: items.length, items };
-                queryClient.setQueryData(queryKeys.books.list(targetLibraryId, !isAdmin), scoped);
-                return scoped;
-              })
-          : queryClient.fetchQuery({
+              }),
+              queryClient.fetchQuery({
+                queryKey: queryKeys.series.list(null),
+                queryFn: ({ signal }) => browseApi.listSeries(undefined, undefined, signal),
+                staleTime: allLibrariesBooksStaleTime,
+              }),
+            ]);
+            const scopedBookItems = allBooksRes.items.filter(
+              (b) => b.libraryId === targetLibraryId
+            );
+            const scopedBookIds = new Set(scopedBookItems.map((b) => b.id));
+            const scopedBooks = { total: scopedBookItems.length, items: scopedBookItems };
+            queryClient.setQueryData(queryKeys.books.list(targetLibraryId, !isAdmin), scopedBooks);
+
+            const scopedSeriesItems = allSeriesRes.items.filter(
+              (s) =>
+                s.trackedLibraryId === targetLibraryId ||
+                s.books.some((b) => scopedBookIds.has(b.id))
+            );
+            const scopedSeries = { items: scopedSeriesItems };
+            queryClient.setQueryData(queryKeys.series.list(targetLibraryId), scopedSeries);
+            return [scopedBooks, scopedSeries] as const;
+          })()
+        : await Promise.all([
+            queryClient.fetchQuery({
               queryKey: queryKeys.books.list(targetLibraryId, !isAdmin),
               queryFn: ({ signal }) =>
                 booksApi.listAllBooks(
@@ -586,12 +625,12 @@ export function useLibraryWorkspaceData({
                 ),
               staleTime: catalogStaleTime,
             }),
-        queryClient.fetchQuery({
-          queryKey: queryKeys.series.list(targetLibraryId),
-          queryFn: ({ signal }) => browseApi.listSeries(undefined, targetLibraryId, signal),
-          staleTime: catalogStaleTime,
-        }),
-      ]);
+            queryClient.fetchQuery({
+              queryKey: queryKeys.series.list(targetLibraryId),
+              queryFn: ({ signal }) => browseApi.listSeries(undefined, targetLibraryId, signal),
+              staleTime: catalogStaleTime,
+            }),
+          ]);
       if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
         return;
       }
@@ -647,12 +686,27 @@ export function useLibraryWorkspaceData({
       if (!prioritizeAuthors) startAuthorsFetch();
       if (!prioritizeNarrators) startNarratorsFetch();
 
-      queryClient
-        .fetchQuery({
-          queryKey: queryKeys.books.tracked(targetLibraryId),
-          queryFn: ({ signal }) => browseApi.listTrackedBooks(targetLibraryId, signal),
-          staleTime: catalogStaleTime,
-        })
+      (reuseAllLibrariesBooks
+        ? queryClient
+            .fetchQuery({
+              queryKey: queryKeys.books.tracked(null),
+              queryFn: ({ signal }) => browseApi.listTrackedBooks(undefined, signal),
+              staleTime: allLibrariesBooksStaleTime,
+            })
+            .then((allTrackedRes) => {
+              const items = allTrackedRes.items.filter(
+                (t) => t.libraryId === targetLibraryId || t.libraryId === null
+              );
+              const scoped = { items };
+              queryClient.setQueryData(queryKeys.books.tracked(targetLibraryId), scoped);
+              return scoped;
+            })
+        : queryClient.fetchQuery({
+            queryKey: queryKeys.books.tracked(targetLibraryId),
+            queryFn: ({ signal }) => browseApi.listTrackedBooks(targetLibraryId, signal),
+            staleTime: catalogStaleTime,
+          })
+      )
         .then((trackedRes) => {
           if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
           latestTrackedBooks = trackedRes.items;
@@ -692,7 +746,22 @@ export function useLibraryWorkspaceData({
       ) {
         return;
       }
-      if (loadedLibraryIdRef.current !== targetLibraryId) {
+      if (idbSnapshotPromise) {
+        await idbSnapshotPromise;
+        if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
+          return;
+        }
+      }
+      const currentSection = extractLibrarySection(pathnameRef.current);
+      const isHomeView = currentSection === 'home' || pathnameRef.current === '/';
+      const hasSectionCache =
+        (currentSection === 'authors' && seededBrowseAuthors) ||
+        (currentSection === 'narrators' && seededBrowseNarrators);
+      const needsFullLibraryData = !isHomeView && !hasSectionCache;
+      if (
+        loadedLibraryIdRef.current !== targetLibraryId ||
+        (needsFullLibraryData && !hasFullLibraryDataRef.current)
+      ) {
         setError(err instanceof ApiError ? err.message : 'Failed to load library');
       }
     } finally {
@@ -736,7 +805,7 @@ export function useLibraryWorkspaceData({
     const targetLibId = activeLibraryId;
     const orgStatusStaleTime = orgStatusForceRefreshRef.current ? 0 : DEFAULT_QUERY_STALE_TIME_MS;
     const reuseAllLibrariesOrgStatus =
-      extractLibrarySection(pathname) === 'books' &&
+      isBooksBrowsePathname(pathname) &&
       librariesRef.current.length > 1 &&
       readStoredLibraryAllLibraries();
     queryClient
@@ -779,29 +848,38 @@ export function useLibraryWorkspaceData({
     startupReady,
   ]);
 
-  const applyProgressUpdate = useCallback((updated: Progress) => {
-    const existingBook = catalogBooksRef.current.find((b) => b.id === updated.bookId);
-    if (!existingBook) return;
-    setProgressOverrides((prev) => {
-      const cur = prev[updated.bookId] ?? existingBook.progress;
-      if (
-        cur &&
-        cur.isFinished === updated.isFinished &&
-        cur.finishedAt === updated.finishedAt &&
-        cur.trackId === updated.trackId
-      ) {
-        const curPos = cur.overallPositionSec ?? cur.positionSec;
-        const nextPos = updated.overallPositionSec ?? updated.positionSec;
-        const dur = existingBook.durationSec || 0;
-        const samePct =
-          dur <= 0 || Math.round((curPos / dur) * 100) === Math.round((nextPos / dur) * 100);
-        if (samePct && Math.abs(nextPos - curPos) < 30) {
-          return prev;
+  const applyProgressUpdate = useCallback(
+    (updated: Progress) => {
+      const existingBook =
+        catalogBooksRef.current.find((b) => b.id === updated.bookId) ??
+        queryClient
+          .getQueryData<{ items: BookSummary[] }>(queryKeys.books.list(null, !isAdmin))
+          ?.items.find((b) => b.id === updated.bookId);
+      setProgressOverrides((prev) => {
+        const cur = prev[updated.bookId] ?? existingBook?.progress;
+        if (
+          cur &&
+          cur.isFinished === updated.isFinished &&
+          cur.finishedAt === updated.finishedAt &&
+          cur.trackId === updated.trackId
+        ) {
+          const curPos = cur.overallPositionSec ?? cur.positionSec;
+          const nextPos = updated.overallPositionSec ?? updated.positionSec;
+          const crossedZero = curPos > 0 !== nextPos > 0;
+          if (!crossedZero) {
+            const dur = existingBook?.durationSec || 0;
+            const samePct =
+              dur <= 0 || Math.round((curPos / dur) * 100) === Math.round((nextPos / dur) * 100);
+            if (samePct && Math.abs(nextPos - curPos) < 30) {
+              return prev;
+            }
+          }
         }
-      }
-      return { ...prev, [updated.bookId]: updated };
-    });
-  }, []);
+        return { ...prev, [updated.bookId]: updated };
+      });
+    },
+    [isAdmin, queryClient]
+  );
 
   const { subscribeProgress, applyRemoteProgress } = player;
 
@@ -846,12 +924,20 @@ export function useLibraryWorkspaceData({
           return Number.isFinite(remoteMs) && remoteMs > pendingMs;
         });
         if (freshItems.length > 0) {
-          const catalogIds = new Set(catalogBooksRef.current.map((b) => b.id));
           setProgressOverrides((prev) => {
             let changed = false;
             const next = { ...prev };
             for (const item of freshItems) {
-              if (!catalogIds.has(item.bookId)) continue;
+              const prevOverride = prev[item.bookId];
+              if (prevOverride) {
+                const prevMs = Date.parse(
+                  prevOverride.clientUpdatedAt || prevOverride.serverUpdatedAt
+                );
+                const nextMs = Date.parse(item.clientUpdatedAt || item.serverUpdatedAt);
+                if (Number.isFinite(prevMs) && Number.isFinite(nextMs) && nextMs < prevMs) {
+                  continue;
+                }
+              }
               next[item.bookId] = item;
               changed = true;
             }
@@ -953,19 +1039,47 @@ export function useLibraryWorkspaceData({
       onProgress: (ev) => {
         const cb = sseCallbacksRef.current;
         if (cb.sessionId && ev.originSessionId === cb.sessionId) return;
-        const prevBook = catalogBooksRef.current.find((b) => b.id === ev.progress.bookId);
-        const prevFinished = Boolean(
-          (progressOverridesRef.current[ev.progress.bookId] ?? prevBook?.progress)?.isFinished
-        );
-        cb.applyProgressUpdate(ev.progress);
-        cb.applyRemoteProgress(ev.progress);
-        const finishedChanged = Boolean(ev.progress.isFinished) !== prevFinished;
-        invalidateProgressQueries([ev.progress.bookId], {
-          refetchType: finishedChanged ? 'active' : 'none',
-          clearSessionCache: finishedChanged,
-        });
-        hasServerSyncTimeRef.current = true;
-        lastSyncRef.current = ev.progress.serverUpdatedAt;
+        const incoming = ev.progress;
+        const prevBook = catalogBooksRef.current.find((b) => b.id === incoming.bookId);
+        const existingProgress =
+          progressOverridesRef.current[incoming.bookId] ?? prevBook?.progress;
+        const existingMs = existingProgress
+          ? Date.parse(existingProgress.clientUpdatedAt || existingProgress.serverUpdatedAt)
+          : Number.NaN;
+        const incomingMs = Date.parse(incoming.clientUpdatedAt || incoming.serverUpdatedAt);
+        if (Number.isFinite(existingMs) && Number.isFinite(incomingMs) && incomingMs < existingMs) {
+          return;
+        }
+        const applyIncoming = () => {
+          const prevFinished = Boolean(existingProgress?.isFinished);
+          cb.applyProgressUpdate(incoming);
+          cb.applyRemoteProgress(incoming);
+          const finishedChanged = Boolean(incoming.isFinished) !== prevFinished;
+          invalidateProgressQueries([incoming.bookId], {
+            refetchType: finishedChanged ? 'active' : 'none',
+            clearSessionCache: finishedChanged,
+          });
+          hasServerSyncTimeRef.current = true;
+          lastSyncRef.current = incoming.serverUpdatedAt;
+        };
+        void import('../lib/offline-db')
+          .then(({ listPendingProgress }) => listPendingProgress())
+          .then((pending) => {
+            const match = pending.find((p) => p.bookId === incoming.bookId);
+            if (match) {
+              const pendingMs = Date.parse(match.updatedAt);
+              if (
+                Number.isFinite(pendingMs) &&
+                (!Number.isFinite(incomingMs) || incomingMs <= pendingMs)
+              ) {
+                return;
+              }
+            }
+            applyIncoming();
+          })
+          .catch(() => {
+            applyIncoming();
+          });
       },
       onBookmarksUpdated: (ev) => {
         const cb = sseCallbacksRef.current;
@@ -1109,6 +1223,7 @@ export function useLibraryWorkspaceData({
     persistActiveLibraryId,
     books,
     catalogBooks,
+    progressOverrides,
     setBooks: setCatalogBooks,
     seriesList,
     authorsList,

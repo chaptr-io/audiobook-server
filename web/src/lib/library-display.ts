@@ -209,25 +209,31 @@ export function computeSeriesRatingStats(
 } {
   let ratingSum = 0;
   let weightedSum = 0;
+  let effectiveWeightSum = 0;
   let ratedCount = 0;
   let totalRatingCount = 0;
   let userRatingSum = 0;
   let userRatedCount = 0;
+  const addRatedItem = (rating: number, rawCount: number | null | undefined) => {
+    ratingSum += rating;
+    ratedCount++;
+    const count =
+      typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 0;
+    if (count > 0) {
+      weightedSum += rating * count;
+      effectiveWeightSum += count;
+      totalRatingCount += count;
+    } else {
+      // Preserve rated items that lack a review count with minimal weight=1 so they
+      // are not silently dropped when mixed with items that have ratingCount > 0.
+      weightedSum += rating;
+      effectiveWeightSum += 1;
+    }
+  };
   for (const book of books) {
     const rating = getBookRatingValue(book);
     if (rating !== null) {
-      ratingSum += rating;
-      ratedCount++;
-      const count =
-        typeof book.ratingCount === 'number' &&
-        Number.isFinite(book.ratingCount) &&
-        book.ratingCount > 0
-          ? book.ratingCount
-          : 0;
-      if (count > 0) {
-        weightedSum += rating * count;
-        totalRatingCount += count;
-      }
+      addRatedItem(rating, book.ratingCount);
     }
     if (
       typeof book.userRating === 'number' &&
@@ -242,23 +248,13 @@ export function computeSeriesRatingStats(
     for (const missing of missingBooks) {
       const rating = missing.rating;
       if (typeof rating === 'number' && Number.isFinite(rating) && rating > 0) {
-        ratingSum += rating;
-        ratedCount++;
-        const count =
-          typeof missing.ratingCount === 'number' &&
-          Number.isFinite(missing.ratingCount) &&
-          missing.ratingCount > 0
-            ? missing.ratingCount
-            : 0;
-        if (count > 0) {
-          weightedSum += rating * count;
-          totalRatingCount += count;
-        }
+        addRatedItem(rating, missing.ratingCount);
       }
     }
   }
   const avgRating = ratedCount > 0 ? ratingSum / ratedCount : null;
-  const weightedRating = totalRatingCount > 0 ? weightedSum / totalRatingCount : avgRating;
+  const weightedRating =
+    totalRatingCount > 0 && effectiveWeightSum > 0 ? weightedSum / effectiveWeightSum : avgRating;
   const avgUserRating = userRatedCount > 0 ? userRatingSum / userRatedCount : null;
   return {
     avgRating,
@@ -306,6 +302,11 @@ export function getBookSortMetaLine(
         : '';
     return `★ ${rating.toFixed(1)}${count}`;
   }
+  if (sort === 'my_rating') {
+    const ur = book.userRating;
+    if (typeof ur !== 'number' || !Number.isFinite(ur) || ur <= 0) return null;
+    return `★ ${ur.toFixed(1)}`;
+  }
   if (sort === 'published') {
     return formatPublishedDate(book.publishedDate, book.publishedYear);
   }
@@ -348,18 +349,19 @@ function getCollapsedSeriesProgressRatio(group: CollapsedSeriesGroup): number {
   const bookCount = group.books.length;
   if (bookCount === 0) return 0;
   if (group.completedCount >= bookCount) return 1;
-  if (group.totalDurationSec > 0) {
-    let listenedSec = 0;
-    for (const b of group.books) {
-      if (isBookFinished(b)) {
-        listenedSec += Math.max(0, b.durationSec || 0);
-      } else if (isBookInProgress(b)) {
-        listenedSec += Math.min(Math.max(0, b.durationSec || 0), getBookOverallPositionSec(b));
+  let weightedSum = 0;
+  for (const b of group.books) {
+    if (isBookFinished(b)) {
+      weightedSum += 1;
+    } else if (isBookInProgress(b)) {
+      if (b.durationSec > 0) {
+        weightedSum += Math.min(1, Math.max(0, getBookOverallPositionSec(b) / b.durationSec));
+      } else {
+        weightedSum += Math.min(1, Math.max(0, getBookProgressPct(b) / 100));
       }
     }
-    return Math.min(0.999, listenedSec / group.totalDurationSec);
   }
-  return group.completedCount / bookCount;
+  return Math.min(0.999, weightedSum / bookCount);
 }
 
 export function shouldFlattenSingleBookSeries(
@@ -409,10 +411,11 @@ export function getSeriesSortMetaLine(
     return `${pct}% complete`;
   }
   if (sort === 'rating') {
-    if (group.avgRating === null) return null;
+    const displayRating = group.weightedRating ?? group.avgRating;
+    if (displayRating === null) return null;
     const count =
       group.totalRatingCount > 0 ? ` (${formatRatingCount(group.totalRatingCount)})` : '';
-    return `★ ${group.avgRating.toFixed(1)} avg${count}`;
+    return `★ ${displayRating.toFixed(1)} avg${count}`;
   }
   if (sort === 'my_rating') {
     if (group.avgUserRating == null) return null;
@@ -577,15 +580,18 @@ function getEntryUserRating(entry: LibraryDisplayEntry): {
   count: number;
 } {
   if (entry.kind === 'series') {
-    if (
-      typeof entry.avgUserRating === 'number' &&
-      Number.isFinite(entry.avgUserRating) &&
-      entry.avgUserRating > 0
-    ) {
-      return {
-        rating: entry.avgUserRating,
-        count: entry.userRatedCount && entry.userRatedCount > 0 ? entry.userRatedCount : 1,
-      };
+    if (entry.avgUserRating !== undefined) {
+      if (
+        typeof entry.avgUserRating === 'number' &&
+        Number.isFinite(entry.avgUserRating) &&
+        entry.avgUserRating > 0
+      ) {
+        return {
+          rating: entry.avgUserRating,
+          count: entry.userRatedCount && entry.userRatedCount > 0 ? entry.userRatedCount : 1,
+        };
+      }
+      return { rating: null, count: 0 };
     }
     const stats = computeSeriesRatingStats(entry.books);
     return {
@@ -930,7 +936,7 @@ export function getSeriesProgressSummary(books: readonly BookSummary[]): SeriesP
       const fraction =
         book.durationSec > 0
           ? Math.min(1, Math.max(0, getBookOverallPositionSec(book) / book.durationSec))
-          : 0;
+          : Math.min(1, Math.max(0, getBookProgressPct(book) / 100));
       weightedSum += fraction;
 
       const playedKey = getBookLastPlayedKey(book);
@@ -1205,12 +1211,19 @@ export function groupAndSortMissingBooksBySeries(
       const cmp = naturalCompare(keyA, keyB);
       if (cmp !== 0) return cmp * mult;
     } else if (sort === 'published') {
-      const yA = sortDir === 'asc' ? a.earliestYear : a.latestYear;
-      const yB = sortDir === 'asc' ? b.earliestYear : b.latestYear;
-      if (yA === null && yB === null) return naturalCompare(a.seriesName, b.seriesName);
-      if (yA === null) return 1;
-      if (yB === null) return -1;
-      if (yA !== yB) return (yA - yB) * mult;
+      const pubA = normalizeMissingPublishedSortKey(
+        sortDir === 'asc' ? a.earliestReleaseDate : a.latestReleaseDate,
+        sortDir === 'asc' ? a.earliestYear : a.latestYear
+      );
+      const pubB = normalizeMissingPublishedSortKey(
+        sortDir === 'asc' ? b.earliestReleaseDate : b.latestReleaseDate,
+        sortDir === 'asc' ? b.earliestYear : b.latestYear
+      );
+      if (pubA === null && pubB === null) return naturalCompare(a.seriesName, b.seriesName);
+      if (pubA === null) return 1;
+      if (pubB === null) return -1;
+      const cmp = pubA.localeCompare(pubB);
+      if (cmp !== 0) return cmp * mult;
     } else if (sort === 'duration') {
       if (a.totalMissingDurationSec !== b.totalMissingDurationSec) {
         return (a.totalMissingDurationSec - b.totalMissingDurationSec) * mult;

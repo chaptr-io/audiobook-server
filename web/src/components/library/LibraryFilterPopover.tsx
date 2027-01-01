@@ -814,8 +814,11 @@ export function LibraryFilterPopover({
   const normalizedQuery = query.trim().toLowerCase();
 
   const renderSearchableValueList = (descriptor: CategoryDescriptor) => {
+    const prefix = descriptor.prefix ?? '';
     const filtered = normalizedQuery
-      ? descriptor.options.filter((item) => item.label.toLowerCase().includes(normalizedQuery))
+      ? descriptor.options.filter((item) =>
+          `${prefix}${item.label}`.toLowerCase().includes(normalizedQuery)
+        )
       : descriptor.options;
 
     if (filtered.length === 0) {
@@ -826,7 +829,6 @@ export function LibraryFilterPopover({
       );
     }
 
-    const prefix = descriptor.prefix ?? '';
     return (
       <div className="min-h-0 max-h-72 overflow-y-auto overscroll-contain py-1">
         {filtered.map((item) => (

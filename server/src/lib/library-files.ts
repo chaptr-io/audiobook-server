@@ -333,7 +333,7 @@ export async function listBookScopedDirectory(
 
   const topFolder = bookSegments[0]!;
   const normalizedReq = requestedRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-  if (!normalizedReq || normalizedReq.includes('..')) {
+  if (!normalizedReq || normalizedReq.split('/').some((seg) => seg === '.' || seg === '..')) {
     return null;
   }
   if (normalizedReq !== topFolder && !normalizedReq.startsWith(`${topFolder}/`)) {
@@ -369,7 +369,7 @@ export async function resolveBookOwnedFile(
   requestedRelativePath: string
 ): Promise<{ item: LibraryFileItem; absPath: string } | null> {
   const normalized = requestedRelativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!normalized || normalized.includes('..')) {
+  if (!normalized || normalized.split('/').some((seg) => seg === '.' || seg === '..')) {
     return null;
   }
 

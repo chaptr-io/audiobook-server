@@ -375,9 +375,12 @@ function LibraryFormContent({
     return true;
   }, [folders, icon, library, name, newFolderInput, organization, useCustomOrganization]);
 
+  const isFormInvalid =
+    !name.trim() || (folders.length === 0 && !newFolderInput.trim()) || Boolean(orgValidationError);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving || isEditUnchanged) return;
+    if (saving || isEditUnchanged || isFormInvalid) return;
     setError(null);
 
     const trimmedName = name.trim();
@@ -466,15 +469,20 @@ function LibraryFormContent({
                   title={browseData?.currentPath}
                   className="truncate font-mono text-xs text-stone-200"
                 >
-                  {browseData?.currentPath ?? 'Loading…'}
+                  {browseData?.currentPath ?? (browseLoading ? 'Loading…' : 'Unavailable')}
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                {browseData?.defaultPath && browseData.currentPath !== browseData.defaultPath && (
+                {((browseData?.defaultPath && browseData.currentPath !== browseData.defaultPath) ||
+                  (!browseData && browseError)) && (
                   <button
                     type="button"
-                    onClick={() => void loadDirectory(browseData.defaultPath)}
-                    title={`Jump to ${browseData.defaultPath}`}
+                    onClick={() => void loadDirectory(browseData?.defaultPath || undefined)}
+                    title={
+                      browseData?.defaultPath
+                        ? `Jump to ${browseData.defaultPath}`
+                        : 'Jump to default directory'
+                    }
                     className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] text-stone-300 hover:border-amber-500/40 hover:text-amber-300"
                   >
                     <Home className="h-3 w-3" />
@@ -841,7 +849,7 @@ function LibraryFormContent({
               </button>
               <button
                 type="submit"
-                disabled={saving || isEditUnchanged}
+                disabled={saving || isEditUnchanged || isFormInvalid}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

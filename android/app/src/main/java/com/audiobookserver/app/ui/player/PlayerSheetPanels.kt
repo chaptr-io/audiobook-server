@@ -61,6 +61,7 @@ internal fun PlayerSheetPanelHost(
                 OfflineSpeedDialog(
                     currentRate = playerState.playbackRate,
                     defaultRate = playerState.defaultPlaybackRate,
+                    hasExplicitBookOverride = playerState.hasBookRateOverride,
                     onSetRate = controls.onSetPlaybackRate,
                     onResetToDefault = { controls.onResetBookAudioOverride("rate") },
                     onDismiss = { onPanelChange(null) },
@@ -187,6 +188,9 @@ internal fun PlayerSheetPanelHost(
                 currentEqBands = playerState.eqBands,
                 defaultEqPreset = playerState.defaultEqPreset,
                 defaultEqBands = playerState.defaultEqBands,
+                hasExplicitLevelingOverride = playerState.hasBookLevelingOverride,
+                hasExplicitBoostOverride = playerState.hasBookBoostOverride,
+                hasExplicitEqOverride = playerState.hasBookEqOverride,
                 onSetAudioLeveling = controls.onSetAudioLeveling,
                 onSetDrcEnabled = controls.onSetDrcEnabled,
                 onSetBoostDb = controls.onSetVolumeBoostDb,

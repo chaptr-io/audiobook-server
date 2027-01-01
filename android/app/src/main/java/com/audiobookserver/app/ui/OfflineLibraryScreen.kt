@@ -100,6 +100,12 @@ fun OfflineLibraryScreen(
     val downloaded = remember(snapshot.items) {
         snapshot.items.filter { it.status == "downloaded" }
     }
+    val failedOrIncomplete = remember(snapshot.items) {
+        snapshot.items.filter {
+            it.status != "downloaded" &&
+                (it.status == "error" || it.status == "failed" || it.bytesDownloaded > 0L)
+        }
+    }
     var pendingDeleteBook by remember { mutableStateOf<BookDownloadStateDto?>(null) }
     val activeBookId by remember(playerStateProvider) {
         derivedStateOf { playerStateProvider().bookId }
@@ -131,6 +137,12 @@ fun OfflineLibraryScreen(
             offlineSheetMotion.requestAnimateTo(isPlayerExpanded)
         }
     }
+    LaunchedEffect(offlineActiveBookId) {
+        if (offlineActiveBookId == null) {
+            offlineSheetMotion.requestSnapTo(false)
+            onPlayerExpandedChange(false)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -138,7 +150,7 @@ fun OfflineLibraryScreen(
             .background(theme.bg)
     ) {
         // Book list scrolls underneath the translucent top bar and mini player
-        if (downloaded.isEmpty()) {
+        if (downloaded.isEmpty() && failedOrIncomplete.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -175,6 +187,8 @@ fun OfflineLibraryScreen(
         } else {
             OfflineDownloadedBooksList(
                 downloaded = downloaded,
+                failedOrIncomplete = failedOrIncomplete,
+                serverId = serverId,
                 activeBookId = activeBookId,
                 isActivePlaying = isActivePlaying,
                 coverFileProvider = coverFileProvider,
@@ -263,6 +277,8 @@ fun OfflineLibraryScreen(
         val activeBookDetail by androidx.compose.runtime.produceState<BookDetailDto?>(
             initialValue = null,
             key1 = currentBookId,
+            key2 = serverId,
+            key3 = bookDetailProvider,
         ) {
             value = if (currentBookId != null) {
                 withContext(Dispatchers.IO) { bookDetailProvider(currentBookId) }
@@ -273,6 +289,7 @@ fun OfflineLibraryScreen(
         if (currentBookId != null) {
             val miniCoverSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
             val activeCoverBitmap = rememberOfflineCoverBitmap(
+                serverId = serverId,
                 bookId = currentBookId,
                 maxSizePx = miniCoverSizePx,
                 coverFileProvider = coverFileProvider,
@@ -306,53 +323,50 @@ fun OfflineLibraryScreen(
                     onSkip = playerControls.onSkip,
                     onClose = {
                         offlineSheetMotion.requestSnapTo(false)
+                        onPlayerExpandedChange(false)
                         onClosePlayer()
                     },
                 )
             }
         }
-    }
 
-    val expandedBookId = offlineActiveBookId
-    if (offlineSheetMotion.isOverlayVisible && expandedBookId != null) {
-        val activeBookDetail by androidx.compose.runtime.produceState<BookDetailDto?>(
-            initialValue = null,
-            key1 = expandedBookId,
-        ) {
-            value = withContext(Dispatchers.IO) { bookDetailProvider(expandedBookId) }
+        val expandedBookId = offlineActiveBookId
+        if (offlineSheetMotion.isOverlayVisible && expandedBookId != null) {
+            val expandedCoverSizePx = with(LocalDensity.current) { 320.dp.roundToPx() }
+            val activeCoverBitmap = rememberOfflineCoverBitmap(
+                serverId = serverId,
+                bookId = expandedBookId,
+                maxSizePx = expandedCoverSizePx,
+                coverFileProvider = coverFileProvider,
+            )
+            OfflineExpandedPlayerHost(
+                title = activeItem.title,
+                author = activeItem.author ?: activeBookDetail?.author,
+                coverBitmap = activeCoverBitmap,
+                bookDetail = activeBookDetail,
+                serverId = serverId,
+                playerStateProvider = playerStateProvider,
+                preferences = preferences,
+                bookmarks = bookmarks ?: activeBookDetail?.bookmarks.orEmpty(),
+                playbackHistory = playbackHistory,
+                onCollapse = {
+                    onPlayerExpandedChange(false)
+                    offlineSheetMotion.requestAnimateTo(false)
+                },
+                onDragDismissTarget = { onPlayerExpandedChange(false) },
+                onClosePlayer = {
+                    offlineSheetMotion.requestSnapTo(false)
+                    onPlayerExpandedChange(false)
+                    onClosePlayer()
+                },
+                motionState = offlineSheetMotion,
+                controls = remember(playerControls, activeBookDetail, onJumpToBookmark) {
+                    playerControls.copy(
+                        onJumpToBookmark = { bm -> onJumpToBookmark(activeBookDetail, bm) },
+                    )
+                },
+            )
         }
-        val expandedCoverSizePx = with(LocalDensity.current) { 320.dp.roundToPx() }
-        val activeCoverBitmap = rememberOfflineCoverBitmap(
-            bookId = expandedBookId,
-            maxSizePx = expandedCoverSizePx,
-            coverFileProvider = coverFileProvider,
-        )
-        OfflineExpandedPlayerHost(
-            title = activeItem.title,
-            author = activeItem.author ?: activeBookDetail?.author,
-            coverBitmap = activeCoverBitmap,
-            bookDetail = activeBookDetail,
-            serverId = serverId,
-            playerStateProvider = playerStateProvider,
-            preferences = preferences,
-            bookmarks = bookmarks ?: activeBookDetail?.bookmarks.orEmpty(),
-            playbackHistory = playbackHistory,
-            onCollapse = {
-                onPlayerExpandedChange(false)
-                offlineSheetMotion.requestAnimateTo(false)
-            },
-            onDragDismissTarget = { onPlayerExpandedChange(false) },
-            onClosePlayer = {
-                offlineSheetMotion.requestSnapTo(false)
-                onClosePlayer()
-            },
-            motionState = offlineSheetMotion,
-            controls = remember(playerControls, activeBookDetail, onJumpToBookmark) {
-                playerControls.copy(
-                    onJumpToBookmark = { bm -> onJumpToBookmark(activeBookDetail, bm) },
-                )
-            },
-        )
     }
 
     val toDelete = pendingDeleteBook
@@ -369,6 +383,11 @@ fun OfflineLibraryScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        if (toDelete.bookId == activeBookId) {
+                            offlineSheetMotion.requestSnapTo(false)
+                            onPlayerExpandedChange(false)
+                            onClosePlayer()
+                        }
                         onDeleteDownload(toDelete.bookId)
                         pendingDeleteBook = null
                     },
@@ -459,6 +478,8 @@ private fun OfflineExpandedPlayerHost(
 @Composable
 private fun OfflineDownloadedBooksList(
     downloaded: List<BookDownloadStateDto>,
+    failedOrIncomplete: List<BookDownloadStateDto> = emptyList(),
+    serverId: String? = null,
     activeBookId: String?,
     isActivePlaying: Boolean,
     coverFileProvider: (String) -> File?,
@@ -470,6 +491,7 @@ private fun OfflineDownloadedBooksList(
     bottomPadding: Dp = 16.dp,
     modifier: Modifier = Modifier,
 ) {
+    val theme = LocalVisualTheme.current
     val coverSizePx = with(LocalDensity.current) { 64.dp.roundToPx() }
     LazyColumn(
         modifier = modifier,
@@ -486,6 +508,7 @@ private fun OfflineDownloadedBooksList(
             val isPlaying = isCurrent && isActivePlaying
             OfflineBookRow(
                 item = item,
+                serverId = serverId,
                 isCurrent = isCurrent,
                 isPlaying = isPlaying,
                 coverSizePx = coverSizePx,
@@ -496,12 +519,71 @@ private fun OfflineDownloadedBooksList(
                 onRequestDelete = onRequestDelete,
             )
         }
+        if (failedOrIncomplete.isNotEmpty()) {
+            item(key = "failed-header", contentType = "header") {
+                Text(
+                    text = "Incomplete / Failed Downloads (${failedOrIncomplete.size})",
+                    color = theme.muted,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = if (downloaded.isNotEmpty()) 8.dp else 0.dp),
+                )
+            }
+            items(failedOrIncomplete, key = { "failed-${it.bookId}" }, contentType = { "failed" }) { item ->
+                Surface(
+                    color = theme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                color = theme.text,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val detailText = buildString {
+                                append(if (item.status == "error" || item.status == "failed") "Download failed" else "Incomplete")
+                                if (item.bytesDownloaded > 0L) {
+                                    append(" • ")
+                                    append(formatBytes(item.bytesDownloaded))
+                                }
+                            }
+                            Text(
+                                text = detailText,
+                                color = theme.danger,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        TextButton(
+                            onClick = { onRequestDelete(item) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                color = theme.danger,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun OfflineBookRow(
     item: BookDownloadStateDto,
+    serverId: String? = null,
     isCurrent: Boolean,
     isPlaying: Boolean,
     coverSizePx: Int,
@@ -514,6 +596,7 @@ private fun OfflineBookRow(
     val theme = LocalVisualTheme.current
     val isEbookOnly = !item.hasAudio && item.hasEbook
     val coverImage = rememberOfflineCoverImage(
+        serverId = serverId,
         bookId = item.bookId,
         maxSizePx = coverSizePx,
         coverFileProvider = coverFileProvider,
@@ -695,27 +778,32 @@ internal object OfflineCoverCache {
         }
     }
 
+    private fun pathCacheKey(serverId: String?, bookId: String): String =
+        "${serverId.orEmpty()}::$bookId"
+
     private fun cacheKey(path: String, lastModified: Long, maxSizePx: Int): String =
         "$path@$lastModified@$maxSizePx"
 
-    fun getCached(bookId: String, maxSizePx: Int): Bitmap? {
-        val pathAndMtime = pathCache[bookId] ?: return null
+    fun getCached(bookId: String, maxSizePx: Int, serverId: String? = null): Bitmap? {
+        val pathAndMtime = pathCache[pathCacheKey(serverId, bookId)] ?: return null
         return bitmapCache.get("$pathAndMtime@$maxSizePx")
     }
 
     fun load(
         bookId: String,
         maxSizePx: Int,
+        serverId: String? = null,
         coverFileProvider: (String) -> File?,
     ): Bitmap? {
+        val pKey = pathCacheKey(serverId, bookId)
         val file = coverFileProvider(bookId)
         if (file == null) {
-            pathCache.remove(bookId)
+            pathCache.remove(pKey)
             return null
         }
         val path = file.absolutePath
         val lastModified = runCatching { file.lastModified() }.getOrDefault(0L)
-        pathCache[bookId] = "$path@$lastModified"
+        pathCache[pKey] = "$path@$lastModified"
         val key = cacheKey(path, lastModified, maxSizePx)
         bitmapCache.get(key)?.let { return it }
         val decoded = decodeSampledBitmap(path, maxSizePx) ?: return null
@@ -729,16 +817,22 @@ internal object OfflineCoverCache {
 
 @Composable
 private fun rememberOfflineCoverBitmap(
+    serverId: String?,
     bookId: String,
     maxSizePx: Int,
     coverFileProvider: (String) -> File?,
 ): Bitmap? {
-    val cached = remember(bookId, maxSizePx) {
-        OfflineCoverCache.getCached(bookId, maxSizePx)
+    val cached = remember(serverId, bookId, maxSizePx, coverFileProvider) {
+        OfflineCoverCache.getCached(bookId, maxSizePx, serverId)
     }
-    val bitmap by produceState(initialValue = cached, key1 = bookId, key2 = maxSizePx) {
+    val bitmap by produceState(
+        initialValue = cached,
+        key1 = serverId,
+        key2 = bookId,
+        key3 = Pair(maxSizePx, coverFileProvider),
+    ) {
         value = withContext(Dispatchers.IO) {
-            OfflineCoverCache.load(bookId, maxSizePx, coverFileProvider)
+            OfflineCoverCache.load(bookId, maxSizePx, serverId, coverFileProvider)
         }
     }
     return bitmap
@@ -746,11 +840,13 @@ private fun rememberOfflineCoverBitmap(
 
 @Composable
 private fun rememberOfflineCoverImage(
+    serverId: String?,
     bookId: String,
     maxSizePx: Int,
     coverFileProvider: (String) -> File?,
 ): ImageBitmap? {
     val bitmap = rememberOfflineCoverBitmap(
+        serverId = serverId,
         bookId = bookId,
         maxSizePx = maxSizePx,
         coverFileProvider = coverFileProvider,

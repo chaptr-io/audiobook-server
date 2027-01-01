@@ -7,6 +7,33 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.27',
+    date: '2027-01-01',
+    title: 'Web Library Display, Selection & Theme Polish',
+    changes: [
+      'Fixed visual-order Shift-click selection, grid virtualizer meta-line heights, All-Libraries series scoping, and Bayesian rating/progress consistency',
+      'Fixed light-theme series completion badges, BookCard badge overlap, AlphaRail sticky clearance, Missing Books mobile table layout, and LibraryFormPage browser recovery',
+    ],
+  },
+  {
+    version: '1.103.26',
+    date: '2027-01-01',
+    title: 'Web Library Navigation, Sync & Filtering Fixes',
+    changes: [
+      'Fixed browser/Android Back filter traps, malformed library URL crashes, offline partial-snapshot loading hangs, and All-Libraries live progress sync',
+      'Added active Format filter chip and clear support, improved Missing Books empty/list views and sorting, and reduced filter popover re-renders',
+    ],
+  },
+  {
+    version: '1.103.25',
+    date: '2027-01-01',
+    title: 'Library & Scanner Integrity Fixes',
+    changes: [
+      'Hardened library folder creation/editing with atomic transactions, canonical path-safety and overlap validation, and active file-job guards',
+      'Fixed scanner subfolder track-deletion updates, cross-library move recovery hydration, ellipsis file paths, GET /api/books filtering/pagination, ABS compat queries, and library stats accuracy',
+    ],
+  },
+  {
     version: '1.103.24',
     date: '2027-01-01',
     title: 'Web & Service Worker Offline/Downloads Hardening',

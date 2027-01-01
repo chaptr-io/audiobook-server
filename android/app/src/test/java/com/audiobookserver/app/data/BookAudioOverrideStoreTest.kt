@@ -74,4 +74,30 @@ class BookAudioOverrideStoreTest {
         assertEquals(1.25f, store.get("book-6").playbackRate)
         assertEquals(1.25f, store.get("book-505").playbackRate)
     }
+
+    @Test
+    fun `explicit override matching current global default remains detectable for UI override badges`() {
+        val prefs = createInMemoryPrefs()
+        val json = Json { ignoreUnknownKeys = true }
+        val store = BookAudioOverrideStore({ prefs }, { json })
+
+        store.update("book-same-as-default") {
+            it.copy(playbackRate = 1.0f, volumeBoostDb = 0, eqPreset = "off")
+        }
+        val stored = store.get("book-same-as-default")
+        assertEquals(1.0f, stored.playbackRate)
+        assertEquals(0, stored.volumeBoostDb)
+        assertEquals("off", stored.eqPreset)
+
+        val snap = NativePlayerStateSnapshot(
+            playbackRate = 1.0f,
+            defaultPlaybackRate = 1.0f,
+            hasBookRateOverride = stored.playbackRate != null,
+            hasBookBoostOverride = stored.volumeBoostDb != null,
+            hasBookEqOverride = stored.eqPreset != null,
+        )
+        assertTrue(snap.hasBookRateOverride)
+        assertTrue(snap.hasBookBoostOverride)
+        assertTrue(snap.hasBookEqOverride)
+    }
 }
