@@ -580,8 +580,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
           topRight={
             isEbookOnly ? (
               <span
-                title="Ebook (EPUB)"
-                aria-label="Ebook (EPUB)"
+                title="Ebook"
+                aria-label="Ebook"
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -596,8 +596,8 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
                 <span
-                  title="Includes companion EPUB"
-                  aria-label="Includes companion EPUB"
+                  title="Includes companion ebook"
+                  aria-label="Includes companion ebook"
                   className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30"
                 >
                   <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -721,7 +721,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               <div className="min-w-0">
                 <span className="font-semibold">
                   {item.importAction === 'attach_ebook'
-                    ? 'Add EPUB to existing book: '
+                    ? 'Add ebook to existing book: '
                     : 'Add audiobook to existing book: '}
                 </span>
                 <span className="text-sky-100">{item.targetBookSummary.title}</span>
@@ -747,7 +747,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                     }}
                     className="h-3.5 w-3.5 rounded border-amber-500/50 bg-stone-900 accent-amber-500"
                   />
-                  Replace existing EPUB
+                  Replace primary ebook
                 </label>
               )}
             </div>

@@ -392,7 +392,8 @@ export function WorkspaceRoutes({
         }
       />
 
-      {/* Full-Page Companion EPUB Reader */}
+      {/* Full-Page Ebook Reader */}
+      <Route path="/books/:id/read/:ebookId" element={<EbookReaderPage />} />
       <Route path="/books/:id/read" element={<EbookReaderPage />} />
 
       {/* Full-Page Book Detail */}

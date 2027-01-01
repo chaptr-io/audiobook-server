@@ -260,28 +260,36 @@ describe('Manage menu item labels', () => {
         downloadStatus="downloaded"
         onRemoveDownload={() => {}}
         onAddToCollection={() => {}}
-        ebook={{
-          bookId: 'book-1',
-          createdAt: '2026-12-30T00:00:00Z',
-          updatedAt: '2026-12-30T00:00:00Z',
-          downloadUrl: '/api/books/book-1/ebook',
-          filename: 'rogue-world.epub',
-          mimeType: 'application/epub+zip',
-          sha256: 'abc123',
-          sizeBytes: 1024,
-          source: 'upload',
-          storageKind: 'library',
-          alignment: {
-            status: 'ready',
-            matchedRatio: 0.99,
+        ebooks={[
+          {
+            id: 'ebk-1',
+            bookId: 'book-1',
+            label: null,
+            isPrimary: true,
+            format: 'epub',
+            createdAt: '2026-12-30T00:00:00Z',
             updatedAt: '2026-12-30T00:00:00Z',
-            cueCount: 420,
-            durationMs: 3600000,
-            ebookSha256: 'abc123',
-            versionId: 'v1',
-            whisperModel: 'tiny',
+            downloadUrl: '/api/books/book-1/ebooks/ebk-1/file',
+            filename: 'rogue-world.epub',
+            mimeType: 'application/epub+zip',
+            sha256: 'abc123',
+            sizeBytes: 1024,
+            source: 'upload',
+            storageKind: 'library',
+            readingProgress: null,
+            alignment: {
+              ebookId: 'ebk-1',
+              status: 'ready',
+              matchedRatio: 0.99,
+              updatedAt: '2026-12-30T00:00:00Z',
+              cueCount: 420,
+              durationMs: 3600000,
+              ebookSha256: 'abc123',
+              versionId: 'v1',
+              whisperModel: 'tiny',
+            },
           },
-        }}
+        ]}
         onUploadEbook={() => {}}
         onAlignEbook={() => {}}
         onRemoveEbook={() => {}}
@@ -297,7 +305,7 @@ describe('Manage menu item labels', () => {
 
     expect(titles).toContain('Remove Offline Download');
     expect(titles).toContain('Add to Collection');
-    expect(titles).toContain('Replace Companion Ebook');
+    expect(titles).toContain('Add Another Ebook');
     expect(titles).toContain('Align Audio & EPUB');
     expect(titles).toContain('Remove Companion Ebook');
     expect(titles).toContain('Delete Audiobook');
@@ -313,19 +321,26 @@ describe('Manage menu item labels', () => {
         book={{ id: 'book-2', title: 'Death Makes Me Stronger', missingAt: null }}
         isAdmin
         trackCount={0}
-        ebook={{
-          bookId: 'book-2',
-          createdAt: '2026-12-30T00:00:00Z',
-          updatedAt: '2026-12-30T00:00:00Z',
-          downloadUrl: '/api/books/book-2/ebook',
-          filename: 'Death Makes Me Stronger.epub',
-          mimeType: 'application/epub+zip',
-          sha256: 'def456',
-          sizeBytes: 576819,
-          source: 'scan',
-          storageKind: 'library',
-          alignment: null,
-        }}
+        ebooks={[
+          {
+            id: 'ebk-2',
+            bookId: 'book-2',
+            label: null,
+            isPrimary: true,
+            format: 'epub',
+            createdAt: '2026-12-30T00:00:00Z',
+            updatedAt: '2026-12-30T00:00:00Z',
+            downloadUrl: '/api/books/book-2/ebooks/ebk-2/file',
+            filename: 'Death Makes Me Stronger.epub',
+            mimeType: 'application/epub+zip',
+            sha256: 'def456',
+            sizeBytes: 576819,
+            source: 'scan',
+            storageKind: 'library',
+            readingProgress: null,
+            alignment: null,
+          },
+        ]}
         onUploadEbook={() => {}}
         onAlignEbook={() => {}}
         onRemoveEbook={() => {}}
@@ -338,9 +353,8 @@ describe('Manage menu item labels', () => {
     const menu = getByRole('menu');
     const titles = getMenuItemTitles(menu);
 
-    expect(titles).toContain('Replace Ebook');
+    expect(titles).toContain('Add Another Ebook');
     expect(titles).toContain('Delete Ebook');
-    expect(titles).not.toContain('Replace Companion Ebook');
     expect(titles).not.toContain('Remove Companion Ebook');
     expect(titles).not.toContain('Align Audio & EPUB');
     expect(titles).not.toContain('Delete Audiobook');

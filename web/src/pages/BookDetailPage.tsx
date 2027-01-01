@@ -17,6 +17,7 @@ import { BookDescriptionAccordion } from '../components/book-detail/BookDescript
 import { BookDetailConfirmModals } from '../components/book-detail/BookDetailConfirmModals';
 import { BookDetailHeader } from '../components/book-detail/BookDetailHeader';
 import { useBookEbookActions } from '../components/book-detail/BookEbookModals';
+import { BookEbooksSection } from '../components/book-detail/BookEbooksSection';
 import { BookExternalAiSection } from '../components/book-detail/BookExternalAiSection';
 import { BookFileInfoAccordion } from '../components/book-detail/BookFileInfoAccordion';
 import { BookHeroSection } from '../components/book-detail/BookHeroSection';
@@ -125,6 +126,8 @@ function CurrentPlaybackClock() {
   const { overallTime } = usePlayerTime();
   return <>{formatClock(overallTime)}</>;
 }
+
+const EMPTY_EBOOKS: BookDetail['ebooks'] = [];
 
 export function BookDetailPage({
   trackedBookMode = false,
@@ -433,12 +436,34 @@ export function BookDetailPage({
     trackedBookMode,
   ]);
 
+  const handleEbooksChanged = useCallback(
+    (nextEbooks: BookDetail['ebooks']) => {
+      const targetId = displayBook?.id;
+      if (!targetId) return;
+      const nextFormats = Array.from(new Set(nextEbooks.map((e) => e.format)));
+      setDetail((prev) => {
+        if (prev?.id !== targetId) return prev;
+        const updated: BookDetail = {
+          ...prev,
+          ebooks: nextEbooks,
+          hasEbook: nextEbooks.length > 0,
+          ebookCount: nextEbooks.length,
+          ebookFormats: nextFormats,
+        };
+        writeSessionDetail(bookSessionKey(targetId), updated);
+        return updated;
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.books.detailPrefix(targetId) });
+    },
+    [displayBook?.id, queryClient, setDetail]
+  );
+
   const coverVersion = displayBook ? (coverVersions[displayBook.id] ?? 0) : 0;
   const ebookActions = useBookEbookActions({
     bookId: displayBook?.id,
-    initialEbook: detail?.ebook ?? null,
+    initialEbooks: detail?.ebooks ?? EMPTY_EBOOKS,
     selectedVersionId,
-    isEbookOnly: (detail?.tracks.length ?? 0) === 0 && Boolean(detail?.ebook),
+    onEbooksChanged: handleEbooksChanged,
   });
   const downloadPercent = (() => {
     if (!dl) return 0;
@@ -567,11 +592,11 @@ export function BookDetailPage({
         onRemoveDownload={() => setConfirmRemoveDownloadOpen(true)}
         onUpdateDownload={() => setDownloadUpdateModalOpen(true)}
         onAddToCollection={() => setCollectionModalOpen(true)}
-        ebook={ebookActions.ebook}
+        ebooks={ebookActions.ebooks}
         ebookBusy={ebookActions.ebookBusy}
         onUploadEbook={ebookActions.triggerUploadEbook}
-        onAlignEbook={() => ebookActions.setAlignModalOpen(true)}
-        onRemoveEbook={() => ebookActions.setConfirmRemoveOpen(true)}
+        onAlignEbook={(eb) => ebookActions.setAlignTargetEbook(eb)}
+        onRemoveEbook={(eb) => ebookActions.setRemoveTargetEbook(eb)}
         isEmbedding={isEmbedding}
         embedPercent={embedJob?.percent ?? 0}
         onOpenEmbedModal={() => setShowEmbedModal(true)}
@@ -634,7 +659,7 @@ export function BookDetailPage({
           isInProgress={isInProgress}
           coverVersion={coverVersion}
           progressBusy={actions.progressBusy}
-          ebook={ebookActions.ebook}
+          ebooks={ebookActions.ebooks}
           onToggleFinished={actions.handleToggleFinished}
           onResetProgress={actions.handleResetProgress}
           onOpenDownloadUpdate={() => setDownloadUpdateModalOpen(true)}
@@ -951,6 +976,22 @@ export function BookDetailPage({
             />
           )}
 
+          {detail && ebookActions.ebooks.length > 0 && (
+            <BookEbooksSection
+              bookId={detail.id}
+              ebooks={ebookActions.ebooks}
+              hasAudio={detail.tracks.length > 0}
+              isAdmin={isAdmin}
+              canDownload={canDownload}
+              busy={ebookActions.ebookBusy}
+              onAddEbook={ebookActions.triggerUploadEbook}
+              onSetPrimary={ebookActions.handleSetPrimaryEbook}
+              onUpdateLabel={ebookActions.handleUpdateEbookLabel}
+              onAlignEbook={(eb) => ebookActions.setAlignTargetEbook(eb)}
+              onRequestRemoveEbook={(eb) => ebookActions.setRemoveTargetEbook(eb)}
+            />
+          )}
+
           {detail?.versions && detail.versions.length > 0 && (
             <BookVersionsSection
               bookId={detail.id}
@@ -1161,7 +1202,8 @@ export function BookDetailPage({
             open={showEmbedModal}
             bookId={detail.id}
             trackCount={detail.tracks.length}
-            hasEbook={isEpubEbook(ebookActions.ebook ?? detail.ebook)}
+            hasEbook={ebookActions.ebooks.some((eb) => isEpubEbook(eb))}
+            epubCount={ebookActions.ebooks.filter((eb) => isEpubEbook(eb)).length}
             hasCover={detail.hasCover}
             isEmbedding={isEmbedding}
             fileMetadataSynced={detail.fileMetadataSynced}

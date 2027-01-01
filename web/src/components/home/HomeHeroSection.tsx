@@ -384,7 +384,11 @@ export function HomeHeroSection({
                 <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
                   Format
                 </p>
-                <p className="mt-0.5 truncate text-sm font-bold text-sky-300">EPUB</p>
+                <p className="mt-0.5 truncate text-sm font-bold text-sky-300">
+                  {heroBook.ebookFormats && heroBook.ebookFormats.length > 0
+                    ? heroBook.ebookFormats.map((f) => f.toUpperCase()).join(' · ')
+                    : 'EBOOK'}
+                </p>
               </div>
             </div>
           ) : (
@@ -434,7 +438,11 @@ export function HomeHeroSection({
         <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-2">
           {heroIsEbookOnly ? (
             <Link
-              to={`/books/${heroBook.id}/read`}
+              to={
+                heroBook.readingProgressSummary?.ebookId
+                  ? `/books/${heroBook.id}/read/${heroBook.readingProgressSummary.ebookId}`
+                  : `/books/${heroBook.id}/read`
+              }
               className={`inline-flex h-10 items-center gap-2 rounded-full bg-amber-500 px-5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 ${
                 heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
               }`}
@@ -466,7 +474,11 @@ export function HomeHeroSection({
               </button>
               {heroBook.hasEbook && (
                 <Link
-                  to={`/books/${heroBook.id}/read`}
+                  to={
+                    heroBook.readingProgressSummary?.ebookId
+                      ? `/books/${heroBook.id}/read/${heroBook.readingProgressSummary.ebookId}`
+                      : `/books/${heroBook.id}/read`
+                  }
                   className={`inline-flex h-10 items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-950/60 px-4 text-sm font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 ${
                     heroSelectionLocked ? 'pointer-events-none opacity-45' : ''
                   }`}

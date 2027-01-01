@@ -1314,9 +1314,12 @@ export const archivedUserHardcoverBooks = sqliteTable(
 export const bookEbooks = sqliteTable(
   'book_ebooks',
   {
+    id: text('id').primaryKey(),
     bookId: text('book_id')
-      .primaryKey()
+      .notNull()
       .references(() => books.id, { onDelete: 'cascade' }),
+    label: text('label'),
+    isPrimary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
     storageKind: text('storage_kind', { enum: ['library', 'managed'] })
       .notNull()
       .default('library'),
@@ -1334,6 +1337,15 @@ export const bookEbooks = sqliteTable(
     updatedAt: text('updated_at').notNull(),
   },
   (table) => [
+    index('idx_book_ebooks_book_primary').on(table.bookId, table.isPrimary),
+    uniqueIndex('idx_book_ebooks_single_primary')
+      .on(table.bookId)
+      .where(sql`${table.isPrimary} = 1`),
+    uniqueIndex('idx_book_ebooks_book_storage_path').on(
+      table.bookId,
+      table.storageKind,
+      table.relativePath
+    ),
     index('idx_book_ebooks_folder_id').on(table.folderId),
     index('idx_book_ebooks_sha256').on(table.sha256),
   ]
@@ -1345,6 +1357,9 @@ export const bookEbookAlignments = sqliteTable(
     bookId: text('book_id')
       .notNull()
       .references(() => books.id, { onDelete: 'cascade' }),
+    ebookId: text('ebook_id')
+      .notNull()
+      .references(() => bookEbooks.id, { onDelete: 'cascade' }),
     versionId: text('version_id').notNull(),
     ebookSha256: text('ebook_sha256').notNull(),
     status: text('status', { enum: ['ready', 'failed'] })
@@ -1360,8 +1375,9 @@ export const bookEbookAlignments = sqliteTable(
     updatedAt: text('updated_at').notNull(),
   },
   (table) => [
-    primaryKey({ columns: [table.bookId, table.versionId] }),
+    primaryKey({ columns: [table.ebookId, table.versionId] }),
     index('idx_book_ebook_alignments_book_id').on(table.bookId),
+    index('idx_book_ebook_alignments_ebook_id').on(table.ebookId),
   ]
 );
 
@@ -1374,6 +1390,9 @@ export const readingProgress = sqliteTable(
     bookId: text('book_id')
       .notNull()
       .references(() => books.id, { onDelete: 'cascade' }),
+    ebookId: text('ebook_id')
+      .notNull()
+      .references(() => bookEbooks.id, { onDelete: 'cascade' }),
     cfi: text('cfi'),
     fraction: real('fraction').notNull().default(0),
     chapterIndex: integer('chapter_index'),
@@ -1384,9 +1403,11 @@ export const readingProgress = sqliteTable(
     serverUpdatedAt: text('server_updated_at').notNull(),
   },
   (table) => [
-    primaryKey({ columns: [table.userId, table.bookId] }),
+    primaryKey({ columns: [table.userId, table.ebookId] }),
     index('idx_reading_progress_user_updated').on(table.userId, table.serverUpdatedAt),
+    index('idx_reading_progress_user_book').on(table.userId, table.bookId),
     index('idx_reading_progress_book_id').on(table.bookId),
+    index('idx_reading_progress_ebook_id').on(table.ebookId),
   ]
 );
 
@@ -1400,6 +1421,7 @@ export const archivedReadingProgress = sqliteTable(
     asin: text('asin'),
     isbn: text('isbn'),
     ebookSha256: text('ebook_sha256'),
+    ebookFilename: text('ebook_filename'),
     titleNorm: text('title_norm').notNull(),
     authorNorm: text('author_norm'),
     relativePathNorm: text('relative_path_norm'),

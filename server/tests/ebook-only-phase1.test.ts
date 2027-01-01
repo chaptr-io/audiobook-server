@@ -110,6 +110,7 @@ describe('Phase 1: Ebook-only books (scanner, lifecycle, recycle bin, API)', () 
       .values({
         userId: admin.body.user.id,
         bookId: dune!.id,
+        ebookId: duneEbook!.id,
         cfi: 'epubcfi(/6/4!/4/2)',
         fraction: 0.42,
         chapterIndex: 2,
@@ -250,6 +251,11 @@ describe('Phase 1: Ebook-only books (scanner, lifecycle, recycle bin, API)', () 
 
     await ctx.deps.scanner.scan({ libraryId: lib.id });
     const book = ctx.deps.db.select().from(books).get()!;
+    const ebook = ctx.deps.db
+      .select()
+      .from(bookEbooks)
+      .where(eq(bookEbooks.bookId, book.id))
+      .get()!;
 
     // Format filter + BookSummary fields
     const listRes = await ctx.app.request('/api/books?format=ebook_only', { headers });
@@ -260,6 +266,8 @@ describe('Phase 1: Ebook-only books (scanner, lifecycle, recycle bin, API)', () 
         id: string;
         hasAudio: boolean;
         hasEbook: boolean;
+        ebookCount: number;
+        ebookFormats: string[];
         trackCount: number;
         sizeBytes: number;
       }>;
@@ -268,6 +276,8 @@ describe('Phase 1: Ebook-only books (scanner, lifecycle, recycle bin, API)', () 
     expect(listJson.items[0]?.id).toBe(book.id);
     expect(listJson.items[0]?.hasAudio).toBe(false);
     expect(listJson.items[0]?.hasEbook).toBe(true);
+    expect(listJson.items[0]?.ebookCount).toBe(1);
+    expect(listJson.items[0]?.ebookFormats).toEqual(['epub']);
     expect(listJson.items[0]?.trackCount).toBe(0);
     expect(listJson.items[0]?.sizeBytes).toBeGreaterThan(0);
 
@@ -276,27 +286,30 @@ describe('Phase 1: Ebook-only books (scanner, lifecycle, recycle bin, API)', () 
     const audioJson = (await audioListRes.json()) as { total: number };
     expect(audioJson.total).toBe(0);
 
-    // Guard DELETE /ebook on ebook-only book
-    const delEbookRes = await ctx.app.request(`/api/books/${book.id}/ebook`, {
+    // Guard DELETE /ebooks/:ebookId on ebook-only book when it is the sole ebook
+    const delEbookRes = await ctx.app.request(`/api/books/${book.id}/ebooks/${ebook.id}`, {
       method: 'DELETE',
       headers,
     });
     expect(delEbookRes.status).toBe(400);
 
-    // Guard POST /ebook/align on ebook-only book
-    const alignRes = await ctx.app.request(`/api/books/${book.id}/ebook/align`, {
+    // Guard POST /ebooks/:ebookId/align on ebook-only book
+    const alignRes = await ctx.app.request(`/api/books/${book.id}/ebooks/${ebook.id}/align`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
     expect(alignRes.status).toBe(400);
 
-    // PUT + inProgress + DELETE reading progress
-    const putProgRes = await ctx.app.request(`/api/books/${book.id}/reading-progress`, {
-      method: 'PUT',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fraction: 0.35, cfi: 'epubcfi(/6/2)' }),
-    });
+    // PUT + inProgress + DELETE per-ebook reading progress
+    const putProgRes = await ctx.app.request(
+      `/api/books/${book.id}/ebooks/${ebook.id}/reading-progress`,
+      {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fraction: 0.35, cfi: 'epubcfi(/6/2)' }),
+      }
+    );
     expect(putProgRes.status).toBe(200);
 
     const inProgRes = await ctx.app.request('/api/books?inProgress=true', { headers });
@@ -305,10 +318,13 @@ describe('Phase 1: Ebook-only books (scanner, lifecycle, recycle bin, API)', () 
     expect(inProgJson.total).toBe(1);
     expect(inProgJson.items[0]?.id).toBe(book.id);
 
-    const delProgRes = await ctx.app.request(`/api/books/${book.id}/reading-progress`, {
-      method: 'DELETE',
-      headers,
-    });
+    const delProgRes = await ctx.app.request(
+      `/api/books/${book.id}/ebooks/${ebook.id}/reading-progress`,
+      {
+        method: 'DELETE',
+        headers,
+      }
+    );
     expect(delProgRes.status).toBe(200);
     const delProgJson = (await delProgRes.json()) as { deleted: boolean };
     expect(delProgJson.deleted).toBe(true);

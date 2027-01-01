@@ -7,7 +7,7 @@ import type { AppDatabase } from '../../db';
 import { books, libraries, libraryFolders } from '../../db/schema';
 import { getScanUsePathFallback, getWriteSidecarCover } from '../../lib/app-settings';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
-import { syncScannedBookEbook } from '../../lib/ebook-files';
+import { pickPrimaryEpubFile, syncScannedBookEbooks } from '../../lib/ebook-files';
 import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../../lib/ebook-metadata';
 import { probeAudioFileFast as probeAudioFile } from '../../lib/fast-probe';
 import { isAbortError, type ProbeResult } from '../../lib/ffprobe';
@@ -23,7 +23,10 @@ import {
   resolveSidecarMetadataPath,
   type SidecarMetadata,
 } from '../../lib/sidecar';
-import { restoreArchivedUserDataForBook } from '../progress-archive';
+import {
+  restoreArchivedReadingProgressForBook,
+  restoreArchivedUserDataForBook,
+} from '../progress-archive';
 import { resolveCanonicalBookEntities, syncBookRelations } from '../relations';
 import { refreshBookCover } from './cover-refresh';
 import { resolveBookMetadata, resolveEffectiveChaptersForBook } from './metadata-resolver';
@@ -198,7 +201,7 @@ export async function indexBookFolderEntry(
   const bookId = generateId();
   const usePathFallback = getScanUsePathFallback(ctx.db, ctx.config);
 
-  const primaryEpubPath = folderEpubs[0] ?? null;
+  const primaryEpubPath = pickPrimaryEpubFile(folderEpubs, '', basename(group.bookRelPath));
   const epubMeta =
     audioFiles.length === 0 && primaryEpubPath
       ? await extractEpubMetadataFromFileAsync(primaryEpubPath, { includeCover: true })
@@ -379,7 +382,7 @@ export async function indexBookFolderEntry(
 
   const epubCandidates = group.epubsByDir?.get(group.bookRelPath) ?? [];
   if (epubCandidates.length > 0) {
-    await syncScannedBookEbook(
+    await syncScannedBookEbooks(
       ctx.db,
       bookId,
       group.folderId,
@@ -389,6 +392,14 @@ export async function indexBookFolderEntry(
       epubCandidates,
       ctx.config
     );
+    restoreArchivedReadingProgressForBook(ctx.db, {
+      id: bookId,
+      asin: resolvedMeta.finalAsin,
+      isbn: resolvedMeta.finalIsbn,
+      title: resolvedMeta.finalTitle,
+      author: canonicalEntities.authorSummary,
+      relativePath: group.bookRelPath,
+    });
   }
 
   return {

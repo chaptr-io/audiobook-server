@@ -1306,10 +1306,14 @@ class MainActivity : ComponentActivity() {
                                     AudiobookMediaService.playBookBundle(bookId, "", 0.0, true),
                                 )
                             },
-                            onReadBook = { bookId ->
+                            onReadBook = { bookId, ebookId ->
                                 val baseUrl = (savedServerUrl ?: app.serverConfigStore.serverUrl).orEmpty().trimEnd('/')
                                 if (baseUrl.isNotBlank()) {
-                                    val targetUrl = "$baseUrl/books/${android.net.Uri.encode(bookId)}/read"
+                                    val targetUrl = if (!ebookId.isNullOrBlank()) {
+                                        "$baseUrl/books/${android.net.Uri.encode(bookId)}/read/${android.net.Uri.encode(ebookId)}"
+                                    } else {
+                                        "$baseUrl/books/${android.net.Uri.encode(bookId)}/read"
+                                    }
                                     webErrorMessage = null
                                     bypassShellCacheOnce = false
                                     pendingRestoreUrl = targetUrl
@@ -1715,9 +1719,12 @@ class MainActivity : ComponentActivity() {
     internal fun isViewingLocalOfflineReader(): Boolean {
         val url = lastWebUrl ?: return false
         val path = runCatching { android.net.Uri.parse(url).path }.getOrNull() ?: return false
-        val m = Regex("^/books/([^/]+)/read/?$").matchEntire(path) ?: return false
-        val bookId = m.groupValues[1]
-        return runCatching { app.downloadStore.getLocalEbookFile(bookId)?.exists() == true }.getOrDefault(false)
+        val m = Regex("^/books/([^/]+)/read(?:/([^/]+))?/?$").matchEntire(path) ?: return false
+        val bookId = android.net.Uri.decode(m.groupValues[1])
+        val ebookId = m.groupValues[2].takeIf { it.isNotBlank() }?.let { android.net.Uri.decode(it) }
+        return runCatching {
+            app.downloadStore.getLocalEbookFile(bookId, ebookId)?.exists() == true
+        }.getOrDefault(false)
     }
 
     override fun onStart() {

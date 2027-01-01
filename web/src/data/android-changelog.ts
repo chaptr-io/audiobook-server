@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.23.0',
+    date: '2027-01-01',
+    title: 'Multiple Ebooks per Book',
+    changes: [
+      'Download, cache, and serve multiple ebook files and alignments per book offline',
+      'Track and sync offline reading progress independently per ebook file',
+      'Added an offline ebook picker when opening downloaded books with multiple ebooks',
+    ],
+  },
+  {
     version: '1.22.3',
     date: '2027-01-01',
     title: 'Offline Library Cover & Ebook Progress Fixes',

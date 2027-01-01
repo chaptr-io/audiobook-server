@@ -67,6 +67,7 @@ interface TargetBookLite {
   missingAt: string | null;
   trashedAt: string | null;
   ebookSha256?: string | null;
+  ebookSha256s?: string[];
 }
 
 export interface TargetTrackLite {
@@ -167,7 +168,14 @@ export function matchPortableBooks(
     if (asin) pushMap(asinToBooks, asin, book);
     const isbn = normalizeIsbn(book.isbn);
     if (isbn) pushMap(isbnToBooks, isbn, book);
-    if (book.ebookSha256) pushMap(ebookShaToBooks, book.ebookSha256.toLowerCase(), book);
+    const ebookShas = new Set<string>();
+    if (book.ebookSha256) ebookShas.add(book.ebookSha256.toLowerCase());
+    for (const s of book.ebookSha256s ?? []) {
+      if (s) ebookShas.add(s.toLowerCase());
+    }
+    for (const sha of ebookShas) {
+      pushMap(ebookShaToBooks, sha, book);
+    }
     const normTitle = normalizeText(book.title);
     if (normTitle) {
       const key = `${normTitle}::${normalizeText(book.author)}`;
@@ -237,12 +245,24 @@ export function matchPortableBooks(
       }
     }
 
-    // 1b. Ebook SHA-256 match (for ebook-only or renamed books)
-    if (!matched && ref.ebookSha256) {
-      const candidates = ebookShaToBooks.get(ref.ebookSha256.toLowerCase());
-      if (candidates && candidates.length > 0) {
-        matched = pickBestCandidate(candidates, ref.durationSec);
-        if (matched) method = 'fingerprint';
+    // 1b. Ebook SHA-256 match (for ebook-only or renamed books, across all attached ebooks)
+    if (!matched) {
+      const refShas = new Set<string>();
+      if (ref.ebookSha256) refShas.add(ref.ebookSha256.toLowerCase());
+      for (const s of ref.ebookSha256s ?? []) {
+        if (s) refShas.add(s.toLowerCase());
+      }
+      if (refShas.size > 0) {
+        const candidateMap = new Map<string, TargetBookLite>();
+        for (const sha of refShas) {
+          for (const b of ebookShaToBooks.get(sha) ?? []) {
+            candidateMap.set(b.id, b);
+          }
+        }
+        if (candidateMap.size > 0) {
+          matched = pickBestCandidate(Array.from(candidateMap.values()), ref.durationSec);
+          if (matched) method = 'fingerprint';
+        }
       }
     }
 

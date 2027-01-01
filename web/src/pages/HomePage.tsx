@@ -200,7 +200,9 @@ function formatRecentlyAddedMeta(book: BookSummary): string | null {
   const rel = formatRelativeTime(book.createdAt);
   if (rel) parts.push(`Added ${rel}`);
   if (book.durationSec > 0) parts.push(formatDuration(book.durationSec));
-  else if (book.hasEbook) parts.push('EPUB');
+  else if (book.ebookFormats && book.ebookFormats.length > 0) {
+    parts.push(book.ebookFormats.map((f) => f.toUpperCase()).join(' · '));
+  } else if (book.hasEbook) parts.push('Ebook');
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 

@@ -42,7 +42,7 @@ interface BookHeroSectionProps {
   isInProgress: boolean;
   coverVersion: number;
   progressBusy: 'toggle-finished' | 'reset' | null;
-  ebook?: BookDetail['ebook'] | null;
+  ebooks?: BookDetail['ebooks'];
   onToggleFinished: () => void;
   onResetProgress: () => void;
   onOpenDownloadUpdate?: () => void;
@@ -67,7 +67,7 @@ export function BookHeroSection({
   isInProgress,
   coverVersion,
   progressBusy,
-  ebook = null,
+  ebooks = [],
   onToggleFinished,
   onResetProgress,
   onOpenDownloadUpdate,
@@ -115,6 +115,20 @@ export function BookHeroSection({
     !isBookDownloaded &&
     (Boolean(displayBook.missingAt) ||
       (hasFullDetail && Boolean(detail) && detail!.tracks.length === 0));
+  const hasAnyEbook = ebooks.length > 0 || Boolean(displayBook.hasEbook);
+  const readTarget =
+    ebooks
+      .filter((e) => e.readingProgress && e.readingProgress.fraction > 0)
+      .sort((a, b) =>
+        (b.readingProgress?.serverUpdatedAt ?? '').localeCompare(
+          a.readingProgress?.serverUpdatedAt ?? ''
+        )
+      )[0] ??
+    ebooks.find((e) => e.isPrimary) ??
+    ebooks[0] ??
+    null;
+  const readTargetFrac =
+    readTarget?.readingProgress?.fraction ?? detail?.readingProgressSummary?.fraction ?? 0;
   // dl entry already subscribed via useDownloadEntry(displayBook.id)
 
   return (
@@ -179,7 +193,7 @@ export function BookHeroSection({
           <div className="order-2 min-w-0 space-y-3 @[640px]:order-none @[640px]:col-start-2 @[640px]:row-start-1">
             <div className="flex flex-wrap items-center gap-2">
               {!(
-                Boolean(ebook || displayBook.hasEbook) &&
+                hasAnyEbook &&
                 (detail ? detail.tracks.length === 0 : displayBook.hasAudio === false)
               ) && (
                 <button
@@ -218,14 +232,14 @@ export function BookHeroSection({
                 </button>
               )}
 
-              {ebook && (
+              {readTarget && (
                 <button
                   type="button"
-                  onClick={() => navigate(`/books/${displayBook.id}/read`)}
+                  onClick={() => navigate(`/books/${displayBook.id}/read/${readTarget.id}`)}
                   title={
-                    ebook.alignment?.status === 'ready'
-                      ? `Read ${ebook.filename} · Read-Along aligned (${Math.round(ebook.alignment.matchedRatio * 100)}% match)`
-                      : `Read ${ebook.filename}`
+                    readTarget.alignment?.status === 'ready'
+                      ? `Read ${readTarget.label || readTarget.filename} · Read-Along aligned (${Math.round(readTarget.alignment.matchedRatio * 100)}% match)`
+                      : `Read ${readTarget.label || readTarget.filename}`
                   }
                   className={
                     (detail ? detail.tracks.length === 0 : displayBook.hasAudio === false)
@@ -236,11 +250,14 @@ export function BookHeroSection({
                   <BookOpen className="h-4 w-4 shrink-0" />
                   <span>
                     Read
-                    {detail?.readingProgress && detail.readingProgress.fraction > 0
-                      ? ` · ${Math.round(detail.readingProgress.fraction * 100)}%`
-                      : ''}
+                    {readTargetFrac > 0 ? ` · ${Math.round(readTargetFrac * 100)}%` : ''}
                   </span>
-                  {ebook.alignment?.status === 'ready' && (
+                  {ebooks.length > 1 && (
+                    <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px] font-bold">
+                      {ebooks.length}
+                    </span>
+                  )}
+                  {readTarget.alignment?.status === 'ready' && (
                     <Sparkles
                       aria-hidden="true"
                       className="h-3.5 w-3.5 shrink-0 text-emerald-300"

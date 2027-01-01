@@ -293,15 +293,16 @@ self.addEventListener('fetch', (event) => {
 
 // Background Sync (PWA SyncManager) for queued offline progress, sessions, and bookmarks
 const OFFLINE_DB_NAME = 'audiobook_offline_v1';
-const OFFLINE_DB_VERSION = 5;
+const OFFLINE_DB_VERSION = 6;
 const OFFLINE_BG_SYNC_TAG = 'audiobook-offline-sync';
 const PERMANENT_SYNC_STATUSES = new Set([400, 404, 410, 422]);
 
 function openOfflineDbInSw() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(OFFLINE_DB_NAME, OFFLINE_DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (event) => {
       const db = req.result;
+      const oldVersion = event?.oldVersion ?? 0;
       if (!db.objectStoreNames.contains('books')) {
         db.createObjectStore('books', { keyPath: 'bookId' });
       }
@@ -318,11 +319,24 @@ function openOfflineDbInSw() {
       if (!db.objectStoreNames.contains('pendingBookmarks')) {
         db.createObjectStore('pendingBookmarks', { keyPath: 'id' });
       }
+      if (oldVersion < 6) {
+        if (db.objectStoreNames.contains('ebooks')) {
+          db.deleteObjectStore('ebooks');
+        }
+        if (db.objectStoreNames.contains('pendingReadingProgress')) {
+          db.deleteObjectStore('pendingReadingProgress');
+        }
+        if (db.objectStoreNames.contains('ebookAlignments')) {
+          db.deleteObjectStore('ebookAlignments');
+        }
+      }
       if (!db.objectStoreNames.contains('ebooks')) {
-        db.createObjectStore('ebooks', { keyPath: 'bookId' });
+        const store = db.createObjectStore('ebooks', { keyPath: 'key' });
+        store.createIndex('byBookId', 'bookId', { unique: false });
       }
       if (!db.objectStoreNames.contains('pendingReadingProgress')) {
-        db.createObjectStore('pendingReadingProgress', { keyPath: 'bookId' });
+        const store = db.createObjectStore('pendingReadingProgress', { keyPath: 'key' });
+        store.createIndex('byBookId', 'bookId', { unique: false });
       }
       if (!db.objectStoreNames.contains('ebookAlignments')) {
         db.createObjectStore('ebookAlignments', { keyPath: 'key' });
@@ -781,13 +795,15 @@ async function flushOfflineQueueInSwUnlocked() {
       }
     }
 
-    // Flush queued offline reading progress (LWW timestamp-guarded)
+    // Flush queued offline reading progress (per-ebook, LWW timestamp-guarded)
     if (!authFailed && db.objectStoreNames.contains('pendingReadingProgress')) {
       const pendingReading = await getAllFrom('pendingReadingProgress');
       for (const entry of pendingReading) {
+        if (!entry.ebookId) continue;
+        const entryKey = entry.key || `${entry.bookId}:${entry.ebookId}`;
         try {
           const res = await swFetchWithAuthRefresh(
-            `/api/books/${encodeURIComponent(entry.bookId)}/reading-progress`,
+            `/api/books/${encodeURIComponent(entry.bookId)}/ebooks/${encodeURIComponent(entry.ebookId)}/reading-progress`,
             {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
@@ -807,23 +823,76 @@ async function flushOfflineQueueInSwUnlocked() {
             break;
           }
           if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            let payloadReadingProgress = null;
             if (res.ok) {
               syncedBookIds.add(entry.bookId);
+              try {
+                const payload = await res.json();
+                if (payload && payload.readingProgress) {
+                  payloadReadingProgress = payload.readingProgress;
+                }
+              } catch {
+                // Response body may be empty in minimal mocks
+              }
             }
             // Only delete if no newer reading progress arrived while request was in flight
             const tx = db.transaction('pendingReadingProgress', 'readwrite');
             const store = tx.objectStore('pendingReadingProgress');
-            const curReq = store.get(entry.bookId);
+            const curReq = store.get(entryKey);
+            let deleted = false;
             await new Promise((resolve, reject) => {
               curReq.onsuccess = () => {
                 const current = curReq.result;
                 if (current && isUpdatedAtOlderOrEqual(current.updatedAt, entry.updatedAt)) {
-                  store.delete(entry.bookId);
+                  store.delete(entryKey);
+                  deleted = true;
                 }
               };
               tx.oncomplete = () => resolve();
               tx.onerror = () => reject(tx.error);
             });
+            if (deleted && payloadReadingProgress && db.objectStoreNames.contains('books')) {
+              const bookTx = db.transaction('books', 'readwrite');
+              const bookStore = bookTx.objectStore('books');
+              const bookReq = bookStore.get(entry.bookId);
+              await new Promise((resolve, reject) => {
+                bookReq.onsuccess = () => {
+                  const rec = bookReq.result;
+                  if (rec && rec.detail && Array.isArray(rec.detail.ebooks)) {
+                    const nextEbooks = rec.detail.ebooks.map((eb) =>
+                      eb.id === entry.ebookId
+                        ? { ...eb, readingProgress: payloadReadingProgress }
+                        : eb
+                    );
+                    let bestSummary = rec.detail.readingProgressSummary ?? null;
+                    for (const eb of nextEbooks) {
+                      const rp = eb.readingProgress;
+                      if (!rp) continue;
+                      const rpTs = rp.serverUpdatedAt || rp.clientUpdatedAt || '';
+                      if (!bestSummary || rpTs >= (bestSummary.serverUpdatedAt || '')) {
+                        bestSummary = {
+                          ebookId: eb.id,
+                          fraction: rp.fraction,
+                          chapterIndex: rp.chapterIndex ?? null,
+                          chapterTitle: rp.chapterTitle ?? null,
+                          serverUpdatedAt: rpTs,
+                        };
+                      }
+                    }
+                    bookStore.put({
+                      ...rec,
+                      detail: {
+                        ...rec.detail,
+                        ebooks: nextEbooks,
+                        readingProgressSummary: bestSummary,
+                      },
+                    });
+                  }
+                };
+                bookTx.oncomplete = () => resolve();
+                bookTx.onerror = () => reject(bookTx.error);
+              });
+            }
           } else {
             hadTransientFailure = true;
           }

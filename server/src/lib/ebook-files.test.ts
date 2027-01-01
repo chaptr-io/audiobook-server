@@ -117,7 +117,9 @@ describe('ebook-files helpers', () => {
         .run();
       db.insert(bookEbooks)
         .values({
+          id: 'ebk-single-1',
           bookId: 'book-single',
+          isPrimary: true,
           storageKind: 'library',
           folderId: null,
           relativePath: `${singleRel}/Rogue World (z-lib).epub`,

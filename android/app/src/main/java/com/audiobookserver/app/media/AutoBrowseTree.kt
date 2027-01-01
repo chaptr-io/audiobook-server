@@ -250,13 +250,16 @@ class AutoBrowseTree(
             durationSec = rec.book.durationSec,
             trackCount = rec.book.tracks.size,
             hasAudio = hasPlayableAudio(rec),
-            hasEbook = rec.book.ebook != null || rec.ebookFile != null,
+            hasEbook = rec.book.ebooks.isNotEmpty() || rec.ebookFiles.isNotEmpty(),
+            ebookCount = maxOf(rec.book.ebooks.size, rec.ebookFiles.size),
+            ebookFormats = rec.book.ebooks.map { it.format }.distinct(),
+            readingProgressSummary = rec.book.readingProgressSummary,
             coverUrl = rec.book.coverUrl,
             progress = rec.book.progress,
         )
 
     private fun hasPlayableAudio(rec: com.audiobookserver.app.data.DownloadedBookRecord): Boolean =
-        rec.book.hasAudio && (rec.book.tracks.isNotEmpty() || (rec.book.ebook == null && rec.ebookFile == null))
+        rec.book.hasAudio && (rec.book.tracks.isNotEmpty() || (rec.book.ebooks.isEmpty() && rec.ebookFiles.isEmpty()))
 
     private fun rootTabs(): List<MediaItem> = listOf(
         browsableItem(TAB_CONTINUE, "Continue Listening", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),

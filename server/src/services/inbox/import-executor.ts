@@ -14,10 +14,13 @@ import { bookEbooks, books, libraries, libraryFolders } from '../../db/schema';
 import { fetchAudibleCoverImage, fetchRemoteImage } from '../../lib/audible';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import {
+  disambiguateEbookFilename,
+  findEbooksInBookDir,
+  listBookEbooks,
   resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
   saveBookEbookBytesAsync,
-  syncScannedBookEbook,
+  syncScannedBookEbooks,
 } from '../../lib/ebook-files';
 import { isEbookFilename, validateEbookBuffer } from '../../lib/ebook-formats';
 import { createAbortError, isAbortError } from '../../lib/ffprobe';
@@ -288,19 +291,10 @@ export async function executeInboxImportItem(
         message: 'Target book no longer exists',
       };
     }
-    const existingEbookRow = db
-      .select()
-      .from(bookEbooks)
-      .where(eq(bookEbooks.bookId, targetBook.id))
-      .get();
-    if (existingEbookRow && !item.replaceExistingEbook) {
-      return {
-        status: 'failed',
-        libraryId: item.targetLibraryId,
-        targetRelativePath: targetBook.relativePath,
-        message: 'Target book already has an EPUB attached',
-      };
-    }
+    const existingEbooksSnapshot = listBookEbooks(db, targetBook.id);
+    const replaceTargetEbook = item.replaceExistingEbook
+      ? (existingEbooksSnapshot[0] ?? null)
+      : null;
 
     if (
       !isSafeSingleFilename(item.ebook.targetFilename) ||
@@ -346,12 +340,18 @@ export async function executeInboxImportItem(
     let movedToLibraryAbs: string | null = null;
     let managedSaved = false;
     let savedManagedAbs: string | null = null;
+    let savedNewEbookId: string | null = null;
     let existingManagedBackup: { absPath: string; content: Buffer } | null = null;
     let oldManagedToDeleteAbs: string | null = null;
     let dbMutated = false;
 
-    if (existingEbookRow?.storageKind === 'managed') {
-      const prevManagedAbs = resolveBookEbookAbsPath(db, deps.config, targetBook, existingEbookRow);
+    if (replaceTargetEbook?.storageKind === 'managed') {
+      const prevManagedAbs = resolveBookEbookAbsPath(
+        db,
+        deps.config,
+        targetBook,
+        replaceTargetEbook
+      );
       if (prevManagedAbs && existsSync(prevManagedAbs)) {
         try {
           existingManagedBackup = {
@@ -367,21 +367,26 @@ export async function executeInboxImportItem(
 
     try {
       if (bookDirAbs && isRealPathInsideAnyRoot([targetRoot], bookDirAbs)) {
-        const dstEpubAbs = join(bookDirAbs, item.ebook.targetFilename);
-        if (
-          !isStrictlyInsideRoot(bookDirAbs, dstEpubAbs) ||
-          !isRealPathInsideAnyRoot([targetRoot], dstEpubAbs)
-        ) {
-          throw new Error('Target EPUB path escapes book folder');
-        }
-        // Back up any existing library EPUB if replacing
-        if (existingEbookRow && existingEbookRow.storageKind === 'library') {
-          const oldAbs = resolve(targetRoot, existingEbookRow.relativePath);
+        // Back up replaced library ebook if explicit replace was requested
+        if (replaceTargetEbook && replaceTargetEbook.storageKind === 'library') {
+          const oldAbs = resolve(targetRoot, replaceTargetEbook.relativePath);
           if (existsSync(oldAbs) && isStrictlyInsideRoot(targetRoot, oldAbs)) {
             const backupAbs = `${oldAbs}.inbox-replace-bak-${Date.now()}`;
             await movePathSafe(oldAbs, backupAbs, { signal });
             movedBackups.push({ backupAbs, origAbs: oldAbs });
           }
+        }
+        const effectiveFilename = item.replaceExistingEbook
+          ? item.ebook.targetFilename
+          : disambiguateEbookFilename(item.ebook.targetFilename, (cand) =>
+              existsSync(join(bookDirAbs, cand))
+            );
+        const dstEpubAbs = join(bookDirAbs, effectiveFilename);
+        if (
+          !isStrictlyInsideRoot(bookDirAbs, dstEpubAbs) ||
+          !isRealPathInsideAnyRoot([targetRoot], dstEpubAbs)
+        ) {
+          throw new Error('Target ebook path escapes book folder');
         }
         if (existsSync(dstEpubAbs)) {
           const backupAbs = `${dstEpubAbs}.inbox-replace-bak-${Date.now()}`;
@@ -391,18 +396,18 @@ export async function executeInboxImportItem(
         await movePathSafe(epubSrcAbs, dstEpubAbs, { signal });
         movedToLibraryAbs = dstEpubAbs;
 
-        if (existingEbookRow?.storageKind === 'managed') {
-          db.delete(bookEbooks).where(eq(bookEbooks.bookId, targetBook.id)).run();
+        if (replaceTargetEbook?.storageKind === 'managed') {
+          db.delete(bookEbooks).where(eq(bookEbooks.id, replaceTargetEbook.id)).run();
           dbMutated = true;
         }
-        await syncScannedBookEbook(
+        await syncScannedBookEbooks(
           db,
           targetBook.id,
           targetBook.folderId,
           targetRoot,
           targetBook.title,
           targetBook.relativePath,
-          [dstEpubAbs],
+          findEbooksInBookDir(bookDirAbs),
           deps.config
         );
         dbMutated = true;
@@ -415,8 +420,12 @@ export async function executeInboxImportItem(
           targetBook,
           fullEbookBytes,
           item.ebook.targetFilename,
-          'upload'
+          {
+            source: 'upload',
+            replaceEbookId: replaceTargetEbook?.id ?? null,
+          }
         );
+        savedNewEbookId = saved.ebook.id;
         savedManagedAbs = resolveBookEbookAbsPath(db, deps.config, targetBook, saved.ebook);
         managedSaved = true;
         dbMutated = true;
@@ -452,9 +461,13 @@ export async function executeInboxImportItem(
       if (dbMutated) {
         try {
           db.transaction((tx) => {
-            tx.delete(bookEbooks).where(eq(bookEbooks.bookId, targetBook.id)).run();
-            if (existingEbookRow) {
-              tx.insert(bookEbooks).values(existingEbookRow).run();
+            if (savedNewEbookId && !replaceTargetEbook) {
+              tx.delete(bookEbooks).where(eq(bookEbooks.id, savedNewEbookId)).run();
+            } else {
+              tx.delete(bookEbooks).where(eq(bookEbooks.bookId, targetBook.id)).run();
+              for (const row of existingEbooksSnapshot) {
+                tx.insert(bookEbooks).values(row).run();
+              }
             }
           });
         } catch {
@@ -806,7 +819,7 @@ export async function executeInboxImportItem(
   let promotedMergeTarget: {
     bookId: string;
     oldBookRelativePath: string;
-    oldEbookRelativePath: string | null;
+    promotedEbooks: Array<{ id: string; oldRelativePath: string }>;
     oldEpubAbs: string;
     promotedEpubAbs: string;
   } | null = null;
@@ -845,35 +858,55 @@ export async function executeInboxImportItem(
           isStrictlyInsideRoot(targetRoot, oldEpubAbs) &&
           isRealPathInsideAnyRoot([targetRoot], oldEpubAbs)
         ) {
-          const existingLibraryEbook = db
-            .select({ relativePath: bookEbooks.relativePath })
+          const existingLibraryEbooks = db
+            .select({
+              id: bookEbooks.id,
+              relativePath: bookEbooks.relativePath,
+              filename: bookEbooks.filename,
+            })
             .from(bookEbooks)
             .where(
               and(eq(bookEbooks.bookId, mergeTarget.id), eq(bookEbooks.storageKind, 'library'))
             )
-            .get();
+            .all();
+          const promotedEbooks: Array<{ id: string; oldRelativePath: string }> = [];
           await movePathSafe(oldEpubAbs, promotedEpubAbs, { signal });
           movedFiles.push({ srcAbs: oldEpubAbs, dstAbs: promotedEpubAbs });
+          for (const eb of existingLibraryEbooks) {
+            const ebSrcAbs = resolve(targetRoot, eb.relativePath);
+            if (ebSrcAbs.toLowerCase() !== oldEpubAbs.toLowerCase() && existsSync(ebSrcAbs)) {
+              const ebDstAbs = join(targetAbs, eb.filename);
+              if (!existsSync(ebDstAbs)) {
+                await movePathSafe(ebSrcAbs, ebDstAbs, { signal });
+                movedFiles.push({ srcAbs: ebSrcAbs, dstAbs: ebDstAbs });
+              }
+            }
+            promotedEbooks.push({ id: eb.id, oldRelativePath: eb.relativePath });
+          }
           const nowIso = new Date().toISOString();
           db.transaction((tx) => {
             tx.update(books)
               .set({ relativePath: cleanTargetRel, updatedAt: nowIso })
               .where(eq(books.id, mergeTarget.id))
               .run();
-            tx.update(bookEbooks)
-              .set({
-                relativePath: `${cleanTargetRel}/${promotedEpubName}`,
-                updatedAt: nowIso,
-              })
-              .where(
-                and(eq(bookEbooks.bookId, mergeTarget.id), eq(bookEbooks.storageKind, 'library'))
-              )
-              .run();
+            for (const eb of existingLibraryEbooks) {
+              const dstName =
+                resolve(targetRoot, eb.relativePath).toLowerCase() === oldEpubAbs.toLowerCase()
+                  ? promotedEpubName
+                  : eb.filename;
+              tx.update(bookEbooks)
+                .set({
+                  relativePath: `${cleanTargetRel}/${dstName}`,
+                  updatedAt: nowIso,
+                })
+                .where(eq(bookEbooks.id, eb.id))
+                .run();
+            }
           });
           promotedMergeTarget = {
             bookId: mergeTarget.id,
             oldBookRelativePath: mergeTarget.relativePath,
-            oldEbookRelativePath: existingLibraryEbook?.relativePath ?? null,
+            promotedEbooks,
             oldEpubAbs,
             promotedEpubAbs,
           };
@@ -1196,12 +1229,10 @@ export async function executeInboxImportItem(
             .set({ relativePath: target.oldBookRelativePath, updatedAt: rollbackIso })
             .where(eq(books.id, target.bookId))
             .run();
-          if (target.oldEbookRelativePath !== null) {
+          for (const pe of target.promotedEbooks) {
             tx.update(bookEbooks)
-              .set({ relativePath: target.oldEbookRelativePath, updatedAt: rollbackIso })
-              .where(
-                and(eq(bookEbooks.bookId, target.bookId), eq(bookEbooks.storageKind, 'library'))
-              )
+              .set({ relativePath: pe.oldRelativePath, updatedAt: rollbackIso })
+              .where(eq(bookEbooks.id, pe.id))
               .run();
           }
         });

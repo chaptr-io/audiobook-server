@@ -93,6 +93,7 @@ export function serializeBookSummary(
     trackOffsetSec?: number;
     userRating?: { rating: number | null; review: string | null; updatedAt: string } | null;
     readingProgressSummary?: {
+      ebookId: string;
       fraction: number;
       chapterIndex: number | null;
       chapterTitle: string | null;
@@ -105,6 +106,8 @@ export function serializeBookSummary(
   const trackCount = rel?.trackCount ?? 0;
   const hasAudio = rel?.trackCount !== undefined ? rel.trackCount > 0 : b.durationSec > 0;
   const hasEbook = rel?.hasEbook ?? false;
+  const ebookCount = rel?.ebookCount ?? (hasEbook ? 1 : 0);
+  const ebookFormats = rel?.ebookFormats ?? [];
   return {
     id: b.id,
     libraryId: b.libraryId,
@@ -135,6 +138,8 @@ export function serializeBookSummary(
     trackCount,
     hasAudio,
     hasEbook,
+    ebookCount,
+    ebookFormats,
     chapterCount: rel?.chapterCount ?? 0,
     audioCodec: rel?.audioCodec ?? null,
     isSingleFile: b.isSingleFile,

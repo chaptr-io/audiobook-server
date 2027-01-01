@@ -137,7 +137,11 @@ export async function restoreRecycledBooks(
       )
       .map((t) => t.relativePath);
 
-    const bookEbook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
+    const libraryEbooks = deps.db
+      .select()
+      .from(bookEbooks)
+      .where(and(eq(bookEbooks.bookId, book.id), eq(bookEbooks.storageKind, 'library')))
+      .all();
 
     const isStandaloneFile =
       isStandaloneBookFileRelativePath(originalRel) &&
@@ -227,22 +231,26 @@ export async function restoreRecycledBooks(
           }
           sharedTrackMoves.push({ srcTrack, destTrack });
         }
-        if (!sharedConflict && bookEbook && bookEbook.storageKind === 'library') {
-          const epubRelPosix = toPosixRelative(bookEbook.relativePath);
-          const rawSubRel = binPrefixPosix
-            ? posix.relative(binPrefixPosix, epubRelPosix)
-            : basename(epubRelPosix);
-          const safeSubRel =
-            !rawSubRel || rawSubRel === '.' || rawSubRel.startsWith('..')
-              ? basename(epubRelPosix)
-              : rawSubRel;
-          const srcEpub = resolve(rootDir, bookEbook.relativePath);
-          const destEpub = resolve(destAbs, safeSubRel);
-          if (!isStrictlyInsideRoot(rootDir, destEpub)) {
-            sharedConflict = `Restore EPUB destination escapes library root: "${safeSubRel}"`;
-          } else if (existsSync(srcEpub) && existsSync(destEpub)) {
-            sharedConflict = `Destination EPUB already exists on disk at "${posix.join(originalRel, safeSubRel)}"`;
-          } else {
+        if (!sharedConflict) {
+          for (const bookEbook of libraryEbooks) {
+            const epubRelPosix = toPosixRelative(bookEbook.relativePath);
+            const rawSubRel = binPrefixPosix
+              ? posix.relative(binPrefixPosix, epubRelPosix)
+              : basename(epubRelPosix);
+            const safeSubRel =
+              !rawSubRel || rawSubRel === '.' || rawSubRel.startsWith('..')
+                ? basename(epubRelPosix)
+                : rawSubRel;
+            const srcEpub = resolve(rootDir, bookEbook.relativePath);
+            const destEpub = resolve(destAbs, safeSubRel);
+            if (!isStrictlyInsideRoot(rootDir, destEpub)) {
+              sharedConflict = `Restore ebook destination escapes library root: "${safeSubRel}"`;
+              break;
+            }
+            if (existsSync(srcEpub) && existsSync(destEpub)) {
+              sharedConflict = `Destination ebook already exists on disk at "${posix.join(originalRel, safeSubRel)}"`;
+              break;
+            }
             sharedTrackMoves.push({ srcTrack: srcEpub, destTrack: destEpub });
           }
         }
@@ -393,7 +401,7 @@ export async function restoreRecycledBooks(
           .run();
       }
 
-      if (bookEbook && bookEbook.storageKind === 'library') {
+      for (const bookEbook of libraryEbooks) {
         let restoredEbookRel: string;
         if (isStandaloneFile) {
           if (
@@ -421,7 +429,7 @@ export async function restoreRecycledBooks(
             relativePath: restoredEbookRel,
             updatedAt: nowIso,
           })
-          .where(eq(bookEbooks.bookId, book.id))
+          .where(eq(bookEbooks.id, bookEbook.id))
           .run();
       }
     });

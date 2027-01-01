@@ -53,7 +53,7 @@ export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
     id: 'readingProgress',
     group: 'user',
     label: 'Ebook Reading Progress',
-    description: 'Saved companion EPUB reading positions, chapters, and percentages',
+    description: 'Saved ebook reading positions, chapters, and percentages',
   },
   {
     id: 'listeningSessions',

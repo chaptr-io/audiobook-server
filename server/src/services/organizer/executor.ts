@@ -257,27 +257,33 @@ function updateBookAndTracksInDb(
         .run();
     }
 
-    // Rewrite relativePath (and folderId) for any library-stored companion EPUB moved with the book folder
+    // Rewrite relativePath (and folderId) for all library-stored ebooks moved with the book
     if (
       beforeBook &&
       (beforeBook.relativePath !== targetBookRelPath || targetLocation?.folderChanged)
     ) {
-      const existingEbook = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
-      if (existingEbook && existingEbook.storageKind === 'library') {
-        const nextEbookRelPath = isStandaloneEbookRelativePath(targetBookRelPath)
-          ? targetBookRelPath
-          : `${targetBookRelPath}/${
-              existingEbook.relativePath.startsWith(`${beforeBook.relativePath}/`)
-                ? existingEbook.relativePath.slice(`${beforeBook.relativePath}/`.length)
-                : existingEbook.filename
-            }`;
+      const existingEbooks = db
+        .select()
+        .from(bookEbooks)
+        .where(and(eq(bookEbooks.bookId, bookId), eq(bookEbooks.storageKind, 'library')))
+        .all();
+      for (const existingEbook of existingEbooks) {
+        const nextEbookRelPath =
+          isStandaloneEbookRelativePath(targetBookRelPath) &&
+          existingEbook.relativePath.toLowerCase() === beforeBook.relativePath.toLowerCase()
+            ? targetBookRelPath
+            : `${targetBookRelPath}/${
+                existingEbook.relativePath.startsWith(`${beforeBook.relativePath}/`)
+                  ? existingEbook.relativePath.slice(`${beforeBook.relativePath}/`.length)
+                  : existingEbook.filename
+              }`;
         db.update(bookEbooks)
           .set({
             relativePath: nextEbookRelPath,
             ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
             updatedAt: nowIso,
           })
-          .where(eq(bookEbooks.bookId, bookId))
+          .where(eq(bookEbooks.id, existingEbook.id))
           .run();
       }
     }
@@ -532,6 +538,20 @@ async function stageBookFolderToTemp(
       }
 
       if (item.currentPathKind === 'file' || srcHasNestedOtherBooks) {
+        const libraryEbooks = db
+          .select()
+          .from(bookEbooks)
+          .where(and(eq(bookEbooks.bookId, item.bookId), eq(bookEbooks.storageKind, 'library')))
+          .all();
+        for (const eb of libraryEbooks) {
+          const ebSrcAbs = resolve(folderRoot, eb.relativePath);
+          if (!existsSync(ebSrcAbs)) continue;
+          const ebDstAbs = join(tempAbs, eb.filename);
+          if (ebSrcAbs !== ebDstAbs && !existsSync(ebDstAbs)) {
+            await movePathSafe(ebSrcAbs, ebDstAbs, moveOptions);
+            movedToTemp.push({ from: ebSrcAbs, to: ebDstAbs });
+          }
+        }
         const activeAltVersions = db
           .select({ id: bookVersions.id, storageSubdir: bookVersions.storageSubdir })
           .from(bookVersions)
@@ -796,18 +816,16 @@ export async function executeSingleBookMove(deps: {
 
     const onlyTrack = item.tracks[0] ?? null;
     const curTrack = onlyTrack ? (curTracksById.get(onlyTrack.trackId) ?? onlyTrack) : null;
-    const standaloneLibraryEbook = !onlyTrack
-      ? db
-          .select()
-          .from(bookEbooks)
-          .where(and(eq(bookEbooks.bookId, item.bookId), eq(bookEbooks.storageKind, 'library')))
-          .get()
-      : null;
+    const standaloneLibraryEbooks = db
+      .select()
+      .from(bookEbooks)
+      .where(and(eq(bookEbooks.bookId, item.bookId), eq(bookEbooks.storageKind, 'library')))
+      .all();
 
-    if (!onlyTrack && !standaloneLibraryEbook) {
+    if (!onlyTrack && standaloneLibraryEbooks.length === 0) {
       return {
         status: 'failed',
-        message: 'Standalone book has no audio track or library EPUB to move',
+        message: 'Standalone book has no audio track or library ebook to move',
       };
     }
 
@@ -875,6 +893,18 @@ export async function executeSingleBookMove(deps: {
             await movePathSafe(sidecarCover, dstCover, effectiveMoveOptions);
             case1Moved.push({ from: sidecarCover, to: dstCover });
           }
+        }
+      }
+
+      // Move any library ebooks belonging to this standalone book that were not already moved as `srcAbs`
+      for (const eb of standaloneLibraryEbooks) {
+        const ebSrcAbs = resolve(srcFolderRoot, eb.relativePath);
+        if (ebSrcAbs.toLowerCase() === srcAbs.toLowerCase()) continue;
+        if (!existsSync(ebSrcAbs)) continue;
+        const ebDstAbs = join(dstAbs, eb.filename);
+        if (ebSrcAbs !== ebDstAbs && !existsSync(ebDstAbs)) {
+          await movePathSafe(ebSrcAbs, ebDstAbs, effectiveMoveOptions);
+          case1Moved.push({ from: ebSrcAbs, to: ebDstAbs });
         }
       }
 
@@ -997,6 +1027,22 @@ export async function executeSingleBookMove(deps: {
     try {
       await renameBookTracksTwoPhase(dstAbs, trackMoves, audioMoveOptions);
       case2TracksMoved = true;
+
+      // Move any library ebooks belonging to this book out of the shared source directory
+      const case2LibraryEbooks = db
+        .select()
+        .from(bookEbooks)
+        .where(and(eq(bookEbooks.bookId, item.bookId), eq(bookEbooks.storageKind, 'library')))
+        .all();
+      for (const eb of case2LibraryEbooks) {
+        const ebSrcAbs = resolve(srcFolderRoot, eb.relativePath);
+        if (!existsSync(ebSrcAbs)) continue;
+        const ebDstAbs = join(dstAbs, eb.filename);
+        if (ebSrcAbs !== ebDstAbs && !existsSync(ebDstAbs)) {
+          await movePathSafe(ebSrcAbs, ebDstAbs, effectiveMoveOptions);
+          case2MovedCompanions.push({ from: ebSrcAbs, to: ebDstAbs });
+        }
+      }
 
       // Move direct metadata.json / cover.* only if no audio files remain directly in srcAbs
       const remainingDirectEntries = readdirSync(srcAbs, { withFileTypes: true });

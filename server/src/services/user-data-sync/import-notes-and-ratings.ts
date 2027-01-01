@@ -1,5 +1,14 @@
-import { eq } from 'drizzle-orm';
-import { readingProgress, userBookRatings, userNotes } from '../../db/schema';
+import { randomUUID } from 'node:crypto';
+import { asc, desc, eq } from 'drizzle-orm';
+import {
+  archivedReadingProgress,
+  bookEbooks,
+  books,
+  readingProgress,
+  userBookRatings,
+  userNotes,
+} from '../../db/schema';
+import { normalizeIdentityText } from '../progress-archive';
 import { parseIsoMs } from './book-matching';
 import { type ImportCoreContext } from './import-core-context';
 
@@ -71,7 +80,34 @@ export function importReadingProgressAndRatingsCategories(ctx: ImportCoreContext
       .from(readingProgress)
       .where(eq(readingProgress.userId, userId))
       .all();
-    const existingByBookId = new Map(existingRows.map((r) => [r.bookId, r]));
+    const existingByEbookId = new Map(existingRows.map((r) => [r.ebookId, r]));
+
+    const allLocalEbooks = deps.db
+      .select()
+      .from(bookEbooks)
+      .orderBy(desc(bookEbooks.isPrimary), asc(bookEbooks.createdAt))
+      .all();
+    const localEbooksByBookId = new Map<string, typeof allLocalEbooks>();
+    for (const eb of allLocalEbooks) {
+      const list = localEbooksByBookId.get(eb.bookId);
+      if (list) list.push(eb);
+      else localEbooksByBookId.set(eb.bookId, [eb]);
+    }
+
+    const localBooksById = new Map(
+      deps.db
+        .select({
+          id: books.id,
+          asin: books.asin,
+          isbn: books.isbn,
+          title: books.title,
+          author: books.author,
+          relativePath: books.relativePath,
+        })
+        .from(books)
+        .all()
+        .map((b) => [b.id, b])
+    );
 
     for (const entry of snapshot.readingProgress) {
       const matched = bookMap.get(entry.bookKey);
@@ -81,7 +117,66 @@ export function importReadingProgressAndRatingsCategories(ctx: ImportCoreContext
       }
       const localBookId = matched.bookId;
       const bookLabel = snapshot.books[entry.bookKey]?.title ?? localBookId;
-      const existing = existingByBookId.get(localBookId);
+      const bookEbooksList = localEbooksByBookId.get(localBookId) ?? [];
+
+      const targetEbook =
+        (entry.ebookSha256
+          ? bookEbooksList.find((eb) => eb.sha256 === entry.ebookSha256)
+          : undefined) ??
+        (entry.ebookFilename
+          ? bookEbooksList.find(
+              (eb) => eb.filename.toLowerCase() === entry.ebookFilename!.toLowerCase()
+            )
+          : undefined) ??
+        (bookEbooksList.length === 1 || !entry.ebookSha256 ? bookEbooksList[0] : undefined) ??
+        null;
+
+      // If the matching ebook has not arrived yet (e.g., managed ebook pending Phase 2 transfer),
+      // stage into archived_reading_progress so `writeSyncBookEbookBytes` restores it automatically.
+      if (!targetEbook) {
+        const localBook = localBooksById.get(localBookId);
+        if (!localBook) {
+          stats.readingProgress.unmatched++;
+          continue;
+        }
+        const pctLabel = `${Math.round(entry.fraction * 100)}%`;
+        stats.readingProgress.created++;
+        pushChange({
+          category: 'readingProgress',
+          action: 'created',
+          label: bookLabel,
+          detail: entry.chapterTitle ? `${entry.chapterTitle} (${pctLabel})` : pctLabel,
+          bookId: localBookId,
+        });
+        if (!dryRun) {
+          deps.db
+            .insert(archivedReadingProgress)
+            .values({
+              id: randomUUID(),
+              userId,
+              asin: localBook.asin?.trim().toUpperCase() || null,
+              isbn: localBook.isbn?.trim().toUpperCase() || null,
+              ebookSha256: entry.ebookSha256 ?? null,
+              ebookFilename: entry.ebookFilename ?? null,
+              titleNorm:
+                normalizeIdentityText(localBook.title) ?? localBook.relativePath.toLowerCase(),
+              authorNorm: normalizeIdentityText(localBook.author),
+              relativePathNorm: localBook.relativePath.toLowerCase(),
+              cfi: entry.cfi ?? null,
+              fraction: entry.fraction,
+              chapterIndex: entry.chapterIndex ?? null,
+              chapterTitle: entry.chapterTitle ?? null,
+              chapterFraction: entry.chapterFraction ?? null,
+              clientUpdatedAt: entry.clientUpdatedAt,
+              serverUpdatedAt: entry.serverUpdatedAt,
+              archivedAt: new Date().toISOString(),
+            })
+            .run();
+        }
+        continue;
+      }
+
+      const existing = existingByEbookId.get(targetEbook.id);
       const srcMs = Math.max(parseIsoMs(entry.clientUpdatedAt), parseIsoMs(entry.serverUpdatedAt));
       const dstMs = Math.max(
         parseIsoMs(existing?.clientUpdatedAt),
@@ -126,34 +221,38 @@ export function importReadingProgressAndRatingsCategories(ctx: ImportCoreContext
       }
 
       if (!dryRun) {
+        const nextRow = {
+          userId,
+          bookId: localBookId,
+          ebookId: targetEbook.id,
+          cfi: entry.cfi ?? null,
+          fraction: entry.fraction,
+          chapterIndex: entry.chapterIndex ?? null,
+          chapterTitle: entry.chapterTitle ?? null,
+          chapterFraction: entry.chapterFraction ?? null,
+          ebookSha256: entry.ebookSha256 ?? targetEbook.sha256,
+          clientUpdatedAt: entry.clientUpdatedAt,
+          serverUpdatedAt: entry.serverUpdatedAt,
+        };
         deps.db
           .insert(readingProgress)
-          .values({
-            userId,
-            bookId: localBookId,
-            cfi: entry.cfi ?? null,
-            fraction: entry.fraction,
-            chapterIndex: entry.chapterIndex ?? null,
-            chapterTitle: entry.chapterTitle ?? null,
-            chapterFraction: entry.chapterFraction ?? null,
-            ebookSha256: entry.ebookSha256 ?? null,
-            clientUpdatedAt: entry.clientUpdatedAt,
-            serverUpdatedAt: entry.serverUpdatedAt,
-          })
+          .values(nextRow)
           .onConflictDoUpdate({
-            target: [readingProgress.userId, readingProgress.bookId],
+            target: [readingProgress.userId, readingProgress.ebookId],
             set: {
-              cfi: entry.cfi ?? null,
-              fraction: entry.fraction,
-              chapterIndex: entry.chapterIndex ?? null,
-              chapterTitle: entry.chapterTitle ?? null,
-              chapterFraction: entry.chapterFraction ?? null,
-              ebookSha256: entry.ebookSha256 ?? null,
-              clientUpdatedAt: entry.clientUpdatedAt,
-              serverUpdatedAt: entry.serverUpdatedAt,
+              bookId: localBookId,
+              cfi: nextRow.cfi,
+              fraction: nextRow.fraction,
+              chapterIndex: nextRow.chapterIndex,
+              chapterTitle: nextRow.chapterTitle,
+              chapterFraction: nextRow.chapterFraction,
+              ebookSha256: nextRow.ebookSha256,
+              clientUpdatedAt: nextRow.clientUpdatedAt,
+              serverUpdatedAt: nextRow.serverUpdatedAt,
             },
           })
           .run();
+        existingByEbookId.set(targetEbook.id, nextRow);
       }
     }
   }

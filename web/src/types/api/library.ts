@@ -42,6 +42,7 @@ export type BookReviewsProvider = NonNullable<BookReviewsResponse['availableProv
 export type BookPathHistoryResponse = components['schemas']['BookPathHistoryResponse'];
 export type BookVersion = components['schemas']['BookVersion'];
 export type BookDetail = components['schemas']['BookDetail'];
+export type BookEbook = BookDetail['ebooks'][number];
 export type MissingBookSummary = components['schemas']['MissingBookSummary'];
 export type MissingLibraryResponse = ApiResponse<'/api/admin/library/missing', 'get'>;
 export type BookWithMissingTracks = NonNullable<

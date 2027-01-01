@@ -95,8 +95,8 @@ describe('Multi-format ebooks (PDF, FB2, FB2.ZIP, CBZ)', () => {
       .get();
     expect(cbzEbook?.mimeType).toBe('application/vnd.comicbook+zip');
 
-    // GET /api/books/:id/ebook returns format='pdf'
-    const metaRes = await ctx.app.request(`/api/books/${pdfBook!.id}/ebook`, {
+    // GET /api/books/:id/ebooks/:ebookId returns format='pdf'
+    const metaRes = await ctx.app.request(`/api/books/${pdfBook!.id}/ebooks/${pdfEbook!.id}`, {
       headers: { Authorization: `Bearer ${admin.body.accessToken}` },
     });
     expect(metaRes.status).toBe(200);
@@ -104,18 +104,21 @@ describe('Multi-format ebooks (PDF, FB2, FB2.ZIP, CBZ)', () => {
     expect(metaJson.format).toBe('pdf');
     expect(metaJson.mimeType).toBe('application/pdf');
 
-    // GET /api/books/:id/ebook/file serves application/pdf
-    const fileRes = await ctx.app.request(`/api/books/${pdfBook!.id}/ebook/file`, {
+    // GET /api/books/:id/ebooks/:ebookId/file serves application/pdf
+    const fileRes = await ctx.app.request(`/api/books/${pdfBook!.id}/ebooks/${pdfEbook!.id}/file`, {
       headers: { Authorization: `Bearer ${admin.body.accessToken}` },
     });
     expect(fileRes.status).toBe(200);
     expect(fileRes.headers.get('content-type')).toBe('application/pdf');
 
-    // POST /api/books/:id/ebook/align rejects non-EPUB with 400
-    const alignRes = await ctx.app.request(`/api/books/${pdfBook!.id}/ebook/align`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
-    });
+    // POST /api/books/:id/ebooks/:ebookId/align rejects non-EPUB with 400
+    const alignRes = await ctx.app.request(
+      `/api/books/${pdfBook!.id}/ebooks/${pdfEbook!.id}/align`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
     expect(alignRes.status).toBe(400);
 
     // POST /api/books/:id/embed rejects PDF-only book with 400 instead of attempting OPF embed

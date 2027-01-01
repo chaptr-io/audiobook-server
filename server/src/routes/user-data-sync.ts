@@ -170,6 +170,31 @@ const UserDataExportResponseSchema = UserDataExportV1Schema.extend({
   books: z.record(z.string(), PortableBookRefSchema),
 }).openapi('UserDataExportSnapshot');
 
+const NeededBookEbookTransferSchema = z
+  .object({
+    sourceBookKey: z.string(),
+    sourceEbookId: z.string().optional(),
+    targetBookId: z.string(),
+    expectedSha256: z.string(),
+    expectedFilename: z.string(),
+    expectedLabel: z.string().nullable().optional(),
+    expectedIsPrimary: z.boolean().optional(),
+    expectedUpdatedAt: z.string(),
+  })
+  .openapi('NeededBookEbookTransfer');
+
+const NeededBookEbookAlignmentTransferSchema = z
+  .object({
+    sourceBookKey: z.string(),
+    targetBookId: z.string(),
+    expectedEbookSha256: z.string(),
+    expectedVersionId: z.string(),
+    expectedWhisperModel: z.string().nullable(),
+    expectedDurationMs: z.number().int().nullable(),
+    expectedUpdatedAt: z.string(),
+  })
+  .openapi('NeededBookEbookAlignmentTransfer');
+
 const UserDataImportResultSchema = z
   .object({
     dryRun: z.boolean(),
@@ -181,6 +206,8 @@ const UserDataImportResultSchema = z
     totalChangeItems: z.number().int().nonnegative().optional(),
     neededBookCovers: z.array(NeededBookCoverTransferSchema).optional(),
     neededAuthorImages: z.array(NeededAuthorImageTransferSchema).optional(),
+    neededBookEbooks: z.array(NeededBookEbookTransferSchema).optional(),
+    neededBookEbookAlignments: z.array(NeededBookEbookAlignmentTransferSchema).optional(),
   })
   .openapi('UserDataImportResult');
 
@@ -697,9 +724,15 @@ const getSyncBookEbookAssetRoute = createRoute({
   method: 'get',
   path: '/assets/book-ebook/{bookId}',
   tags: ['User Data Sync'],
-  summary: 'Download raw companion EPUB bytes for server-to-server sync',
+  summary: 'Download raw ebook bytes for server-to-server sync',
   security: [{ BearerAuth: [] }],
-  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  request: {
+    params: z.object({ bookId: z.string().min(1).max(128) }),
+    query: z.object({
+      ebookId: z.string().max(128).optional(),
+      sha256: z.string().max(128).optional(),
+    }),
+  },
   responses: {
     200: { description: 'Raw EPUB bytes' },
     404: {
@@ -746,7 +779,13 @@ const getSyncBookEbookAlignmentAssetRoute = createRoute({
   tags: ['User Data Sync'],
   summary: 'Download Whisper alignment JSON for server-to-server sync',
   security: [{ BearerAuth: [] }],
-  request: { params: z.object({ bookId: z.string().min(1).max(128) }) },
+  request: {
+    params: z.object({ bookId: z.string().min(1).max(128) }),
+    query: z.object({
+      ebookSha256: z.string().max(128).optional(),
+      versionId: z.string().max(128).optional(),
+    }),
+  },
   responses: {
     200: { description: 'Raw alignment JSON bytes' },
     404: {
@@ -1488,20 +1527,22 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
 
   router.openapi(getSyncBookEbookAssetRoute, async (c) => {
     const { bookId } = c.req.valid('param');
-    const asset = await readSyncBookEbookBytes(deps, bookId);
+    const { ebookId, sha256 } = c.req.valid('query');
+    const asset = await readSyncBookEbookBytes(deps, bookId, { ebookId, sha256 });
     if (!asset) {
       return c.json({ error: 'Book ebook not found' }, 404);
     }
-    return new Response(new Uint8Array(asset.bytes), {
-      status: 200,
-      headers: {
-        'Content-Type': asset.mime,
-        'X-Asset-Hash': asset.sha256,
-        'X-Asset-Filename': encodeURIComponent(asset.filename),
-        'X-Asset-Updated-At': asset.updatedAt,
-        'Cache-Control': 'no-store',
-      },
-    });
+    const headers: Record<string, string> = {
+      'Content-Type': asset.mime,
+      'X-Asset-Ebook-Id': asset.ebookId,
+      'X-Asset-Hash': asset.sha256,
+      'X-Asset-Filename': encodeURIComponent(asset.filename),
+      'X-Asset-Is-Primary': asset.isPrimary ? '1' : '0',
+      'X-Asset-Updated-At': asset.updatedAt,
+      'Cache-Control': 'no-store',
+    };
+    if (asset.label) headers['X-Asset-Label'] = encodeURIComponent(asset.label);
+    return new Response(new Uint8Array(asset.bytes), { status: 200, headers });
   });
 
   router.openapi(uploadSyncBookEbookAssetRoute, async (c) => {
@@ -1515,20 +1556,41 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         filename = rawFilename;
       }
     }
+    const rawLabel = c.req.header('x-asset-label');
+    let label: string | null | undefined;
+    if (rawLabel !== undefined) {
+      try {
+        label = decodeURIComponent(rawLabel);
+      } catch {
+        label = rawLabel;
+      }
+    }
+    const rawIsPrimary = c.req.header('x-asset-is-primary');
+    const isPrimary =
+      rawIsPrimary === '1' || rawIsPrimary === 'true'
+        ? true
+        : rawIsPrimary === '0' || rawIsPrimary === 'false'
+          ? false
+          : undefined;
     const buf = new Uint8Array(await c.req.arrayBuffer());
     if (buf.byteLength === 0 || buf.byteLength > SYNC_MAX_EBOOK_BYTES) {
-      return c.json({ error: 'Invalid EPUB payload size' }, 400);
+      return c.json({ error: 'Invalid ebook payload size' }, 400);
     }
-    const written = await writeSyncBookEbookBytes(deps, bookId, buf, { filename });
+    const written = await writeSyncBookEbookBytes(deps, bookId, buf, {
+      filename,
+      label,
+      isPrimary,
+    });
     if (!written) {
-      return c.json({ error: 'Book not found or invalid EPUB' }, 404);
+      return c.json({ error: 'Book not found or invalid ebook' }, 404);
     }
     return c.json({ ok: true, ...written }, 200);
   });
 
   router.openapi(getSyncBookEbookAlignmentAssetRoute, async (c) => {
     const { bookId } = c.req.valid('param');
-    const asset = await readSyncBookAlignmentBytes(deps, bookId);
+    const { ebookSha256, versionId } = c.req.valid('query');
+    const asset = await readSyncBookAlignmentBytes(deps, bookId, { ebookSha256, versionId });
     if (!asset) {
       return c.json({ error: 'Book ebook alignment not found' }, 404);
     }

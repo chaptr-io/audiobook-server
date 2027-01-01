@@ -91,6 +91,7 @@ const SAMPLE_BOOK: BookDetail = {
   ],
   chapters: [],
   bookmarks: [],
+  ebooks: [],
 };
 
 describe('Bundle splitting & precache regressions', () => {

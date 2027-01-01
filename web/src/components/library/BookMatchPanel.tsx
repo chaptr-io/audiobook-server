@@ -210,7 +210,8 @@ export function BookMatchPanel({
   const resultsScrollYRef = useRef<number | null>(null);
 
   const isEbookOnly = detail.hasAudio === false;
-  const isCombo = !isEbookOnly && Boolean(detail.ebook);
+  const isCombo = !isEbookOnly && (detail.ebooks?.length ?? 0) > 0;
+  const hasAnyEpub = (detail.ebooks ?? []).some((eb) => isEpubEbook(eb));
   const [matchMediaType, setMatchMediaType] = useState<'audiobook' | 'ebook'>(
     isEbookOnly ? 'ebook' : 'audiobook'
   );
@@ -1530,7 +1531,7 @@ export function BookMatchPanel({
             {/* Save & Author Filter Options */}
             <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 sm:px-3.5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-                {(detail.tracks.length > 0 || isEpubEbook(detail.ebook)) && (
+                {(detail.tracks.length > 0 || hasAnyEpub) && (
                   <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
                     <input
                       id="audible-match-embed-audio"
@@ -1540,12 +1541,12 @@ export function BookMatchPanel({
                       onChange={(e) => setEmbedAudio(e.target.checked)}
                       className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
                     />
-                    {detail.tracks.length > 0 && isEpubEbook(detail.ebook) ? (
+                    {detail.tracks.length > 0 && hasAnyEpub ? (
                       <>
                         Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} &amp;
                         EPUB
                       </>
-                    ) : detail.tracks.length === 0 && isEpubEbook(detail.ebook) ? (
+                    ) : detail.tracks.length === 0 && hasAnyEpub ? (
                       <>Also embed into EPUB file</>
                     ) : (
                       <>

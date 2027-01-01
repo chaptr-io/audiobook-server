@@ -180,7 +180,7 @@ internal fun MainActivity.createConfiguredWebView(
                         val reqPathForMain = request.url?.path
                         val isOfflineReaderRoute = !hasActiveNetwork() &&
                             reqPathForMain != null &&
-                            Regex("^/books/[^/]+/read/?$").matches(reqPathForMain)
+                            Regex("^/books/[^/]+/read(?:/[^/]+)?/?$").matches(reqPathForMain)
                         if (bypassShellCacheOnce || isReload || (!hasActiveNetwork() && !isOfflineReaderRoute)) {
                             bypassShellCacheOnce = false
                             servedFromShellCacheThisLoad = false
@@ -222,39 +222,41 @@ internal fun MainActivity.createConfiguredWebView(
                             }
                         }
                     } else if (!request.isForMainFrame) {
-                        // Serve natively downloaded EPUBs and alignments directly from local DownloadStore
+                        // Serve natively downloaded ebooks and alignments directly from local DownloadStore
                         val reqPath = request.url?.path
                         if (reqUrl != null && reqPath != null && isTrustedServerOrigin(reqUrl, currentServerUrl)) {
-                            val ebookMatch = Regex("^/api/books/([^/]+)/ebook/file$").matchEntire(reqPath)
+                            val ebookMatch = Regex("^/api/books/([^/]+)/ebooks/([^/]+)/file$").matchEntire(reqPath)
                             if (ebookMatch != null) {
-                                val ebookBookId = ebookMatch.groupValues[1]
+                                val ebookBookId = android.net.Uri.decode(ebookMatch.groupValues[1])
+                                val ebookId = android.net.Uri.decode(ebookMatch.groupValues[2])
                                 val requestedV = request.url?.getQueryParameter("v")
                                 val localRecord = runCatching {
                                     app.downloadStore.getDownloadedBook(ebookBookId)
                                 }.getOrNull()
-                                val localSha = localRecord?.book?.ebook?.sha256
+                                val matchedEbook = localRecord?.book?.ebooks?.firstOrNull { it.id == ebookId }
+                                val localSha = matchedEbook?.sha256
                                 val versionMatches = !hasActiveNetwork() ||
                                     requestedV.isNullOrBlank() ||
                                     (localSha != null && localSha.startsWith(requestedV))
-                                val localEpub = if (versionMatches) {
-                                    runCatching { app.downloadStore.getLocalEbookFile(ebookBookId) }.getOrNull()
+                                val localEbook = if (versionMatches) {
+                                    runCatching { app.downloadStore.getLocalEbookFile(ebookBookId, ebookId) }.getOrNull()
                                 } else {
                                     null
                                 }
-                                if (localEpub != null && localEpub.exists() && localEpub.length() > 0L) {
-                                    val resolvedMime = localRecord?.book?.ebook?.mimeType
+                                if (localEbook != null && localEbook.exists() && localEbook.length() > 0L) {
+                                    val resolvedMime = matchedEbook?.mimeType
                                         ?.substringBefore(';')
                                         ?.trim()
                                         ?.takeIf { it.isNotEmpty() }
                                         ?: when {
-                                            localEpub.name.lowercase().endsWith(".pdf") -> "application/pdf"
-                                            localEpub.name.lowercase().endsWith(".azw3") -> "application/vnd.amazon.ebook"
-                                            localEpub.name.lowercase().endsWith(".mobi") ||
-                                                localEpub.name.lowercase().endsWith(".azw") -> "application/x-mobipocket-ebook"
-                                            localEpub.name.lowercase().endsWith(".fb2.zip") ||
-                                                localEpub.name.lowercase().endsWith(".fbz") -> "application/x-zip-compressed-fb2"
-                                            localEpub.name.lowercase().endsWith(".fb2") -> "application/x-fictionbook+xml"
-                                            localEpub.name.lowercase().endsWith(".cbz") -> "application/vnd.comicbook+zip"
+                                            localEbook.name.lowercase().endsWith(".pdf") -> "application/pdf"
+                                            localEbook.name.lowercase().endsWith(".azw3") -> "application/vnd.amazon.ebook"
+                                            localEbook.name.lowercase().endsWith(".mobi") ||
+                                                localEbook.name.lowercase().endsWith(".azw") -> "application/x-mobipocket-ebook"
+                                            localEbook.name.lowercase().endsWith(".fb2.zip") ||
+                                                localEbook.name.lowercase().endsWith(".fbz") -> "application/x-zip-compressed-fb2"
+                                            localEbook.name.lowercase().endsWith(".fb2") -> "application/x-fictionbook+xml"
+                                            localEbook.name.lowercase().endsWith(".cbz") -> "application/vnd.comicbook+zip"
                                             else -> "application/epub+zip"
                                         }
                                     return WebResourceResponse(
@@ -264,17 +266,18 @@ internal fun MainActivity.createConfiguredWebView(
                                         "OK",
                                         mapOf(
                                             "Cache-Control" to "private, no-cache",
-                                            "Content-Length" to localEpub.length().toString(),
+                                            "Content-Length" to localEbook.length().toString(),
                                         ),
-                                        localEpub.inputStream(),
+                                        localEbook.inputStream(),
                                     )
                                 }
                             }
-                            val alignMatch = Regex("^/api/books/([^/]+)/ebook/alignment$").matchEntire(reqPath)
+                            val alignMatch = Regex("^/api/books/([^/]+)/ebooks/([^/]+)/alignment$").matchEntire(reqPath)
                             if (alignMatch != null && !hasActiveNetwork()) {
-                                val alignBookId = alignMatch.groupValues[1]
+                                val alignBookId = android.net.Uri.decode(alignMatch.groupValues[1])
+                                val alignEbookId = android.net.Uri.decode(alignMatch.groupValues[2])
                                 val localAlign = runCatching {
-                                    app.downloadStore.getLocalAlignmentFile(alignBookId)
+                                    app.downloadStore.getLocalAlignmentFile(alignBookId, alignEbookId)
                                 }.getOrNull()
                                 if (localAlign != null && localAlign.exists() && localAlign.length() > 0L) {
                                     return WebResourceResponse(

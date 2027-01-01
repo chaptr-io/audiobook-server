@@ -3,6 +3,7 @@ import type { BatchJobState } from '../../events';
 import type { BatchJobHost } from './host';
 
 export interface BatchAlignEbooksOptions {
+  ebookId?: string | null;
   versionId?: string | null;
   mode?: EbookAlignMode;
   model?: 'tiny' | 'base' | null;
@@ -25,6 +26,7 @@ export function startBatchAlignEbooks(
           db: host.db,
           config: host.config,
           bookId,
+          ebookId: itemOpts.ebookId ?? null,
           versionId: itemOpts.versionId ?? null,
           mode: itemOpts.mode ?? 'fast',
           model: itemOpts.model ?? null,

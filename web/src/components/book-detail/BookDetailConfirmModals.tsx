@@ -158,16 +158,15 @@ export function BookDetailConfirmModals({
         <BookEbookModals
           bookId={displayBook.id}
           epubInputRef={ebookActions.epubInputRef}
-          ebook={ebookActions.ebook}
+          alignTargetEbook={ebookActions.alignTargetEbook}
+          removeTargetEbook={ebookActions.removeTargetEbook}
           ebookBusy={ebookActions.ebookBusy}
-          alignModalOpen={ebookActions.alignModalOpen}
-          onCloseAlignModal={() => ebookActions.setAlignModalOpen(false)}
+          onCloseAlignModal={() => ebookActions.setAlignTargetEbook(null)}
           alignModel={ebookActions.alignModel}
           onChangeAlignModel={ebookActions.setAlignModel}
           alignEstimates={ebookActions.alignEstimates}
           onAlign={ebookActions.handleAlignEbook}
-          confirmRemoveOpen={ebookActions.confirmRemoveOpen}
-          onCloseConfirmRemove={() => ebookActions.setConfirmRemoveOpen(false)}
+          onCloseConfirmRemove={() => ebookActions.setRemoveTargetEbook(null)}
           onConfirmRemove={ebookActions.handleConfirmRemoveEbook}
           onUploadFile={ebookActions.handleUploadEbook}
         />

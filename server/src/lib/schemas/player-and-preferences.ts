@@ -96,6 +96,15 @@ export const DownloadCheckTrackSchema = z
   })
   .openapi('DownloadCheckTrack');
 
+export const DownloadCheckEbookSchema = z
+  .object({
+    id: z.string(),
+    sha256: z.string(),
+    filename: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+  })
+  .openapi('DownloadCheckEbook');
+
 export const DownloadCheckItemSchema = z
   .object({
     status: z.enum(['ok', 'missing']),
@@ -105,6 +114,7 @@ export const DownloadCheckItemSchema = z
     author: z.string().nullable(),
     durationSec: z.number().nonnegative(),
     tracks: z.array(DownloadCheckTrackSchema),
+    ebooks: z.array(DownloadCheckEbookSchema).optional(),
   })
   .openapi('DownloadCheckItem');
 

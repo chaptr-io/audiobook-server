@@ -121,6 +121,21 @@ describe('MissingSeriesBookCard navigation links', () => {
     expect(unmonitoredHtml).not.toContain('Unmonitor ');
     expect(unmonitoredHtml).not.toContain('Re-monitor ');
   });
+
+  it('renders the Dramatized badge in the bottom-left overlay container alongside libraryLabel', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <MissingSeriesBookCard
+          item={{ ...sampleMissing, dramatized: true }}
+          libraryLabel="Fantasy"
+        />
+      </MemoryRouter>
+    );
+
+    expect(html).toContain('title="Dramatized adaptation"');
+    expect(html).toContain('title="Library: Fantasy"');
+    expect(html).toMatch(/bottom-2 left-1\.5[\s\S]*Dramatized[\s\S]*Fantasy/);
+  });
 });
 
 describe('MissingSeriesBookCard search links popover', () => {

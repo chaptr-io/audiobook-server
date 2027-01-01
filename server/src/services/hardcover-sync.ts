@@ -1208,7 +1208,11 @@ export class HardcoverSyncService {
               .select()
               .from(readingProgress)
               .where(and(eq(readingProgress.userId, userId), eq(readingProgress.bookId, bookId)))
-              .get()
+              .all()
+              .sort(
+                (a, b) =>
+                  b.fraction - a.fraction || b.serverUpdatedAt.localeCompare(a.serverUpdatedAt)
+              )[0]
           : undefined;
 
       if (!prog && (!readingProg || readingProg.fraction <= 0)) {

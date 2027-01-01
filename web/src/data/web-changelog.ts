@@ -7,6 +7,41 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.104.3',
+    date: '2027-01-01',
+    title: 'Dramatized Badge Placement',
+    changes: [
+      'Moved the Dramatized badge to the bottom-left of missing series book cards so it no longer overlaps the top-right series sequence badge',
+    ],
+  },
+  {
+    version: '1.104.2',
+    date: '2027-01-01',
+    title: 'Tracked Series Provider Badges',
+    changes: [
+      'Show contributing metadata providers (Audible, Hardcover, Manual) in the metadata section of tracked series pages.',
+    ],
+  },
+  {
+    version: '1.104.1',
+    date: '2027-01-01',
+    title: 'Delete Tracked Books With Series',
+    changes: [
+      'Deleting a tracked series now also removes tracked books belonging to that series (including vs./versus spelling variants)',
+    ],
+  },
+  {
+    version: '1.104.0',
+    date: '2027-01-01',
+    title: 'Multiple Ebooks per Book',
+    changes: [
+      'Attach multiple ebook files (EPUB, PDF, AZW3, MOBI, FB2, CBZ) to a single book with optional labels and primary selection',
+      'Track reading progress and Read-Along audio-text alignments independently per ebook file',
+      "Added an Ebooks section on Book Detail and an in-reader switcher to jump between a book's ebooks",
+      'Updated scanner grouping, Inbox attachment, organizer, recycle bin, backups, offline downloads (IndexedDB v6), and server-to-server sync for multi-ebook books',
+    ],
+  },
+  {
     version: '1.103.34',
     date: '2027-01-01',
     title: 'Inbox Merge Banner Wording',

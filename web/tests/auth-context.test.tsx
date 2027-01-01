@@ -112,6 +112,7 @@ const SAMPLE_BOOK_DETAIL: BookDetail = {
   ],
   chapters: [],
   bookmarks: [],
+  ebooks: [],
 };
 
 function AuthProbe({ onReady }: { onReady?: (auth: ReturnType<typeof useAuth>) => void }) {

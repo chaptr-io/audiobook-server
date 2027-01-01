@@ -353,7 +353,9 @@ describe('server audit hardening regressions', () => {
     ctx.deps.db
       .insert(bookEbooks)
       .values({
+        id: `ebk-${ebookOnlyId}`,
         bookId: ebookOnlyId,
+        isPrimary: true,
         storageKind: 'library',
         relativePath: 'EbookOnly/book.epub',
         filename: 'book.epub',
@@ -653,7 +655,9 @@ describe('server audit hardening regressions', () => {
     ctx.deps.db
       .insert(bookEbooks)
       .values({
+        id: `ebk-${ebookOnlyId}`,
         bookId: ebookOnlyId,
+        isPrimary: true,
         storageKind: 'library',
         relativePath: 'EbookOnly/book.epub',
         filename: 'book.epub',

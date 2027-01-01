@@ -906,4 +906,126 @@ describe('Tracked Series Web UI', () => {
       dom.cleanup();
     }
   });
+
+  it('shows tracked series providers in the metadata section based on contributing sources', () => {
+    const bothHtml = renderHeader(
+      makeSeriesDetail({
+        tracked: true,
+        audibleCheckedRegion: 'us',
+        audibleMissingBooks: [
+          {
+            asin: 'B001',
+            title: 'Book 1',
+            subtitle: null,
+            authors: ['Brandon Sanderson'],
+            narrators: [],
+            coverUrl: null,
+            sequence: '1',
+            publishedDate: '2011-08-09',
+            durationSec: 24900,
+            rating: 4.4,
+            ratingCount: 5100,
+            region: 'us',
+            audibleUrl: 'https://www.audible.com/pd/B001',
+          },
+        ],
+        trackedBooks: [
+          {
+            id: 'tb-1',
+            title: 'Book 2',
+            subtitle: null,
+            authors: ['Brandon Sanderson'],
+            narrators: [],
+            seriesName: 'Alcatraz',
+            seriesSequence: '2',
+            description: null,
+            coverUrl: null,
+            publishedDate: '2007-01-01',
+            publishedYear: 2007,
+            durationSec: null,
+            rating: null,
+            ratingCount: null,
+            asin: null,
+            isbn: null,
+            externalId: null,
+            existingSeriesId: null,
+            region: 'us',
+            audibleUrl: null,
+            libraryId: 'lib-1',
+            source: 'hardcover',
+            isUpcoming: false,
+            createdAt: '2026-12-18T00:00:00.000Z',
+            updatedAt: '2026-12-18T00:00:00.000Z',
+          },
+        ],
+      })
+    );
+    expect(bothHtml).toContain('>Providers<');
+    expect(bothHtml).toContain('Audible (US)');
+    expect(bothHtml).toContain('Hardcover');
+
+    const hardcoverOnlyHtml = renderHeader(
+      makeSeriesDetail({
+        tracked: true,
+        audibleMissingBooks: [],
+        trackedBooks: [
+          {
+            id: 'tb-2',
+            title: 'Book 2',
+            subtitle: null,
+            authors: ['Brandon Sanderson'],
+            narrators: [],
+            seriesName: 'Alcatraz',
+            seriesSequence: '2',
+            description: null,
+            coverUrl: null,
+            publishedDate: '2007-01-01',
+            publishedYear: 2007,
+            durationSec: null,
+            rating: null,
+            ratingCount: null,
+            asin: null,
+            isbn: null,
+            externalId: null,
+            existingSeriesId: null,
+            region: 'us',
+            audibleUrl: null,
+            libraryId: 'lib-1',
+            source: 'hardcover',
+            isUpcoming: false,
+            createdAt: '2026-12-18T00:00:00.000Z',
+            updatedAt: '2026-12-18T00:00:00.000Z',
+          },
+        ],
+      })
+    );
+    expect(hardcoverOnlyHtml).toContain('>Provider<');
+    expect(hardcoverOnlyHtml).toContain('Hardcover');
+    expect(hardcoverOnlyHtml).not.toContain('Audible (US)');
+
+    const untrackedHtml = renderHeader(
+      makeSeriesDetail({
+        tracked: false,
+        audibleMissingBooks: [
+          {
+            asin: 'B001',
+            title: 'Book 1',
+            subtitle: null,
+            authors: ['Brandon Sanderson'],
+            narrators: [],
+            coverUrl: null,
+            sequence: '1',
+            publishedDate: '2011-08-09',
+            durationSec: 24900,
+            rating: 4.4,
+            ratingCount: 5100,
+            region: 'us',
+            audibleUrl: 'https://www.audible.com/pd/B001',
+          },
+        ],
+      })
+    );
+    expect(untrackedHtml).not.toContain('>Provider<');
+    expect(untrackedHtml).not.toContain('>Providers<');
+  });
 });

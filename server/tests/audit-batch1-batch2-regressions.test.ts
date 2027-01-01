@@ -84,7 +84,9 @@ describe('Server audit Batch 1 & Batch 2 regressions', () => {
     ctx.deps.db
       .insert(bookEbooks)
       .values({
+        id: `ebk-${bookId}`,
         bookId,
+        isPrimary: true,
         storageKind: 'library',
         folderId: null,
         relativePath: 'SSRF Test Book/book.epub',

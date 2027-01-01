@@ -395,6 +395,7 @@ describe('formatInProgressMeta', () => {
       hasEbook: true,
       progress: makeProgress({ positionSec: 8_700 }),
       readingProgressSummary: {
+        ebookId: 'ebk-1',
         chapterIndex: null,
         chapterTitle: null,
         fraction: 0.83,
@@ -409,6 +410,7 @@ describe('formatInProgressMeta', () => {
       hasEbook: true,
       progress: makeProgress({ positionSec: 4_000 }),
       readingProgressSummary: {
+        ebookId: 'ebk-1',
         chapterIndex: null,
         chapterTitle: null,
         fraction: 0.83,
@@ -425,6 +427,7 @@ describe('formatInProgressMeta', () => {
       hasEbook: true,
       progress: null,
       readingProgressSummary: {
+        ebookId: 'ebk-2',
         chapterIndex: null,
         chapterTitle: null,
         fraction: 0.42,

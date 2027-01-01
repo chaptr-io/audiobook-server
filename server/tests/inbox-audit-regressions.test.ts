@@ -135,7 +135,9 @@ describe('Inbox audit regressions', () => {
     ctx.deps.db
       .insert(bookEbooks)
       .values({
+        id: `ebk-${bookId}`,
         bookId,
+        isPrimary: true,
         storageKind: 'library',
         folderId: folder.id,
         relativePath: `${bookRel}/Dune.epub`,

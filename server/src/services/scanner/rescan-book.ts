@@ -25,7 +25,12 @@ import {
   type SidecarMetadata,
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
-import { findEbooksInBookDir, syncScannedBookEbook } from '../../lib/ebook-files';
+import {
+  findEbooksInBookDir,
+  pickPrimaryEpubFile,
+  syncScannedBookEbooks,
+} from '../../lib/ebook-files';
+import { stripEbookExtension } from '../../lib/ebook-formats';
 import { isEbookFilename } from '../../lib/ebook-formats';
 import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../../lib/ebook-metadata';
 import {
@@ -476,7 +481,11 @@ export async function rescanSingleBook(
   const usePathFallback = getScanUsePathFallback(ctx.db, ctx.config);
 
   // Extract OPF metadata & cover for ebook-only books when rescanning metadata or cover is missing
-  const primaryEpubPath = group.epubFiles?.[0] ?? null;
+  const primaryEpubPath = pickPrimaryEpubFile(
+    group.epubFiles ?? [],
+    book.title,
+    basename(book.relativePath)
+  );
   const epubMeta =
     trackPayloads.length === 0 && primaryEpubPath && (rescanMetadata || !book.coverPath)
       ? await extractEpubMetadataFromFileAsync(primaryEpubPath, { includeCover: true })
@@ -786,12 +795,18 @@ export async function rescanSingleBook(
   }
 
   const epubsToSync = isStandaloneEpubFile
-    ? [absBookPath]
+    ? (() => {
+        const stemLower = stripEbookExtension(absBookPath).toLowerCase();
+        const siblings = findEbooksInBookDir(dirname(absBookPath)).filter(
+          (p) => stripEbookExtension(p).toLowerCase() === stemLower
+        );
+        return siblings.length > 0 ? siblings : [absBookPath];
+      })()
     : !isStandaloneFile
       ? findEbooksInBookDir(absBookPath)
       : [];
   if (isStandaloneEpubFile || !isStandaloneFile) {
-    await syncScannedBookEbook(
+    await syncScannedBookEbooks(
       ctx.db,
       book.id,
       book.folderId ?? null,

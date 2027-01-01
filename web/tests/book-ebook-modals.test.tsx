@@ -43,15 +43,31 @@ describe('BookEbookModals alignment estimates', () => {
       <BookEbookModals
         bookId="book-1"
         epubInputRef={createRef<HTMLInputElement>()}
-        ebook={null}
+        alignTargetEbook={{
+          id: 'ebk-1',
+          bookId: 'book-1',
+          label: null,
+          isPrimary: true,
+          format: 'epub',
+          filename: 'book.epub',
+          mimeType: 'application/epub+zip',
+          sizeBytes: 1024,
+          sha256: 'abc123',
+          storageKind: 'library',
+          source: 'scan',
+          createdAt: '2026-12-30T00:00:00Z',
+          updatedAt: '2026-12-30T00:00:00Z',
+          downloadUrl: '/api/books/book-1/ebooks/ebk-1/file',
+          alignment: null,
+          readingProgress: null,
+        }}
+        removeTargetEbook={null}
         ebookBusy={false}
-        alignModalOpen={true}
         onCloseAlignModal={mock(() => {})}
         alignModel={alignModel}
         onChangeAlignModel={mock(() => {})}
         alignEstimates={alignEstimates}
         onAlign={mock(async () => {})}
-        confirmRemoveOpen={false}
         onCloseConfirmRemove={mock(() => {})}
         onConfirmRemove={mock(async () => {})}
         onUploadFile={mock(async () => {})}

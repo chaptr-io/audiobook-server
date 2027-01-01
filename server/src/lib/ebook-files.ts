@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { mkdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
@@ -24,12 +24,14 @@ import {
   tracks,
 } from '../db/schema';
 import { getBookRootDir } from '../services/libraries';
+import { generateId } from './crypto';
 import {
   EBOOK_MIME_TYPE,
   getEbookExtension,
   getEbookFormatPriority,
   getEbookMimeType,
   isEbookFilename,
+  isEpubFormat,
   MAX_EBOOK_BYTES,
   stripBookFileExtension,
   stripEbookExtension,
@@ -51,6 +53,12 @@ const MAX_ALIGNMENT_SIDECAR_BYTES = 50 * 1024 * 1024; // 50 MiB
 function isReadOnlyFsError(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   return code === 'EROFS' || code === 'EACCES' || code === 'EPERM';
+}
+
+export function normalizeEbookLabel(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = raw.replace(/\s+/g, ' ').trim().slice(0, 120);
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 export function sanitizeEbookFilename(
@@ -79,9 +87,25 @@ export function sanitizeEbookFilename(
   return `${safeStem}${ext}`;
 }
 
+export function disambiguateEbookFilename(
+  desiredFilename: string,
+  isTaken: (candidateFilename: string) => boolean
+): string {
+  if (!isTaken(desiredFilename)) return desiredFilename;
+  const ext = getEbookExtension(desiredFilename) ?? extname(desiredFilename);
+  const stem = ext
+    ? desiredFilename.slice(0, desiredFilename.length - ext.length)
+    : desiredFilename;
+  for (let i = 2; i < 10_000; i++) {
+    const candidate = `${stem} (${i})${ext}`;
+    if (!isTaken(candidate)) return candidate;
+  }
+  return `${stem} (${Date.now()})${ext}`;
+}
+
 /**
  * Validates that a buffer is a plausible EPUB archive.
- * Retained for backward compatibility; prefer `validateEbookBuffer` for multi-format ebooks.
+ * Retained for helper compatibility; prefer `validateEbookBuffer` for multi-format ebooks.
  */
 export function validateEpubBuffer(
   buffer: Uint8Array
@@ -113,6 +137,89 @@ export async function computeFileSha256(absPath: string): Promise<string> {
 export function toPosixRelPath(rootDir: string, absPath: string): string {
   const rel = relative(rootDir, absPath);
   return sep === '/' ? rel : rel.split(sep).join(posix.sep);
+}
+
+/**
+ * Lists all ebooks attached to a book in deterministic display order
+ * (primary first, then creation order, then filename).
+ */
+export function listBookEbooks(db: AppDatabase, bookId: string): BookEbookRow[] {
+  return db
+    .select()
+    .from(bookEbooks)
+    .where(eq(bookEbooks.bookId, bookId))
+    .orderBy(desc(bookEbooks.isPrimary), asc(bookEbooks.createdAt), asc(bookEbooks.filename))
+    .all();
+}
+
+/**
+ * Ensures that if a book has >= 1 ebook row, exactly one row is marked `isPrimary = true`.
+ * Returns the primary ebook ID, or `null` if the book has no ebooks.
+ */
+export function ensurePrimaryEbook(
+  db: AppDatabase,
+  bookId: string,
+  bookTitle = '',
+  bookRelPath = ''
+): string | null {
+  const rows = listBookEbooks(db, bookId);
+  if (rows.length === 0) return null;
+
+  const currentPrimary = rows.find((r) => r.isPrimary);
+  if (currentPrimary) return currentPrimary.id;
+
+  const bestFilename = pickPrimaryEpubFile(
+    rows.map((r) => r.filename),
+    bookTitle,
+    basename(bookRelPath)
+  );
+  const chosen = (bestFilename ? rows.find((r) => r.filename === bestFilename) : null) ?? rows[0]!;
+  const nowIso = new Date().toISOString();
+  db.update(bookEbooks)
+    .set({ isPrimary: true, updatedAt: nowIso })
+    .where(eq(bookEbooks.id, chosen.id))
+    .run();
+  return chosen.id;
+}
+
+/**
+ * Updates an ebook's optional user label and/or primary status.
+ */
+export function updateBookEbookMetadata(
+  db: AppDatabase,
+  bookId: string,
+  ebookId: string,
+  patch: { label?: string | null; isPrimary?: boolean }
+): BookEbookRow | null {
+  const target = db
+    .select()
+    .from(bookEbooks)
+    .where(and(eq(bookEbooks.id, ebookId), eq(bookEbooks.bookId, bookId)))
+    .get();
+  if (!target) return null;
+
+  const nowIso = new Date().toISOString();
+  const nextLabel = patch.label !== undefined ? normalizeEbookLabel(patch.label) : target.label;
+  const promoteToPrimary = patch.isPrimary === true && !target.isPrimary;
+
+  db.transaction((tx) => {
+    if (promoteToPrimary) {
+      tx.update(bookEbooks)
+        .set({ isPrimary: false, updatedAt: nowIso })
+        .where(and(eq(bookEbooks.bookId, bookId), eq(bookEbooks.isPrimary, true)))
+        .run();
+    }
+    tx.update(bookEbooks)
+      .set({
+        label: nextLabel,
+        ...(promoteToPrimary ? { isPrimary: true } : {}),
+        updatedAt: nowIso,
+      })
+      .where(eq(bookEbooks.id, ebookId))
+      .run();
+  });
+
+  return db.select().from(bookEbooks).where(eq(bookEbooks.id, ebookId)).get() ?? null;
 }
 
 /**
@@ -175,9 +282,32 @@ export function removeManagedEbookDir(config: AppConfig, bookId: string): void {
   }
 }
 
+function removeManagedDirIfEmpty(config: AppConfig, bookId: string): void {
+  if (!config.ebooksDir) return;
+  const dir = resolvePathInsideRoot(config.ebooksDir, bookId, { strict: true });
+  if (!dir || !existsSync(dir)) return;
+  try {
+    if (isInsideRoot(config.ebooksDir, dir) && isEmptyDir(dir)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
 export interface SaveUploadedEbookResult {
   ebook: BookEbookRow;
   fellBackToManaged: boolean;
+}
+
+export interface SaveBookEbookOptions {
+  source?: 'upload' | 'sync';
+  label?: string | null;
+  isPrimary?: boolean;
+  /** When provided, replaces this specific ebook row in place instead of creating a new row. */
+  replaceEbookId?: string | null;
+  /** When true, preserves sanitized uploaded filename instead of canonicalizing on first ebook. */
+  preserveFilename?: boolean;
 }
 
 /**
@@ -203,7 +333,7 @@ export function resolveBookFolderDirForSidecar(
 }
 
 /**
- * Computes the canonical `.epub` filename for a book:
+ * Computes the canonical ebook filename for a book:
  * - Single active primary audio track (e.g. `Undying Mercenaries 07 - Rogue World.m4b`):
  *   matches the audio track's stem (`Undying Mercenaries 07 - Rogue World.epub`).
  * - Multi-track folder book (e.g. `Chapter 01.mp3`, `Chapter 02.mp3` inside `Dune/`):
@@ -253,18 +383,21 @@ export function resolveCanonicalEbookFilename(
 }
 
 /**
- * Renames a library-stored companion EPUB on disk (and updates `book_ebooks`)
- * to match the book's canonical `.epub` filename (single audio stem or folder name).
- * Non-fatal on read-only mounts or collisions with another existing `.epub`.
+ * Renames a library-stored ebook on disk (and updates `book_ebooks`) to match the
+ * book's canonical filename when the book has a single library ebook (or for the
+ * primary library ebook if no filename collision exists). Non-fatal on read-only mounts.
  */
 export function syncLibraryEbookFilename(
   db: AppDatabase,
   book: Pick<Book, 'id' | 'title' | 'relativePath'>,
   rootDir: string
 ): boolean {
-  const existing = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
-  if (!existing || existing.storageKind !== 'library') return false;
+  const allLibrary = listBookEbooks(db, book.id).filter((e) => e.storageKind === 'library');
+  if (allLibrary.length === 0) return false;
+  // Only auto-canonicalize when a single library ebook is present so multi-ebook custom filenames stay intact
+  if (allLibrary.length > 1) return false;
 
+  const existing = allLibrary[0]!;
   const desiredFilename = resolveCanonicalEbookFilename(db, book, existing.filename);
   if (desiredFilename === existing.filename) return false;
 
@@ -302,7 +435,7 @@ export function syncLibraryEbookFilename(
         mtimeMs: Math.trunc(st.mtimeMs),
         updatedAt: new Date().toISOString(),
       })
-      .where(eq(bookEbooks.bookId, book.id))
+      .where(eq(bookEbooks.id, existing.id))
       .run();
     return true;
   } catch {
@@ -331,12 +464,13 @@ async function writeFileAtomicallyAsync(targetAbsPath: string, bytes: Uint8Array
 }
 
 /**
- * Saves an uploaded or synced companion EPUB for a book without blocking Bun's event loop
- * (for up to 150 MiB companion ebooks during uploads, inbox imports, and S2S sync):
+ * Saves an uploaded or synced ebook for a book without blocking Bun's event loop
+ * (for up to 150 MiB ebooks during uploads, inbox imports, and S2S sync):
  * - Folder-based books (including single-M4B books inside a book folder) write directly
  *   into the book's library folder (`storage_kind = 'library'`).
- * - Standalone single-file books or read-only library mounts fall back to
- *   `DATA_DIR/ebooks/<bookId>/` (`storage_kind = 'managed'`).
+ * - Standalone single-file books, read-only library mounts, or HTTP S2S sync fall back to
+ *   `DATA_DIR/ebooks/<bookId>/<ebookId>-<filename>` (`storage_kind = 'managed'`, 1 level deep
+ *   so backup/restore copies all files cleanly).
  */
 export async function saveBookEbookBytesAsync(
   db: AppDatabase,
@@ -344,26 +478,54 @@ export async function saveBookEbookBytesAsync(
   book: Pick<Book, 'id' | 'title' | 'libraryId' | 'folderId' | 'relativePath' | 'isSingleFile'>,
   bytes: Uint8Array,
   rawFilename: string | null | undefined,
-  source: 'upload' | 'sync' = 'upload'
+  options: SaveBookEbookOptions = {}
 ): Promise<SaveUploadedEbookResult> {
-  const existing = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
-  const safeFilename = resolveCanonicalEbookFilename(db, book, rawFilename);
+  const source = options.source ?? 'upload';
+  const existingRows = listBookEbooks(db, book.id);
+  const replaceTarget = options.replaceEbookId
+    ? (existingRows.find((r) => r.id === options.replaceEbookId) ?? null)
+    : null;
+  const ebookId = replaceTarget?.id ?? generateId();
+  const isFirstEbook =
+    existingRows.length === 0 || (replaceTarget !== null && existingRows.length === 1);
+
+  const baseFilename =
+    isFirstEbook && !options.preserveFilename && source !== 'sync'
+      ? resolveCanonicalEbookFilename(db, book, rawFilename)
+      : sanitizeEbookFilename(rawFilename, book.title);
   const sha256 = computeBufferSha256(bytes);
   const nowIso = new Date().toISOString();
 
   let storageKind: 'library' | 'managed' = 'managed';
   let folderId: string | null = null;
   let relativePath = '';
+  let finalFilename = baseFilename;
   let targetAbsPath = '';
   let fellBackToManaged = false;
 
   // HTTP server-to-server sync (`source === 'sync'`) must never mutate host library folders;
-  // keep synced companion ebooks in DATA_DIR-managed storage so they remain portable and re-exportable.
+  // keep synced ebooks in DATA_DIR-managed storage so they remain portable and re-exportable.
   if (source !== 'sync') {
     const rootDir = resolve(getBookRootDir(db, config, book));
     const bookDirAbs = resolveBookFolderDirForSidecar(rootDir, book.relativePath);
     if (bookDirAbs) {
-      const candidateAbs = resolve(bookDirAbs, safeFilename);
+      const siblingLibraryPaths = new Set(
+        existingRows
+          .filter((r) => r.storageKind === 'library' && r.id !== replaceTarget?.id)
+          .map((r) => r.relativePath.toLowerCase())
+      );
+      const replaceTargetRelLower =
+        replaceTarget?.storageKind === 'library' ? replaceTarget.relativePath.toLowerCase() : null;
+
+      const chosenFilename = disambiguateEbookFilename(baseFilename, (cand) => {
+        const candAbs = resolve(bookDirAbs, cand);
+        const candRel = normalizeRelPosix(toPosixRelPath(rootDir, candAbs)).toLowerCase();
+        if (siblingLibraryPaths.has(candRel)) return true;
+        if (replaceTargetRelLower && candRel === replaceTargetRelLower) return false;
+        return existsSync(candAbs);
+      });
+
+      const candidateAbs = resolve(bookDirAbs, chosenFilename);
       if (
         isInsideRoot(bookDirAbs, candidateAbs) &&
         isRealPathInsideAnyRoot([rootDir], candidateAbs)
@@ -373,6 +535,7 @@ export async function saveBookEbookBytesAsync(
           storageKind = 'library';
           folderId = book.folderId ?? null;
           relativePath = normalizeRelPosix(toPosixRelPath(rootDir, candidateAbs));
+          finalFilename = chosenFilename;
           targetAbsPath = candidateAbs;
         } catch (err) {
           if (!isReadOnlyFsError(err)) {
@@ -387,7 +550,10 @@ export async function saveBookEbookBytesAsync(
   }
 
   if (!targetAbsPath) {
-    const managedRel = `${book.id}/${safeFilename}`;
+    // Keep managed files 1 level deep inside config.ebooksDir/<bookId>/ so backup/restore captures all of them.
+    const safeIdPrefix = ebookId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    const managedFile = `${safeIdPrefix}-${baseFilename}`;
+    const managedRel = `${book.id}/${managedFile}`;
     const managedAbs = resolvePathInsideRoot(config.ebooksDir, managedRel, { strict: true });
     if (!managedAbs) {
       throw new Error('Failed to resolve managed ebook path');
@@ -396,6 +562,7 @@ export async function saveBookEbookBytesAsync(
     storageKind = 'managed';
     folderId = null;
     relativePath = managedRel;
+    finalFilename = baseFilename;
     targetAbsPath = managedAbs;
   }
 
@@ -403,17 +570,17 @@ export async function saveBookEbookBytesAsync(
   const mtimeMs = Math.trunc(st.mtimeMs);
   const sizeBytes = bytes.byteLength;
 
-  if (existing) {
-    const prevAbs = resolveBookEbookAbsPath(db, config, book, existing);
+  if (replaceTarget) {
+    const prevAbs = resolveBookEbookAbsPath(db, config, book, replaceTarget);
     if (prevAbs && prevAbs !== targetAbsPath && existsSync(prevAbs)) {
       if (
-        existing.storageKind === 'managed' ||
-        existing.source === 'upload' ||
-        existing.source === 'sync'
+        replaceTarget.storageKind === 'managed' ||
+        replaceTarget.source === 'upload' ||
+        replaceTarget.source === 'sync'
       ) {
         try {
           await unlink(prevAbs);
-          if (existing.storageKind === 'managed') {
+          if (replaceTarget.storageKind === 'managed') {
             const parent = dirname(prevAbs);
             if (isInsideRoot(config.ebooksDir, parent) && isEmptyDir(parent)) {
               await rm(parent, { recursive: true, force: true });
@@ -426,57 +593,86 @@ export async function saveBookEbookBytesAsync(
     }
   }
 
+  const hasExistingPrimary = existingRows.some((r) => r.isPrimary && r.id !== replaceTarget?.id);
+  const wantPrimary =
+    options.isPrimary === true ||
+    !hasExistingPrimary ||
+    (replaceTarget !== null && replaceTarget.isPrimary && options.isPrimary !== false);
+  const resolvedLabel =
+    options.label !== undefined
+      ? normalizeEbookLabel(options.label)
+      : (replaceTarget?.label ?? null);
+
   const row: BookEbookRow = {
+    id: ebookId,
     bookId: book.id,
+    label: resolvedLabel,
+    isPrimary: wantPrimary,
     storageKind,
     folderId,
     relativePath,
-    filename: safeFilename,
-    mimeType: getEbookMimeType(safeFilename),
+    filename: finalFilename,
+    mimeType: getEbookMimeType(finalFilename),
     sizeBytes,
     mtimeMs,
     sha256,
     source,
-    createdAt: existing?.createdAt ?? nowIso,
+    createdAt: replaceTarget?.createdAt ?? nowIso,
     updatedAt: nowIso,
   };
 
-  if (existing) {
-    db.update(bookEbooks)
-      .set({
-        storageKind: row.storageKind,
-        folderId: row.folderId,
-        relativePath: row.relativePath,
-        filename: row.filename,
-        mimeType: row.mimeType,
-        sizeBytes: row.sizeBytes,
-        mtimeMs: row.mtimeMs,
-        sha256: row.sha256,
-        source: row.source,
-        updatedAt: row.updatedAt,
-      })
-      .where(eq(bookEbooks.bookId, book.id))
-      .run();
-  } else {
-    db.insert(bookEbooks).values(row).run();
-  }
+  db.transaction((tx) => {
+    if (wantPrimary) {
+      tx.update(bookEbooks)
+        .set({ isPrimary: false, updatedAt: nowIso })
+        .where(and(eq(bookEbooks.bookId, book.id), eq(bookEbooks.isPrimary, true)))
+        .run();
+    }
+    if (replaceTarget) {
+      tx.update(bookEbooks)
+        .set({
+          label: row.label,
+          isPrimary: row.isPrimary,
+          storageKind: row.storageKind,
+          folderId: row.folderId,
+          relativePath: row.relativePath,
+          filename: row.filename,
+          mimeType: row.mimeType,
+          sizeBytes: row.sizeBytes,
+          mtimeMs: row.mtimeMs,
+          sha256: row.sha256,
+          source: row.source,
+          updatedAt: row.updatedAt,
+        })
+        .where(eq(bookEbooks.id, replaceTarget.id))
+        .run();
+    } else {
+      tx.insert(bookEbooks).values(row).run();
+    }
+  });
 
   return { ebook: row, fellBackToManaged };
 }
 
 /**
- * Deletes a book's companion EPUB metadata row and optionally its on-disk file.
+ * Deletes a specific ebook row from a book and optionally its on-disk file + alignments.
  * Managed files under `DATA_DIR/ebooks/` are always removed; library-folder files
- * are removed when `deleteLibraryFile` is true.
+ * are removed when `deleteLibraryFile` is true. If the deleted ebook was primary,
+ * promotes the best remaining ebook automatically.
  */
 export function deleteBookEbook(
   db: AppDatabase,
   config: AppConfig,
-  book: Pick<Book, 'id' | 'libraryId' | 'folderId'>,
+  book: Pick<Book, 'id' | 'title' | 'relativePath' | 'libraryId' | 'folderId'>,
+  ebookId: string,
   options: { deleteLibraryFile?: boolean } = {}
-): { deleted: boolean; fileDeleted: boolean } {
-  const existing = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
-  if (!existing) return { deleted: false, fileDeleted: false };
+): { deleted: boolean; fileDeleted: boolean; newPrimaryEbookId: string | null } {
+  const existing = db
+    .select()
+    .from(bookEbooks)
+    .where(and(eq(bookEbooks.id, ebookId), eq(bookEbooks.bookId, book.id)))
+    .get();
+  if (!existing) return { deleted: false, fileDeleted: false, newPrimaryEbookId: null };
 
   const shouldDeleteFile =
     existing.storageKind === 'managed' || options.deleteLibraryFile !== false;
@@ -492,13 +688,30 @@ export function deleteBookEbook(
         // If library mount is read-only, still remove DB link cleanly
       }
     }
-    if (existing.storageKind === 'managed') {
-      removeManagedEbookDir(config, book.id);
+  }
+
+  // Clean up on-disk alignment JSON files belonging exclusively to this ebook
+  const ebookAlignments = db
+    .select()
+    .from(bookEbookAlignments)
+    .where(eq(bookEbookAlignments.ebookId, ebookId))
+    .all();
+  for (const align of ebookAlignments) {
+    const alignAbs = resolvePathInsideRoot(config.ebooksDir, align.alignmentPath, { strict: true });
+    if (alignAbs && existsSync(alignAbs)) {
+      try {
+        unlinkSync(alignAbs);
+      } catch {
+        // ignore
+      }
     }
   }
 
-  db.delete(bookEbooks).where(eq(bookEbooks.bookId, book.id)).run();
-  return { deleted: true, fileDeleted };
+  db.delete(bookEbooks).where(eq(bookEbooks.id, ebookId)).run();
+  removeManagedDirIfEmpty(config, book.id);
+
+  const newPrimaryEbookId = ensurePrimaryEbook(db, book.id, book.title, book.relativePath);
+  return { deleted: true, fileDeleted, newPrimaryEbookId };
 }
 
 /**
@@ -544,11 +757,14 @@ export function pickPrimaryEpubFile(
 }
 
 /**
- * Synchronizes scanned `.epub` files discovered inside a folder-based book directory
- * into `book_ebooks`. Preserves `storage_kind = 'managed'` rows untouched and skips
- * SHA-256 recomputation when `size_bytes` and `mtime_ms` are unchanged.
+ * Synchronizes ALL scanned ebook files discovered inside a book directory into `book_ebooks`.
+ * - Preserves `storage_kind = 'managed'` rows untouched.
+ * - Matches `storage_kind = 'library'` rows by normalized `relativePath`, preserving `id`, `label`,
+ *   `isPrimary`, `source`, and `createdAt`.
+ * - Skips SHA-256 recomputation when `size_bytes`, `mtime_ms`, `folder_id`, and `mime_type` are unchanged.
+ * - Prunes vanished `library` rows and guarantees the single-primary invariant.
  */
-export async function syncScannedBookEbook(
+export async function syncScannedBookEbooks(
   db: AppDatabase,
   bookId: string,
   folderId: string | null,
@@ -557,105 +773,166 @@ export async function syncScannedBookEbook(
   bookRelPath: string,
   epubAbsPaths: readonly string[],
   config?: Pick<AppConfig, 'ebooksDir'>
-): Promise<void> {
-  const existing = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
-
-  // Never clobber an explicit managed EPUB with scan results
-  if (existing && existing.storageKind === 'managed') {
-    return;
+): Promise<BookEbookRow[]> {
+  const existingRows = listBookEbooks(db, bookId);
+  const existingLibraryRows = existingRows.filter((row) => row.storageKind === 'library');
+  const existingLibraryByRel = new Map<string, BookEbookRow>();
+  for (const row of existingLibraryRows) {
+    existingLibraryByRel.set(normalizeRelPosix(row.relativePath), row);
   }
 
-  const chosen = pickPrimaryEpubFile(epubAbsPaths, bookTitle, basename(bookRelPath));
-  if (!chosen) {
-    // Prune stale library-sourced row if the file was removed from disk
-    if (existing && existing.storageKind === 'library') {
-      db.delete(bookEbooks).where(eq(bookEbooks.bookId, bookId)).run();
-    }
-    return;
-  }
-
-  let st: ReturnType<typeof statSync>;
-  try {
-    st = statSync(chosen);
-    if (!st.isFile() || st.size > MAX_EBOOK_BYTES || st.size < 20) {
-      return;
-    }
-  } catch {
-    return;
-  }
-
-  const relPath = normalizeRelPosix(toPosixRelPath(folderRootDir, chosen));
-  const mtimeMs = Math.trunc(st.mtimeMs);
-  const sizeBytes = st.size;
-  const filename = basename(chosen);
-  const mimeType = getEbookMimeType(filename);
-
-  if (
-    existing &&
-    existing.storageKind === 'library' &&
-    existing.folderId === folderId &&
-    existing.relativePath === relPath &&
-    existing.sizeBytes === sizeBytes &&
-    existing.mtimeMs === mtimeMs &&
-    existing.mimeType === mimeType
-  ) {
-    syncScannedBookAlignmentSidecar(db, config, bookId, dirname(chosen), existing.sha256);
-    return;
-  }
-
-  const sha256 = await computeFileSha256(chosen);
+  const claimedLibraryIds = new Set<string>();
+  const touchedDirs = new Set<string>();
   const nowIso = new Date().toISOString();
 
-  if (existing) {
-    db.update(bookEbooks)
-      .set({
-        storageKind: 'library',
-        folderId,
-        relativePath: relPath,
+  interface UnmatchedDiscoveredFile {
+    absPath: string;
+    relPath: string;
+    mtimeMs: number;
+    sizeBytes: number;
+    filename: string;
+    mimeType: string;
+  }
+  const unmatchedDiscovered: UnmatchedDiscoveredFile[] = [];
+
+  // Pass 1: Match discovered files to existing library rows by exact relativePath (fast path, no SHA recompute)
+  for (const absPath of epubAbsPaths) {
+    let st: ReturnType<typeof statSync>;
+    try {
+      st = statSync(absPath);
+      if (!st.isFile() || st.size > MAX_EBOOK_BYTES || st.size < 20) {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+
+    const relPath = normalizeRelPosix(toPosixRelPath(folderRootDir, absPath));
+    touchedDirs.add(dirname(absPath));
+
+    const mtimeMs = Math.trunc(st.mtimeMs);
+    const sizeBytes = st.size;
+    const filename = basename(absPath);
+    const mimeType = getEbookMimeType(filename);
+    const existing = existingLibraryByRel.get(relPath);
+
+    if (existing && !claimedLibraryIds.has(existing.id)) {
+      claimedLibraryIds.add(existing.id);
+      if (
+        existing.folderId === folderId &&
+        existing.sizeBytes === sizeBytes &&
+        existing.mtimeMs === mtimeMs &&
+        existing.mimeType === mimeType &&
+        existing.filename === filename
+      ) {
+        continue;
+      }
+      const sha256 = await computeFileSha256(absPath);
+      db.update(bookEbooks)
+        .set({
+          folderId,
+          relativePath: relPath,
+          filename,
+          mimeType,
+          sizeBytes,
+          mtimeMs,
+          sha256,
+          source: existing.source === 'upload' ? 'upload' : 'scan',
+          updatedAt: nowIso,
+        })
+        .where(eq(bookEbooks.id, existing.id))
+        .run();
+    } else {
+      unmatchedDiscovered.push({
+        absPath,
+        relPath,
+        mtimeMs,
+        sizeBytes,
         filename,
         mimeType,
-        sizeBytes,
-        mtimeMs,
-        sha256,
-        source:
-          existing.source === 'upload' && existing.relativePath === relPath ? 'upload' : 'scan',
-        updatedAt: nowIso,
-      })
-      .where(eq(bookEbooks.bookId, bookId))
-      .run();
-  } else {
-    db.insert(bookEbooks)
-      .values({
-        bookId,
-        storageKind: 'library',
-        folderId,
-        relativePath: relPath,
-        filename,
-        mimeType,
-        sizeBytes,
-        mtimeMs,
-        sha256,
-        source: 'scan',
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      })
-      .run();
+      });
+    }
   }
 
-  syncScannedBookAlignmentSidecar(db, config, bookId, dirname(chosen), sha256);
+  // Pass 2: Match moved/renamed library ebooks by SHA-256 (then filename) against remaining unclaimed rows
+  // so `book_ebooks.id` (and FK-linked `reading_progress` & `book_ebook_alignments`) survive folder/file moves!
+  const remainingUnclaimed = existingLibraryRows.filter((row) => !claimedLibraryIds.has(row.id));
+  for (const item of unmatchedDiscovered) {
+    const sha256 = await computeFileSha256(item.absPath);
+    let movedRowIdx = remainingUnclaimed.findIndex((r) => r.sha256 === sha256);
+    if (movedRowIdx === -1) {
+      movedRowIdx = remainingUnclaimed.findIndex(
+        (r) => r.filename.toLowerCase() === item.filename.toLowerCase()
+      );
+    }
+    if (movedRowIdx !== -1) {
+      const movedRow = remainingUnclaimed.splice(movedRowIdx, 1)[0]!;
+      claimedLibraryIds.add(movedRow.id);
+      db.update(bookEbooks)
+        .set({
+          folderId,
+          relativePath: item.relPath,
+          filename: item.filename,
+          mimeType: item.mimeType,
+          sizeBytes: item.sizeBytes,
+          mtimeMs: item.mtimeMs,
+          sha256,
+          source: movedRow.source === 'upload' ? 'upload' : 'scan',
+          updatedAt: nowIso,
+        })
+        .where(eq(bookEbooks.id, movedRow.id))
+        .run();
+    } else {
+      db.insert(bookEbooks)
+        .values({
+          id: generateId(),
+          bookId,
+          label: null,
+          isPrimary: false,
+          storageKind: 'library',
+          folderId,
+          relativePath: item.relPath,
+          filename: item.filename,
+          mimeType: item.mimeType,
+          sizeBytes: item.sizeBytes,
+          mtimeMs: item.mtimeMs,
+          sha256,
+          source: 'scan',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .run();
+    }
+  }
+
+  // Pass 3: Prune stale library rows whose files disappeared from disk (leave managed rows untouched)
+  for (const staleRow of remainingUnclaimed) {
+    db.delete(bookEbooks).where(eq(bookEbooks.id, staleRow.id)).run();
+  }
+
+  ensurePrimaryEbook(db, bookId, bookTitle, bookRelPath);
+
+  const finalRows = listBookEbooks(db, bookId);
+  if (config?.ebooksDir && touchedDirs.size > 0) {
+    for (const dirAbs of touchedDirs) {
+      syncScannedBookAlignmentSidecar(db, config, bookId, dirAbs, finalRows);
+    }
+  }
+
+  return finalRows;
 }
 
 /**
  * Imports a sidecar `alignment.json` sitting inside a book's folder into
  * `DATA_DIR/ebooks/<bookId>/` and `book_ebook_alignments` when its `ebookSha256`
- * matches the book's current EPUB and no ready alignment exists yet.
+ * matches one of the book's current EPUBs and no ready alignment exists for it yet.
  */
 export function syncScannedBookAlignmentSidecar(
   db: AppDatabase,
   config: Pick<AppConfig, 'ebooksDir'> | undefined,
   bookId: string,
   bookDirAbs: string,
-  expectedEbookSha256: string
+  ebooksForBook?: readonly BookEbookRow[]
 ): boolean {
   if (!config?.ebooksDir) return false;
   const sidecarAbs = join(bookDirAbs, ALIGNMENT_SIDECAR_FILENAME);
@@ -664,14 +941,6 @@ export function syncScannedBookAlignmentSidecar(
   try {
     const st = statSync(sidecarAbs);
     if (!st.isFile() || st.size < 20 || st.size > MAX_ALIGNMENT_SIDECAR_BYTES) return false;
-
-    const existingReady = db
-      .select()
-      .from(bookEbookAlignments)
-      .where(and(eq(bookEbookAlignments.bookId, bookId), eq(bookEbookAlignments.status, 'ready')))
-      .all()
-      .find((row) => row.ebookSha256 === expectedEbookSha256);
-    if (existingReady) return false;
 
     const raw = readFileSync(sidecarAbs, 'utf8');
     const parsed = JSON.parse(raw) as {
@@ -682,12 +951,34 @@ export function syncScannedBookAlignmentSidecar(
     };
     if (
       parsed?.version !== 1 ||
-      parsed.ebookSha256 !== expectedEbookSha256 ||
+      typeof parsed.ebookSha256 !== 'string' ||
+      !parsed.ebookSha256 ||
       !Array.isArray(parsed.cues) ||
       parsed.cues.length === 0
     ) {
       return false;
     }
+
+    const candidates = ebooksForBook ?? listBookEbooks(db, bookId);
+    const matchingEbook = candidates.find(
+      (eb) =>
+        eb.sha256 === parsed.ebookSha256 &&
+        isEpubFormat({ filename: eb.filename, mimeType: eb.mimeType })
+    );
+    if (!matchingEbook) return false;
+
+    const existingReady = db
+      .select()
+      .from(bookEbookAlignments)
+      .where(
+        and(
+          eq(bookEbookAlignments.ebookId, matchingEbook.id),
+          eq(bookEbookAlignments.status, 'ready')
+        )
+      )
+      .all()
+      .find((row) => row.ebookSha256 === matchingEbook.sha256);
+    if (existingReady) return false;
 
     const primaryVersion = db
       .select({ id: bookVersions.id })
@@ -695,8 +986,9 @@ export function syncScannedBookAlignmentSidecar(
       .where(and(eq(bookVersions.bookId, bookId), eq(bookVersions.isPrimary, true)))
       .get();
     const versionId = primaryVersion?.id ?? 'primary';
-    const safeVer = versionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'primary';
-    const relPath = `${bookId}/alignment-${safeVer}.json`;
+    const safeEbookId = matchingEbook.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    const safeVer = versionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'primary';
+    const relPath = `${bookId}/alignment-${safeEbookId}-${safeVer}.json`;
     const destAbs = resolvePathInsideRoot(config.ebooksDir, relPath, { strict: true });
     if (!destAbs) return false;
 
@@ -710,8 +1002,9 @@ export function syncScannedBookAlignmentSidecar(
     db.insert(bookEbookAlignments)
       .values({
         bookId,
+        ebookId: matchingEbook.id,
         versionId,
-        ebookSha256: expectedEbookSha256,
+        ebookSha256: matchingEbook.sha256,
         status: 'ready',
         alignmentPath: relPath,
         cueCount: parsed.cues.length,
@@ -723,9 +1016,9 @@ export function syncScannedBookAlignmentSidecar(
         updatedAt: nowIso,
       })
       .onConflictDoUpdate({
-        target: [bookEbookAlignments.bookId, bookEbookAlignments.versionId],
+        target: [bookEbookAlignments.ebookId, bookEbookAlignments.versionId],
         set: {
-          ebookSha256: expectedEbookSha256,
+          ebookSha256: matchingEbook.sha256,
           status: 'ready',
           alignmentPath: relPath,
           cueCount: parsed.cues.length,
@@ -755,7 +1048,7 @@ export function findEbooksInBookDir(bookDirAbs: string): string[] {
         results.push(join(bookDirAbs, entry.name));
       }
     }
-    return results;
+    return results.sort((a, b) => a.localeCompare(b));
   } catch {
     return [];
   }

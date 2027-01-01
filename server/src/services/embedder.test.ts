@@ -181,7 +181,9 @@ describe('resolveEmbedCoverPath', () => {
       ctx.deps.db
         .insert(bookEbooks)
         .values({
+          id: 'ebk-embed-1',
           bookId: 'ebook-embed-1',
+          isPrimary: true,
           storageKind: 'library',
           relativePath: epubRel,
           filename: 'Steel World.epub',
@@ -199,6 +201,7 @@ describe('resolveEmbedCoverPath', () => {
         .insert(bookEbookAlignments)
         .values({
           bookId: 'ebook-embed-1',
+          ebookId: 'ebk-embed-1',
           versionId: 'primary',
           ebookSha256: initialSha,
           alignmentPath: 'ebook-embed-1-primary.json',

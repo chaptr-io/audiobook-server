@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import {
@@ -422,11 +422,15 @@ export function loadBookRelations(
         relativePath: bookEbooks.relativePath,
         sizeBytes: bookEbooks.sizeBytes,
         mtimeMs: bookEbooks.mtimeMs,
+        isPrimary: bookEbooks.isPrimary,
+        createdAt: bookEbooks.createdAt,
       })
       .from(bookEbooks)
       .where(inArray(bookEbooks.bookId, chunk))
+      .orderBy(desc(bookEbooks.isPrimary), asc(bookEbooks.createdAt))
       .all();
     for (const row of ebookRows) {
+      if (ebookByBook.has(row.bookId)) continue;
       ebookByBook.set(row.bookId, {
         filename: row.filename,
         relativePath: row.relativePath,

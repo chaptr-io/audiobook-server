@@ -297,8 +297,14 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         progress: rec.detail.progress,
         localCoverObjectUrl: coverObjectUrl,
         tracks: toTrackDigests(rec.detail.tracks),
+        ebooks: (rec.detail.ebooks ?? []).map((eb) => ({
+          id: eb.id,
+          sha256: eb.sha256,
+          filename: eb.filename,
+          sizeBytes: eb.sizeBytes,
+        })),
         hasAudio: rec.detail.tracks.length > 0,
-        hasEbook: Boolean(rec.detail.ebook),
+        hasEbook: (rec.detail.ebooks?.length ?? 0) > 0,
         detailUpdatedAt: rec.detail.updatedAt ?? null,
         libraryId: rec.detail.libraryId,
         series: primarySeries.name,
@@ -871,9 +877,23 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
             nextStatuses[entry.bookId] = 'removed';
             continue;
           }
+          const ebooksChanged = (() => {
+            if (!remote.ebooks || !entry.ebooks) return false;
+            if (remote.ebooks.length !== entry.ebooks.length) return true;
+            const localById = new Map(entry.ebooks.map((e) => [e.id, e]));
+            return remote.ebooks.some((r) => {
+              const l = localById.get(r.id);
+              return !l || l.sha256 !== r.sha256;
+            });
+          })();
           if (!entry.tracks || entry.tracks.length === 0) {
-            nextStatuses[entry.bookId] = entry.hasEbook ? 'current' : 'unknown';
+            nextStatuses[entry.bookId] = ebooksChanged
+              ? 'update_available'
+              : entry.hasEbook
+                ? 'current'
+                : 'unknown';
             if (
+              !ebooksChanged &&
               entry.hasEbook &&
               (remote.title !== entry.title ||
                 remote.author !== entry.author ||
@@ -887,9 +907,11 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
             continue;
           }
           const trackStatus = compareTracksForUpdate(entry.tracks, remote.tracks);
-          nextStatuses[entry.bookId] = trackStatus;
+          nextStatuses[entry.bookId] =
+            trackStatus === 'current' && ebooksChanged ? 'update_available' : trackStatus;
           if (
             trackStatus === 'current' &&
+            !ebooksChanged &&
             (remote.title !== entry.title ||
               remote.author !== entry.author ||
               remote.coverUrl !== entry.coverUrl ||
@@ -954,17 +976,33 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       if (entry?.status !== 'downloaded') {
         return;
       }
-      if (detail.missingAt || (detail.tracks.length === 0 && !detail.ebook)) {
+      const hasDetailEbooks = (detail.ebooks?.length ?? 0) > 0;
+      if (detail.missingAt || (detail.tracks.length === 0 && !hasDetailEbooks)) {
         setSyncStatusMap((prev) => ({ ...prev, [detail.id]: 'removed' }));
         return;
       }
+      const ebooksChanged = (() => {
+        if (!entry.ebooks) return false;
+        const nextEbooks = detail.ebooks ?? [];
+        if (nextEbooks.length !== entry.ebooks.length) return true;
+        const localById = new Map(entry.ebooks.map((e) => [e.id, e]));
+        return nextEbooks.some((r) => {
+          const l = localById.get(r.id);
+          return !l || l.sha256 !== r.sha256;
+        });
+      })();
       if (!entry.tracks || entry.tracks.length === 0) {
-        if (detail.ebook) {
-          setSyncStatusMap((prev) => ({ ...prev, [detail.id]: 'current' }));
+        if (hasDetailEbooks) {
+          setSyncStatusMap((prev) => ({
+            ...prev,
+            [detail.id]: ebooksChanged ? 'update_available' : 'current',
+          }));
         }
         return;
       }
-      const nextStatus = compareTracksForUpdate(entry.tracks, detail.tracks);
+      const trackStatus = compareTracksForUpdate(entry.tracks, detail.tracks);
+      const nextStatus =
+        trackStatus === 'current' && ebooksChanged ? 'update_available' : trackStatus;
       setSyncStatusMap((prev) => ({ ...prev, [detail.id]: nextStatus }));
       if (nextStatus === 'current') {
         const needsRefresh =

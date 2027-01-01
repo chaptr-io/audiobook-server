@@ -86,7 +86,7 @@ import {
   libraryFilterQuery,
   searchQuery,
 } from './shared';
-import { loadAccessibleTrackedBooksForSeries } from './tracked-books';
+import { loadAccessibleTrackedBooksForSeries, matchesTrackedSeriesName } from './tracked-books';
 
 // ─── Series Routes ────────────────────────────────────────────────────────────
 
@@ -425,8 +425,7 @@ function syncSeriesTrackedBooks(
     .all();
 
   for (const row of rows) {
-    if (!row.seriesName) continue;
-    if (normalizeEntityTypography(row.seriesName).toLowerCase() !== params.matchSeriesNameLower) {
+    if (!matchesTrackedSeriesName(row.seriesName, params.matchSeriesNameLower)) {
       continue;
     }
     const updates: Partial<typeof trackedBooks.$inferInsert> = {};
@@ -1667,6 +1666,17 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         .map((r) => r.bookId);
 
       deps.db.delete(series).where(eq(series.id, id)).run();
+
+      const trackedRows = deps.db
+        .select({ id: trackedBooks.id, seriesName: trackedBooks.seriesName })
+        .from(trackedBooks)
+        .all();
+      for (const row of trackedRows) {
+        if (matchesTrackedSeriesName(row.seriesName, existing.name)) {
+          deps.db.delete(trackedBooks).where(eq(trackedBooks.id, row.id)).run();
+        }
+      }
+
       if (affectedBookIds.length > 0) {
         const auth = c.get('auth');
         refreshBookSummaries(deps.db, affectedBookIds, undefined, {

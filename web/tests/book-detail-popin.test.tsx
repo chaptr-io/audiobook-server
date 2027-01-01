@@ -74,6 +74,7 @@ function makePreviewBook(): BookDetail {
     tracks: [],
     chapters: [],
     bookmarks: [],
+    ebooks: [],
   };
 }
 

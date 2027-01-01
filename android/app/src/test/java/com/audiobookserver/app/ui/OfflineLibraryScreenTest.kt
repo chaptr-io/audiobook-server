@@ -3,7 +3,7 @@ package com.audiobookserver.app.ui
 import com.audiobookserver.app.data.BookDownloadStateDto
 import com.audiobookserver.app.data.DownloadTrackDigestDto
 import com.audiobookserver.app.data.ProgressDto
-import com.audiobookserver.app.data.ReadingProgressDto
+import com.audiobookserver.app.data.ReadingProgressSummaryDto
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -83,8 +83,9 @@ class OfflineLibraryScreenTest {
             durationSec = 0.0,
             hasAudio = false,
             hasEbook = true,
-            readingProgress = ReadingProgressDto(
-                bookId = "book-5",
+            ebookCount = 2,
+            readingProgressSummary = ReadingProgressSummaryDto(
+                ebookId = "ebk-1",
                 fraction = 0.42,
             ),
         )

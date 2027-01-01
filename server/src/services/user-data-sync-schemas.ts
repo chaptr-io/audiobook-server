@@ -62,6 +62,7 @@ export const PortableBookRefSchema = z.object({
   durationSec: z.number().finite().min(0).default(0),
   trackFingerprints: z.array(z.string()).default([]),
   ebookSha256: z.string().nullable().optional(),
+  ebookSha256s: z.array(z.string()).optional(),
   tracks: z.record(z.string(), PortableTrackRefSchema).optional(),
 });
 export type PortableBookRef = z.infer<typeof PortableBookRefSchema>;
@@ -118,6 +119,8 @@ export const PortableReadingProgressEntrySchema = z.object({
   chapterTitle: z.string().nullable().optional().default(null),
   chapterFraction: z.number().finite().min(0).max(1).nullable().optional().default(null),
   ebookSha256: z.string().nullable().optional().default(null),
+  ebookFilename: z.string().nullable().optional().default(null),
+  ebookIsPrimary: z.boolean().optional(),
   clientUpdatedAt: z.string().min(1),
   serverUpdatedAt: z.string().min(1),
 });
@@ -289,6 +292,7 @@ export const PortableArchivedReadingProgressSchema = z.object({
   asin: z.string().nullable().optional().default(null),
   isbn: z.string().nullable().optional().default(null),
   ebookSha256: z.string().nullable().optional().default(null),
+  ebookFilename: z.string().nullable().optional().default(null),
   titleNorm: z.string().min(1),
   authorNorm: z.string().nullable().optional().default(null),
   relativePathNorm: z.string().nullable().optional().default(null),
@@ -506,8 +510,11 @@ export type PortableBookCoverManifest = z.infer<typeof PortableBookCoverManifest
 
 export const PortableBookEbookManifestSchema = z.object({
   bookKey: z.string().min(1),
+  sourceEbookId: z.string().min(1).optional(),
   sha256: z.string().min(1),
   filename: z.string().min(1),
+  label: z.string().nullable().optional().default(null),
+  isPrimary: z.boolean().optional(),
   mimeType: z.string().nullable().optional().default(null),
   sizeBytes: z.number().int().nonnegative(),
   updatedAt: z.string().min(1),
@@ -698,9 +705,12 @@ export interface NeededAuthorImageTransfer {
 
 export interface NeededBookEbookTransfer {
   sourceBookKey: string;
+  sourceEbookId?: string;
   targetBookId: string;
   expectedSha256: string;
   expectedFilename: string;
+  expectedLabel?: string | null;
+  expectedIsPrimary?: boolean;
   expectedUpdatedAt: string;
 }
 

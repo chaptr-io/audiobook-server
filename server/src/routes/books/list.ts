@@ -758,6 +758,7 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     const userReadingRows = deps.db
       .select({
         bookId: readingProgress.bookId,
+        ebookId: readingProgress.ebookId,
         fraction: readingProgress.fraction,
         chapterIndex: readingProgress.chapterIndex,
         chapterTitle: readingProgress.chapterTitle,
@@ -771,6 +772,7 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     const readingProgressByBook = new Map<
       string,
       {
+        ebookId: string;
         fraction: number;
         chapterIndex: number | null;
         chapterTitle: string | null;
@@ -778,12 +780,21 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       }
     >();
     for (const r of userReadingRows) {
-      readingProgressByBook.set(r.bookId, {
-        fraction: Math.max(0, Math.min(1, Number.isFinite(r.fraction) ? r.fraction : 0)),
-        chapterIndex: r.chapterIndex ?? null,
-        chapterTitle: r.chapterTitle ?? null,
-        serverUpdatedAt: r.serverUpdatedAt,
-      });
+      const prev = readingProgressByBook.get(r.bookId);
+      const frac = Math.max(0, Math.min(1, Number.isFinite(r.fraction) ? r.fraction : 0));
+      if (
+        !prev ||
+        r.serverUpdatedAt > prev.serverUpdatedAt ||
+        (r.serverUpdatedAt === prev.serverUpdatedAt && frac > prev.fraction)
+      ) {
+        readingProgressByBook.set(r.bookId, {
+          ebookId: r.ebookId,
+          fraction: frac,
+          chapterIndex: r.chapterIndex ?? null,
+          chapterTitle: r.chapterTitle ?? null,
+          serverUpdatedAt: r.serverUpdatedAt,
+        });
+      }
     }
     const userRatingRows = deps.db
       .select()

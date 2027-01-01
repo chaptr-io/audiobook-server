@@ -4,6 +4,9 @@ export type BookProgressLike = {
   progress?: Progress | null;
   readingProgress?: { fraction: number; serverUpdatedAt?: string } | null;
   readingProgressSummary?: { fraction: number; serverUpdatedAt?: string } | null;
+  ebooks?: readonly {
+    readingProgress?: { fraction: number; serverUpdatedAt?: string } | null;
+  }[];
   hasAudio?: boolean;
   hasEbook?: boolean;
   isSingleFile?: boolean;
@@ -11,8 +14,16 @@ export type BookProgressLike = {
 };
 
 function getBookReadingFraction(book: BookProgressLike): number {
-  const raw = book.readingProgress?.fraction ?? book.readingProgressSummary?.fraction ?? 0;
-  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.min(1, raw) : 0;
+  let maxFrac = book.readingProgress?.fraction ?? book.readingProgressSummary?.fraction ?? 0;
+  if (book.ebooks && book.ebooks.length > 0) {
+    for (const eb of book.ebooks) {
+      const f = eb.readingProgress?.fraction ?? 0;
+      if (Number.isFinite(f) && f > maxFrac) maxFrac = f;
+    }
+  }
+  return typeof maxFrac === 'number' && Number.isFinite(maxFrac) && maxFrac > 0
+    ? Math.min(1, maxFrac)
+    : 0;
 }
 
 export type BookProgressMetricsLike = BookProgressLike & {

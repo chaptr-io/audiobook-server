@@ -520,8 +520,12 @@ async function pullRemoteAssets(
       }
       try {
         const assetSignal = createTimeoutSignal(signal, 120_000);
+        const query = new URLSearchParams();
+        if (item.sourceEbookId) query.set('ebookId', item.sourceEbookId);
+        if (item.expectedSha256) query.set('sha256', item.expectedSha256);
+        const qs = query.toString();
         const res = await fetchImpl(
-          `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.sourceBookKey)}`,
+          `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.sourceBookKey)}${qs ? `?${qs}` : ''}`,
           {
             method: 'GET',
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -542,6 +546,8 @@ async function pullRemoteAssets(
         }
         const written = await writeSyncBookEbookBytes(deps, item.targetBookId, bytes, {
           filename: item.expectedFilename,
+          label: item.expectedLabel,
+          isPrimary: item.expectedIsPrimary,
         });
         if (written) {
           outcome.bookEbooksTransferred = (outcome.bookEbooksTransferred ?? 0) + 1;
@@ -566,8 +572,12 @@ async function pullRemoteAssets(
       }
       try {
         const assetSignal = createTimeoutSignal(signal, 60_000);
+        const query = new URLSearchParams();
+        if (item.expectedEbookSha256) query.set('ebookSha256', item.expectedEbookSha256);
+        if (item.expectedVersionId) query.set('versionId', item.expectedVersionId);
+        const qs = query.toString();
         const res = await fetchImpl(
-          `${baseUrl}/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.sourceBookKey)}`,
+          `${baseUrl}/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.sourceBookKey)}${qs ? `?${qs}` : ''}`,
           {
             method: 'GET',
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -767,23 +777,29 @@ async function pushLocalAssets(
         reportAssetProgress();
         return;
       }
-      const asset = await readSyncBookEbookBytes(deps, item.sourceBookKey);
+      const asset = await readSyncBookEbookBytes(deps, item.sourceBookKey, {
+        ebookId: item.sourceEbookId,
+        sha256: item.expectedSha256,
+      });
       if (!asset) {
         outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
         reportAssetProgress();
         return;
       }
       try {
+        const pushHeaders: Record<string, string> = {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': asset.mime,
+          'X-Asset-Filename': encodeURIComponent(asset.filename),
+          'X-Asset-Is-Primary': asset.isPrimary ? '1' : '0',
+          'X-Asset-Updated-At': asset.updatedAt,
+        };
+        if (asset.label) pushHeaders['X-Asset-Label'] = encodeURIComponent(asset.label);
         const pushRes = await fetchImpl(
           `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.targetBookId)}`,
           {
             method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': asset.mime,
-              'X-Asset-Filename': encodeURIComponent(asset.filename),
-              'X-Asset-Updated-At': asset.updatedAt,
-            },
+            headers: pushHeaders,
             body: new Uint8Array(asset.bytes),
             redirect: 'error',
             signal: createTimeoutSignal(signal, 120_000),
@@ -810,7 +826,10 @@ async function pushLocalAssets(
         reportAssetProgress();
         return;
       }
-      const asset = await readSyncBookAlignmentBytes(deps, item.sourceBookKey);
+      const asset = await readSyncBookAlignmentBytes(deps, item.sourceBookKey, {
+        ebookSha256: item.expectedEbookSha256,
+        versionId: item.expectedVersionId,
+      });
       if (!asset) {
         outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
         reportAssetProgress();

@@ -128,6 +128,7 @@ function makeBook(): BookDetail {
     ],
     chapters: [],
     bookmarks: [],
+    ebooks: [],
   };
 }
 

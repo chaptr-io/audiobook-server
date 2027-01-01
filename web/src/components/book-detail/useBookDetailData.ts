@@ -179,6 +179,7 @@ export function useBookDetailData({
       tracks: [],
       chapters: [],
       bookmarks: [],
+      ebooks: [],
     };
   }, [summaryFallback]);
   const displayBook = detail ?? summaryPreview;

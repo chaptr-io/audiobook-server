@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { bookSeries, books, libraries, libraryFolders, series } from '../src/db/schema';
+import {
+  bookSeries,
+  books,
+  libraries,
+  libraryFolders,
+  series,
+  trackedBooks,
+} from '../src/db/schema';
 import { generateId } from '../src/lib/crypto';
 import { cleanupOrphanedEntities } from '../src/services/relations';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -154,6 +161,81 @@ describe('DELETE /api/series/:id', () => {
     // Linked series is still preserved
     const remainingLinked = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
     expect(remainingLinked).toBeDefined();
+  });
+
+  it('deletes tracked books belonging to the deleted series, including vs/versus spelling variants', async () => {
+    const admin = await registerUser(ctx.app, 'admin');
+    const nowIso = new Date().toISOString();
+    const lib = ctx.deps.db.select().from(libraries).get()!;
+    const trackedSeriesId = generateId();
+    const exactTrackedBookId = generateId();
+    const variantTrackedBookId = generateId();
+    const unrelatedTrackedBookId = generateId();
+
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: trackedSeriesId,
+        name: 'Alcatraz Versus the Evil Librarians',
+        nameLower: 'alcatraz versus the evil librarians',
+        tracked: true,
+        trackedLibraryId: lib.id,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+
+    ctx.deps.db
+      .insert(trackedBooks)
+      .values([
+        {
+          id: exactTrackedBookId,
+          libraryId: lib.id,
+          title: 'Alcatraz Versus the Scrivener’s Bones',
+          authorsJson: JSON.stringify(['Brandon Sanderson']),
+          narratorsJson: JSON.stringify([]),
+          seriesName: 'Alcatraz Versus the Evil Librarians',
+          seriesSequence: '2',
+          source: 'audible',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        {
+          id: variantTrackedBookId,
+          libraryId: lib.id,
+          title: 'Alcatraz vs. the Evil Librarians',
+          authorsJson: JSON.stringify(['Brandon Sanderson']),
+          narratorsJson: JSON.stringify([]),
+          seriesName: 'Alcatraz vs the Evil Librarians',
+          seriesSequence: '1',
+          source: 'hardcover',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        {
+          id: unrelatedTrackedBookId,
+          libraryId: lib.id,
+          title: 'The Way of Kings',
+          authorsJson: JSON.stringify(['Brandon Sanderson']),
+          narratorsJson: JSON.stringify([]),
+          seriesName: 'The Stormlight Archive',
+          seriesSequence: '1',
+          source: 'hardcover',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ])
+      .run();
+
+    const res = await ctx.app.request(`/api/series/${trackedSeriesId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+
+    expect(res.status).toBe(200);
+
+    const remainingTracked = ctx.deps.db.select().from(trackedBooks).all();
+    expect(remainingTracked.map((r) => r.id)).toEqual([unrelatedTrackedBookId]);
   });
 
   it('cleanupOrphanedEntities preserves series linked to a temporarily missing book', () => {

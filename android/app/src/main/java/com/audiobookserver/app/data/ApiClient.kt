@@ -1027,18 +1027,20 @@ class ApiClient(
 
     suspend fun putReadingProgress(
         bookId: String,
+        ebookId: String,
         req: UpsertReadingProgressRequest,
     ): UpsertReadingProgressResponse =
-        sendJson("PUT", "/api/books/${enc(bookId)}/reading-progress", req)
+        sendJson("PUT", "/api/books/${enc(bookId)}/ebooks/${enc(ebookId)}/reading-progress", req)
 
     suspend fun downloadEbookToFile(
         bookId: String,
+        ebookId: String,
         destFile: File,
         expectedSizeBytes: Long = 0L,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): Long = withContext(Dispatchers.IO) {
         val base = baseUrl() ?: throw IOException("Server URL not configured")
-        val url = "$base/api/books/${enc(bookId)}/ebook/file"
+        val url = "$base/api/books/${enc(bookId)}/ebooks/${enc(ebookId)}/file"
         destFile.parentFile?.mkdirs()
         val tmpFile = File(destFile.parentFile, "${destFile.name}.part")
 
@@ -1066,7 +1068,7 @@ class ApiClient(
 
         res.use { response ->
             if (!response.isSuccessful) {
-                throw ApiHttpException(response.code, "Failed to download EPUB (HTTP ${response.code})")
+                throw ApiHttpException(response.code, "Failed to download ebook (HTTP ${response.code})")
             }
             val body = response.body
             val contentLength = body.contentLength().takeIf { it > 0L } ?: expectedSizeBytes
@@ -1098,19 +1100,36 @@ class ApiClient(
         }
     }
 
-    suspend fun fetchEbookAlignmentBytes(bookId: String): ByteArray? = withContext(Dispatchers.IO) {
+    suspend fun fetchEbookAlignmentBytes(
+        bookId: String,
+        ebookId: String,
+        versionId: String? = null,
+    ): ByteArray? = withContext(Dispatchers.IO) {
         val base = baseUrl() ?: return@withContext null
-        val token = authTokenStore.accessToken ?: return@withContext null
-        val url = "$base/api/books/${enc(bookId)}/ebook/alignment"
-        runCatching {
+        val query = versionId?.takeIf { it.isNotBlank() }?.let { "?versionId=${enc(it)}" }.orEmpty()
+        val url = "$base/api/books/${enc(bookId)}/ebooks/${enc(ebookId)}/alignment$query"
+        fun executeCall(token: String): okhttp3.Response {
             val req = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
                 .get()
                 .build()
-            httpClient.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                res.body.bytes().takeIf { it.isNotEmpty() }
+            return httpClient.newCall(req).execute()
+        }
+        runCatching {
+            var token = authTokenStore.accessToken ?: return@runCatching null
+            var res = executeCall(token)
+            if (res.code == 401) {
+                res.close()
+                if (refreshTokensDetailed(force = false, failedAccessToken = token) != TokenRefreshResult.OK) {
+                    return@runCatching null
+                }
+                token = authTokenStore.accessToken ?: return@runCatching null
+                res = executeCall(token)
+            }
+            res.use { response ->
+                if (!response.isSuccessful) return@use null
+                response.body.bytes().takeIf { it.isNotEmpty() }
             }
         }.getOrNull()
     }

@@ -17,6 +17,7 @@ import {
   canStreamToAudioCache,
   countPendingSyncItems,
   deleteBookAudio,
+  deleteOfflineEbook,
   deletePendingBookmarkOp,
   deletePendingNoteIfUnchanged,
   deletePendingPreferencesPatchIfUnchanged,
@@ -129,21 +130,26 @@ export async function downloadBookToWeb(
   const previousTrackIdSet = new Set(
     previous?.trackIds ?? previous?.detail.tracks.map((t) => t.id) ?? []
   );
+  const previousEbookIdSet = new Set(
+    previous?.ebookIds ?? previous?.detail.ebooks?.map((e) => e.id) ?? []
+  );
 
   const detail = await api.getBook(bookId);
-  if (detail.tracks.length === 0 && !detail.ebook) {
-    throw new Error('This book has no downloadable audio tracks or EPUB.');
+  const detailEbooks = detail.ebooks ?? [];
+  if (detail.tracks.length === 0 && detailEbooks.length === 0) {
+    throw new Error('This book has no downloadable audio tracks or ebooks.');
   }
 
   const expectedTotalBytes =
     detail.tracks.reduce((sum, t) => sum + Math.max(t.sizeBytes, 0), 0) +
-    (detail.ebook ? Math.max(detail.ebook.sizeBytes, 0) : 0);
+    detailEbooks.reduce((sum, e) => sum + Math.max(e.sizeBytes, 0), 0);
   let bytesDownloaded = 0;
   let totalBytes = expectedTotalBytes;
   let storageBackend: 'cache' | 'idb' = 'cache';
   let phase: 'downloading' | 'saving' = 'downloading';
   let lastEmitMs = 0;
   const downloadedTrackIds: string[] = [];
+  const downloadedEbookIds: string[] = [];
 
   const emitProgress = (force = false) => {
     const now = Date.now();
@@ -510,36 +516,38 @@ export async function downloadBookToWeb(
       }
     };
 
-    // Download & cache attached EPUB (for both ebook-only and hybrid books)
-    if (detail.ebook) {
+    // Download & cache all attached ebooks (for both ebook-only and hybrid books)
+    for (const ebook of detailEbooks) {
       if (options.signal?.aborted) {
         throw new DOMException('Download cancelled', 'AbortError');
       }
-      const epubRes = await fetchAssetWithAuthRetry(
-        `/api/books/${encodeURIComponent(detail.id)}/ebook/file`
+      const ebookRes = await fetchAssetWithAuthRetry(
+        `/api/books/${encodeURIComponent(detail.id)}/ebooks/${encodeURIComponent(ebook.id)}/file`
       );
-      if (!epubRes.ok) {
-        throw new Error(`Failed to download EPUB (HTTP ${epubRes.status})`);
+      if (!ebookRes.ok) {
+        throw new Error(`Failed to download ebook "${ebook.filename}" (HTTP ${ebookRes.status})`);
       }
-      const epubBlob = await epubRes.blob();
+      const ebookBlob = await ebookRes.blob();
       await saveOfflineEbook(
         detail.id,
+        ebook.id,
         {
-          sha256: detail.ebook.sha256,
-          filename: detail.ebook.filename,
-          mimeType: detail.ebook.mimeType,
+          sha256: ebook.sha256,
+          filename: ebook.filename,
+          mimeType: ebook.mimeType,
         },
-        epubBlob
+        ebookBlob
       );
-      bytesDownloaded += epubBlob.size || Math.max(detail.ebook.sizeBytes, 0);
+      downloadedEbookIds.push(ebook.id);
+      bytesDownloaded += ebookBlob.size || Math.max(ebook.sizeBytes, 0);
       emitProgress(true);
 
       // Best-effort pre-cache of ready read-along alignment map for offline hybrid playback
-      const alignSummary = detail.ebook.alignment;
+      const alignSummary = ebook.alignment;
       if (alignSummary?.status === 'ready' && alignSummary.versionId && !options.signal?.aborted) {
         try {
           const alignRes = await fetchAssetWithAuthRetry(
-            `/api/books/${encodeURIComponent(detail.id)}/ebook/alignment?versionId=${encodeURIComponent(alignSummary.versionId)}`,
+            `/api/books/${encodeURIComponent(detail.id)}/ebooks/${encodeURIComponent(ebook.id)}/alignment?versionId=${encodeURIComponent(alignSummary.versionId)}`,
             15_000
           );
           if (alignRes.ok) {
@@ -548,8 +556,9 @@ export async function downloadBookToWeb(
             if (parsed?.version === 1 && Array.isArray(parsed.cues)) {
               await saveOfflineEbookAlignment(
                 detail.id,
+                ebook.id,
                 alignSummary.versionId,
-                detail.ebook.sha256,
+                ebook.sha256,
                 raw,
                 alignSummary.updatedAt
               );
@@ -584,6 +593,7 @@ export async function downloadBookToWeb(
       downloadedAt: new Date().toISOString(),
       totalBytes: bytesDownloaded,
       trackIds: downloadedTrackIds,
+      ebookIds: downloadedEbookIds,
       storageBackend,
       coverBlob: coverBlob ?? previous?.coverBlob,
     };
@@ -594,6 +604,14 @@ export async function downloadBookToWeb(
       const obsoleteTrackIds = Array.from(previousTrackIdSet).filter((id) => !nextTrackSet.has(id));
       if (obsoleteTrackIds.length > 0) {
         await deleteBookAudio(detail.id, obsoleteTrackIds);
+      }
+    }
+    if (previousEbookIdSet.size > 0) {
+      const nextEbookSet = new Set(downloadedEbookIds);
+      for (const obsoleteId of previousEbookIdSet) {
+        if (!nextEbookSet.has(obsoleteId)) {
+          await deleteOfflineEbook(detail.id, obsoleteId);
+        }
       }
     }
 
@@ -983,18 +1001,19 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     deps.upsertReadingProgress &&
     (deps.deletePendingReadingProgressIfUnchanged || deps.deletePendingReadingProgress)
   ) {
-    const deleteReadingEntry = async (bookId: string, updatedAt: string) => {
+    const deleteReadingEntry = async (bookId: string, ebookId: string, updatedAt: string) => {
       if (deps.deletePendingReadingProgressIfUnchanged) {
-        await deps.deletePendingReadingProgressIfUnchanged(bookId, updatedAt);
+        await deps.deletePendingReadingProgressIfUnchanged(bookId, ebookId, updatedAt);
       } else {
-        await deps.deletePendingReadingProgress?.(bookId);
+        await deps.deletePendingReadingProgress?.(bookId, ebookId);
       }
     };
     const pendingReading = await deps.listPendingReadingProgress();
     for (const entry of pendingReading) {
       if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
+      if (!entry.ebookId) continue;
       try {
-        await deps.upsertReadingProgress(entry.bookId, {
+        await deps.upsertReadingProgress(entry.bookId, entry.ebookId, {
           cfi: entry.cfi,
           fraction: entry.fraction,
           chapterIndex: entry.chapterIndex,
@@ -1004,7 +1023,7 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
           updatedAt: entry.updatedAt,
         });
         if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
-        await deleteReadingEntry(entry.bookId, entry.updatedAt);
+        await deleteReadingEntry(entry.bookId, entry.ebookId, entry.updatedAt);
       } catch (err) {
         if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         const status = getSyncErrorStatus(err);
@@ -1013,7 +1032,7 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
           break;
         }
         if (status !== null && isPermanentSyncHttpStatus(status)) {
-          await deleteReadingEntry(entry.bookId, entry.updatedAt);
+          await deleteReadingEntry(entry.bookId, entry.ebookId, entry.updatedAt);
         } else if (isNetworkOrOfflineSyncError(status)) {
           networkFailed = true;
           break;

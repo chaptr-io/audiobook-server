@@ -41,11 +41,11 @@ interface BookDetailHeaderProps {
   onRemoveDownload: () => void;
   onUpdateDownload: () => void;
   onAddToCollection: () => void;
-  ebook: NonNullable<BookDetail['ebook']> | null;
+  ebooks: BookDetail['ebooks'];
   ebookBusy: boolean;
   onUploadEbook?: () => void;
-  onAlignEbook?: () => void;
-  onRemoveEbook?: () => void;
+  onAlignEbook?: (ebook: BookDetail['ebooks'][number]) => void;
+  onRemoveEbook?: (ebook: BookDetail['ebooks'][number]) => void;
   isEmbedding: boolean;
   embedPercent: number;
   onOpenEmbedModal: () => void;
@@ -85,7 +85,7 @@ export function BookDetailHeader({
   onRemoveDownload,
   onUpdateDownload,
   onAddToCollection,
-  ebook,
+  ebooks,
   ebookBusy,
   onUploadEbook,
   onAlignEbook,
@@ -190,7 +190,7 @@ export function BookDetailHeader({
             onRemoveDownload={onRemoveDownload}
             onUpdateDownload={onUpdateDownload}
             onAddToCollection={onAddToCollection}
-            ebook={ebook}
+            ebooks={ebooks}
             ebookBusy={ebookBusy}
             onUploadEbook={isAdmin ? onUploadEbook : undefined}
             onAlignEbook={isAdmin ? onAlignEbook : undefined}
@@ -210,7 +210,7 @@ export function BookDetailHeader({
             embedPercent={embedPercent}
             trackCount={detail?.tracks.length ?? 0}
             onEmbedMetadata={
-              detail && ((detail.tracks.length ?? 0) > 0 || isEpubEbook(ebook))
+              detail && ((detail.tracks.length ?? 0) > 0 || ebooks.some((eb) => isEpubEbook(eb)))
                 ? onOpenEmbedModal
                 : undefined
             }

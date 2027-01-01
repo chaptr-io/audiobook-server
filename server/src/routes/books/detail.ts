@@ -1,15 +1,12 @@
 import { resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
-  bookEbookAlignments,
-  bookEbooks,
   bookmarks,
   bookSeries,
   books,
   chapters,
   progress,
-  readingProgress,
   tracks,
   userBookRatings,
 } from '../../db/schema';
@@ -43,8 +40,7 @@ import {
 } from '../../services/relations';
 import { syncBookSidecars } from '../../services/sidecar-sync';
 import type { AppDependencies, HonoEnv } from '../../types';
-import { serializeBookEbook } from '../book-ebooks';
-import { serializeReadingProgress } from '../reading-progress';
+import { loadSerializedBookEbooks } from '../book-ebooks';
 import {
   BookDetailSchema,
   BookSummarySchema,
@@ -459,42 +455,17 @@ export function registerBookDetailRoutes(
       .where(and(eq(userBookRatings.userId, auth.userId), eq(userBookRatings.bookId, book.id)))
       .get();
 
-    const bookEbookRow = deps.db
-      .select()
-      .from(bookEbooks)
-      .where(eq(bookEbooks.bookId, book.id))
-      .get();
+    const serializedEbooks = loadSerializedBookEbooks(
+      deps.db,
+      book.id,
+      auth.userId,
+      activeVersion?.id ?? null
+    );
 
-    const bookAlignmentRow = bookEbookRow
-      ? ((activeVersion
-          ? deps.db
-              .select()
-              .from(bookEbookAlignments)
-              .where(
-                and(
-                  eq(bookEbookAlignments.bookId, book.id),
-                  eq(bookEbookAlignments.versionId, activeVersion.id),
-                  eq(bookEbookAlignments.status, 'ready')
-                )
-              )
-              .get()
-          : null) ??
-        deps.db
-          .select()
-          .from(bookEbookAlignments)
-          .where(
-            and(eq(bookEbookAlignments.bookId, book.id), eq(bookEbookAlignments.status, 'ready'))
-          )
-          .orderBy(desc(bookEbookAlignments.updatedAt))
-          .limit(1)
-          .get())
-      : null;
-
-    const userReadingProgressRow = deps.db
-      .select()
-      .from(readingProgress)
-      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, book.id)))
-      .get();
+    const bestReadingProgress = serializedEbooks
+      .map((eb) => eb.readingProgress)
+      .filter((rp): rp is NonNullable<typeof rp> => Boolean(rp))
+      .sort((a, b) => b.serverUpdatedAt.localeCompare(a.serverUpdatedAt))[0];
 
     return c.json(
       {
@@ -513,6 +484,15 @@ export function registerBookDetailRoutes(
                   updatedAt: userRatingRow.updatedAt,
                 }
               : null,
+            readingProgressSummary: bestReadingProgress
+              ? {
+                  ebookId: bestReadingProgress.ebookId,
+                  fraction: bestReadingProgress.fraction,
+                  chapterIndex: bestReadingProgress.chapterIndex,
+                  chapterTitle: bestReadingProgress.chapterTitle,
+                  serverUpdatedAt: bestReadingProgress.serverUpdatedAt,
+                }
+              : null,
           }
         ),
         activeVersionId: activeVersion?.id ?? null,
@@ -522,10 +502,7 @@ export function registerBookDetailRoutes(
         relativePath: book.relativePath,
         fullPath: bookFullPath,
         pathKind,
-        ebook: bookEbookRow ? serializeBookEbook(bookEbookRow, bookAlignmentRow) : null,
-        readingProgress: userReadingProgressRow
-          ? serializeReadingProgress(userReadingProgressRow)
-          : null,
+        ebooks: serializedEbooks,
         hardcover: {
           enabled: hardcoverEnabled,
           syncReviews: Boolean(hardcoverSettings?.syncReviews),

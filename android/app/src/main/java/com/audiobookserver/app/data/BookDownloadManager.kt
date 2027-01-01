@@ -330,7 +330,7 @@ class BookDownloadManager(
         val stagedFiles = ArrayList<Pair<File, File>>()
         try {
             val detail = apiClient.getBook(bookId)
-            if (detail.tracks.isEmpty() && detail.ebook == null) {
+            if (detail.tracks.isEmpty() && detail.ebooks.isEmpty()) {
                 activeStates[bookId] = BookDownloadStateDto(
                     bookId = bookId,
                     title = detail.title,
@@ -338,16 +338,17 @@ class BookDownloadManager(
                     coverUrl = detail.coverUrl,
                     durationSec = detail.durationSec,
                     status = "failed",
-                    error = "No downloadable audio tracks or EPUB",
+                    error = "No downloadable audio tracks or ebooks",
                     hasAudio = false,
                     hasEbook = false,
+                    ebookCount = 0,
                 )
                 emitSnapshot()
                 return
             }
 
             val expectedTotal = detail.tracks.sumOf { it.sizeBytes.coerceAtLeast(0L) } +
-                (detail.ebook?.sizeBytes?.coerceAtLeast(0L) ?: 0L)
+                detail.ebooks.sumOf { it.sizeBytes.coerceAtLeast(0L) }
             val availableBytes = downloadStore.availableStorageBytes()
             if (expectedTotal > 0L && availableBytes != null && availableBytes < expectedTotal + MIN_FREE_STORAGE_BUFFER_BYTES) {
                 activeStates[bookId] = BookDownloadStateDto(
@@ -456,11 +457,13 @@ class BookDownloadManager(
                 return
             }
 
-            var ebookFileRel: String? = null
-            var alignmentFileRel: String? = null
-            val ebookMeta = detail.ebook
-            if (ebookMeta != null) {
-                val ebookDest = downloadStore.ebookFileFor(detail.id, ebookMeta.filename)
+            val ebookFiles = LinkedHashMap<String, String>()
+            val alignmentFiles = LinkedHashMap<String, String>()
+            for (ebookMeta in detail.ebooks) {
+                if (activeServerIdProvider() != serverIdAtStart) {
+                    return
+                }
+                val ebookDest = downloadStore.ebookFileFor(detail.id, ebookMeta.id, ebookMeta.filename)
                 val ebookTarget = if (previousRecord != null) {
                     File(ebookDest.parentFile, "update_${ebookDest.name}").also { staged ->
                         stagedFiles.add(staged to ebookDest)
@@ -468,12 +471,13 @@ class BookDownloadManager(
                 } else {
                     ebookDest
                 }
-                val epubWritten = apiClient.downloadEbookToFile(
+                val ebookWritten = apiClient.downloadEbookToFile(
                     bookId = detail.id,
+                    ebookId = ebookMeta.id,
                     destFile = ebookTarget,
                     expectedSizeBytes = ebookMeta.sizeBytes,
-                ) { epubBytes, _ ->
-                    val currentBytes = completedTracksBytes + epubBytes
+                ) { ebookBytes, _ ->
+                    val currentBytes = completedTracksBytes + ebookBytes
                     val resolvedTotal = maxOf(totalBytes, currentBytes)
                     val now = System.currentTimeMillis()
                     if (now - lastNotificationMs >= 400L) {
@@ -489,6 +493,7 @@ class BookDownloadManager(
                             totalBytes = resolvedTotal,
                             hasAudio = detail.tracks.isNotEmpty(),
                             hasEbook = true,
+                            ebookCount = detail.ebooks.size,
                         )
                         _progressFlow.tryEmit(
                             DownloadProgressUpdateDto(
@@ -499,16 +504,27 @@ class BookDownloadManager(
                         )
                     }
                 }
-                completedTracksBytes += epubWritten
-                ebookFileRel = ebookDest.name
+                completedTracksBytes += ebookWritten
+                ebookFiles[ebookMeta.id] = ebookDest.name
 
                 if (ebookMeta.alignment?.status == "ready") {
                     suspendRunCatching {
-                        val alignBytes = apiClient.fetchEbookAlignmentBytes(detail.id)
+                        val alignBytes = apiClient.fetchEbookAlignmentBytes(
+                            bookId = detail.id,
+                            ebookId = ebookMeta.id,
+                            versionId = ebookMeta.alignment.versionId,
+                        )
                         if (alignBytes != null && alignBytes.isNotEmpty() && activeServerIdProvider() == serverIdAtStart) {
-                            val alignFile = downloadStore.alignmentFileFor(detail.id)
-                            FileAtomics.writeBytesAtomically(alignFile, alignBytes)
-                            alignmentFileRel = alignFile.name
+                            val alignDest = downloadStore.alignmentFileFor(detail.id, ebookMeta.id)
+                            val alignTarget = if (previousRecord != null) {
+                                File(alignDest.parentFile, "update_${alignDest.name}").also { staged ->
+                                    stagedFiles.add(staged to alignDest)
+                                }
+                            } else {
+                                alignDest
+                            }
+                            FileAtomics.writeBytesAtomically(alignTarget, alignBytes)
+                            alignmentFiles[ebookMeta.id] = alignDest.name
                         }
                     }
                 }
@@ -546,12 +562,16 @@ class BookDownloadManager(
                 downloadedAt = Instant.now().toString(),
                 totalBytes = completedTracksBytes,
                 trackFiles = trackFiles,
-                ebookFile = ebookFileRel,
-                alignmentFile = alignmentFileRel,
+                ebookFiles = ebookFiles,
+                alignmentFiles = alignmentFiles,
             )
             downloadStore.saveDownloadedBook(record)
             if (previousRecord != null) {
                 downloadStore.cleanupObsoleteTrackFiles(detail.id, trackFiles.values.toSet())
+                downloadStore.cleanupObsoleteEbookFiles(
+                    detail.id,
+                    ebookFiles.values.toSet() + alignmentFiles.values.toSet(),
+                )
             }
             activeStates.remove(bookId)
             reloadDownloadedCache()
@@ -637,7 +657,7 @@ class BookDownloadManager(
                 totalBytes = rec.totalBytes,
                 downloadedAt = rec.downloadedAt,
                 progress = rec.book.progress,
-                readingProgress = rec.book.readingProgress,
+                readingProgressSummary = rec.book.readingProgressSummary,
                 tracks = rec.book.tracks.map { it.toDownloadDigest() },
                 libraryId = rec.book.libraryId?.takeIf { it.isNotBlank() },
                 series = resolvedSeries,
@@ -645,7 +665,8 @@ class BookDownloadManager(
                 seriesIndex = resolvedSeriesIndex,
                 dramatized = rec.book.dramatized,
                 hasAudio = rec.book.tracks.isNotEmpty(),
-                hasEbook = rec.book.ebook != null || rec.ebookFile != null,
+                hasEbook = rec.book.ebooks.isNotEmpty() || rec.ebookFiles.isNotEmpty(),
+                ebookCount = maxOf(rec.book.ebooks.size, rec.ebookFiles.size),
             )
         }
         val totalBytes = downloaded.sumOf { it.totalBytes.coerceAtLeast(0L) }

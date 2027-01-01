@@ -13,11 +13,14 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
   let version = 0;
 
   if (initialStores) {
-    version = 2;
+    version = 6;
     const keyPaths: Record<string, string> = {
       books: 'bookId',
       trackBlobs: 'key',
+      ebooks: 'key',
+      ebookAlignments: 'key',
       pendingProgress: 'bookId',
+      pendingReadingProgress: 'key',
       pendingSessions: 'id',
       pendingBookmarks: 'id',
     };
@@ -48,6 +51,9 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
           store.indexes.set(idxName, { keyPath, options });
         },
       };
+    },
+    deleteObjectStore: (name: string) => {
+      stores.delete(name);
     },
     transaction: (storeName: string) => {
       const store = stores.get(storeName);
@@ -117,7 +123,7 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
       const req: {
         result: ReturnType<typeof makeDb>;
         error: Error | null;
-        onupgradeneeded: (() => void) | null;
+        onupgradeneeded: ((event: { oldVersion: number }) => void) | null;
         onsuccess: (() => void) | null;
         onerror: (() => void) | null;
       } = {
@@ -129,8 +135,9 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
       };
       queueMicrotask(() => {
         if (version < targetVersion) {
+          const prevVersion = version;
           version = targetVersion;
-          req.onupgradeneeded?.();
+          req.onupgradeneeded?.({ oldVersion: prevVersion });
         }
         req.onsuccess?.();
       });
@@ -369,7 +376,10 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(harness.idb.stores.has('books')).toBe(true);
     expect(harness.idb.stores.has('trackBlobs')).toBe(true);
     expect(harness.idb.stores.get('trackBlobs')?.indexes.has('byBookId')).toBe(true);
+    expect(harness.idb.stores.has('ebooks')).toBe(true);
+    expect(harness.idb.stores.has('ebookAlignments')).toBe(true);
     expect(harness.idb.stores.has('pendingProgress')).toBe(true);
+    expect(harness.idb.stores.has('pendingReadingProgress')).toBe(true);
     expect(harness.idb.stores.has('pendingSessions')).toBe(true);
     expect(harness.idb.stores.has('pendingBookmarks')).toBe(true);
     expect(harness.idb.getClosedCount()).toBe(1);
@@ -1424,5 +1434,83 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
       bookmarkRemaps?: Array<{ bookmark: { title: string } }>;
     };
     expect(msg.bookmarkRemaps?.[0]?.bookmark.title).toBe('Final Title');
+  });
+
+  test('flushes per-ebook pendingReadingProgress to PUT /api/books/:bookId/ebooks/:ebookId/reading-progress and updates matching ebook in IDB', async () => {
+    const calls: Array<{ url: string; method?: string; body?: Record<string, unknown> }> = [];
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        books: [
+          {
+            bookId: 'book-rp',
+            detail: {
+              id: 'book-rp',
+              title: 'Multi Ebook Book',
+              ebooks: [
+                { id: 'ebk-1', filename: 'Book.epub', readingProgress: null },
+                { id: 'ebk-2', filename: 'Maps.pdf', readingProgress: null },
+              ],
+            },
+          },
+        ],
+        pendingReadingProgress: [
+          {
+            key: 'book-rp:ebk-2',
+            bookId: 'book-rp',
+            ebookId: 'ebk-2',
+            cfi: 'page:9',
+            fraction: 0.45,
+            chapterIndex: null,
+            chapterTitle: 'Page 9',
+            chapterFraction: null,
+            ebookSha256: 'sha-2',
+            updatedAt: '2026-01-02T12:00:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        calls.push({
+          url,
+          method: init?.method,
+          body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
+        });
+        return new Response(
+          JSON.stringify({
+            applied: true,
+            readingProgress: {
+              bookId: 'book-rp',
+              ebookId: 'ebk-2',
+              cfi: 'page:9',
+              fraction: 0.45,
+              chapterIndex: null,
+              chapterTitle: 'Page 9',
+              chapterFraction: null,
+              ebookSha256: 'sha-2',
+              clientUpdatedAt: '2026-01-02T12:00:00.000Z',
+              serverUpdatedAt: '2026-01-02T12:00:01.000Z',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+    });
+
+    await harness.triggerOfflineSync();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe('PUT');
+    expect(calls[0]?.url).toBe('/api/books/book-rp/ebooks/ebk-2/reading-progress');
+    expect(calls[0]?.body?.fraction).toBe(0.45);
+    expect(harness.idb.stores.get('pendingReadingProgress')?.rows.size).toBe(0);
+
+    const cachedBook = harness.idb.stores.get('books')?.rows.get('book-rp') as {
+      detail?: {
+        ebooks?: Array<{ id: string; readingProgress?: { fraction?: number } | null }>;
+        readingProgressSummary?: { ebookId?: string; fraction?: number };
+      };
+    };
+    expect(cachedBook?.detail?.ebooks?.[0]?.readingProgress).toBeNull();
+    expect(cachedBook?.detail?.ebooks?.[1]?.readingProgress?.fraction).toBe(0.45);
+    expect(cachedBook?.detail?.readingProgressSummary?.ebookId).toBe('ebk-2');
   });
 });

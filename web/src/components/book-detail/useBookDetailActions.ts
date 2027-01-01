@@ -78,7 +78,10 @@ export function useBookDetailActions({
         creditDuration: nextFinished,
         updatedAt: nowIso,
       });
-      const clearReading = !nextFinished && Boolean(detail.readingProgress);
+      const hasAnyReadingProgress =
+        (detail.ebooks ?? []).some((e) => Boolean(e.readingProgress)) ||
+        Boolean(detail.readingProgressSummary);
+      const clearReading = !nextFinished && hasAnyReadingProgress;
       if (clearReading) {
         await api.deleteReadingProgress(targetId).catch(() => {});
       }
@@ -89,7 +92,15 @@ export function useBookDetailActions({
             ? {
                 ...prev,
                 progress: res.progress,
-                ...(clearReading ? { readingProgress: null } : {}),
+                ...(clearReading
+                  ? {
+                      readingProgressSummary: null,
+                      ebooks: (prev.ebooks ?? []).map((eb) => ({
+                        ...eb,
+                        readingProgress: null,
+                      })),
+                    }
+                  : {}),
               }
             : prev
         );

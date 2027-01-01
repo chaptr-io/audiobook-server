@@ -74,6 +74,7 @@ function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
     tracks: [],
     chapters: [],
     bookmarks: [],
+    ebooks: [],
     ...overrides,
   };
 }

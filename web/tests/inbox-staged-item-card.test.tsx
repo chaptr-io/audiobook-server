@@ -1805,7 +1805,7 @@ describe('InboxStagedItemCard destination conflict links', () => {
         },
       })
     );
-    expect(ebookView.getByLabelText('Ebook (EPUB)')).toBeTruthy();
+    expect(ebookView.getByLabelText('Ebook')).toBeTruthy();
     expect(ebookView.queryByLabelText('Audiobook')).toBeNull();
     expect(ebookView.queryByText('EPUB')).toBeNull();
     ebookView.unmount();
@@ -1819,8 +1819,8 @@ describe('InboxStagedItemCard destination conflict links', () => {
       })
     );
     expect(audioView.getByLabelText('Audiobook')).toBeTruthy();
-    expect(audioView.queryByLabelText('Ebook (EPUB)')).toBeNull();
-    expect(audioView.queryByLabelText('Includes companion EPUB')).toBeNull();
+    expect(audioView.queryByLabelText('Ebook')).toBeNull();
+    expect(audioView.queryByLabelText('Includes companion ebook')).toBeNull();
     audioView.unmount();
 
     // Audiobook + companion EPUB card
@@ -1837,7 +1837,7 @@ describe('InboxStagedItemCard destination conflict links', () => {
       })
     );
     expect(bundledView.getByLabelText('Audiobook')).toBeTruthy();
-    expect(bundledView.getByLabelText('Includes companion EPUB')).toBeTruthy();
+    expect(bundledView.getByLabelText('Includes companion ebook')).toBeTruthy();
     expect(bundledView.queryByText('+ EPUB')).toBeNull();
   });
 
@@ -2006,7 +2006,7 @@ describe('InboxStagedItemCard attach_ebook banner and library switching', () => 
       </MemoryRouter>
     );
 
-    expect(getByText(/Add EPUB to existing book:/)).toBeTruthy();
+    expect(getByText(/Add ebook to existing book:/)).toBeTruthy();
     expect(queryByRole('button', { name: 'Create as new instead' })).toBeNull();
 
     // Switching library to Ebooks (lib-ebooks) detaches into a standalone create in lib-ebooks

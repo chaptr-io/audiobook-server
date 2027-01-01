@@ -397,6 +397,7 @@ function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
       },
     ],
     bookmarks: [],
+    ebooks: [],
     ...overrides,
   };
 }

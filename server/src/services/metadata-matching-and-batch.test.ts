@@ -633,7 +633,9 @@ describe('metadata matching, provider error handling, and batch runners', () => 
     ctx.deps.db
       .insert(bookEbooks)
       .values({
+        id: `ebk-${bookId}`,
         bookId,
+        isPrimary: true,
         storageKind: 'library',
         relativePath: 'Susanna Clarke/Piranesi/Piranesi.epub',
         filename: 'Piranesi.epub',

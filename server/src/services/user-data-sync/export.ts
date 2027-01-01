@@ -288,11 +288,34 @@ export async function exportUserData(
       .select()
       .from(readingProgress)
       .where(eq(readingProgress.userId, userId))
-      .orderBy(asc(readingProgress.bookId))
+      .orderBy(asc(readingProgress.bookId), asc(readingProgress.ebookId))
       .all()
       .filter((row) => !trashedBookIds.has(row.bookId));
+    const rpEbookIds = Array.from(new Set(rows.map((r) => r.ebookId)));
+    const rpEbookMeta = new Map<string, { sha256: string; filename: string; isPrimary: boolean }>();
+    if (rpEbookIds.length > 0) {
+      for (const eb of queryInChunks(rpEbookIds, (chunk) =>
+        deps.db
+          .select({
+            id: bookEbooks.id,
+            sha256: bookEbooks.sha256,
+            filename: bookEbooks.filename,
+            isPrimary: bookEbooks.isPrimary,
+          })
+          .from(bookEbooks)
+          .where(inArray(bookEbooks.id, chunk))
+          .all()
+      )) {
+        rpEbookMeta.set(eb.id, {
+          sha256: eb.sha256,
+          filename: eb.filename,
+          isPrimary: Boolean(eb.isPrimary),
+        });
+      }
+    }
     exported.readingProgress = rows.map((row) => {
       referencedBookIds.add(row.bookId);
+      const meta = rpEbookMeta.get(row.ebookId);
       return {
         bookKey: row.bookId,
         cfi: row.cfi,
@@ -300,7 +323,9 @@ export async function exportUserData(
         chapterIndex: row.chapterIndex,
         chapterTitle: row.chapterTitle,
         chapterFraction: row.chapterFraction,
-        ebookSha256: row.ebookSha256,
+        ebookSha256: row.ebookSha256 ?? meta?.sha256 ?? null,
+        ebookFilename: meta?.filename ?? null,
+        ...(meta ? { ebookIsPrimary: meta.isPrimary } : {}),
         clientUpdatedAt: row.clientUpdatedAt,
         serverUpdatedAt: row.serverUpdatedAt,
       };
@@ -427,16 +452,26 @@ export async function exportUserData(
       else tracksByBook.set(t.bookId, [t]);
     }
 
-    const ebookShaByBook = new Map<string, string>();
+    const ebookShasByBook = new Map<string, string[]>();
+    const primaryEbookShaByBook = new Map<string, string>();
     const exportBookIds = bookRows.map((b) => b.id);
     for (const eb of queryInChunks(exportBookIds, (chunk) =>
       deps.db
-        .select({ bookId: bookEbooks.bookId, sha256: bookEbooks.sha256 })
+        .select({
+          bookId: bookEbooks.bookId,
+          sha256: bookEbooks.sha256,
+          isPrimary: bookEbooks.isPrimary,
+        })
         .from(bookEbooks)
         .where(inArray(bookEbooks.bookId, chunk))
         .all()
     )) {
-      ebookShaByBook.set(eb.bookId, eb.sha256);
+      const list = ebookShasByBook.get(eb.bookId) ?? [];
+      if (!list.includes(eb.sha256)) list.push(eb.sha256);
+      ebookShasByBook.set(eb.bookId, list);
+      if (eb.isPrimary || !primaryEbookShaByBook.has(eb.bookId)) {
+        primaryEbookShaByBook.set(eb.bookId, eb.sha256);
+      }
     }
 
     for (const b of bookRows) {
@@ -454,7 +489,8 @@ export async function exportUserData(
           };
         }
       }
-      const ebookSha256 = ebookShaByBook.get(b.id) ?? null;
+      const ebookSha256 = primaryEbookShaByBook.get(b.id) ?? null;
+      const ebookSha256s = (ebookShasByBook.get(b.id) ?? []).slice().sort();
       exported.books[b.id] = {
         relativePath: normalizeRelPath(b.relativePath),
         asin: b.asin ?? null,
@@ -464,6 +500,7 @@ export async function exportUserData(
         durationSec: b.durationSec,
         trackFingerprints: Array.from(fpSet).sort(),
         ...(ebookSha256 ? { ebookSha256 } : {}),
+        ...(ebookSha256s.length > 0 ? { ebookSha256s } : {}),
         ...(Object.keys(refTracks).length > 0 ? { tracks: refTracks } : {}),
       };
     }
@@ -549,6 +586,8 @@ export async function exportUserData(
       for (const ch of exported.chapters ?? []) retainedKeys.add(ch.bookKey);
       for (const l of exported.loudness ?? []) retainedKeys.add(l.bookKey);
       for (const cov of exported.bookCovers ?? []) retainedKeys.add(cov.bookKey);
+      for (const eb of exported.bookEbooks ?? []) retainedKeys.add(eb.bookKey);
+      for (const al of exported.bookEbookAlignments ?? []) retainedKeys.add(al.bookKey);
       for (const hc of exported.hardcoverMappings?.books ?? []) retainedKeys.add(hc.bookKey);
       for (const key of Object.keys(exported.books)) {
         if (!retainedKeys.has(key)) {

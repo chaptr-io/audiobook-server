@@ -234,14 +234,38 @@ export function registerBookCheckRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       tracksByBookId.set(t.bookId, list);
     }
 
-    const ebookByBookId = new Map(
-      deps.db
-        .select({ bookId: bookEbooks.bookId, sha256: bookEbooks.sha256 })
-        .from(bookEbooks)
-        .where(inArray(bookEbooks.bookId, uniqueIds))
-        .all()
-        .map((e) => [e.bookId, e])
-    );
+    const ebookRows = deps.db
+      .select({
+        id: bookEbooks.id,
+        bookId: bookEbooks.bookId,
+        sha256: bookEbooks.sha256,
+        filename: bookEbooks.filename,
+        sizeBytes: bookEbooks.sizeBytes,
+        isPrimary: bookEbooks.isPrimary,
+        createdAt: bookEbooks.createdAt,
+      })
+      .from(bookEbooks)
+      .where(inArray(bookEbooks.bookId, uniqueIds))
+      .all()
+      .sort(
+        (a, b) =>
+          Number(b.isPrimary) - Number(a.isPrimary) || a.createdAt.localeCompare(b.createdAt)
+      );
+
+    const ebooksByBookId = new Map<
+      string,
+      Array<{ id: string; sha256: string; filename: string; sizeBytes: number }>
+    >();
+    for (const e of ebookRows) {
+      const list = ebooksByBookId.get(e.bookId) ?? [];
+      list.push({
+        id: e.id,
+        sha256: e.sha256,
+        filename: e.filename,
+        sizeBytes: e.sizeBytes,
+      });
+      ebooksByBookId.set(e.bookId, list);
+    }
 
     const items: Record<
       string,
@@ -258,13 +282,20 @@ export function registerBookCheckRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           sizeBytes: number;
           durationSec: number;
         }>;
+        ebooks: Array<{
+          id: string;
+          sha256: string;
+          filename: string;
+          sizeBytes: number;
+        }>;
       }
     > = {};
 
     for (const id of uniqueIds) {
       const book = bookById.get(id);
       const bookTracks = tracksByBookId.get(id) ?? [];
-      const hasEbook = ebookByBookId.has(id);
+      const bookEbookList = ebooksByBookId.get(id) ?? [];
+      const hasEbook = bookEbookList.length > 0;
       if (
         !book ||
         book.missingAt !== null ||
@@ -279,6 +310,7 @@ export function registerBookCheckRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           author: null,
           durationSec: 0,
           tracks: [],
+          ebooks: [],
         };
       } else {
         items[id] = {
@@ -289,6 +321,7 @@ export function registerBookCheckRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           author: book.author,
           durationSec: book.durationSec,
           tracks: bookTracks,
+          ebooks: bookEbookList,
         };
       }
     }

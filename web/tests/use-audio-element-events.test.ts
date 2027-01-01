@@ -134,6 +134,7 @@ function makeBook(trackCount: number): BookDetail {
     })),
     chapters: [],
     bookmarks: [],
+    ebooks: [],
   };
 }
 

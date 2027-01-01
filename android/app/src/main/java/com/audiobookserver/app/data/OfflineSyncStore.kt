@@ -51,32 +51,38 @@ class OfflineSyncStore(
 
     fun queueReadingProgress(
         bookId: String,
+        ebookId: String,
         request: UpsertReadingProgressRequest,
         serverId: String? = activeServerIdProvider?.invoke(),
     ) {
         synchronized(fileLock) {
             val snap = readSnapshot(serverId)
-            val existing = snap.pendingReadingProgress[bookId]
+            val existing = snap.pendingReadingProgress[ebookId]
             val incomingTs = request.updatedAt.orEmpty()
-            val existingTs = existing?.updatedAt.orEmpty()
+            val existingTs = existing?.request?.updatedAt.orEmpty()
             if (existing != null && existingTs.isNotBlank() && incomingTs.isNotBlank() && !isTimestampNewerOrEqual(incomingTs, existingTs)) {
                 return
             }
-            val next = snap.copy(pendingReadingProgress = snap.pendingReadingProgress + (bookId to request))
+            val entry = PendingReadingProgressEntry(
+                bookId = bookId,
+                ebookId = ebookId,
+                request = request,
+            )
+            val next = snap.copy(pendingReadingProgress = snap.pendingReadingProgress + (ebookId to entry))
             writeSnapshot(next, serverId)
         }
     }
 
     fun removePendingReadingProgressIfUnchanged(
-        bookId: String,
+        ebookId: String,
         expectedUpdatedAt: String?,
         serverId: String? = activeServerIdProvider?.invoke(),
     ) {
         synchronized(fileLock) {
             val snap = readSnapshot(serverId)
-            val current = snap.pendingReadingProgress[bookId] ?: return
-            if (current.updatedAt != expectedUpdatedAt) return
-            val next = snap.copy(pendingReadingProgress = snap.pendingReadingProgress - bookId)
+            val current = snap.pendingReadingProgress[ebookId] ?: return
+            if (current.request.updatedAt != expectedUpdatedAt) return
+            val next = snap.copy(pendingReadingProgress = snap.pendingReadingProgress - ebookId)
             writeSnapshot(next, serverId, notifyQueueChanged = false)
         }
     }
@@ -539,33 +545,36 @@ class OfflineSyncStore(
             }
         }
 
-        for ((bookId, readingReq) in initial.pendingReadingProgress) {
+        for ((ebookId, entry) in initial.pendingReadingProgress) {
             if (serverChanged()) {
                 return@withLock FlushOutcome(computePendingCount(targetServerId))
             }
             try {
-                val res = apiClient.putReadingProgress(bookId, readingReq)
+                val res = apiClient.putReadingProgress(entry.bookId, entry.ebookId, entry.request)
                 if (serverChanged()) {
                     return@withLock FlushOutcome(computePendingCount(targetServerId))
                 }
-                removePendingReadingProgressIfUnchanged(bookId, readingReq.updatedAt, targetServerId)
-                res.readingProgress?.let { winner ->
-                    downloadStore?.updateLocalReadingProgress(bookId, winner, targetServerId)
-                }
+                removePendingReadingProgressIfUnchanged(ebookId, entry.request.updatedAt, targetServerId)
+                downloadStore?.updateLocalReadingProgress(
+                    bookId = entry.bookId,
+                    ebookId = entry.ebookId,
+                    readingProgress = res.readingProgress,
+                    serverId = targetServerId,
+                )
             } catch (e: AuthExpiredException) {
-                Log.w("OfflineSyncStore", "Auth expired flushing reading progress for $bookId", e)
+                Log.w("OfflineSyncStore", "Auth expired flushing reading progress for ${entry.bookId}/${entry.ebookId}", e)
                 return@withLock finishWith(authExpired = true)
             } catch (e: ApiHttpException) {
                 if (serverChanged()) {
                     return@withLock FlushOutcome(computePendingCount(targetServerId))
                 }
                 if (isPermanentHttpStatus(e.statusCode)) {
-                    removePendingReadingProgressIfUnchanged(bookId, readingReq.updatedAt, targetServerId)
+                    removePendingReadingProgressIfUnchanged(ebookId, entry.request.updatedAt, targetServerId)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                Log.w("OfflineSyncStore", "Transient error flushing reading progress for $bookId", e)
+                Log.w("OfflineSyncStore", "Transient error flushing reading progress for ${entry.bookId}/${entry.ebookId}", e)
             }
         }
 

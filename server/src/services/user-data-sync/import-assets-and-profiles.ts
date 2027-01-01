@@ -107,28 +107,25 @@ export function importBookCoversCategory(
     snapshot.bookEbooks &&
     neededBookEbooks
   ) {
-    const localEbooks = new Map(
-      deps.db
-        .select()
-        .from(bookEbooks)
-        .all()
-        .map((e) => [e.bookId, e])
-    );
+    const localEbooksByBookSha = new Map<string, typeof bookEbooks.$inferSelect>();
+    for (const e of deps.db.select().from(bookEbooks).all()) {
+      localEbooksByBookSha.set(`${e.bookId}:${e.sha256}`, e);
+    }
     for (const entry of snapshot.bookEbooks) {
       const matched = bookMap.get(entry.bookKey);
       if (!matched) continue;
       const target = targetBookRowById.get(matched.bookId);
       if (!target) continue;
-      const local = localEbooks.get(target.id);
-      if (local && local.sha256 === entry.sha256) continue;
-      if (local && mode === 'merge' && parseIsoMs(entry.updatedAt) <= parseIsoMs(local.updatedAt)) {
-        continue;
-      }
+      const existingSameSha = localEbooksByBookSha.get(`${target.id}:${entry.sha256}`);
+      if (existingSameSha) continue;
       neededBookEbooks.push({
         sourceBookKey: entry.bookKey,
+        ...(entry.sourceEbookId ? { sourceEbookId: entry.sourceEbookId } : {}),
         targetBookId: target.id,
         expectedSha256: entry.sha256,
         expectedFilename: entry.filename,
+        expectedLabel: entry.label ?? null,
+        ...(entry.isPrimary !== undefined ? { expectedIsPrimary: entry.isPrimary } : {}),
         expectedUpdatedAt: entry.updatedAt,
       });
     }
@@ -145,20 +142,15 @@ export function importBookCoversCategory(
         .from(bookEbookAlignments)
         .where(eq(bookEbookAlignments.status, 'ready'))
         .all()
-        .map((a) => [a.bookId, a])
+        .map((a) => [`${a.bookId}:${a.ebookSha256}:${a.versionId}`, a])
     );
     for (const entry of snapshot.bookEbookAlignments) {
       const matched = bookMap.get(entry.bookKey);
       if (!matched) continue;
       const target = targetBookRowById.get(matched.bookId);
       if (!target) continue;
-      const local = localAlignments.get(target.id);
-      if (
-        local &&
-        local.ebookSha256 === entry.ebookSha256 &&
-        mode === 'merge' &&
-        parseIsoMs(entry.updatedAt) <= parseIsoMs(local.updatedAt)
-      ) {
+      const local = localAlignments.get(`${target.id}:${entry.ebookSha256}:${entry.versionId}`);
+      if (local && mode === 'merge' && parseIsoMs(entry.updatedAt) <= parseIsoMs(local.updatedAt)) {
         continue;
       }
       neededBookEbookAlignments.push({

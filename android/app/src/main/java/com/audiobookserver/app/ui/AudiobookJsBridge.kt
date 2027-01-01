@@ -149,19 +149,21 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
-    fun saveOfflineReadingProgress(bookId: String, payloadJson: String) {
+    fun saveOfflineReadingProgress(bookId: String, ebookId: String, payloadJson: String) {
         if (!requireTrustedOrigin("saveOfflineReadingProgress")) return
-        if (bookId.isBlank() || payloadJson.isBlank()) return
+        if (bookId.isBlank() || ebookId.isBlank() || payloadJson.isBlank()) return
         val req = runCatching {
             json.decodeFromString<UpsertReadingProgressRequest>(payloadJson)
         }.getOrNull() ?: return
         val nowIso = req.updatedAt?.takeIf { it.isNotBlank() } ?: java.time.Instant.now().toString()
         val normalizedReq = req.copy(updatedAt = nowIso)
-        offlineSyncStore.queueReadingProgress(bookId, normalizedReq)
+        offlineSyncStore.queueReadingProgress(bookId, ebookId, normalizedReq)
         downloadStore.updateLocalReadingProgress(
             bookId = bookId,
+            ebookId = ebookId,
             readingProgress = ReadingProgressDto(
                 bookId = bookId,
+                ebookId = ebookId,
                 cfi = normalizedReq.cfi,
                 fraction = normalizedReq.fraction,
                 chapterIndex = normalizedReq.chapterIndex,
@@ -172,6 +174,7 @@ class AudiobookJsBridge(
                 serverUpdatedAt = nowIso,
             ),
         )
+        downloadManager.refreshSnapshot()
     }
 
     @JavascriptInterface

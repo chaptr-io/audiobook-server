@@ -12,6 +12,7 @@ import {
   progress,
   tracks,
 } from '../db/schema';
+import { ensurePrimaryEbook } from '../lib/ebook-files';
 import { parseCachedFileMetadataSnapshot } from '../lib/file-metadata-sync';
 import {
   type BookLibraryFileScopeOptions,
@@ -620,32 +621,38 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
 
       const now = new Date().toISOString();
       if (!matchingTrack) {
-        // If the deleted file was the book's library-stored EPUB, clean up book_ebooks
-        // and mark the book missing if it has no remaining active audio tracks.
-        const libraryEbook = deps.db
+        // If the deleted file was one of the book's library-stored ebooks, clean up that row
+        // and mark the book missing only if it has no remaining active tracks or ebooks.
+        const libraryEbooks = deps.db
           .select()
           .from(bookEbooks)
           .where(and(eq(bookEbooks.bookId, book.id), eq(bookEbooks.storageKind, 'library')))
-          .get();
-        if (
-          libraryEbook &&
-          libraryEbook.relativePath.toLowerCase() === resolved.item.relativePath.toLowerCase()
-        ) {
+          .all();
+        const matchedEbook = libraryEbooks.find(
+          (eb) => eb.relativePath.toLowerCase() === resolved.item.relativePath.toLowerCase()
+        );
+        if (matchedEbook) {
           deps.db.transaction((tx) => {
-            tx.delete(bookEbooks).where(eq(bookEbooks.bookId, book.id)).run();
+            tx.delete(bookEbooks).where(eq(bookEbooks.id, matchedEbook.id)).run();
+            const remainingEbook = tx
+              .select({ id: bookEbooks.id })
+              .from(bookEbooks)
+              .where(eq(bookEbooks.bookId, book.id))
+              .get();
             const hasAnyTrack =
               tx
                 .select({ id: tracks.id })
                 .from(tracks)
                 .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
                 .get() !== undefined;
-            if (!hasAnyTrack) {
+            if (!hasAnyTrack && !remainingEbook) {
               tx.update(books)
                 .set({ missingAt: now, updatedAt: now })
                 .where(eq(books.id, book.id))
                 .run();
             }
           });
+          ensurePrimaryEbook(deps.db, book.id, book.title, book.relativePath);
         }
       }
 

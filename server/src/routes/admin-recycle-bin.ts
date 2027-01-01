@@ -3,9 +3,9 @@ import { basename } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { desc, eq, isNotNull } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { bookEbooks, books, bookVersions, users } from '../db/schema';
+import { books, bookVersions, users } from '../db/schema';
 import { MAX_RECYCLE_BIN_RETENTION_DAYS, setRecycleBinRetentionDays } from '../lib/app-settings';
-import { EBOOK_MIME_TYPE, resolveBookEbookAbsPath } from '../lib/ebook-files';
+import { EBOOK_MIME_TYPE, listBookEbooks, resolveBookEbookAbsPath } from '../lib/ebook-files';
 import { safeClientError } from '../lib/error-response';
 import { buildContentDisposition, serveAudioFile } from '../lib/range';
 import { purgeBookVersion, restoreBookVersion } from '../services/book-versions';
@@ -799,7 +799,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     if (!book?.trashedAt) {
       return c.json({ error: 'Recycled book not found' }, 404);
     }
-    const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, id)).get();
+    const ebook = listBookEbooks(deps.db, id)[0] ?? null;
     if (!ebook) {
       return c.json({ error: 'Recycled book EPUB not found' }, 404);
     }

@@ -231,7 +231,7 @@ export function useHomeShelfData({
     }
 
     const sortedAll = Array.from(mergedById.values()).sort((a, b) =>
-      (b.progress?.serverUpdatedAt ?? '').localeCompare(a.progress?.serverUpdatedAt ?? '')
+      (getBookLastPlayedKey(b) ?? '').localeCompare(getBookLastPlayedKey(a) ?? '')
     );
 
     let shelfItems: BookSummary[];

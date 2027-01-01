@@ -33,7 +33,7 @@ import {
   resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
 } from '../lib/ebook-files';
-import { MAX_EBOOK_BYTES } from '../lib/ebook-formats';
+import { isEpubFormat, MAX_EBOOK_BYTES } from '../lib/ebook-formats';
 import { killSubprocessWithEscalation } from '../lib/spawn-utils';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from '../lib/media-concurrency';
 import { extractEpubSentences } from '../lib/epub-text-extract';
@@ -359,6 +359,7 @@ export async function alignBookEbook(params: {
   db: AppDatabase;
   config: AppConfig;
   bookId: string;
+  ebookId?: string | null;
   versionId?: string | null;
   mode?: EbookAlignMode;
   model?: 'tiny' | 'base' | null;
@@ -376,9 +377,24 @@ export async function alignBookEbook(params: {
     throw new Error('Book not found');
   }
 
-  const ebook = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
+  const allBookEbooks = db
+    .select()
+    .from(bookEbooks)
+    .where(eq(bookEbooks.bookId, bookId))
+    .all()
+    .sort(
+      (a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.createdAt.localeCompare(b.createdAt)
+    );
+  const ebook = params.ebookId
+    ? (allBookEbooks.find((e) => e.id === params.ebookId) ?? null)
+    : (allBookEbooks.find((e) => isEpubFormat({ filename: e.filename, mimeType: e.mimeType })) ??
+      allBookEbooks[0] ??
+      null);
   if (!ebook) {
     throw new Error('Book does not have a companion EPUB attached');
+  }
+  if (!isEpubFormat({ filename: ebook.filename, mimeType: ebook.mimeType })) {
+    throw new Error('Audio alignment is currently supported for EPUB ebooks only');
   }
 
   const epubAbsPath = resolveBookEbookAbsPath(db, config, book, ebook);
@@ -637,7 +653,8 @@ export async function alignBookEbook(params: {
   }
 
   // Stage 5: Persist alignment JSON to DATA_DIR cache + optional book-folder sidecar (`alignment.json`)
-  const alignmentRelPath = `${book.id}/alignment-${sanitizeVersionIdForFilename(effectiveVersionId)}.json`;
+  const safeEbookId = sanitizeVersionIdForFilename(ebook.id);
+  const alignmentRelPath = `${book.id}/alignment-${safeEbookId}-${sanitizeVersionIdForFilename(effectiveVersionId)}.json`;
   const alignmentAbsPath = resolveAlignmentAbsPath(config, alignmentRelPath);
   if (!alignmentAbsPath) {
     throw new Error('Failed to resolve safe alignment output path');
@@ -645,8 +662,8 @@ export async function alignBookEbook(params: {
   const serializedAlignment = JSON.stringify(alignment);
   writeJsonAtomically(alignmentAbsPath, serializedAlignment);
 
-  // Also write sidecar `alignment.json` alongside audio files for folder-based books (primary version)
-  if (!activeVersion || activeVersion.isPrimary) {
+  // Also write sidecar `alignment.json` alongside audio files for folder-based books (primary version & primary ebook)
+  if ((!activeVersion || activeVersion.isPrimary) && ebook.isPrimary) {
     const bookDirAbs = resolveBookFolderDirForSidecar(rootDir, book.relativePath);
     if (bookDirAbs) {
       const sidecarAbs = resolve(bookDirAbs, ALIGNMENT_SIDECAR_FILENAME);
@@ -664,6 +681,7 @@ export async function alignBookEbook(params: {
   const durationMs = Date.now() - startedMs;
   const row: BookEbookAlignmentRow = {
     bookId: book.id,
+    ebookId: ebook.id,
     versionId: effectiveVersionId,
     ebookSha256: ebook.sha256,
     status: 'ready',
@@ -680,8 +698,9 @@ export async function alignBookEbook(params: {
   db.insert(bookEbookAlignments)
     .values(row)
     .onConflictDoUpdate({
-      target: [bookEbookAlignments.bookId, bookEbookAlignments.versionId],
+      target: [bookEbookAlignments.ebookId, bookEbookAlignments.versionId],
       set: {
+        bookId: row.bookId,
         ebookSha256: row.ebookSha256,
         status: row.status,
         alignmentPath: row.alignmentPath,

@@ -16,6 +16,13 @@ export interface BatchDownloadBookInput {
   sizeBytes?: number;
 }
 
+export interface EbookDigest {
+  id: string;
+  sha256: string;
+  filename: string;
+  sizeBytes: number;
+}
+
 export interface DownloadEntry {
   bookId: string;
   title: string;
@@ -31,6 +38,7 @@ export interface DownloadEntry {
   progress: Progress | null;
   localCoverObjectUrl?: string | null;
   tracks?: TrackDigest[];
+  ebooks?: EbookDigest[];
   hasAudio?: boolean;
   hasEbook?: boolean;
   detailUpdatedAt?: string | null;

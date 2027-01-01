@@ -228,7 +228,7 @@ describe('Phase 3: Inbox EPUB retrofit (attach, create, merge)', () => {
       .get();
     expect(mergedEbook?.filename).toBe('Project Hail Mary.epub');
 
-    // Verify previewInboxItems flags conflict if replacing an existing EPUB without replaceExistingEbook
+    // In 1:N multi-ebook mode, attaching an additional ebook to a book that already has one is ready (additive by default)
     const secondPreview = previewInboxItems({ config: ctx.deps.config, db: ctx.deps.db }, [
       {
         id: crypto.randomUUID(),
@@ -249,8 +249,10 @@ describe('Phase 3: Inbox EPUB retrofit (attach, create, merge)', () => {
         tracks: [],
       },
     ]);
-    expect(secondPreview[0]?.status).toBe('conflict');
-    expect(secondPreview[0]?.conflictReason).toContain('Replace existing EPUB');
+    expect(secondPreview[0]?.status).toBe('ready');
+    expect(secondPreview[0]?.importAction).toBe('attach_ebook');
+    expect(secondPreview[0]?.targetBookSummary?.hasEbook).toBe(true);
+    expect(secondPreview[0]?.replaceExistingEbook).toBe(false);
   });
 
   test('skips loudness analysis when attaching an inbox EPUB to an existing audiobook', async () => {

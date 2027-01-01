@@ -217,9 +217,18 @@ class DownloadStore(
         val record = getDownloadedBook(bookId) ?: return false
         val dir = bookDir(bookId)
         if (record.book.tracks.isEmpty()) {
-            val ebookRel = record.ebookFile ?: return false
-            val ef = File(dir, ebookRel)
-            return ef.exists() && ef.length() > 0L
+            if (record.book.ebooks.isNotEmpty()) {
+                return record.book.ebooks.all { eb ->
+                    val rel = record.ebookFiles[eb.id] ?: return@all false
+                    val ef = File(dir, rel)
+                    ef.exists() && ef.length() > 0L
+                }
+            }
+            if (record.ebookFiles.isEmpty()) return false
+            return record.ebookFiles.values.all { rel ->
+                val ef = File(dir, rel)
+                ef.exists() && ef.length() > 0L
+            }
         }
         return record.book.tracks.all { track ->
             val relName = record.trackFiles[track.id] ?: return@all false
@@ -228,9 +237,9 @@ class DownloadStore(
         }
     }
 
-    fun ebookFileFor(bookId: String, filename: String? = null): File {
+    fun ebookFileFor(bookId: String, ebookId: String, filename: String? = null): File {
         val ext = extractSafeEbookExtension(filename)
-        return File(bookDir(bookId), "book$ext")
+        return File(bookDir(bookId), "ebook_${sanitizeId(ebookId)}$ext")
     }
 
     private fun extractSafeEbookExtension(filename: String?): String {
@@ -246,24 +255,60 @@ class DownloadStore(
         return ".epub"
     }
 
-    fun alignmentFileFor(bookId: String): File = File(bookDir(bookId), "alignment.json")
+    fun alignmentFileFor(bookId: String, ebookId: String): File =
+        File(bookDir(bookId), "alignment_${sanitizeId(ebookId)}.json")
 
-    fun getLocalEbookFile(bookId: String): File? {
+    fun getLocalEbookFile(bookId: String, ebookId: String? = null): File? {
         val record = getDownloadedBook(bookId) ?: return null
-        val relName = record.ebookFile ?: return null
+        val dir = bookDir(bookId)
+        if (!ebookId.isNullOrBlank()) {
+            val relName = record.ebookFiles[ebookId] ?: return null
+            val f = File(dir, relName)
+            return if (f.exists() && f.length() > 0L) f else null
+        }
+        val preferredId = record.book.ebooks.firstOrNull { it.isPrimary }?.id
+            ?: record.book.ebooks.firstOrNull()?.id
+        val preferredRel = preferredId?.let { record.ebookFiles[it] }
+            ?: record.ebookFiles.values.firstOrNull()
+            ?: return null
+        val f = File(dir, preferredRel)
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun getLocalAlignmentFile(bookId: String, ebookId: String): File? {
+        val record = getDownloadedBook(bookId) ?: return null
+        val relName = record.alignmentFiles[ebookId] ?: return null
         val f = File(bookDir(bookId), relName)
         return if (f.exists() && f.length() > 0L) f else null
     }
 
-    fun getLocalAlignmentFile(bookId: String): File? {
-        val record = getDownloadedBook(bookId) ?: return null
-        val relName = record.alignmentFile ?: return null
-        val f = File(bookDir(bookId), relName)
-        return if (f.exists() && f.length() > 0L) f else null
+    private fun buildReadingProgressSummary(ebooks: List<BookEbookDto>): ReadingProgressSummaryDto? {
+        var bestId: String? = null
+        var bestRp: ReadingProgressDto? = null
+        var bestTs = ""
+        for (eb in ebooks) {
+            val rp = eb.readingProgress ?: continue
+            val ts = rp.serverUpdatedAt.ifBlank { rp.clientUpdatedAt }
+            if (bestRp == null || OfflineSyncStore.isTimestampNewerOrEqual(ts, bestTs)) {
+                bestId = eb.id
+                bestRp = rp
+                bestTs = ts
+            }
+        }
+        val ebId = bestId ?: return null
+        val rp = bestRp ?: return null
+        return ReadingProgressSummaryDto(
+            ebookId = ebId,
+            fraction = rp.fraction,
+            chapterIndex = rp.chapterIndex,
+            chapterTitle = rp.chapterTitle,
+            serverUpdatedAt = rp.serverUpdatedAt.ifBlank { rp.clientUpdatedAt },
+        )
     }
 
     fun updateLocalReadingProgress(
         bookId: String,
+        ebookId: String,
         readingProgress: ReadingProgressDto,
         serverId: String? = activeServerIdProvider?.invoke(),
     ) {
@@ -271,7 +316,41 @@ class DownloadStore(
             val dir = if (serverId != null) bookDirForServer(serverId, bookId) else bookDir(bookId)
             val file = File(dir, "metadata.json")
             val existing = readRecordLocked(file) ?: return
-            val updated = existing.copy(book = existing.book.copy(readingProgress = readingProgress))
+            val normalizedRp = readingProgress.copy(bookId = bookId, ebookId = ebookId)
+            var matched = false
+            val updatedEbooks = existing.book.ebooks.map { eb ->
+                if (eb.id == ebookId) {
+                    matched = true
+                    eb.copy(readingProgress = normalizedRp)
+                } else {
+                    eb
+                }
+            }
+            val nextSummary = if (matched) {
+                buildReadingProgressSummary(updatedEbooks)
+            } else {
+                val incomingTs = normalizedRp.serverUpdatedAt.ifBlank { normalizedRp.clientUpdatedAt }
+                val existingSummary = existing.book.readingProgressSummary
+                if (existingSummary == null ||
+                    OfflineSyncStore.isTimestampNewerOrEqual(incomingTs, existingSummary.serverUpdatedAt)
+                ) {
+                    ReadingProgressSummaryDto(
+                        ebookId = ebookId,
+                        fraction = normalizedRp.fraction,
+                        chapterIndex = normalizedRp.chapterIndex,
+                        chapterTitle = normalizedRp.chapterTitle,
+                        serverUpdatedAt = incomingTs,
+                    )
+                } else {
+                    existingSummary
+                }
+            }
+            val updated = existing.copy(
+                book = existing.book.copy(
+                    ebooks = updatedEbooks,
+                    readingProgressSummary = nextSummary,
+                ),
+            )
             writeMetadataFileLocked(dir, file, updated)
         }
     }
@@ -358,29 +437,37 @@ class DownloadStore(
             if (!DownloadSyncHelper.tracksMatch(existing.book.tracks, freshBook.tracks)) {
                 return false
             }
-            val existingRp = existing.book.readingProgress
-            val freshRp = freshBook.readingProgress
-            val mergedRp = when {
-                existingRp == null -> freshRp
-                freshRp == null -> existingRp
-                else -> {
-                    val existingTs = existingRp.clientUpdatedAt.ifBlank { existingRp.serverUpdatedAt }
-                    val freshTs = freshRp.clientUpdatedAt.ifBlank { freshRp.serverUpdatedAt }
-                    if (existingTs >= freshTs) existingRp else freshRp
+            val existingById = existing.book.ebooks.associateBy { it.id }
+            val mergedEbooks = freshBook.ebooks.map { freshEb ->
+                val existingEb = existingById[freshEb.id]
+                val existingRp = existingEb?.readingProgress
+                val freshRp = freshEb.readingProgress
+                val mergedRp = when {
+                    existingRp == null -> freshRp
+                    freshRp == null -> existingRp
+                    else -> {
+                        val existingTs = existingRp.clientUpdatedAt.ifBlank { existingRp.serverUpdatedAt }
+                        val freshTs = freshRp.clientUpdatedAt.ifBlank { freshRp.serverUpdatedAt }
+                        if (OfflineSyncStore.isTimestampNewerOrEqual(existingTs, freshTs)) existingRp else freshRp
+                    }
+                }
+                val hasLocalFile = existing.ebookFiles.containsKey(freshEb.id)
+                if (hasLocalFile && existingEb != null && freshEb.sha256 != existingEb.sha256) {
+                    existingEb.copy(readingProgress = mergedRp)
+                } else {
+                    freshEb.copy(readingProgress = mergedRp)
                 }
             }
-            val mergedEbook =
-                if (existing.ebookFile != null && existing.book.ebook != null &&
-                    freshBook.ebook?.sha256 != existing.book.ebook.sha256
-                ) {
-                    existing.book.ebook
-                } else {
-                    freshBook.ebook
-                }
+            val mergedSummary = buildReadingProgressSummary(mergedEbooks)
+                ?: freshBook.readingProgressSummary
+                ?: existing.book.readingProgressSummary
             val merged = freshBook.copy(
                 progress = selectNewerProgress(existing.book.progress, freshBook.progress),
-                readingProgress = mergedRp,
-                ebook = mergedEbook,
+                ebooks = mergedEbooks,
+                ebookCount = mergedEbooks.size,
+                ebookFormats = mergedEbooks.map { it.format }.distinct(),
+                hasEbook = mergedEbooks.isNotEmpty(),
+                readingProgressSummary = mergedSummary,
                 bookmarks = if (preserveExistingBookmarks) existing.book.bookmarks else freshBook.bookmarks,
             )
             saveDownloadedBook(existing.copy(book = merged))
@@ -393,6 +480,20 @@ class DownloadStore(
             val dir = bookDir(bookId)
             val files = dir.listFiles { f ->
                 f.isFile && f.name.startsWith("track_") && !keepFilenames.contains(f.name)
+            } ?: return
+            for (file in files) {
+                file.delete()
+            }
+        }
+    }
+
+    fun cleanupObsoleteEbookFiles(bookId: String, keepFilenames: Set<String>) {
+        synchronized(lock) {
+            val dir = bookDir(bookId)
+            val files = dir.listFiles { f ->
+                f.isFile &&
+                    (f.name.startsWith("ebook_") || f.name.startsWith("alignment_")) &&
+                    !keepFilenames.contains(f.name)
             } ?: return
             for (file in files) {
                 file.delete()

@@ -235,8 +235,15 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     const activeEbooks = queryInChunks(foundIds, (chunk) =>
       deps.db.select().from(bookEbooks).where(inArray(bookEbooks.bookId, chunk)).all()
+    ).sort(
+      (a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.createdAt.localeCompare(b.createdAt)
     );
-    const ebookByBook = new Map(activeEbooks.map((e) => [e.bookId, e]));
+    const ebooksByBook = new Map<string, typeof activeEbooks>();
+    for (const eb of activeEbooks) {
+      const list = ebooksByBook.get(eb.bookId) ?? [];
+      list.push(eb);
+      ebooksByBook.set(eb.bookId, list);
+    }
 
     const entries: ZipStreamEntry[] = [];
     const folderRootMap = loadLibraryFolderRootMap(deps.db);
@@ -253,7 +260,7 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     for (const book of orderedBooks) {
       const bookTracks = tracksByBook.get(book.id) ?? [];
-      const bookEbook = ebookByBook.get(book.id) ?? null;
+      const bookEbookList = ebooksByBook.get(book.id) ?? [];
       const baseFolder = sanitizeZipSegment(book.title, 'audiobook');
       const count = (usedFolderNames.get(baseFolder.toLowerCase()) ?? 0) + 1;
       usedFolderNames.set(baseFolder.toLowerCase(), count);
@@ -272,7 +279,7 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         });
       }
 
-      if (bookEbook) {
+      for (const bookEbook of bookEbookList) {
         const ebookAbsPath = resolveBookEbookAbsPath(deps.db, deps.config, book, bookEbook);
         if (ebookAbsPath) {
           const fallbackExt = bookEbook.filename.toLowerCase().endsWith('.fb2.zip')

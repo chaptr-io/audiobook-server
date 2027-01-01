@@ -7,6 +7,7 @@ import {
   STANDALONE_AUDIO_EXTENSIONS,
 } from '../../lib/audio-formats';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
+import { pickPrimaryEpubFile } from '../../lib/ebook-files';
 import { isEbookFilename, stripEbookExtension } from '../../lib/ebook-formats';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import { naturalCompare } from '../../lib/natural-sort';
@@ -612,12 +613,14 @@ export function groupFilesIntoBooks(
     const dirEpubs = epubsByDir?.get(file.dirRelPath);
     if (!dirEpubs || dirEpubs.length === 0) return undefined;
     const stemLower = basename(file.filename, file.ext).toLowerCase();
-    const matched = dirEpubs.find(
+    const matched = dirEpubs.filter(
       (p) => !claimedEpubs.has(p) && stripEbookExtension(p).toLowerCase() === stemLower
     );
-    if (!matched) return undefined;
-    claimedEpubs.add(matched);
-    return [matched];
+    if (matched.length === 0) return undefined;
+    for (const p of matched) {
+      claimedEpubs.add(p);
+    }
+    return matched;
   };
 
   for (const [dirRelPath, files] of byDir.entries()) {
@@ -762,7 +765,7 @@ export function groupFilesIntoBooks(
           epubFiles: unclaimed,
           sidecarPathByLower,
         });
-      } else {
+      } else if (separateEbooks) {
         for (const epubAbs of unclaimed) {
           const epubRelPath = toPosixRelative(folderFullPath, epubAbs);
           ebookOnlyGroups.push({
@@ -776,6 +779,34 @@ export function groupFilesIntoBooks(
             cueFilesByDir,
             epubsByDir,
             epubFiles: [epubAbs],
+            sidecarPathByLower,
+          });
+        }
+      } else {
+        // In a shared folder (e.g. Author/Dune.epub + Author/Dune.pdf + Author/Dune Messiah.epub),
+        // group same-stem multi-format files into one book while keeping distinct stems separate.
+        const byStem = new Map<string, string[]>();
+        for (const epubAbs of unclaimed) {
+          const stemKey = stripEbookExtension(epubAbs).toLowerCase();
+          const bucket = byStem.get(stemKey);
+          if (bucket) bucket.push(epubAbs);
+          else byStem.set(stemKey, [epubAbs]);
+        }
+        for (const stemFiles of byStem.values()) {
+          const primaryAbs =
+            pickPrimaryEpubFile(stemFiles, '', basename(dirRelPath)) ?? stemFiles[0]!;
+          const epubRelPath = toPosixRelative(folderFullPath, primaryAbs);
+          ebookOnlyGroups.push({
+            folderId,
+            folderFullPath,
+            bookRelPath: epubRelPath,
+            isSingleFile: true,
+            coverSearchDirs: [],
+            files: [],
+            imagesByDir,
+            cueFilesByDir,
+            epubsByDir,
+            epubFiles: stemFiles,
             sidecarPathByLower,
           });
         }

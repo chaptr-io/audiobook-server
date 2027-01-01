@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import {
   type ArchivedBookBookmark,
@@ -10,6 +10,7 @@ import {
   archivedReadingProgress,
   archivedUserBookRatings,
   archivedUserHardcoverBooks,
+  bookEbooks,
   bookmarks,
   books,
   bookVersions,
@@ -293,9 +294,23 @@ export function archiveBooksUserData(
     archivedProgress++;
   }
 
+  const readingEbookIds = Array.from(new Set(readingRows.map((rp) => rp.ebookId).filter(Boolean)));
+  const ebookMetaById = new Map<string, { sha256: string; filename: string }>();
+  for (const chunk of chunkArray(readingEbookIds, SQLITE_CHUNK_SIZE)) {
+    const rows = db
+      .select({ id: bookEbooks.id, sha256: bookEbooks.sha256, filename: bookEbooks.filename })
+      .from(bookEbooks)
+      .where(inArray(bookEbooks.id, chunk))
+      .all();
+    for (const r of rows) {
+      ebookMetaById.set(r.id, { sha256: r.sha256, filename: r.filename });
+    }
+  }
+
   for (const rp of readingRows) {
     const book = bookById.get(rp.bookId);
     if (!book) continue;
+    const ebookMeta = ebookMetaById.get(rp.ebookId);
     const titleNorm = normalizeIdentityText(book.title) ?? book.relativePath.toLowerCase();
     const authorNorm = normalizeIdentityText(book.author);
     const asin = normalizeIdentifier(book.asin);
@@ -306,7 +321,8 @@ export function archiveBooksUserData(
         userId: rp.userId,
         asin,
         isbn,
-        ebookSha256: rp.ebookSha256,
+        ebookSha256: rp.ebookSha256 ?? ebookMeta?.sha256 ?? null,
+        ebookFilename: ebookMeta?.filename ?? null,
         titleNorm,
         authorNorm,
         relativePathNorm: book.relativePath.toLowerCase(),
@@ -988,85 +1004,9 @@ export function restoreArchivedUserDataForBook(
     }
   }
 
-  // Restore archived reading_progress
-  {
-    const targetRelPathNorm = target.relativePath.toLowerCase();
-    const rpConditions: SQL[] = [eq(archivedReadingProgress.relativePathNorm, targetRelPathNorm)];
-    if (target.asin) rpConditions.push(eq(archivedReadingProgress.asin, target.asin));
-    if (target.isbn) rpConditions.push(eq(archivedReadingProgress.isbn, target.isbn));
-    rpConditions.push(
-      target.normalizedAuthor !== null
-        ? and(
-            eq(archivedReadingProgress.titleNorm, target.normalizedTitle),
-            eq(archivedReadingProgress.authorNorm, target.normalizedAuthor)
-          )!
-        : and(
-            eq(archivedReadingProgress.titleNorm, target.normalizedTitle),
-            isNull(archivedReadingProgress.authorNorm)
-          )!
-    );
-    const rpCandidates = db
-      .select()
-      .from(archivedReadingProgress)
-      .where(or(...rpConditions))
-      .all();
-
-    const getReadingProgressMatchTier = (
-      row: typeof archivedReadingProgress.$inferSelect
-    ): number | null => {
-      if (target.asin && row.asin && target.asin === row.asin) return 1;
-      if (target.isbn && row.isbn && target.isbn === row.isbn) return 2;
-      if (row.relativePathNorm === targetRelPathNorm) return 3;
-      if (row.titleNorm === target.normalizedTitle && row.authorNorm === target.normalizedAuthor) {
-        return 4;
-      }
-      return null;
-    };
-
-    const bestRpByUser = new Map<
-      string,
-      { best: typeof archivedReadingProgress.$inferSelect; bestTier: number; allIds: string[] }
-    >();
-    for (const row of rpCandidates) {
-      const tier = getReadingProgressMatchTier(row);
-      if (tier === null) continue;
-      const existing = bestRpByUser.get(row.userId);
-      if (!existing) {
-        bestRpByUser.set(row.userId, { best: row, bestTier: tier, allIds: [row.id] });
-      } else {
-        existing.allIds.push(row.id);
-        if (
-          tier < existing.bestTier ||
-          (tier === existing.bestTier && row.serverUpdatedAt > existing.best.serverUpdatedAt)
-        ) {
-          existing.best = row;
-          existing.bestTier = tier;
-        }
-      }
-    }
-    const consumedRpIds: string[] = [];
-    for (const { best, allIds } of bestRpByUser.values()) {
-      db.insert(readingProgress)
-        .values({
-          userId: best.userId,
-          bookId: book.id,
-          cfi: best.cfi,
-          fraction: best.fraction,
-          chapterIndex: best.chapterIndex,
-          chapterTitle: best.chapterTitle,
-          chapterFraction: best.chapterFraction,
-          ebookSha256: best.ebookSha256,
-          clientUpdatedAt: best.clientUpdatedAt,
-          serverUpdatedAt: best.serverUpdatedAt,
-        })
-        .onConflictDoNothing()
-        .run();
-      consumedRpIds.push(...allIds);
-    }
-    for (const chunk of chunkArray(consumedRpIds, SQLITE_CHUNK_SIZE)) {
-      db.delete(archivedReadingProgress).where(inArray(archivedReadingProgress.id, chunk)).run();
-    }
-  }
+  // Restore archived reading_progress when book_ebooks rows already exist.
+  // (Scanners also invoke `restoreArchivedReadingProgressForBook` right after `syncScannedBookEbooks`.)
+  restoreArchivedReadingProgressForBook(db, book);
 
   return {
     restoredProgress,
@@ -1075,4 +1015,160 @@ export function restoreArchivedUserDataForBook(
     restoredCollections,
     restoredHardcoverBooks,
   };
+}
+
+/**
+ * Restores archived `reading_progress` entries onto a book's attached `book_ebooks` rows.
+ * Must run AFTER `syncScannedBookEbooks` (or `saveBookEbookBytesAsync`) so target `ebook_id`
+ * rows exist to satisfy the `reading_progress.ebook_id` foreign key.
+ */
+export function restoreArchivedReadingProgressForBook(
+  db: AppDatabase,
+  book: Pick<ArchiveBookIdentity, 'id' | 'asin' | 'isbn' | 'title' | 'author' | 'relativePath'>
+): number {
+  const attachedEbooks = db
+    .select()
+    .from(bookEbooks)
+    .where(eq(bookEbooks.bookId, book.id))
+    .orderBy(desc(bookEbooks.isPrimary), asc(bookEbooks.createdAt))
+    .all();
+  if (attachedEbooks.length === 0) return 0;
+
+  const targetAsin = normalizeIdentifier(book.asin);
+  const targetIsbn = normalizeIdentifier(book.isbn);
+  const targetTitle = normalizeIdentityText(book.title) ?? book.relativePath.toLowerCase();
+  const targetAuthor = normalizeIdentityText(book.author);
+  const targetRelPathNorm = book.relativePath.toLowerCase();
+
+  const ebookBySha = new Map<string, typeof bookEbooks.$inferSelect>();
+  const ebookByFilenameLower = new Map<string, typeof bookEbooks.$inferSelect>();
+  for (const eb of attachedEbooks) {
+    if (eb.sha256 && !ebookBySha.has(eb.sha256)) ebookBySha.set(eb.sha256, eb);
+    const fnameLower = eb.filename.toLowerCase();
+    if (!ebookByFilenameLower.has(fnameLower)) ebookByFilenameLower.set(fnameLower, eb);
+  }
+  const primaryEbook = attachedEbooks.find((e) => e.isPrimary) ?? attachedEbooks[0]!;
+  const bookEbookShas = Array.from(ebookBySha.keys());
+
+  const rpConditions: SQL[] = [eq(archivedReadingProgress.relativePathNorm, targetRelPathNorm)];
+  if (bookEbookShas.length > 0) {
+    rpConditions.push(inArray(archivedReadingProgress.ebookSha256, bookEbookShas));
+  }
+  if (targetAsin) rpConditions.push(eq(archivedReadingProgress.asin, targetAsin));
+  if (targetIsbn) rpConditions.push(eq(archivedReadingProgress.isbn, targetIsbn));
+  rpConditions.push(
+    targetAuthor !== null
+      ? and(
+          eq(archivedReadingProgress.titleNorm, targetTitle),
+          eq(archivedReadingProgress.authorNorm, targetAuthor)
+        )!
+      : and(
+          eq(archivedReadingProgress.titleNorm, targetTitle),
+          isNull(archivedReadingProgress.authorNorm)
+        )!
+  );
+
+  const rpCandidates = db
+    .select()
+    .from(archivedReadingProgress)
+    .where(or(...rpConditions))
+    .all();
+  if (rpCandidates.length === 0) return 0;
+
+  const getMatchInfo = (
+    row: typeof archivedReadingProgress.$inferSelect
+  ): { ebook: typeof bookEbooks.$inferSelect; tier: number } | null => {
+    const bookIdentityTier = (() => {
+      if (targetAsin && row.asin && targetAsin === row.asin) return 2;
+      if (targetIsbn && row.isbn && targetIsbn === row.isbn) return 3;
+      if (row.relativePathNorm === targetRelPathNorm) return 4;
+      if (row.titleNorm === targetTitle && row.authorNorm === targetAuthor) return 5;
+      return null;
+    })();
+
+    if (row.ebookSha256) {
+      const shaMatch = ebookBySha.get(row.ebookSha256);
+      if (shaMatch) {
+        return { ebook: shaMatch, tier: bookIdentityTier !== null ? 0 : 1 };
+      }
+    }
+    if (bookIdentityTier === null) return null;
+
+    if (row.ebookFilename) {
+      const nameMatch = ebookByFilenameLower.get(row.ebookFilename.toLowerCase());
+      if (nameMatch) return { ebook: nameMatch, tier: bookIdentityTier };
+      // Different filename and non-matching sha256 -> keep archived for when that specific ebook arrives
+      return null;
+    }
+    // If archived row specifies a sha256 that doesn't match any current ebook AND the book has
+    // multiple ebooks, wait for a matching ebook rather than overwriting an unrelated format.
+    if (row.ebookSha256 && attachedEbooks.length > 1) {
+      return null;
+    }
+    return { ebook: primaryEbook, tier: bookIdentityTier + 10 };
+  };
+
+  const bestByUserEbook = new Map<
+    string,
+    {
+      ebook: typeof bookEbooks.$inferSelect;
+      best: typeof archivedReadingProgress.$inferSelect;
+      bestTier: number;
+      allIds: string[];
+    }
+  >();
+
+  for (const row of rpCandidates) {
+    const match = getMatchInfo(row);
+    if (!match) continue;
+    const key = `${row.userId}:${match.ebook.id}`;
+    const existing = bestByUserEbook.get(key);
+    if (!existing) {
+      bestByUserEbook.set(key, {
+        ebook: match.ebook,
+        best: row,
+        bestTier: match.tier,
+        allIds: [row.id],
+      });
+    } else {
+      existing.allIds.push(row.id);
+      if (
+        match.tier < existing.bestTier ||
+        (match.tier === existing.bestTier && row.serverUpdatedAt > existing.best.serverUpdatedAt)
+      ) {
+        existing.best = row;
+        existing.bestTier = match.tier;
+      }
+    }
+  }
+
+  let restored = 0;
+  const consumedIds: string[] = [];
+  for (const { ebook, best, allIds } of bestByUserEbook.values()) {
+    const inserted = db
+      .insert(readingProgress)
+      .values({
+        userId: best.userId,
+        bookId: book.id,
+        ebookId: ebook.id,
+        cfi: best.cfi,
+        fraction: best.fraction,
+        chapterIndex: best.chapterIndex,
+        chapterTitle: best.chapterTitle,
+        chapterFraction: best.chapterFraction,
+        ebookSha256: best.ebookSha256 ?? ebook.sha256,
+        clientUpdatedAt: best.clientUpdatedAt,
+        serverUpdatedAt: best.serverUpdatedAt,
+      })
+      .onConflictDoNothing()
+      .returning({ ebookId: readingProgress.ebookId })
+      .get();
+    if (inserted) restored++;
+    consumedIds.push(...allIds);
+  }
+
+  for (const chunk of chunkArray(consumedIds, SQLITE_CHUNK_SIZE)) {
+    db.delete(archivedReadingProgress).where(inArray(archivedReadingProgress.id, chunk)).run();
+  }
+  return restored;
 }

@@ -827,10 +827,6 @@ export function previewInboxItems(
     if (importAction === 'attach_ebook' && targetBook) {
       targetRelativePath = normalizeRelPosix(targetBook.relativePath);
       effectiveFolderName = basename(targetRelativePath || 'book');
-      if (ebookBookIds.has(targetBook.id) && !item.replaceExistingEbook) {
-        conflictReason =
-          'Target book already has an EPUB attached — enable "Replace existing EPUB" or switch to Create New';
-      }
     } else if (importAction === 'merge_audio' && targetBook) {
       const targetBookRel = normalizeRelPosix(targetBook.relativePath);
       if (isStandaloneBookFileRelativePath(targetBookRel)) {

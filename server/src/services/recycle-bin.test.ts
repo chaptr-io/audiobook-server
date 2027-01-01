@@ -549,7 +549,9 @@ describe('recycle-bin service', () => {
     conn.db
       .insert(bookEbooks)
       .values({
+        id: `ebk-${libEbookId}`,
         bookId: libEbookId,
+        isPrimary: true,
         storageKind: 'library',
         relativePath: 'Author E/Ebook Only/Ebook Only.epub',
         filename: 'Ebook Only.epub',
@@ -1187,7 +1189,9 @@ describe('recycle-bin service', () => {
     deps.db
       .insert(bookEbooks)
       .values({
+        id: `ebk-${libBookId}`,
         bookId: libBookId,
+        isPrimary: true,
         storageKind: 'library',
         folderId,
         relativePath: 'Author/EbookNovel/novel.epub',

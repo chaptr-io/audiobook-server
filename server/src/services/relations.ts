@@ -1,5 +1,17 @@
 import type { Database } from 'bun:sqlite';
-import { and, asc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { chunkArray, queryInChunks } from '../lib/sql-chunks';
 import type { AppDatabase } from '../db';
 import {
@@ -26,6 +38,7 @@ import {
 } from '../lib/audible';
 import { buildTitleAuthorKey, normalizeAsinKey, normalizeIsbnKey } from '../lib/book-discovery';
 import { generateId } from '../lib/crypto';
+import { detectEbookFormat, type EbookFormat } from '../lib/ebook-formats';
 import {
   detectDramatizedMetadata,
   hasDramatizedSeriesSuffix,
@@ -48,6 +61,8 @@ export interface BookRelationsDTO {
   sizeBytes?: number;
   trackCount?: number;
   hasEbook?: boolean;
+  ebookCount?: number;
+  ebookFormats?: EbookFormat[];
   ebookSizeBytes?: number;
   chapterCount?: number;
   audioCodec?: string | null;
@@ -1495,25 +1510,39 @@ export function loadBookRelationsMap(
         db
           .select({
             bookId: bookEbooks.bookId,
+            filename: bookEbooks.filename,
+            mimeType: bookEbooks.mimeType,
             sizeBytes: bookEbooks.sizeBytes,
+            isPrimary: bookEbooks.isPrimary,
+            createdAt: bookEbooks.createdAt,
           })
           .from(bookEbooks)
           .where(inArray(bookEbooks.bookId, chunk))
+          .orderBy(desc(bookEbooks.isPrimary), asc(bookEbooks.createdAt))
           .all()
       )
     : db
         .select({
           bookId: bookEbooks.bookId,
+          filename: bookEbooks.filename,
+          mimeType: bookEbooks.mimeType,
           sizeBytes: bookEbooks.sizeBytes,
+          isPrimary: bookEbooks.isPrimary,
+          createdAt: bookEbooks.createdAt,
         })
         .from(bookEbooks)
+        .orderBy(desc(bookEbooks.isPrimary), asc(bookEbooks.createdAt))
         .all();
 
   for (const r of ebookRows) {
     const entry = ensure(r.bookId);
     const ebSize = Math.max(0, Math.round(Number(r.sizeBytes) || 0));
+    const fmt = detectEbookFormat({ filename: r.filename, mimeType: r.mimeType });
     entry.hasEbook = true;
-    entry.ebookSizeBytes = ebSize;
+    entry.ebookCount = (entry.ebookCount ?? 0) + 1;
+    if (!entry.ebookFormats) entry.ebookFormats = [fmt];
+    else if (!entry.ebookFormats.includes(fmt)) entry.ebookFormats.push(fmt);
+    entry.ebookSizeBytes = (entry.ebookSizeBytes ?? 0) + ebSize;
     entry.sizeBytes = (entry.sizeBytes ?? 0) + ebSize;
   }
 

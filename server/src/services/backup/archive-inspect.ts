@@ -193,8 +193,24 @@ export async function validateBackupArchiveEntries(
     if (
       normalized === 'covers' ||
       normalized === 'covers/authors' ||
-      normalized === 'covers/history'
+      normalized === 'covers/history' ||
+      normalized === 'ebooks'
     ) {
+      continue;
+    }
+    if (normalized.startsWith('ebooks/')) {
+      const relEbook = posix.relative('ebooks', normalized);
+      const ebookParts = relEbook.split('/').filter(Boolean);
+      if (
+        ebookParts.length < 1 ||
+        ebookParts.length > 2 ||
+        ebookParts.some((p) => p.startsWith('.'))
+      ) {
+        throw new Error(`Unexpected nested ebook path in backup archive: ${rawPath}`);
+      }
+      if (ebookParts.length === 1 && typeChar !== 'd') {
+        throw new Error(`Unexpected file directly under ebooks: ${rawPath}`);
+      }
       continue;
     }
     if (normalized.startsWith('covers/authors/')) {

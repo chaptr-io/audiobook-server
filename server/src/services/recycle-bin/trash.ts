@@ -124,8 +124,12 @@ export async function moveBooksToRecycleBin(
       await cleanupEmptyParentDirs(binBookAbsDir, rootDir);
     };
 
-    const bookEbook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
-    let newEbookRelPath: string | null = null;
+    const libraryEbooks = deps.db
+      .select()
+      .from(bookEbooks)
+      .where(and(eq(bookEbooks.bookId, book.id), eq(bookEbooks.storageKind, 'library')))
+      .all();
+    const ebookPathUpdates: Array<{ id: string; relativePath: string }> = [];
 
     let moveFailed = false;
     const isSafePath = isStrictlyInsideRoot(rootDir, absBookPath);
@@ -193,12 +197,12 @@ export async function moveBooksToRecycleBin(
             });
           }
           newBookRelPath = posix.join(binBookRelDir, fileName);
-          if (bookEbook && bookEbook.storageKind === 'library') {
+          for (const bookEbook of libraryEbooks) {
             if (
               toPosixRelative(bookEbook.relativePath).toLowerCase() ===
               toPosixRelative(book.relativePath).toLowerCase()
             ) {
-              newEbookRelPath = newBookRelPath;
+              ebookPathUpdates.push({ id: bookEbook.id, relativePath: newBookRelPath });
             } else {
               const epubAbs = resolvePathInsideRoot(rootDir, bookEbook.relativePath, {
                 strict: true,
@@ -206,7 +210,10 @@ export async function moveBooksToRecycleBin(
               if (epubAbs && existsSync(epubAbs)) {
                 await moveTracked(epubAbs, join(binBookAbsDir, basename(bookEbook.relativePath)));
               }
-              newEbookRelPath = posix.join(binBookRelDir, basename(bookEbook.relativePath));
+              ebookPathUpdates.push({
+                id: bookEbook.id,
+                relativePath: posix.join(binBookRelDir, basename(bookEbook.relativePath)),
+              });
             }
           }
           for (const t of bookTracks) {
@@ -269,7 +276,7 @@ export async function moveBooksToRecycleBin(
                 relativePath: posix.join(binBookRelDir, safeSubRel),
               });
             }
-            if (bookEbook && bookEbook.storageKind === 'library') {
+            for (const bookEbook of libraryEbooks) {
               const epubRelPosix = toPosixRelative(bookEbook.relativePath);
               const rawSubRel = bookRelPosix
                 ? posix.relative(bookRelPosix, epubRelPosix)
@@ -289,7 +296,10 @@ export async function moveBooksToRecycleBin(
                 await moveTracked(srcEpubAbs, destEpubAbs);
                 movedAny = true;
               }
-              newEbookRelPath = posix.join(binBookRelDir, safeSubRel);
+              ebookPathUpdates.push({
+                id: bookEbook.id,
+                relativePath: posix.join(binBookRelDir, safeSubRel),
+              });
             }
             if (movedAny) {
               filesMoved = true;
@@ -339,12 +349,15 @@ export async function moveBooksToRecycleBin(
                 relativePath: posix.join(newBookRelPath, subRel),
               });
             }
-            if (bookEbook && bookEbook.storageKind === 'library') {
+            for (const bookEbook of libraryEbooks) {
               const ePosix = toPosixRelative(bookEbook.relativePath);
               const subRel = ePosix.startsWith(origPrefix)
                 ? ePosix.slice(origPrefix.length)
                 : basename(bookEbook.relativePath);
-              newEbookRelPath = posix.join(newBookRelPath, subRel);
+              ebookPathUpdates.push({
+                id: bookEbook.id,
+                relativePath: posix.join(newBookRelPath, subRel),
+              });
             }
           }
         }
@@ -364,7 +377,7 @@ export async function moveBooksToRecycleBin(
     const sizeBytes = filesMoved
       ? await computePathSizeBytes(binBookAbsDir)
       : bookTracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0) +
-        (bookEbook?.storageKind === 'library' ? bookEbook.sizeBytes : 0);
+        libraryEbooks.reduce((sum, e) => sum + (e.sizeBytes ?? 0), 0);
 
     const tx = deps.sqlite.transaction(() => {
       deps.db
@@ -406,14 +419,14 @@ export async function moveBooksToRecycleBin(
           .run();
       }
 
-      if (bookEbook && bookEbook.storageKind === 'library' && newEbookRelPath) {
+      for (const eUpd of ebookPathUpdates) {
         deps.db
           .update(bookEbooks)
           .set({
-            relativePath: newEbookRelPath,
+            relativePath: eUpd.relativePath,
             updatedAt: nowIso,
           })
-          .where(eq(bookEbooks.bookId, book.id))
+          .where(eq(bookEbooks.id, eUpd.id))
           .run();
       }
     });

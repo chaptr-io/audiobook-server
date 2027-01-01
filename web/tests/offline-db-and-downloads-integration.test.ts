@@ -8,12 +8,15 @@ import {
   clearAllOfflineData,
   countPendingSyncItems,
   deleteOfflineBook,
+  deleteOfflineEbook,
   deletePendingBookmarkOp,
   deletePendingNoteIfUnchanged,
   deletePendingPreferencesPatchIfUnchanged,
   deletePendingProgressIfUnchanged,
+  deletePendingReadingProgressIfUnchanged,
   deletePendingSession,
   getOfflineBook,
+  getOfflineEbook,
   getPendingPreferencesPatch,
   getPendingProgress,
   getTrackAudioBlob,
@@ -23,11 +26,14 @@ import {
   listPendingBookmarkOps,
   listPendingNotes,
   listPendingProgress,
+  listPendingReadingProgress,
   listPendingSessions,
   type OfflineBookRecord,
   putOfflineBook,
+  queuePendingReadingProgress,
   remapOfflineBookBookmarkId,
   remapPendingBookmarkOpIds,
+  saveOfflineEbook,
   savePendingBookmarkOp,
   savePendingNote,
   savePendingPreferencesPatch,
@@ -209,6 +215,7 @@ function makeBookDetail(
     tracks,
     chapters: [],
     bookmarks: [],
+    ebooks: [],
     ...overrides,
   };
 }
@@ -1056,6 +1063,138 @@ describe('Real fake-indexeddb offline-db & web-downloads integration', () => {
       expect(await countPendingSyncItems()).toBe(2);
       await clearAllOfflineData();
       expect(await countPendingSyncItems()).toBe(0);
+    });
+  });
+
+  describe('multi-ebook offline storage & per-ebook reading progress (IDB v6)', () => {
+    it('stores multiple ebooks per book, tracks independent pending reading progress, and downloads all ebooks', async () => {
+      const epubBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2]);
+      const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 3, 4, 5]);
+      const detail = makeBookDetail('book-multi-ebk', [], {
+        durationSec: 0,
+        sizeBytes: 0,
+        hasAudio: false,
+        hasEbook: true,
+        ebookCount: 2,
+        ebookFormats: ['epub', 'pdf'],
+        ebooks: [
+          {
+            id: 'ebk-1',
+            bookId: 'book-multi-ebk',
+            label: null,
+            isPrimary: true,
+            format: 'epub',
+            filename: 'Novel.epub',
+            mimeType: 'application/epub+zip',
+            sizeBytes: epubBytes.byteLength,
+            sha256: 'sha-epub-1',
+            storageKind: 'library',
+            source: 'scan',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            downloadUrl: '/api/books/book-multi-ebk/ebooks/ebk-1/file',
+            alignment: null,
+            readingProgress: null,
+          },
+          {
+            id: 'ebk-2',
+            bookId: 'book-multi-ebk',
+            label: 'Maps PDF',
+            isPrimary: false,
+            format: 'pdf',
+            filename: 'Maps.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: pdfBytes.byteLength,
+            sha256: 'sha-pdf-2',
+            storageKind: 'managed',
+            source: 'upload',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            downloadUrl: '/api/books/book-multi-ebk/ebooks/ebk-2/file',
+            alignment: null,
+            readingProgress: null,
+          },
+        ],
+      });
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/books/book-multi-ebk') return jsonResponse(detail);
+        if (url === '/api/books/book-multi-ebk/ebooks/ebk-1/file') {
+          return makeStreamingResponse(epubBytes, 'application/epub+zip');
+        }
+        if (url === '/api/books/book-multi-ebk/ebooks/ebk-2/file') {
+          return makeStreamingResponse(pdfBytes, 'application/pdf');
+        }
+        return new Response('', { status: 404 });
+      }) as unknown as typeof fetch;
+
+      const record = await downloadBookToWeb('book-multi-ebk');
+      expect(record.ebookIds).toEqual(['ebk-1', 'ebk-2']);
+      expect(record.totalBytes).toBe(epubBytes.byteLength + pdfBytes.byteLength);
+
+      const storedEpub = await getOfflineEbook('book-multi-ebk', 'ebk-1');
+      const storedPdf = await getOfflineEbook('book-multi-ebk', 'ebk-2');
+      expect(storedEpub?.record.sha256).toBe('sha-epub-1');
+      expect(storedPdf?.record.sha256).toBe('sha-pdf-2');
+
+      // Independent pending reading progress per ebook
+      await queuePendingReadingProgress({
+        bookId: 'book-multi-ebk',
+        ebookId: 'ebk-1',
+        cfi: 'epubcfi(/6/4)',
+        fraction: 0.4,
+        chapterIndex: 2,
+        chapterTitle: 'Chapter 3',
+        chapterFraction: 0.5,
+        ebookSha256: 'sha-epub-1',
+        updatedAt: '2026-01-02T10:00:00.000Z',
+      });
+      await queuePendingReadingProgress({
+        bookId: 'book-multi-ebk',
+        ebookId: 'ebk-2',
+        cfi: 'page:7',
+        fraction: 0.25,
+        chapterIndex: null,
+        chapterTitle: 'Page 7',
+        chapterFraction: null,
+        ebookSha256: 'sha-pdf-2',
+        updatedAt: '2026-01-02T11:00:00.000Z',
+      });
+
+      const pendingRp = await listPendingReadingProgress();
+      expect(pendingRp.map((r) => r.ebookId).sort()).toEqual(['ebk-1', 'ebk-2']);
+      expect(pendingRp.find((r) => r.ebookId === 'ebk-1')?.fraction).toBe(0.4);
+      expect(pendingRp.find((r) => r.ebookId === 'ebk-2')?.fraction).toBe(0.25);
+
+      // Deleting one ebook removes only that ebook blob
+      await saveOfflineEbook(
+        'book-multi-ebk',
+        'ebk-extra',
+        { sha256: 'sha-extra', filename: 'Extra.epub', mimeType: 'application/epub+zip' },
+        new Blob([new Uint8Array([9])])
+      );
+      await deleteOfflineEbook('book-multi-ebk', 'ebk-extra');
+      expect(await getOfflineEbook('book-multi-ebk', 'ebk-extra')).toBeNull();
+      expect(await getOfflineEbook('book-multi-ebk', 'ebk-1')).not.toBeNull();
+
+      // Guarded delete of pending reading progress
+      expect(
+        await deletePendingReadingProgressIfUnchanged(
+          'book-multi-ebk',
+          'ebk-1',
+          '2026-01-02T09:00:00.000Z'
+        )
+      ).toBe(false);
+      expect(
+        await deletePendingReadingProgressIfUnchanged(
+          'book-multi-ebk',
+          'ebk-1',
+          '2026-01-02T10:00:00.000Z'
+        )
+      ).toBe(true);
+      const remainingRp = await listPendingReadingProgress();
+      expect(remainingRp.map((r) => r.ebookId)).toEqual(['ebk-2']);
     });
   });
 });

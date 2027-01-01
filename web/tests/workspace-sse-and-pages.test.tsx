@@ -231,6 +231,7 @@ function makeBookDetail(id: string, title: string): BookDetail {
     ],
     chapters: [],
     bookmarks: [],
+    ebooks: [],
   };
 }
 

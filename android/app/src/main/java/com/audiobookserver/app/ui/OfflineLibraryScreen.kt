@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.BookDownloadStateDto
+import com.audiobookserver.app.data.BookEbookDto
 import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.DownloadsSnapshotDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
@@ -85,7 +86,7 @@ fun OfflineLibraryScreen(
     isPlayerExpanded: Boolean = false,
     onPlayerExpandedChange: (Boolean) -> Unit = {},
     onPlayBook: (String) -> Unit,
-    onReadBook: (String) -> Unit = {},
+    onReadBook: (bookId: String, ebookId: String?) -> Unit = { _, _ -> },
     playerControls: PlayerControlsCallbacks,
     onJumpToBookmark: (BookDetailDto?, BookmarkDto) -> Unit = { _, _ -> },
     bookmarks: List<BookmarkDto>? = null,
@@ -104,6 +105,15 @@ fun OfflineLibraryScreen(
         snapshot.items.filter { it.status != "downloaded" }
     }
     var pendingDeleteBook by remember { mutableStateOf<BookDownloadStateDto?>(null) }
+    var ebookPickerTarget by remember { mutableStateOf<Pair<BookDownloadStateDto, List<BookEbookDto>>?>(null) }
+    val handleReadRequested: (BookDownloadStateDto) -> Unit = { item ->
+        val ebooks = bookDetailProvider(item.bookId)?.ebooks.orEmpty()
+        if (ebooks.size > 1) {
+            ebookPickerTarget = item to ebooks
+        } else {
+            onReadBook(item.bookId, ebooks.firstOrNull()?.id)
+        }
+    }
     val activeBookId by remember(playerStateProvider) {
         derivedStateOf { playerStateProvider().bookId }
     }
@@ -190,7 +200,7 @@ fun OfflineLibraryScreen(
                 isActivePlaying = isActivePlaying,
                 coverFileProvider = coverFileProvider,
                 onPlayBook = onPlayBook,
-                onReadBook = onReadBook,
+                onReadBook = handleReadRequested,
                 onTogglePlay = playerControls.onTogglePlay,
                 onRequestDelete = { pendingDeleteBook = it },
                 topPadding = headerHeightDp + 16.dp,
@@ -366,6 +376,98 @@ fun OfflineLibraryScreen(
         }
     }
 
+    val pickerTarget = ebookPickerTarget
+    if (pickerTarget != null) {
+        val (pickerBook, pickerEbooks) = pickerTarget
+        AlertDialog(
+            onDismissRequest = { ebookPickerTarget = null },
+            containerColor = theme.surface,
+            titleContentColor = theme.text,
+            textContentColor = theme.textSecondary,
+            title = {
+                Text(
+                    text = pickerBook.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Choose an ebook to read:",
+                        color = theme.muted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    pickerEbooks.forEach { eb ->
+                        val titleText = eb.label?.takeIf { it.isNotBlank() } ?: eb.filename
+                        val formatBadge = eb.format.uppercase()
+                        val rpPct = eb.readingProgress?.fraction
+                            ?.takeIf { it.isFinite() && it > 0.0 }
+                            ?.let { (it * 100.0).roundToInt().coerceIn(1, 100) }
+                        Surface(
+                            color = theme.surfaceElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    ebookPickerTarget = null
+                                    onReadBook(pickerBook.bookId, eb.id)
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = titleText,
+                                        color = theme.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val sub = buildString {
+                                        append(formatBadge)
+                                        if (eb.sizeBytes > 0L) {
+                                            append(" • ")
+                                            append(formatBytes(eb.sizeBytes))
+                                        }
+                                        if (rpPct != null) {
+                                            append(" • $rpPct% read")
+                                        }
+                                    }
+                                    Text(
+                                        text = sub,
+                                        color = theme.muted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                                if (eb.isPrimary) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Primary",
+                                        color = theme.accent,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { ebookPickerTarget = null }) {
+                    Text(stringResource(R.string.action_cancel), color = theme.textSecondary)
+                }
+            },
+        )
+    }
+
     val toDelete = pendingDeleteBook
     if (toDelete != null) {
         AlertDialog(
@@ -481,7 +583,7 @@ private fun OfflineDownloadedBooksList(
     isActivePlaying: Boolean,
     coverFileProvider: (String) -> File?,
     onPlayBook: (String) -> Unit,
-    onReadBook: (String) -> Unit = {},
+    onReadBook: (BookDownloadStateDto) -> Unit = {},
     onTogglePlay: () -> Unit,
     onRequestDelete: (BookDownloadStateDto) -> Unit,
     topPadding: Dp = 16.dp,
@@ -592,12 +694,13 @@ private fun OfflineBookRow(
     coverSizePx: Int,
     coverFileProvider: (String) -> File?,
     onPlayBook: (String) -> Unit,
-    onReadBook: (String) -> Unit = {},
+    onReadBook: (BookDownloadStateDto) -> Unit = {},
     onTogglePlay: () -> Unit,
     onRequestDelete: (BookDownloadStateDto) -> Unit,
 ) {
     val theme = LocalVisualTheme.current
     val isEbookOnly = !item.hasAudio && item.hasEbook
+    val readLabel = if (item.ebookCount > 1) "Read (${item.ebookCount})" else "Read"
     val coverImage = rememberOfflineCoverImage(
         serverId = serverId,
         bookId = item.bookId,
@@ -612,7 +715,7 @@ private fun OfflineBookRow(
             .fillMaxWidth()
             .clickable {
                 if (isEbookOnly) {
-                    onReadBook(item.bookId)
+                    onReadBook(item)
                 } else if (isCurrent) {
                     onTogglePlay()
                 } else {
@@ -676,7 +779,7 @@ private fun OfflineBookRow(
                     style = MaterialTheme.typography.labelSmall,
                 )
                 val isFinished = item.progress?.isFinished == true ||
-                    (!item.hasAudio && item.hasEbook && (item.readingProgress?.fraction ?: 0.0) >= 0.999)
+                    (!item.hasAudio && item.hasEbook && (item.readingProgressSummary?.fraction ?: 0.0) >= 0.999)
                 val pct = computeOfflineBookProgress(item)
                 if (pct > 0f) {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -700,10 +803,10 @@ private fun OfflineBookRow(
                     Surface(
                         color = theme.accent,
                         shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.clickable { onReadBook(item.bookId) },
+                        modifier = Modifier.clickable { onReadBook(item) },
                     ) {
                         Text(
-                            text = "Read",
+                            text = readLabel,
                             color = theme.onAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -719,10 +822,10 @@ private fun OfflineBookRow(
                             Surface(
                                 color = theme.surfaceElevated,
                                 shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier.clickable { onReadBook(item.bookId) },
+                                modifier = Modifier.clickable { onReadBook(item) },
                             ) {
                                 Text(
-                                    text = "Read",
+                                    text = readLabel,
                                     color = theme.accent,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -856,7 +959,7 @@ private fun rememberOfflineCoverImage(
 
 internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
     if (!item.hasAudio && item.hasEbook) {
-        val fraction = item.readingProgress?.fraction
+        val fraction = item.readingProgressSummary?.fraction
         if (fraction != null && fraction.isFinite()) {
             return fraction.toFloat().coerceIn(0f, 1f)
         }

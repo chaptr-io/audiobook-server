@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
+  bookEbooks,
   books,
   bookSeries,
   libraries,
@@ -478,10 +479,29 @@ describe('Library Audit Batch 1 Server Regressions', () => {
       .run();
     ctx.deps.db.insert(bookSeries).values({ bookId: bookActiveId, seriesId, position: 0 }).run();
     ctx.deps.db
+      .insert(bookEbooks)
+      .values({
+        id: `ebk-${bookPercentId}`,
+        bookId: bookPercentId,
+        isPrimary: true,
+        storageKind: 'library',
+        relativePath: 'Percent Book/book.epub',
+        filename: 'book.epub',
+        mimeType: 'application/epub+zip',
+        sizeBytes: 100,
+        mtimeMs: Date.now(),
+        sha256: 'sha-percent-book',
+        source: 'scan',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+    ctx.deps.db
       .insert(readingProgress)
       .values({
         userId: admin.body.user.id,
         bookId: bookPercentId,
+        ebookId: `ebk-${bookPercentId}`,
         fraction: 0.25,
         clientUpdatedAt: nowIso,
         serverUpdatedAt: nowIso,

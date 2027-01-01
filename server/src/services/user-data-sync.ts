@@ -246,17 +246,23 @@ export async function importUserData(
     };
   };
 
-  const targetEbookShaByBook = new Map<string, string>(
-    deps.db
-      .select({ bookId: bookEbooks.bookId, sha256: bookEbooks.sha256 })
-      .from(bookEbooks)
-      .all()
-      .map((eb) => [eb.bookId, eb.sha256])
-  );
-  const enrichedTargetBooks = targetBooks.map((b) => ({
-    ...b,
-    ebookSha256: targetEbookShaByBook.get(b.id) ?? null,
-  }));
+  const targetEbookShasByBook = new Map<string, string[]>();
+  for (const eb of deps.db
+    .select({ bookId: bookEbooks.bookId, sha256: bookEbooks.sha256 })
+    .from(bookEbooks)
+    .all()) {
+    const list = targetEbookShasByBook.get(eb.bookId);
+    if (list) list.push(eb.sha256);
+    else targetEbookShasByBook.set(eb.bookId, [eb.sha256]);
+  }
+  const enrichedTargetBooks = targetBooks.map((b) => {
+    const shas = targetEbookShasByBook.get(b.id) ?? [];
+    return {
+      ...b,
+      ebookSha256: shas[0] ?? null,
+      ebookSha256s: shas,
+    };
+  });
 
   const targetBookTitleById = new Map(enrichedTargetBooks.map((b) => [b.id, b.title]));
 

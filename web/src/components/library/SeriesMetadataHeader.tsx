@@ -682,6 +682,66 @@ export function SeriesMetadataHeader({
           </>
         )}
 
+        {detail.tracked &&
+          (() => {
+            const providers: Array<{
+              key: 'audible' | 'hardcover' | 'manual';
+              label: string;
+              className: string;
+            }> = [];
+            const hasAudible =
+              (detail.audibleMissingBooks?.length ?? 0) > 0 ||
+              (detail.trackedBooks?.some((b) => b.source === 'audible') ?? false);
+            const hasHardcover =
+              detail.trackedBooks?.some((b) => b.source === 'hardcover') ?? false;
+            const hasManual = detail.trackedBooks?.some((b) => b.source === 'manual') ?? false;
+
+            if (hasAudible) {
+              providers.push({
+                key: 'audible',
+                label: detail.audibleCheckedRegion
+                  ? `Audible (${detail.audibleCheckedRegion.toUpperCase()})`
+                  : 'Audible',
+                className: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+              });
+            }
+            if (hasHardcover) {
+              providers.push({
+                key: 'hardcover',
+                label: 'Hardcover',
+                className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+              });
+            }
+            if (hasManual) {
+              providers.push({
+                key: 'manual',
+                label: 'Manual',
+                className: 'border-stone-700 bg-stone-800/80 text-stone-300',
+              });
+            }
+            if (providers.length === 0) return null;
+
+            return (
+              <>
+                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                  {providers.length > 1 ? 'Providers' : 'Provider'}
+                </dt>
+                <dd className="min-w-0 text-stone-200">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {providers.map((provider) => (
+                      <span
+                        key={provider.key}
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${provider.className}`}
+                      >
+                        {provider.label}
+                      </span>
+                    ))}
+                  </div>
+                </dd>
+              </>
+            );
+          })()}
+
         {isAdmin && detail.books.length > 0 && (
           <>
             <AdminStatusTerm scope="series" status="matched" />

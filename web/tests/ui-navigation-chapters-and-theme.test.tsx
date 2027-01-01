@@ -133,6 +133,7 @@ describe('cross-user cleanup, search portal, chapters, and Chameleon theme', () 
       updatedAt: '2026-01-01T00:00:00.000Z',
       progress: null,
       bookmarks: [],
+      ebooks: [],
       tracks: [
         {
           id: 't1',
@@ -313,6 +314,7 @@ describe('cross-user cleanup, search portal, chapters, and Chameleon theme', () 
       updatedAt: '2026-01-01T00:00:00.000Z',
       progress: null,
       bookmarks: [],
+      ebooks: [],
       tracks: [
         {
           id: 't1',

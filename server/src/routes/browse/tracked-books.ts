@@ -2,7 +2,11 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { books, libraries, series, type TrackedBookRow, trackedBooks } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
-import { buildAudibleProductUrl, isReleasedAudibleBook } from '../../lib/audible';
+import {
+  buildAudibleProductUrl,
+  isReleasedAudibleBook,
+  normalizeSeriesMatchKey,
+} from '../../lib/audible';
 import {
   BOOK_DISCOVERY_PROVIDERS,
   type BookDiscoveryProvider,
@@ -70,7 +74,9 @@ export function serializeTrackedBook(
   const region = parsedRegion.success ? parsedRegion.data : 'us';
   const normalizedSeriesName = row.seriesName ? normalizeEntityTypography(row.seriesName) : null;
   const existingSeriesId = normalizedSeriesName
-    ? (seriesIdByLower.get(normalizedSeriesName.toLowerCase()) ?? null)
+    ? (seriesIdByLower.get(normalizedSeriesName.toLowerCase()) ??
+      seriesIdByLower.get(normalizeSeriesMatchKey(normalizedSeriesName)) ??
+      null)
     : null;
   const isUpcoming = !isReleasedAudibleBook(row.publishedDate, todayIso);
   const audibleUrl = row.audibleUrl || (row.asin ? buildAudibleProductUrl(row.asin, region) : null);
@@ -174,9 +180,33 @@ function buildOwnedBookLookup(deps: AppDependencies) {
   };
 }
 
+export function matchesTrackedSeriesName(
+  candidateSeriesName: string | null | undefined,
+  targetSeriesName: string | null | undefined
+): boolean {
+  if (!candidateSeriesName || !targetSeriesName) return false;
+  const normCandidate = normalizeEntityTypography(candidateSeriesName).toLowerCase();
+  const normTarget = normalizeEntityTypography(targetSeriesName).toLowerCase();
+  if (!normCandidate || !normTarget) return false;
+  if (normCandidate === normTarget) return true;
+  const keyCandidate = normalizeSeriesMatchKey(normCandidate);
+  const keyTarget = normalizeSeriesMatchKey(normTarget);
+  return Boolean(keyCandidate && keyCandidate === keyTarget);
+}
+
 function buildSeriesIdByLowerMap(deps: AppDependencies): Map<string, string> {
   const rows = deps.db.select({ id: series.id, nameLower: series.nameLower }).from(series).all();
-  return new Map(rows.map((r) => [r.nameLower, r.id]));
+  const map = new Map<string, string>();
+  for (const r of rows) {
+    map.set(r.nameLower, r.id);
+  }
+  for (const r of rows) {
+    const matchKey = normalizeSeriesMatchKey(r.nameLower);
+    if (matchKey && !map.has(matchKey)) {
+      map.set(matchKey, r.id);
+    }
+  }
+  return map;
 }
 
 function findMatchingTrackedBook(
@@ -330,9 +360,7 @@ export function loadAccessibleTrackedBooksForSeries(
   if (!targetLower) return [];
   const rows = deps.db.select().from(trackedBooks).all();
   if (rows.length === 0) return [];
-  const matchingRows = rows.filter(
-    (r) => r.seriesName && normalizeEntityTypography(r.seriesName).toLowerCase() === targetLower
-  );
+  const matchingRows = rows.filter((r) => matchesTrackedSeriesName(r.seriesName, seriesName));
   if (matchingRows.length === 0) return [];
 
   const todayIso = new Date().toISOString().slice(0, 10);

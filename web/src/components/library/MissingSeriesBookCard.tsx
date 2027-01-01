@@ -142,23 +142,26 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
                   : 'Missing'}
           </div>
 
-          {item.dramatized && (
-            <div
-              title="Dramatized adaptation"
-              className="pointer-events-none absolute right-1.5 top-1.5 rounded-full bg-violet-950/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-200 shadow ring-1 ring-violet-400/40 @[160px]:right-2 @[160px]:top-2 @[160px]:px-2 @[160px]:text-[10px]"
-            >
-              Dramatized
-            </div>
-          )}
-
           <SeriesSequenceBadge sequence={item.sequence} />
 
-          {libraryLabel && (
-            <div
-              title={`Library: ${libraryLabel}`}
-              className="pointer-events-none absolute bottom-2 left-1.5 max-w-[calc(100%-3rem)] truncate rounded-full border border-stone-700/70 bg-stone-950/90 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow @[160px]:left-2"
-            >
-              {libraryLabel}
+          {(item.dramatized || libraryLabel) && (
+            <div className="pointer-events-none absolute bottom-2 left-1.5 flex max-w-[calc(100%-3rem)] flex-wrap items-center gap-1 @[160px]:left-2">
+              {item.dramatized && (
+                <div
+                  title="Dramatized adaptation"
+                  className="rounded-full bg-violet-950/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-200 shadow ring-1 ring-violet-400/40 @[160px]:px-2 @[160px]:text-[10px]"
+                >
+                  Dramatized
+                </div>
+              )}
+              {libraryLabel && (
+                <div
+                  title={`Library: ${libraryLabel}`}
+                  className="max-w-full truncate rounded-full border border-stone-700/70 bg-stone-950/90 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow"
+                >
+                  {libraryLabel}
+                </div>
+              )}
             </div>
           )}
         </div>

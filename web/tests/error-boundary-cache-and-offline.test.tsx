@@ -168,6 +168,7 @@ function makeBookDetail(id: string, title: string, activeVersionId = 'ver-primar
     ],
     chapters: [],
     bookmarks: [],
+    ebooks: [],
   };
 }
 

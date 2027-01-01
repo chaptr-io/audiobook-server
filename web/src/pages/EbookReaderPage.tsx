@@ -1,5 +1,7 @@
 import {
   ArrowLeft,
+  BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   Headphones,
@@ -28,14 +30,17 @@ import {
 } from '../components/reader/ReaderSettingsModal';
 import { ReaderTocModal } from '../components/reader/ReaderTocModal';
 import { showFeedbackSonnerToast } from '../components/ui/AppToaster';
+import { Modal } from '../components/ui/Modal';
 import { api } from '../lib/api';
 import { buildBookTimeline } from '../lib/chapters';
 import {
+  getEbookFormatLabel,
   getEbookMimeType,
   isFixedLayoutFormat,
   isPdfEbook,
   normalizeFilenameForFoliate,
 } from '../lib/ebook-formats';
+import { formatBytes } from '../lib/format';
 import {
   computeHighlightTimeSec,
   createHighlightTimeStabilizer,
@@ -185,7 +190,7 @@ function buildReaderCss(settings: ReaderSettingsValue): string {
 const MODAL_DISMISS_TAP_GUARD_MS = 400;
 
 export function EbookReaderPage() {
-  const { id: bookId } = useParams<{ id: string }>();
+  const { id: bookId, ebookId: ebookIdParam } = useParams<{ id: string; ebookId?: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -209,6 +214,7 @@ export function EbookReaderPage() {
   const [chromeVisible, setChromeVisible] = useState(true);
   const [tocOpen, setTocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [syncBannerDismissed, setSyncBannerDismissed] = useState(false);
   const [syncingAudio, setSyncingAudio] = useState(false);
 
@@ -233,9 +239,11 @@ export function EbookReaderPage() {
   const viewRef = useRef<FoliateViewElement | null>(null);
   const pdfRef = useRef<PdfReaderHandle | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSaveRef = useRef<{ snap: ReadingPositionSnapshot; sha256: string | null } | null>(
-    null
-  );
+  const pendingSaveRef = useRef<{
+    ebookId: string;
+    snap: ReadingPositionSnapshot;
+    sha256: string | null;
+  } | null>(null);
   const autoJumpedOnOpenRef = useRef(false);
   const alignmentRef = useRef<EbookAlignmentMapV1 | null>(null);
   const lastHighlightedCueIdRef = useRef<number | null>(null);
@@ -249,7 +257,7 @@ export function EbookReaderPage() {
   alignmentRef.current = alignment;
   playerRef.current = player;
   readerSettingsRef.current = readerSettings;
-  modalOpenRef.current = tocOpen || settingsOpen;
+  modalOpenRef.current = tocOpen || settingsOpen || switcherOpen;
 
   const markModalClosed = useCallback(() => {
     if (typeof performance !== 'undefined') {
@@ -265,6 +273,11 @@ export function EbookReaderPage() {
   const handleCloseSettings = useCallback(() => {
     markModalClosed();
     setSettingsOpen(false);
+  }, [markModalClosed]);
+
+  const handleCloseSwitcher = useCallback(() => {
+    markModalClosed();
+    setSwitcherOpen(false);
   }, [markModalClosed]);
 
   // Hydrate readerSettings from stored / server-synced preferences
@@ -284,7 +297,7 @@ export function EbookReaderPage() {
     hideNativeNavState();
   }, []);
 
-  // Load book detail + companion EPUB metadata
+  // Load book detail + attached ebooks metadata
   useEffect(() => {
     if (!bookId) return;
     let cancelled = false;
@@ -301,7 +314,6 @@ export function EbookReaderPage() {
         } catch (fetchErr) {
           // Offline fallback: check native Android DownloadStore first, then Web IndexedDB
           const bridge = getNativeBridge();
-          // COMPAT(android < 1.21.0): older APKs lack getLocalBookDetailJson; fall back to IndexedDB
           if (bridge && typeof bridge.getLocalBookDetailJson === 'function') {
             try {
               const raw = bridge.getLocalBookDetailJson(bookId);
@@ -322,19 +334,10 @@ export function EbookReaderPage() {
         }
         if (cancelled || !detail) return;
         setBook(detail);
-        if (!detail.ebook) {
-          setError('This book does not have a companion EPUB attached.');
+        if (!detail.ebooks || detail.ebooks.length === 0) {
+          setError('This book does not have any ebooks attached.');
           setLoading(false);
           return;
-        }
-        if (detail.readingProgress) {
-          setReadingPos({
-            cfi: detail.readingProgress.cfi,
-            fraction: detail.readingProgress.fraction,
-            chapterIndex: detail.readingProgress.chapterIndex,
-            chapterTitle: detail.readingProgress.chapterTitle,
-            chapterFraction: detail.readingProgress.chapterFraction,
-          });
         }
       } catch (err) {
         if (cancelled) return;
@@ -347,6 +350,46 @@ export function EbookReaderPage() {
       cancelled = true;
     };
   }, [bookId]);
+
+  const activeEbook = useMemo(() => {
+    const list = book?.ebooks ?? [];
+    if (list.length === 0) return null;
+    if (ebookIdParam) {
+      const exact = list.find((e) => e.id === ebookIdParam);
+      if (exact) return exact;
+    }
+    const recentlyRead = list
+      .filter((e) => e.readingProgress && e.readingProgress.fraction > 0)
+      .sort((a, b) =>
+        (b.readingProgress?.serverUpdatedAt ?? '').localeCompare(
+          a.readingProgress?.serverUpdatedAt ?? ''
+        )
+      )[0];
+    return recentlyRead ?? list.find((e) => e.isPrimary) ?? list[0] ?? null;
+  }, [book?.ebooks, ebookIdParam]);
+
+  // Seed initial readingPos whenever activeEbook switches
+  useEffect(() => {
+    if (!activeEbook) return;
+    setLoading(true);
+    setError(null);
+    setEpubStructure({ chapters: [] });
+    setPageInfo(null);
+    autoJumpedOnOpenRef.current = false;
+    highlightStabilizerRef.current.reset();
+    const rp = activeEbook.readingProgress;
+    if (rp) {
+      setReadingPos({
+        cfi: rp.cfi,
+        fraction: rp.fraction,
+        chapterIndex: rp.chapterIndex,
+        chapterTitle: rp.chapterTitle,
+        chapterFraction: rp.chapterFraction,
+      });
+    } else {
+      setReadingPos(null);
+    }
+  }, [activeEbook?.id]);
 
   const hasAudioTracks = Boolean(book && book.tracks.length > 0);
   const audioTimeline = useMemo(
@@ -409,13 +452,44 @@ export function EbookReaderPage() {
 
   const flushReadingProgress = useCallback(() => {
     if (!bookId || !pendingSaveRef.current) return;
-    const { snap, sha256 } = pendingSaveRef.current;
+    const { ebookId: saveEbookId, snap, sha256 } = pendingSaveRef.current;
     pendingSaveRef.current = null;
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
     const updatedAt = new Date().toISOString();
+    const nextRp = {
+      bookId,
+      ebookId: saveEbookId,
+      cfi: snap.cfi,
+      fraction: snap.fraction,
+      chapterIndex: snap.chapterIndex,
+      chapterTitle: snap.chapterTitle,
+      chapterFraction: snap.chapterFraction,
+      ebookSha256: sha256,
+      clientUpdatedAt: updatedAt,
+      serverUpdatedAt: updatedAt,
+    };
+    const nextSummary = {
+      ebookId: saveEbookId,
+      fraction: snap.fraction,
+      chapterIndex: snap.chapterIndex,
+      chapterTitle: snap.chapterTitle,
+      serverUpdatedAt: updatedAt,
+    };
+    // Update local component state so switching back to this ebook reflects latest position
+    setBook((prev) =>
+      prev && prev.id === bookId
+        ? {
+            ...prev,
+            readingProgressSummary: nextSummary,
+            ebooks: prev.ebooks.map((eb) =>
+              eb.id === saveEbookId ? { ...eb, readingProgress: nextRp } : eb
+            ),
+          }
+        : prev
+    );
     // Optimistically update cached BookDetail so BookDetailPage shows the new % immediately on Back
     queryClient.setQueriesData<BookDetail>(
       { queryKey: queryKeys.books.detailPrefix(bookId) },
@@ -423,22 +497,15 @@ export function EbookReaderPage() {
         prev
           ? {
               ...prev,
-              readingProgress: {
-                bookId,
-                cfi: snap.cfi,
-                fraction: snap.fraction,
-                chapterIndex: snap.chapterIndex,
-                chapterTitle: snap.chapterTitle,
-                chapterFraction: snap.chapterFraction,
-                ebookSha256: sha256,
-                clientUpdatedAt: updatedAt,
-                serverUpdatedAt: updatedAt,
-              },
+              readingProgressSummary: nextSummary,
+              ebooks: (prev.ebooks ?? []).map((eb) =>
+                eb.id === saveEbookId ? { ...eb, readingProgress: nextRp } : eb
+              ),
             }
           : prev
     );
     void api
-      .upsertReadingProgress(bookId, {
+      .upsertReadingProgress(bookId, saveEbookId, {
         cfi: snap.cfi,
         fraction: snap.fraction,
         chapterIndex: snap.chapterIndex,
@@ -461,10 +528,9 @@ export function EbookReaderPage() {
           updatedAt,
         };
         const bridge = getNativeBridge();
-        // COMPAT(android < 1.21.0): older APKs lack saveOfflineReadingProgress; keep IndexedDB queue
         if (bridge && typeof bridge.saveOfflineReadingProgress === 'function') {
           try {
-            bridge.saveOfflineReadingProgress(bookId, JSON.stringify(payload));
+            bridge.saveOfflineReadingProgress(bookId, saveEbookId, JSON.stringify(payload));
             return;
           } catch {
             // fall through to IndexedDB queue
@@ -472,15 +538,16 @@ export function EbookReaderPage() {
         }
         void queuePendingReadingProgress({
           bookId,
+          ebookId: saveEbookId,
           ...payload,
         });
       });
   }, [bookId, queryClient]);
 
   const persistReadingProgress = useCallback(
-    (snap: ReadingPositionSnapshot, sha256: string | null) => {
-      if (!bookId) return;
-      pendingSaveRef.current = { snap, sha256 };
+    (ebookId: string, snap: ReadingPositionSnapshot, sha256: string | null) => {
+      if (!bookId || !ebookId) return;
+      pendingSaveRef.current = { ebookId, snap, sha256 };
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         flushReadingProgress();
@@ -491,11 +558,11 @@ export function EbookReaderPage() {
 
   // Mount & initialize foliate-js view (or load PDF blob for PdfReaderView)
   useEffect(() => {
-    if (!book?.ebook) return;
-    const isPdf = isPdfEbook(book.ebook);
+    if (!book?.id || !activeEbook) return;
+    const isPdf = isPdfEbook(activeEbook);
     if (!isPdf && !containerRef.current) return;
     let cancelled = false;
-    const ebookMeta = book.ebook;
+    const ebookMeta = activeEbook;
     const cleanupFns: Array<() => void> = [];
     setPdfBlob(null);
     setIsFixedLayout(isFixedLayoutFormat(ebookMeta));
@@ -504,13 +571,14 @@ export function EbookReaderPage() {
       try {
         // Check offline cache first
         let ebookBlob: Blob | null = null;
-        const cached = await getOfflineEbook(book.id);
+        const cached = await getOfflineEbook(book.id, ebookMeta.id);
         if (cached && (!navigator.onLine || cached.record.sha256 === ebookMeta.sha256)) {
           ebookBlob = cached.blob;
         }
         if (!ebookBlob) {
           const ebookUrl =
-            ebookMeta.downloadUrl || `/api/books/${encodeURIComponent(book.id)}/ebook/file`;
+            ebookMeta.downloadUrl ||
+            `/api/books/${encodeURIComponent(book.id)}/ebooks/${encodeURIComponent(ebookMeta.id)}/file`;
           const res = await fetch(ebookUrl, { credentials: 'include' });
           if (!res.ok) {
             throw new Error(`Failed to fetch ebook (HTTP ${res.status})`);
@@ -518,6 +586,7 @@ export function EbookReaderPage() {
           ebookBlob = await res.blob();
           void saveOfflineEbook(
             book.id,
+            ebookMeta.id,
             {
               sha256: ebookMeta.sha256,
               filename: ebookMeta.filename,
@@ -622,7 +691,7 @@ export function EbookReaderPage() {
               rendererPages: view.renderer?.pages,
             })
           );
-          persistReadingProgress(snap, ebookMeta.sha256);
+          persistReadingProgress(ebookMeta.id, snap, ebookMeta.sha256);
         };
 
         let swipeController: FoliateSwipeController | null = null;
@@ -732,7 +801,7 @@ export function EbookReaderPage() {
           view.renderer?.setStyles?.(buildReaderCss(initialSettings));
         }
 
-        const savedRp = book.readingProgress;
+        const savedRp = ebookMeta.readingProgress;
         const canUseSavedCfi =
           Boolean(savedRp?.cfi) &&
           (!savedRp?.ebookSha256 || savedRp.ebookSha256 === ebookMeta.sha256);
@@ -747,7 +816,7 @@ export function EbookReaderPage() {
         setLoading(false);
       } catch (err) {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Failed to open EPUB.');
+        setError(err instanceof Error ? err.message : 'Failed to open ebook.');
         setLoading(false);
       }
     })();
@@ -765,23 +834,24 @@ export function EbookReaderPage() {
       }
       viewRef.current = null;
     };
-  }, [book?.id, book?.ebook?.sha256]);
+  }, [book?.id, activeEbook?.id, activeEbook?.sha256]);
 
   // Load or fetch sentence-level alignment map when available
   useEffect(() => {
-    const alignSummary = book?.ebook?.alignment;
-    if (!book?.id || !book.ebook || alignSummary?.status !== 'ready') {
+    const alignSummary = activeEbook?.alignment;
+    if (!book?.id || !activeEbook || alignSummary?.status !== 'ready') {
       setAlignment(null);
       return;
     }
     let cancelled = false;
+    const targetEbookId = activeEbook.id;
     const versionId = alignSummary.versionId;
-    const expectedSha = book.ebook.sha256;
+    const expectedSha = activeEbook.sha256;
     const expectedUpdatedAt = alignSummary.updatedAt;
 
     void (async () => {
       try {
-        const cached = await getOfflineEbookAlignment(book.id, versionId);
+        const cached = await getOfflineEbookAlignment(book.id, targetEbookId, versionId);
         if (
           cached &&
           cached.ebookSha256 === expectedSha &&
@@ -794,7 +864,7 @@ export function EbookReaderPage() {
           }
         }
         const res = await fetch(
-          `/api/books/${book.id}/ebook/alignment?versionId=${encodeURIComponent(versionId)}`,
+          `/api/books/${encodeURIComponent(book.id)}/ebooks/${encodeURIComponent(targetEbookId)}/alignment?versionId=${encodeURIComponent(versionId)}`,
           { credentials: 'include' }
         );
         if (!res.ok) return;
@@ -802,7 +872,14 @@ export function EbookReaderPage() {
         const parsed = JSON.parse(raw) as EbookAlignmentMapV1;
         if (!cancelled && parsed?.version === 1 && Array.isArray(parsed.cues)) {
           setAlignment(parsed);
-          void saveOfflineEbookAlignment(book.id, versionId, expectedSha, raw, expectedUpdatedAt);
+          void saveOfflineEbookAlignment(
+            book.id,
+            targetEbookId,
+            versionId,
+            expectedSha,
+            raw,
+            expectedUpdatedAt
+          );
         }
       } catch {
         // Alignment is optional; coarse sync remains available
@@ -812,7 +889,7 @@ export function EbookReaderPage() {
     return () => {
       cancelled = true;
     };
-  }, [book?.id, book?.ebook?.sha256, book?.ebook?.alignment?.updatedAt]);
+  }, [book?.id, activeEbook?.id, activeEbook?.sha256, activeEbook?.alignment?.updatedAt]);
 
   // Reset last cue when playback pauses so resuming always re-highlights & syncs page
   useEffect(() => {
@@ -1264,6 +1341,21 @@ export function EbookReaderPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            {book && book.ebooks.length > 1 && activeEbook && (
+              <button
+                type="button"
+                onClick={() => setSwitcherOpen(true)}
+                aria-label="Switch ebook file"
+                title={`Switch ebook (${book.ebooks.length} files)`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-800 bg-stone-900 px-3 text-xs font-semibold text-stone-200 hover:border-amber-500/40 hover:text-amber-300"
+              >
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span>{getEbookFormatLabel(activeEbook)}</span>
+                <span className="rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300">
+                  {book.ebooks.length}
+                </span>
+              </button>
+            )}
             {alignment && (
               <button
                 type="button"
@@ -1371,17 +1463,17 @@ export function EbookReaderPage() {
             </div>
           )}
 
-          {pdfBlob && book?.ebook ? (
+          {pdfBlob && activeEbook ? (
             <PdfReaderView
               ref={pdfRef}
               blob={pdfBlob}
               initialCfi={
-                !book.readingProgress?.ebookSha256 ||
-                book.readingProgress.ebookSha256 === book.ebook.sha256
-                  ? book.readingProgress?.cfi
+                !activeEbook.readingProgress?.ebookSha256 ||
+                activeEbook.readingProgress.ebookSha256 === activeEbook.sha256
+                  ? activeEbook.readingProgress?.cfi
                   : null
               }
-              initialFraction={book.readingProgress?.fraction ?? null}
+              initialFraction={activeEbook.readingProgress?.fraction ?? null}
               darkMode={readerSettings.themeMode === 'dark'}
               onChaptersLoaded={(chapters) => setEpubStructure({ chapters })}
               onProgressChange={(payload) => {
@@ -1394,7 +1486,7 @@ export function EbookReaderPage() {
                 };
                 setReadingPos(snap);
                 setPageInfo(payload.pageInfo);
-                persistReadingProgress(snap, book.ebook!.sha256);
+                persistReadingProgress(activeEbook.id, snap, activeEbook.sha256);
               }}
               onCenterTap={() => setChromeVisible((v) => !v)}
               onError={(msg) => setError(msg)}
@@ -1557,6 +1649,81 @@ export function EbookReaderPage() {
         onChange={handleUpdateSettings}
         onClose={handleCloseSettings}
       />
+
+      {switcherOpen && book && book.ebooks.length > 1 && (
+        <Modal
+          onClose={handleCloseSwitcher}
+          ariaLabel="Switch Ebook"
+          variant="sheet"
+          backdropClassName="animate-backdrop-in"
+          panelClassName="animate-modal-in max-w-md rounded-t-2xl sm:rounded-2xl border border-stone-800 bg-stone-900 theme-sheet-shadow"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-5 py-3.5">
+            <div>
+              <h2 className="text-sm font-semibold text-stone-100">Switch Ebook</h2>
+              <p className="mt-0.5 text-xs text-stone-400">
+                Reading progress is saved separately for each file.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseSwitcher}
+              aria-label="Close ebook switcher"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
+            {book.ebooks.map((eb) => {
+              const isActive = eb.id === activeEbook?.id;
+              const rpPct =
+                eb.readingProgress && eb.readingProgress.fraction > 0
+                  ? Math.min(100, Math.max(1, Math.round(eb.readingProgress.fraction * 100)))
+                  : 0;
+              return (
+                <button
+                  key={eb.id}
+                  type="button"
+                  onClick={() => {
+                    handleCloseSwitcher();
+                    if (isActive) return;
+                    flushReadingProgress();
+                    void navigate(`/books/${book.id}/read/${eb.id}`);
+                  }}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    isActive
+                      ? 'border-amber-500/60 bg-amber-500/10'
+                      : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold text-stone-100">
+                        {eb.label || eb.filename}
+                      </span>
+                      <span className="rounded-md bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-stone-300">
+                        {getEbookFormatLabel(eb)}
+                      </span>
+                      {eb.isPrimary && (
+                        <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                          Primary
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-stone-400">
+                      {eb.label && <span className="truncate">{eb.filename}</span>}
+                      <span>{formatBytes(eb.sizeBytes)}</span>
+                      {rpPct > 0 && <span className="text-amber-300">{rpPct}% read</span>}
+                    </div>
+                  </div>
+                  {isActive && <Check className="h-4 w-4 shrink-0 text-amber-400" />}
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

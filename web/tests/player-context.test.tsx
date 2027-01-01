@@ -361,6 +361,7 @@ describe('PlayerProvider & player hooks (DOM behavioral tests)', () => {
       ],
       chapters: [],
       bookmarks: [],
+      ebooks: [],
     });
 
     const bookA = makeBook('book-a');

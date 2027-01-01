@@ -136,6 +136,7 @@ export interface AudibleAuthorBookItem extends AudibleSeriesBookItem {
 export function normalizeSeriesMatchKey(name: string): string {
   return name
     .toLowerCase()
+    .replace(/\bvs\.?(?=\s|$)/g, 'versus')
     .replace(/\bdramatized(?:\s+adaptation)?\b/g, ' ')
     .replace(/\b(the|a|an)\b/g, ' ')
     .replace(/\b(series|trilogy|duology|quartet|saga|cycle|chronicles)\b/g, ' ')

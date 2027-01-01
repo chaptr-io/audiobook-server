@@ -12,13 +12,14 @@ import {
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
-import { authors, bookEbookAlignments, bookEbooks, books } from '../db/schema';
+import { authors, bookEbookAlignments, books } from '../db/schema';
 import { getBookHistoryEnabled, getWriteSidecarCover } from '../lib/app-settings';
 import { archiveBookCover } from '../lib/cover-history';
 import { extractCoverPaletteJsonFromFile } from '../lib/cover-palette';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import {
   EBOOK_MIME_TYPE,
+  listBookEbooks,
   MAX_EBOOK_BYTES,
   resolveBookEbookAbsPath,
   saveBookEbookBytesAsync,
@@ -31,6 +32,7 @@ import { writeSidecarCoverAsync } from '../lib/sidecar';
 import { resolveAlignmentAbsPath } from './ebook-aligner';
 import type { AppDependencies } from '../types';
 import { getBookRootDir } from './libraries';
+import { restoreArchivedReadingProgressForBook } from './progress-archive';
 
 export const SYNC_MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
 export const SYNC_MAX_EBOOK_BYTES = MAX_EBOOK_BYTES;
@@ -503,17 +505,26 @@ export function writeSyncAuthorImageBytes(
 
 export async function readSyncBookEbookBytes(
   deps: AppDependencies,
-  bookId: string
+  bookId: string,
+  selector?: { ebookId?: string | null; sha256?: string | null }
 ): Promise<{
+  ebookId: string;
   bytes: Buffer;
   sha256: string;
   filename: string;
+  label: string | null;
+  isPrimary: boolean;
   mime: string;
   updatedAt: string;
 } | null> {
   const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book || book.trashedAt) return null;
-  const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
+  const allEbooks = listBookEbooks(deps.db, bookId);
+  const ebook =
+    (selector?.ebookId ? allEbooks.find((e) => e.id === selector.ebookId) : undefined) ??
+    (selector?.sha256 ? allEbooks.find((e) => e.sha256 === selector.sha256) : undefined) ??
+    (!selector?.ebookId && !selector?.sha256 ? allEbooks[0] : undefined) ??
+    null;
   if (!ebook) return null;
   const absPath = resolveBookEbookAbsPath(deps.db, deps.config, book, ebook);
   if (!absPath || !existsSync(absPath)) return null;
@@ -522,9 +533,12 @@ export async function readSyncBookEbookBytes(
     if (!st.isFile() || st.size <= 0 || st.size > SYNC_MAX_EBOOK_BYTES) return null;
     const bytes = await readFile(absPath);
     return {
+      ebookId: ebook.id,
       bytes,
       sha256: ebook.sha256,
       filename: ebook.filename,
+      label: ebook.label ?? null,
+      isPrimary: Boolean(ebook.isPrimary),
       mime: ebook.mimeType || EBOOK_MIME_TYPE,
       updatedAt: ebook.updatedAt,
     };
@@ -537,8 +551,8 @@ export async function writeSyncBookEbookBytes(
   deps: AppDependencies,
   bookId: string,
   bytes: Uint8Array,
-  options?: { filename?: string | null }
-): Promise<{ sha256: string; filename: string } | null> {
+  options?: { filename?: string | null; label?: string | null; isPrimary?: boolean }
+): Promise<{ ebookId: string; sha256: string; filename: string } | null> {
   if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_EBOOK_BYTES) return null;
   const valid = validateEbookBuffer(bytes, options?.filename ?? undefined);
   if (!valid.ok) return null;
@@ -550,15 +564,29 @@ export async function writeSyncBookEbookBytes(
     book,
     bytes,
     options?.filename ?? `${book.title || 'book'}${valid.extension}`,
-    'sync'
+    {
+      source: 'sync',
+      label: options?.label,
+      isPrimary: options?.isPrimary,
+    }
   );
+  // Restore any reading progress staged during Phase 1 before this managed ebook arrived
+  restoreArchivedReadingProgressForBook(deps.db, {
+    id: book.id,
+    asin: book.asin,
+    isbn: book.isbn,
+    title: book.title,
+    author: book.author,
+    relativePath: book.relativePath,
+  });
   deps.events.emitLibraryUpdated('book_updated');
-  return { sha256: saved.ebook.sha256, filename: saved.ebook.filename };
+  return { ebookId: saved.ebook.id, sha256: saved.ebook.sha256, filename: saved.ebook.filename };
 }
 
 export async function readSyncBookAlignmentBytes(
   deps: AppDependencies,
-  bookId: string
+  bookId: string,
+  selector?: { ebookSha256?: string | null; versionId?: string | null }
 ): Promise<{
   bytes: Buffer;
   ebookSha256: string;
@@ -569,18 +597,20 @@ export async function readSyncBookAlignmentBytes(
   durationMs: number | null;
   updatedAt: string;
 } | null> {
-  const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
-  if (!ebook) return null;
+  const conditions = [
+    eq(bookEbookAlignments.bookId, bookId),
+    eq(bookEbookAlignments.status, 'ready'),
+  ];
+  if (selector?.ebookSha256) {
+    conditions.push(eq(bookEbookAlignments.ebookSha256, selector.ebookSha256));
+  }
+  if (selector?.versionId) {
+    conditions.push(eq(bookEbookAlignments.versionId, selector.versionId));
+  }
   const row = deps.db
     .select()
     .from(bookEbookAlignments)
-    .where(
-      and(
-        eq(bookEbookAlignments.bookId, bookId),
-        eq(bookEbookAlignments.ebookSha256, ebook.sha256),
-        eq(bookEbookAlignments.status, 'ready')
-      )
-    )
+    .where(and(...conditions))
     .orderBy(desc(bookEbookAlignments.updatedAt))
     .limit(1)
     .get();
@@ -621,9 +651,11 @@ export async function writeSyncBookAlignmentBytes(
   if (bytes.byteLength === 0 || bytes.byteLength > SYNC_MAX_ALIGNMENT_BYTES) return null;
   const book = deps.db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book || book.trashedAt) return null;
-  const ebook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, bookId)).get();
+  const allEbooks = listBookEbooks(deps.db, bookId);
+  const ebook = meta.ebookSha256
+    ? (allEbooks.find((e) => e.sha256 === meta.ebookSha256) ?? null)
+    : (allEbooks[0] ?? null);
   if (!ebook) return null;
-  if (meta.ebookSha256 && meta.ebookSha256 !== ebook.sha256) return null;
 
   let parsed: { cues?: unknown[]; matchedRatio?: number; whisperModel?: string };
   try {
@@ -634,7 +666,9 @@ export async function writeSyncBookAlignmentBytes(
   if (!parsed || !Array.isArray(parsed.cues)) return null;
 
   const versionId = meta.versionId?.trim() || 'primary';
-  const relPath = `${bookId}/alignment-${versionId}.json`;
+  const safeEbookId = ebook.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  const safeVer = versionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'primary';
+  const relPath = `${bookId}/alignment-${safeEbookId}-${safeVer}.json`;
   const absPath = resolveAlignmentAbsPath(deps.config, relPath);
   if (!absPath) return null;
 
@@ -664,6 +698,7 @@ export async function writeSyncBookAlignmentBytes(
     .insert(bookEbookAlignments)
     .values({
       bookId,
+      ebookId: ebook.id,
       versionId,
       ebookSha256: ebook.sha256,
       alignmentPath: relPath,
@@ -677,8 +712,9 @@ export async function writeSyncBookAlignmentBytes(
       updatedAt: nowIso,
     })
     .onConflictDoUpdate({
-      target: [bookEbookAlignments.bookId, bookEbookAlignments.versionId],
+      target: [bookEbookAlignments.ebookId, bookEbookAlignments.versionId],
       set: {
+        bookId,
         ebookSha256: ebook.sha256,
         alignmentPath: relPath,
         cueCount,

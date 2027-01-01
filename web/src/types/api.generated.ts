@@ -4262,7 +4262,7 @@ export interface paths {
       };
     };
   };
-  "/api/books/{id}/ebook": {
+  "/api/books/{id}/ebooks": {
     get: {
       parameters: {
         path: {
@@ -4273,33 +4273,46 @@ export interface paths {
         "200": {
           content: {
             "application/json": {
-              alignment?: {
-                cueCount: number;
-                durationMs: number | null;
-                ebookSha256: string;
-                matchedRatio: number;
-                status: "ready" | "failed";
+              ebooks: {
+                alignment?: {
+                  cueCount: number;
+                  durationMs: number | null;
+                  ebookId: string;
+                  ebookSha256: string;
+                  matchedRatio: number;
+                  status: "ready" | "failed";
+                  updatedAt: string;
+                  versionId: string;
+                  whisperModel: string | null;
+                } | null;
+                bookId: string;
+                createdAt: string;
+                downloadUrl: string;
+                filename: string;
+                format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+                id: string;
+                isPrimary: boolean;
+                label: string | null;
+                mimeType: string;
+                readingProgress?: {
+                  bookId: string;
+                  cfi: string | null;
+                  chapterFraction: number | null;
+                  chapterIndex: number | null;
+                  chapterTitle: string | null;
+                  clientUpdatedAt: string;
+                  ebookId: string;
+                  ebookSha256: string | null;
+                  fraction: number;
+                  serverUpdatedAt: string;
+                } | null;
+                sha256: string;
+                sizeBytes: number;
+                source: "scan" | "upload" | "sync";
+                storageKind: "library" | "managed";
                 updatedAt: string;
-                versionId: string;
-                whisperModel: string | null;
-              } | null;
-              bookId: string;
-              createdAt: string;
-              downloadUrl: string;
-              filename: string;
-              format?: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
-              mimeType: string;
-              sha256: string;
-              sizeBytes: number;
-              source: "scan" | "upload" | "sync";
-              storageKind: "library" | "managed";
-              updatedAt: string;
+              }[];
             };
-          };
-        };
-        "400": {
-          content: {
-            "application/json": components['schemas']['Error'];
           };
         };
         "404": {
@@ -4309,7 +4322,7 @@ export interface paths {
         };
       };
     };
-    put: {
+    post: {
       parameters: {
         path: {
           id: string;
@@ -4323,6 +4336,7 @@ export interface paths {
                 alignment?: {
                   cueCount: number;
                   durationMs: number | null;
+                  ebookId: string;
                   ebookSha256: string;
                   matchedRatio: number;
                   status: "ready" | "failed";
@@ -4334,14 +4348,68 @@ export interface paths {
                 createdAt: string;
                 downloadUrl: string;
                 filename: string;
-                format?: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+                format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+                id: string;
+                isPrimary: boolean;
+                label: string | null;
                 mimeType: string;
+                readingProgress?: {
+                  bookId: string;
+                  cfi: string | null;
+                  chapterFraction: number | null;
+                  chapterIndex: number | null;
+                  chapterTitle: string | null;
+                  clientUpdatedAt: string;
+                  ebookId: string;
+                  ebookSha256: string | null;
+                  fraction: number;
+                  serverUpdatedAt: string;
+                } | null;
                 sha256: string;
                 sizeBytes: number;
                 source: "scan" | "upload" | "sync";
                 storageKind: "library" | "managed";
                 updatedAt: string;
               };
+              ebooks: {
+                alignment?: {
+                  cueCount: number;
+                  durationMs: number | null;
+                  ebookId: string;
+                  ebookSha256: string;
+                  matchedRatio: number;
+                  status: "ready" | "failed";
+                  updatedAt: string;
+                  versionId: string;
+                  whisperModel: string | null;
+                } | null;
+                bookId: string;
+                createdAt: string;
+                downloadUrl: string;
+                filename: string;
+                format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+                id: string;
+                isPrimary: boolean;
+                label: string | null;
+                mimeType: string;
+                readingProgress?: {
+                  bookId: string;
+                  cfi: string | null;
+                  chapterFraction: number | null;
+                  chapterIndex: number | null;
+                  chapterTitle: string | null;
+                  clientUpdatedAt: string;
+                  ebookId: string;
+                  ebookSha256: string | null;
+                  fraction: number;
+                  serverUpdatedAt: string;
+                } | null;
+                sha256: string;
+                sizeBytes: number;
+                source: "scan" | "upload" | "sync";
+                storageKind: "library" | "managed";
+                updatedAt: string;
+              }[];
               fellBackToManaged: boolean;
             };
           };
@@ -4368,9 +4436,70 @@ export interface paths {
         };
       };
     };
+  };
+  "/api/books/{id}/ebooks/{ebookId}": {
+    get: {
+      parameters: {
+        path: {
+          ebookId: string;
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              alignment?: {
+                cueCount: number;
+                durationMs: number | null;
+                ebookId: string;
+                ebookSha256: string;
+                matchedRatio: number;
+                status: "ready" | "failed";
+                updatedAt: string;
+                versionId: string;
+                whisperModel: string | null;
+              } | null;
+              bookId: string;
+              createdAt: string;
+              downloadUrl: string;
+              filename: string;
+              format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+              id: string;
+              isPrimary: boolean;
+              label: string | null;
+              mimeType: string;
+              readingProgress?: {
+                bookId: string;
+                cfi: string | null;
+                chapterFraction: number | null;
+                chapterIndex: number | null;
+                chapterTitle: string | null;
+                clientUpdatedAt: string;
+                ebookId: string;
+                ebookSha256: string | null;
+                fraction: number;
+                serverUpdatedAt: string;
+              } | null;
+              sha256: string;
+              sizeBytes: number;
+              source: "scan" | "upload" | "sync";
+              storageKind: "library" | "managed";
+              updatedAt: string;
+            };
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
     delete: {
       parameters: {
         path: {
+          ebookId: string;
           id: string;
         };
         query?: {
@@ -4382,7 +4511,47 @@ export interface paths {
           content: {
             "application/json": {
               deleted: boolean;
+              ebooks: {
+                alignment?: {
+                  cueCount: number;
+                  durationMs: number | null;
+                  ebookId: string;
+                  ebookSha256: string;
+                  matchedRatio: number;
+                  status: "ready" | "failed";
+                  updatedAt: string;
+                  versionId: string;
+                  whisperModel: string | null;
+                } | null;
+                bookId: string;
+                createdAt: string;
+                downloadUrl: string;
+                filename: string;
+                format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+                id: string;
+                isPrimary: boolean;
+                label: string | null;
+                mimeType: string;
+                readingProgress?: {
+                  bookId: string;
+                  cfi: string | null;
+                  chapterFraction: number | null;
+                  chapterIndex: number | null;
+                  chapterTitle: string | null;
+                  clientUpdatedAt: string;
+                  ebookId: string;
+                  ebookSha256: string | null;
+                  fraction: number;
+                  serverUpdatedAt: string;
+                } | null;
+                sha256: string;
+                sizeBytes: number;
+                source: "scan" | "upload" | "sync";
+                storageKind: "library" | "managed";
+                updatedAt: string;
+              }[];
               fileDeleted: boolean;
+              newPrimaryEbookId: string | null;
             };
           };
         };
@@ -4401,7 +4570,109 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
-        "413": {
+      };
+    };
+    patch: {
+      parameters: {
+        path: {
+          ebookId: string;
+          id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            isPrimary?: boolean;
+            label?: string | null;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              ebook: {
+                alignment?: {
+                  cueCount: number;
+                  durationMs: number | null;
+                  ebookId: string;
+                  ebookSha256: string;
+                  matchedRatio: number;
+                  status: "ready" | "failed";
+                  updatedAt: string;
+                  versionId: string;
+                  whisperModel: string | null;
+                } | null;
+                bookId: string;
+                createdAt: string;
+                downloadUrl: string;
+                filename: string;
+                format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+                id: string;
+                isPrimary: boolean;
+                label: string | null;
+                mimeType: string;
+                readingProgress?: {
+                  bookId: string;
+                  cfi: string | null;
+                  chapterFraction: number | null;
+                  chapterIndex: number | null;
+                  chapterTitle: string | null;
+                  clientUpdatedAt: string;
+                  ebookId: string;
+                  ebookSha256: string | null;
+                  fraction: number;
+                  serverUpdatedAt: string;
+                } | null;
+                sha256: string;
+                sizeBytes: number;
+                source: "scan" | "upload" | "sync";
+                storageKind: "library" | "managed";
+                updatedAt: string;
+              };
+              ebooks: {
+                alignment?: {
+                  cueCount: number;
+                  durationMs: number | null;
+                  ebookId: string;
+                  ebookSha256: string;
+                  matchedRatio: number;
+                  status: "ready" | "failed";
+                  updatedAt: string;
+                  versionId: string;
+                  whisperModel: string | null;
+                } | null;
+                bookId: string;
+                createdAt: string;
+                downloadUrl: string;
+                filename: string;
+                format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+                id: string;
+                isPrimary: boolean;
+                label: string | null;
+                mimeType: string;
+                readingProgress?: {
+                  bookId: string;
+                  cfi: string | null;
+                  chapterFraction: number | null;
+                  chapterIndex: number | null;
+                  chapterTitle: string | null;
+                  clientUpdatedAt: string;
+                  ebookId: string;
+                  ebookSha256: string | null;
+                  fraction: number;
+                  serverUpdatedAt: string;
+                } | null;
+                sha256: string;
+                sizeBytes: number;
+                source: "scan" | "upload" | "sync";
+                storageKind: "library" | "managed";
+                updatedAt: string;
+              }[];
+            };
+          };
+        };
+        "404": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -4409,10 +4680,11 @@ export interface paths {
       };
     };
   };
-  "/api/books/{id}/ebook/align": {
+  "/api/books/{id}/ebooks/{ebookId}/align": {
     post: {
       parameters: {
         path: {
+          ebookId: string;
           id: string;
         };
       };
@@ -4444,18 +4716,14 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
-        "409": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
       };
     };
   };
-  "/api/books/{id}/ebook/align-estimates": {
+  "/api/books/{id}/ebooks/{ebookId}/align-estimates": {
     get: {
       parameters: {
         path: {
+          ebookId: string;
           id: string;
         };
         query?: {
@@ -4501,18 +4769,14 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
-        "409": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
       };
     };
   };
-  "/api/books/{id}/ebook/alignment": {
+  "/api/books/{id}/ebooks/{ebookId}/alignment": {
     get: {
       parameters: {
         path: {
+          ebookId: string;
           id: string;
         };
         query?: {
@@ -4538,7 +4802,11 @@ export interface paths {
     delete: {
       parameters: {
         path: {
+          ebookId: string;
           id: string;
+        };
+        query?: {
+          versionId?: string;
         };
       };
       responses: {
@@ -4562,28 +4830,129 @@ export interface paths {
       };
     };
   };
-  "/api/books/{id}/ebook/file": {
+  "/api/books/{id}/ebooks/{ebookId}/file": {
     get: {
       parameters: {
         path: {
+          ebookId: string;
           id: string;
         };
         query?: {
+          download?: "1" | "true";
           v?: string;
         };
       };
       responses: {
         "200": {
           content: {
-            "application/epub+zip": unknown;
+            "application/octet-stream": unknown;
           };
         };
         "304": {
           content?: never;
         };
-        "400": {
+        "404": {
           content: {
             "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+  };
+  "/api/books/{id}/ebooks/{ebookId}/reading-progress": {
+    get: {
+      parameters: {
+        path: {
+          ebookId: string;
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              readingProgress: {
+                bookId: string;
+                cfi: string | null;
+                chapterFraction: number | null;
+                chapterIndex: number | null;
+                chapterTitle: string | null;
+                clientUpdatedAt: string;
+                ebookId: string;
+                ebookSha256: string | null;
+                fraction: number;
+                serverUpdatedAt: string;
+              } | null;
+            };
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        path: {
+          ebookId: string;
+          id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            cfi?: string | null;
+            chapterFraction?: number | null;
+            chapterIndex?: number | null;
+            chapterTitle?: string | null;
+            ebookSha256?: string | null;
+            fraction: number;
+            updatedAt?: string;
+          };
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              applied: boolean;
+              readingProgress: {
+                bookId: string;
+                cfi: string | null;
+                chapterFraction: number | null;
+                chapterIndex: number | null;
+                chapterTitle: string | null;
+                clientUpdatedAt: string;
+                ebookId: string;
+                ebookSha256: string | null;
+                fraction: number;
+                serverUpdatedAt: string;
+              };
+            };
+          };
+        };
+        "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+      };
+    };
+    delete: {
+      parameters: {
+        path: {
+          ebookId: string;
+          id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              deleted: boolean;
+            };
           };
         };
         "404": {
@@ -5434,62 +5803,18 @@ export interface paths {
         "200": {
           content: {
             "application/json": {
-              readingProgress: {
+              items: {
                 bookId: string;
                 cfi: string | null;
                 chapterFraction: number | null;
                 chapterIndex: number | null;
                 chapterTitle: string | null;
                 clientUpdatedAt: string;
+                ebookId: string;
                 ebookSha256: string | null;
                 fraction: number;
                 serverUpdatedAt: string;
-              } | null;
-            };
-          };
-        };
-        "404": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-      };
-    };
-    put: {
-      parameters: {
-        path: {
-          id: string;
-        };
-      };
-      requestBody: {
-        content: {
-          "application/json": {
-            cfi?: string | null;
-            chapterFraction?: number | null;
-            chapterIndex?: number | null;
-            chapterTitle?: string | null;
-            ebookSha256?: string | null;
-            fraction: number;
-            updatedAt?: string;
-          };
-        };
-      };
-      responses: {
-        "200": {
-          content: {
-            "application/json": {
-              applied: boolean;
-              readingProgress: {
-                bookId: string;
-                cfi: string | null;
-                chapterFraction: number | null;
-                chapterIndex: number | null;
-                chapterTitle: string | null;
-                clientUpdatedAt: string;
-                ebookSha256: string | null;
-                fraction: number;
-                serverUpdatedAt: string;
-              };
+              }[];
             };
           };
         };
@@ -5511,6 +5836,7 @@ export interface paths {
           content: {
             "application/json": {
               deleted: boolean;
+              deletedCount: number;
             };
           };
         };
@@ -9078,6 +9404,7 @@ export interface paths {
                 chapterIndex: number | null;
                 chapterTitle: string | null;
                 clientUpdatedAt: string;
+                ebookId: string;
                 ebookSha256: string | null;
                 fraction: number;
                 serverUpdatedAt: string;
@@ -10163,6 +10490,10 @@ export interface paths {
         path: {
           bookId: string;
         };
+        query?: {
+          ebookSha256?: string;
+          versionId?: string;
+        };
       };
       responses: {
         "200": {
@@ -10209,6 +10540,10 @@ export interface paths {
       parameters: {
         path: {
           bookId: string;
+        };
+        query?: {
+          ebookId?: string;
+          sha256?: string;
         };
       };
       responses: {
@@ -10552,6 +10887,7 @@ export interface paths {
                   chapterIndex?: number | null;
                   chapterTitle?: string | null;
                   clientUpdatedAt: string;
+                  ebookFilename?: string | null;
                   ebookSha256?: string | null;
                   fraction?: number;
                   isbn?: string | null;
@@ -10610,9 +10946,12 @@ export interface paths {
               bookEbooks?: {
                 bookKey: string;
                 filename: string;
+                isPrimary?: boolean;
+                label?: string | null;
                 mimeType?: string | null;
                 sha256: string;
                 sizeBytes: number;
+                sourceEbookId?: string;
                 updatedAt: string;
               }[];
               bookmarks?: {
@@ -10660,6 +10999,7 @@ export interface paths {
                 author?: string | null;
                 durationSec?: number;
                 ebookSha256?: string | null;
+                ebookSha256s?: string[];
                 isbn?: string | null;
                 relativePath: string;
                 title: string;
@@ -10878,6 +11218,8 @@ export interface paths {
                 chapterIndex?: number | null;
                 chapterTitle?: string | null;
                 clientUpdatedAt: string;
+                ebookFilename?: string | null;
+                ebookIsPrimary?: boolean;
                 ebookSha256?: string | null;
                 fraction: number;
                 serverUpdatedAt: string;
@@ -11502,10 +11844,11 @@ export interface components {
       activeVersionId?: string | null;
       bookmarks: components['schemas']['Bookmark'][];
       chapters: components['schemas']['Chapter'][];
-      ebook?: {
+      ebooks: {
         alignment?: {
           cueCount: number;
           durationMs: number | null;
+          ebookId: string;
           ebookSha256: string;
           matchedRatio: number;
           status: "ready" | "failed";
@@ -11517,29 +11860,33 @@ export interface components {
         createdAt: string;
         downloadUrl: string;
         filename: string;
-        format?: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+        format: "epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf";
+        id: string;
+        isPrimary: boolean;
+        label: string | null;
         mimeType: string;
+        readingProgress?: {
+          bookId: string;
+          cfi: string | null;
+          chapterFraction: number | null;
+          chapterIndex: number | null;
+          chapterTitle: string | null;
+          clientUpdatedAt: string;
+          ebookId: string;
+          ebookSha256: string | null;
+          fraction: number;
+          serverUpdatedAt: string;
+        } | null;
         sha256: string;
         sizeBytes: number;
         source: "scan" | "upload" | "sync";
         storageKind: "library" | "managed";
         updatedAt: string;
-      } | null;
+      }[];
       folderFullPath: string;
       folderId: string | null;
       fullPath: string;
       pathKind: "folder" | "file";
-      readingProgress?: {
-        bookId: string;
-        cfi: string | null;
-        chapterFraction: number | null;
-        chapterIndex: number | null;
-        chapterTitle: string | null;
-        clientUpdatedAt: string;
-        ebookSha256: string | null;
-        fraction: number;
-        serverUpdatedAt: string;
-      } | null;
       relativePath: string;
       tracks: components['schemas']['Track'][];
       versions?: components['schemas']['BookVersion'][];
@@ -11682,6 +12029,8 @@ export interface components {
       description: string | null;
       dramatized?: boolean;
       durationSec: number;
+      ebookCount?: number;
+      ebookFormats?: ("epub" | "azw3" | "mobi" | "fb2" | "cbz" | "pdf")[];
       explicit: boolean;
       fileMetadataDiffCount: number | null;
       fileMetadataSynced: boolean | null;
@@ -11736,6 +12085,7 @@ export interface components {
       readingProgressSummary?: {
         chapterIndex: number | null;
         chapterTitle: string | null;
+        ebookId: string;
         fraction: number;
         serverUpdatedAt: string;
       } | null;
@@ -12060,10 +12410,17 @@ export interface components {
       tokenEndpoint: string;
       userinfoEndpoint: string | null;
     };
+    DownloadCheckEbook: {
+      filename: string;
+      id: string;
+      sha256: string;
+      sizeBytes: number;
+    };
     DownloadCheckItem: {
       author: string | null;
       coverUrl: string | null;
       durationSec: number;
+      ebooks?: components['schemas']['DownloadCheckEbook'][];
       status: "ok" | "missing";
       title: string | null;
       tracks: components['schemas']['DownloadCheckTrack'][];
@@ -12943,6 +13300,25 @@ export interface components {
       expectedMime: string | null;
       expectedMtimeMs: number;
       sourceBookKey: string;
+      targetBookId: string;
+    };
+    NeededBookEbookAlignmentTransfer: {
+      expectedDurationMs: number | null;
+      expectedEbookSha256: string;
+      expectedUpdatedAt: string;
+      expectedVersionId: string;
+      expectedWhisperModel: string | null;
+      sourceBookKey: string;
+      targetBookId: string;
+    };
+    NeededBookEbookTransfer: {
+      expectedFilename: string;
+      expectedIsPrimary?: boolean;
+      expectedLabel?: string | null;
+      expectedSha256: string;
+      expectedUpdatedAt: string;
+      sourceBookKey: string;
+      sourceEbookId?: string;
       targetBookId: string;
     };
     NextInSeriesBook: {
@@ -14473,6 +14849,7 @@ export interface components {
           chapterIndex?: number | null;
           chapterTitle?: string | null;
           clientUpdatedAt: string;
+          ebookFilename?: string | null;
           ebookSha256?: string | null;
           fraction?: number;
           isbn?: string | null;
@@ -14531,9 +14908,12 @@ export interface components {
       bookEbooks?: {
         bookKey: string;
         filename: string;
+        isPrimary?: boolean;
+        label?: string | null;
         mimeType?: string | null;
         sha256: string;
         sizeBytes: number;
+        sourceEbookId?: string;
         updatedAt: string;
       }[];
       bookmarks?: {
@@ -14581,6 +14961,7 @@ export interface components {
         author?: string | null;
         durationSec?: number;
         ebookSha256?: string | null;
+        ebookSha256s?: string[];
         isbn?: string | null;
         relativePath: string;
         title: string;
@@ -14799,6 +15180,8 @@ export interface components {
         chapterIndex?: number | null;
         chapterTitle?: string | null;
         clientUpdatedAt: string;
+        ebookFilename?: string | null;
+        ebookIsPrimary?: boolean;
         ebookSha256?: string | null;
         fraction: number;
         serverUpdatedAt: string;
@@ -14868,6 +15251,8 @@ export interface components {
       mode: "merge" | "overwrite";
       neededAuthorImages?: components['schemas']['NeededAuthorImageTransfer'][];
       neededBookCovers?: components['schemas']['NeededBookCoverTransfer'][];
+      neededBookEbookAlignments?: components['schemas']['NeededBookEbookAlignmentTransfer'][];
+      neededBookEbooks?: components['schemas']['NeededBookEbookTransfer'][];
       stats: {
         archivedUserData: components['schemas']['CategorySyncStats'];
         authorSeriesProfiles: components['schemas']['CategorySyncStats'];

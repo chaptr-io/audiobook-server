@@ -161,55 +161,92 @@ export const booksApi = {
       formData: form,
     });
   },
-  getBookEbook: (id: string, signal?: AbortSignal) =>
-    typedRequest('get', '/api/books/{id}/ebook', {
+  listBookEbooks: (id: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/ebooks', {
       params: { id },
       ...(signal ? { signal } : {}),
     }),
-  uploadBookEbook: async (id: string, file: File) => {
+  getBookEbook: (id: string, ebookId: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/ebooks/{ebookId}', {
+      params: { id, ebookId },
+      ...(signal ? { signal } : {}),
+    }),
+  uploadBookEbook: async (
+    id: string,
+    file: File,
+    options?: { label?: string | null; isPrimary?: boolean }
+  ) => {
     const form = new FormData();
     form.append('file', file);
-    return typedRequest('put', '/api/books/{id}/ebook', {
+    if (options?.label !== undefined && options.label !== null && options.label.trim().length > 0) {
+      form.append('label', options.label.trim());
+    }
+    if (options?.isPrimary !== undefined) {
+      form.append('isPrimary', options.isPrimary ? 'true' : 'false');
+    }
+    return typedRequest('post', '/api/books/{id}/ebooks', {
       params: { id },
       formData: form,
     });
   },
-  deleteBookEbook: (id: string, deleteLibraryFile = true) =>
-    typedRequest('delete', '/api/books/{id}/ebook', {
-      params: { id },
+  updateBookEbook: (
+    id: string,
+    ebookId: string,
+    body: { label?: string | null; isPrimary?: boolean }
+  ) =>
+    typedRequest('patch', '/api/books/{id}/ebooks/{ebookId}', {
+      params: { id, ebookId },
+      body,
+    }),
+  deleteBookEbook: (id: string, ebookId: string, deleteLibraryFile = true) =>
+    typedRequest('delete', '/api/books/{id}/ebooks/{ebookId}', {
+      params: { id, ebookId },
       query: { deleteLibraryFile: deleteLibraryFile ? 'true' : 'false' },
     }),
-  getBookEbookAlignEstimates: (id: string, versionId?: string | null, signal?: AbortSignal) =>
-    typedRequest('get', '/api/books/{id}/ebook/align-estimates', {
-      params: { id },
+  getBookEbookAlignEstimates: (
+    id: string,
+    ebookId: string,
+    versionId?: string | null,
+    signal?: AbortSignal
+  ) =>
+    typedRequest('get', '/api/books/{id}/ebooks/{ebookId}/align-estimates', {
+      params: { id, ebookId },
       ...(versionId ? { query: { versionId } } : {}),
       ...(signal ? { signal } : {}),
     }),
   alignBookEbook: (
     id: string,
+    ebookId: string,
     versionId?: string | null,
     mode?: 'fast' | 'full',
     model?: 'tiny' | 'base'
   ) =>
-    typedRequest('post', '/api/books/{id}/ebook/align', {
-      params: { id },
+    typedRequest('post', '/api/books/{id}/ebooks/{ebookId}/align', {
+      params: { id, ebookId },
       body: {
         ...(versionId ? { versionId } : {}),
         ...(mode ? { mode } : {}),
         ...(model ? { model } : {}),
       },
     }),
-  deleteBookEbookAlignment: (id: string) =>
-    typedRequest('delete', '/api/books/{id}/ebook/alignment', {
-      params: { id },
+  deleteBookEbookAlignment: (id: string, ebookId: string, versionId?: string | null) =>
+    typedRequest('delete', '/api/books/{id}/ebooks/{ebookId}/alignment', {
+      params: { id, ebookId },
+      ...(versionId ? { query: { versionId } } : {}),
     }),
-  getReadingProgress: (id: string, signal?: AbortSignal) =>
+  listBookReadingProgress: (id: string, signal?: AbortSignal) =>
     typedRequest('get', '/api/books/{id}/reading-progress', {
       params: { id },
       ...(signal ? { signal } : {}),
     }),
+  getEbookReadingProgress: (id: string, ebookId: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/{id}/ebooks/{ebookId}/reading-progress', {
+      params: { id, ebookId },
+      ...(signal ? { signal } : {}),
+    }),
   upsertReadingProgress: (
     id: string,
+    ebookId: string,
     body: {
       cfi?: string | null;
       fraction: number;
@@ -220,9 +257,13 @@ export const booksApi = {
       updatedAt?: string;
     }
   ) =>
-    typedRequest('put', '/api/books/{id}/reading-progress', {
-      params: { id },
+    typedRequest('put', '/api/books/{id}/ebooks/{ebookId}/reading-progress', {
+      params: { id, ebookId },
       body,
+    }),
+  deleteEbookReadingProgress: (id: string, ebookId: string) =>
+    typedRequest('delete', '/api/books/{id}/ebooks/{ebookId}/reading-progress', {
+      params: { id, ebookId },
     }),
   deleteReadingProgress: (id: string) =>
     typedRequest('delete', '/api/books/{id}/reading-progress', {

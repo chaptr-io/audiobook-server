@@ -69,12 +69,12 @@ export interface BookManageMenuProps {
   onRemoveDownload?: () => void;
   onUpdateDownload?: () => void;
   onAddToCollection?: () => void;
-  // Admin Companion Ebook actions
-  ebook?: BookDetail['ebook'] | null;
+  // Admin Ebook actions
+  ebooks?: BookDetail['ebooks'];
   ebookBusy?: boolean;
   onUploadEbook?: () => void;
-  onAlignEbook?: () => void;
-  onRemoveEbook?: () => void;
+  onAlignEbook?: (ebook: BookDetail['ebooks'][number]) => void;
+  onRemoveEbook?: (ebook: BookDetail['ebooks'][number]) => void;
   clientTarget?: {
     clientPath: string;
     protocolUri: string;
@@ -120,7 +120,7 @@ export function BookManageMenu({
   onRemoveDownload,
   onUpdateDownload,
   onAddToCollection,
-  ebook = null,
+  ebooks = [],
   ebookBusy = false,
   onUploadEbook,
   onAlignEbook,
@@ -168,14 +168,18 @@ export function BookManageMenu({
     setOpen(false);
   }, [book.id]);
 
+  const primaryEbook = ebooks.find((e) => e.isPrimary) ?? ebooks[0] ?? null;
+  const primaryEpub = ebooks.find((e) => isEpubEbook(e)) ?? null;
+  const hasAnyEbook = ebooks.length > 0;
+  const hasAnyEpub = primaryEpub !== null;
   const isHighlighted =
     open || editing || isQuickMatching || isEmbedding || isAnalyzingLoudness || ebookBusy;
-  const isEbookOnly = trackCount === 0 && Boolean(ebook);
+  const isEbookOnly = trackCount === 0 && hasAnyEbook;
   const quickMatchDisabled = isQuickMatching || Boolean(book.missingAt);
-  const embedDisabled = isEmbedding || Boolean(book.missingAt) || (trackCount === 0 && !ebook);
+  const embedDisabled = isEmbedding || Boolean(book.missingAt) || (trackCount === 0 && !hasAnyEpub);
   const analyzeLoudnessDisabled =
     isAnalyzingLoudness || Boolean(book.missingAt) || trackCount === 0;
-  const downloadDisabled = Boolean(book.missingAt) || (trackCount === 0 && !ebook);
+  const downloadDisabled = Boolean(book.missingAt) || (trackCount === 0 && !hasAnyEbook);
 
   let hasRenderedSection = false;
   const nextSectionIsFirst = () => {
@@ -422,11 +426,11 @@ export function BookManageMenu({
                                   {book.missingAt
                                     ? 'Files are missing on disk'
                                     : trackCount === 0
-                                      ? ebook
-                                        ? 'Save EPUB to this device for offline reading'
+                                      ? hasAnyEbook
+                                        ? `Save ${ebooks.length === 1 ? 'ebook' : `${ebooks.length} ebooks`} to this device for offline reading`
                                         : 'No downloadable files available'
-                                      : ebook
-                                        ? 'Save audio & EPUB to this device for offline use'
+                                      : hasAnyEbook
+                                        ? `Save audio & ${ebooks.length === 1 ? 'ebook' : `${ebooks.length} ebooks`} for offline use`
                                         : 'Save audio to this device for offline listening'}
                                 </span>
                               </span>
@@ -465,7 +469,7 @@ export function BookManageMenu({
                       {hasEbookSection && (
                         <>
                           <ToolbarMenuSection
-                            label={isEbookOnly ? 'Ebook' : 'Companion Ebook'}
+                            label={hasAnyEbook ? `Ebooks (${ebooks.length})` : 'Ebooks'}
                             first={nextSectionIsFirst()}
                           />
                           <button
@@ -490,35 +494,29 @@ export function BookManageMenu({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                                {isEbookOnly
-                                  ? 'Replace Ebook'
-                                  : ebook
-                                    ? 'Replace Companion Ebook'
-                                    : 'Attach Companion Ebook'}
+                                {hasAnyEbook ? 'Add Another Ebook' : 'Attach Ebook'}
                               </span>
                               <span className="block truncate text-[11px] text-stone-400">
-                                {ebook
-                                  ? ebook.filename
-                                  : 'Upload EPUB, PDF, AZW3, MOBI, FB2, or CBZ'}
+                                Upload EPUB, PDF, AZW3, MOBI, FB2, or CBZ
                               </span>
                             </span>
                           </button>
 
-                          {ebook && onAlignEbook && trackCount !== 0 && isEpubEbook(ebook) && (
+                          {primaryEpub && onAlignEbook && trackCount !== 0 && (
                             <button
                               type="button"
                               role="menuitem"
                               disabled={ebookBusy}
                               onClick={() => {
                                 setOpen(false);
-                                onAlignEbook();
+                                onAlignEbook(primaryEpub);
                               }}
                               className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                             >
                               <span
                                 aria-hidden="true"
                                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                                  ebook.alignment?.status === 'ready'
+                                  primaryEpub.alignment?.status === 'ready'
                                     ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
                                     : 'bg-amber-500/15 text-amber-400 ring-amber-500/25'
                                 }`}
@@ -530,41 +528,44 @@ export function BookManageMenu({
                                   Align Audio &amp; EPUB
                                 </span>
                                 <span className="block truncate text-[11px] text-stone-400">
-                                  {ebook.alignment?.status === 'ready'
-                                    ? `Re-align · ${Math.round(ebook.alignment.matchedRatio * 100)}% matched`
+                                  {primaryEpub.alignment?.status === 'ready'
+                                    ? `Re-align · ${Math.round(primaryEpub.alignment.matchedRatio * 100)}% matched`
                                     : 'Sync timestamps with Whisper for Read-Along'}
                                 </span>
                               </span>
                             </button>
                           )}
 
-                          {ebook && onRemoveEbook && trackCount !== 0 && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={ebookBusy}
-                              onClick={() => {
-                                setOpen(false);
-                                onRemoveEbook();
-                              }}
-                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 ring-1 ring-rose-500/25"
+                          {primaryEbook &&
+                            ebooks.length === 1 &&
+                            onRemoveEbook &&
+                            trackCount !== 0 && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={ebookBusy}
+                                onClick={() => {
+                                  setOpen(false);
+                                  onRemoveEbook(primaryEbook);
+                                }}
+                                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                               >
-                                <BookOpen className="h-3.5 w-3.5" />
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
-                                  Remove Companion Ebook
+                                <span
+                                  aria-hidden="true"
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 ring-1 ring-rose-500/25"
+                                >
+                                  <BookOpen className="h-3.5 w-3.5" />
                                 </span>
-                                <span className="block truncate text-[11px] text-stone-400">
-                                  Remove attached ebook from this book
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
+                                    Remove Companion Ebook
+                                  </span>
+                                  <span className="block truncate text-[11px] text-stone-400">
+                                    Remove {primaryEbook.label || primaryEbook.filename}
+                                  </span>
                                 </span>
-                              </span>
-                            </button>
-                          )}
+                              </button>
+                            )}
                         </>
                       )}
 
@@ -724,13 +725,13 @@ export function BookManageMenu({
                             <span className="block truncate text-[11px] text-stone-400">
                               {book.missingAt
                                 ? 'Files are missing on disk'
-                                : trackCount === 0 && !ebook
+                                : trackCount === 0 && !hasAnyEpub
                                   ? 'No audio or EPUB files available'
                                   : isEmbedding
                                     ? `Embedding metadata (${embedPercent}%)…`
-                                    : (trackCount ?? 0) > 0 && ebook
+                                    : (trackCount ?? 0) > 0 && hasAnyEpub
                                       ? `Write metadata into audio ${trackCount === 1 ? 'file' : 'files'} & EPUB`
-                                      : ebook
+                                      : hasAnyEpub
                                         ? 'Write metadata into EPUB file'
                                         : trackCount === 1
                                           ? 'Write metadata into audio file'

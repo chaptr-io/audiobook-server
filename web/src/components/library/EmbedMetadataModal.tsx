@@ -11,6 +11,7 @@ export interface EmbedMetadataModalProps {
   bookId: string;
   trackCount: number;
   hasEbook?: boolean;
+  epubCount?: number;
   hasCover: boolean;
   isEmbedding: boolean;
   fileMetadataSynced?: boolean | null;
@@ -36,6 +37,7 @@ export function EmbedMetadataModal({
   bookId,
   trackCount,
   hasEbook = false,
+  epubCount,
   hasCover,
   isEmbedding,
   fileMetadataSynced,
@@ -43,6 +45,8 @@ export function EmbedMetadataModal({
   onClose,
   onEmbedStarted,
 }: EmbedMetadataModalProps) {
+  const effectiveEpubCount = epubCount ?? (hasEbook ? 1 : 0);
+  const hasEpubs = effectiveEpubCount > 0;
   const [embedCover, setEmbedCover] = useState(hasCover);
   const [startingEmbed, setStartingEmbed] = useState(false);
   const [embedError, setEmbedError] = useState<string | null>(null);
@@ -133,17 +137,17 @@ export function EmbedMetadataModal({
             </div>
             <div>
               <h3 id="embed-audio-dialog-title" className="text-sm font-semibold text-stone-100">
-                {trackCount > 0 && hasEbook
+                {trackCount > 0 && hasEpubs
                   ? 'Embed Metadata into Audio & EPUB'
-                  : trackCount === 0 && hasEbook
-                    ? 'Embed Metadata into EPUB File'
+                  : trackCount === 0 && hasEpubs
+                    ? `Embed Metadata into EPUB ${effectiveEpubCount === 1 ? 'File' : 'Files'}`
                     : `Embed Metadata into Audio ${trackCount === 1 ? 'File' : 'Files'}`}
               </h3>
               <p className="text-[11px] text-stone-400">
-                {trackCount > 0 && hasEbook
-                  ? `${trackCount === 1 ? '1 audio track' : `${trackCount} audio tracks`} + 1 EPUB will be tagged`
-                  : trackCount === 0 && hasEbook
-                    ? '1 EPUB file will be updated'
+                {trackCount > 0 && hasEpubs
+                  ? `${trackCount === 1 ? '1 audio track' : `${trackCount} audio tracks`} + ${effectiveEpubCount === 1 ? '1 EPUB' : `${effectiveEpubCount} EPUBs`} will be tagged`
+                  : trackCount === 0 && hasEpubs
+                    ? `${effectiveEpubCount === 1 ? '1 EPUB file' : `${effectiveEpubCount} EPUB files`} will be updated`
                     : trackCount === 1
                       ? '1 audio track will be tagged'
                       : `${trackCount} audio tracks will be tagged`}
@@ -162,22 +166,26 @@ export function EmbedMetadataModal({
         </div>
 
         <p className="text-xs leading-relaxed text-stone-300">
-          {trackCount === 0 && hasEbook ? (
+          {trackCount === 0 && hasEpubs ? (
             <>
-              Updates the attached <code className="text-amber-300">.epub</code> OPF metadata (and
-              optional cover art) atomically while preserving all chapter content, reading progress,
-              and alignments.
+              Updates{' '}
+              {effectiveEpubCount === 1 ? 'the attached' : `all ${effectiveEpubCount} attached`}{' '}
+              <code className="text-amber-300">.epub</code> OPF metadata (and optional cover art)
+              atomically while preserving all chapter content, reading progress, and alignments.
             </>
           ) : (
             <>
               Tags {trackCount === 1 ? 'the audio file' : `all ${trackCount} audio files`} via local
               scratch using <code className="text-amber-300">mutagen</code> (no re-encoding,
               chapters preserved, atomic swap on completion)
-              {hasEbook ? (
+              {hasEpubs ? (
                 <>
                   {' '}
-                  and updates the attached <code className="text-amber-300">.epub</code> OPF
-                  metadata
+                  and updates{' '}
+                  {effectiveEpubCount === 1
+                    ? 'the attached'
+                    : `all ${effectiveEpubCount} attached`}{' '}
+                  <code className="text-amber-300">.epub</code> OPF metadata
                 </>
               ) : null}{' '}
               with all current metadata — title, subtitle, author, narrator, series, publisher,

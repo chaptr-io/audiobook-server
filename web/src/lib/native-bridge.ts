@@ -59,10 +59,11 @@ export interface NativeDownloadItem {
   error: string | null;
   downloadedAt: string | null;
   progress: Progress | null;
-  readingProgress?: BookDetail['readingProgress'];
+  readingProgressSummary?: BookDetail['readingProgressSummary'];
   tracks?: TrackDigest[];
   hasAudio?: boolean;
   hasEbook?: boolean;
+  ebookCount?: number;
   libraryId?: string | null;
   series?: string | null;
   seriesId?: string | null;
@@ -93,7 +94,7 @@ export interface AudiobookNativeBridge {
   getAppVersion?: () => string;
   getActiveServerId?: () => string;
   getLocalBookDetailJson?: (bookId: string) => string | null;
-  saveOfflineReadingProgress?: (bookId: string, payloadJson: string) => void;
+  saveOfflineReadingProgress?: (bookId: string, ebookId: string, payloadJson: string) => void;
   getActiveUsername?: () => string | null;
   getCurrentServerAccountsJson?: () => string;
   switchServerProfile?: (profileId: string) => void;
@@ -769,9 +770,22 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     bookmarks: Array.isArray(raw.bookmarks) ? raw.bookmarks : [],
     loudness: raw.loudness ?? null,
     hasAudio: typeof raw.hasAudio === 'boolean' ? raw.hasAudio : tracks.length > 0,
-    hasEbook: typeof raw.hasEbook === 'boolean' ? raw.hasEbook : Boolean(raw.ebook),
-    ebook: raw.ebook ?? null,
-    readingProgress: raw.readingProgress ?? null,
+    hasEbook:
+      typeof raw.hasEbook === 'boolean'
+        ? raw.hasEbook
+        : Array.isArray(raw.ebooks) && raw.ebooks.length > 0,
+    ebookCount:
+      typeof raw.ebookCount === 'number'
+        ? raw.ebookCount
+        : Array.isArray(raw.ebooks)
+          ? raw.ebooks.length
+          : 0,
+    ebookFormats: Array.isArray(raw.ebookFormats)
+      ? raw.ebookFormats
+      : Array.isArray(raw.ebooks)
+        ? Array.from(new Set(raw.ebooks.map((e) => e.format).filter(Boolean)))
+        : [],
+    ebooks: Array.isArray(raw.ebooks) ? raw.ebooks : [],
     readingProgressSummary: raw.readingProgressSummary ?? null,
     ...(raw.activeVersionId !== undefined ? { activeVersionId: raw.activeVersionId } : {}),
     ...(Array.isArray(raw.versions) ? { versions: raw.versions } : {}),

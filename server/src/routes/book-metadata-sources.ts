@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { bookEbooks, books, progress, tracks } from '../db/schema';
-import { resolveBookEbookAbsPath } from '../lib/ebook-files';
+import { books, progress, tracks } from '../db/schema';
+import { listBookEbooks, resolveBookEbookAbsPath } from '../lib/ebook-files';
 import { extractEbookMetadataFromFileAsync as extractEpubMetadataFromFileAsync } from '../lib/ebook-metadata';
 import {
   buildCachedFileMetadataSnapshot,
@@ -246,11 +246,7 @@ export function registerBookMetadataSourceRoutes(
 
     let ebookSource: { filename: string; relativePath: string; absPath: string } | null = null;
     if (!selectedTrack) {
-      const ebookRow = deps.db
-        .select()
-        .from(bookEbooks)
-        .where(eq(bookEbooks.bookId, book.id))
-        .get();
+      const ebookRow = listBookEbooks(deps.db, book.id)[0] ?? null;
       if (ebookRow) {
         const absPath = resolveBookEbookAbsPath(deps.db, deps.config, book, ebookRow);
         if (absPath) {
@@ -384,11 +380,7 @@ export function registerBookMetadataSourceRoutes(
     const selectedTrack =
       (trackId ? allBookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
     if (!selectedTrack) {
-      const ebookRow = deps.db
-        .select()
-        .from(bookEbooks)
-        .where(eq(bookEbooks.bookId, book.id))
-        .get();
+      const ebookRow = listBookEbooks(deps.db, book.id)[0] ?? null;
       if (!ebookRow) {
         return c.json({ error: 'Audio track or EPUB not found' }, 404);
       }

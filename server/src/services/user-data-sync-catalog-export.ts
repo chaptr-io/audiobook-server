@@ -303,6 +303,7 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         asin: r.asin ?? null,
         isbn: r.isbn ?? null,
         ebookSha256: r.ebookSha256 ?? null,
+        ebookFilename: r.ebookFilename ?? null,
         titleNorm: r.titleNorm,
         authorNorm: r.authorNorm ?? null,
         relativePathNorm: r.relativePathNorm ?? null,
@@ -724,8 +725,11 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         referencedBookIds.add(e.bookId);
         ebookOut.push({
           bookKey: e.bookId,
+          sourceEbookId: e.id,
           sha256: e.sha256,
           filename: e.filename,
+          label: e.label ?? null,
+          isPrimary: Boolean(e.isPrimary),
           mimeType: e.mimeType,
           sizeBytes: e.sizeBytes,
           updatedAt: e.updatedAt,
@@ -742,10 +746,11 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       .filter((a) => activeBookIdSet.has(a.bookId));
     if (readyAlignments.length > 0) {
       const alignOut: PortableBookEbookAlignmentManifest[] = [];
-      const seenAlignBook = new Set<string>();
+      const seenAlignKeys = new Set<string>();
       for (const a of readyAlignments) {
-        if (seenAlignBook.has(a.bookId)) continue;
-        seenAlignBook.add(a.bookId);
+        const alignKey = `${a.bookId}:${a.ebookSha256}:${a.versionId}`;
+        if (seenAlignKeys.has(alignKey)) continue;
+        seenAlignKeys.add(alignKey);
         referencedBookIds.add(a.bookId);
         alignOut.push({
           bookKey: a.bookId,

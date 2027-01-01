@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, desc, eq, gt } from 'drizzle-orm';
-import { books, readingProgress, type ReadingProgressRow } from '../db/schema';
+import { and, asc, desc, eq, gt } from 'drizzle-orm';
+import { bookEbooks, books, readingProgress, type ReadingProgressRow } from '../db/schema';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -13,6 +13,7 @@ const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000; // 5 minutes
 export function serializeReadingProgress(row: ReadingProgressRow): SerializedReadingProgress {
   return {
     bookId: row.bookId,
+    ebookId: row.ebookId,
     cfi: row.cfi ?? null,
     fraction: Math.max(0, Math.min(1, Number.isFinite(row.fraction) ? row.fraction : 0)),
     chapterIndex: row.chapterIndex ?? null,
@@ -37,18 +38,24 @@ const UpsertReadingProgressBodySchema = z.object({
   updatedAt: z.string().datetime().optional(),
 });
 
-const getBookReadingProgressRoute = createRoute({
+const BookIdParamSchema = z.object({ id: z.string().min(1) });
+const BookEbookParamSchema = z.object({
+  id: z.string().min(1),
+  ebookId: z.string().min(1),
+});
+
+const listBookReadingProgressRoute = createRoute({
   method: 'get',
   path: '/books/{id}/reading-progress',
   tags: ['Progress'],
-  summary: 'Get reading progress for a book',
-  request: { params: z.object({ id: z.string().min(1) }) },
+  summary: 'List reading progress entries across all ebooks of a book',
+  request: { params: BookIdParamSchema },
   responses: {
     200: {
-      description: 'Reading progress (or null)',
+      description: 'Per-ebook reading progress list for the book',
       content: {
         'application/json': {
-          schema: z.object({ readingProgress: ReadingProgressSchema.nullable() }),
+          schema: z.object({ items: z.array(ReadingProgressSchema) }),
         },
       },
     },
@@ -59,13 +66,57 @@ const getBookReadingProgressRoute = createRoute({
   },
 });
 
-const putBookReadingProgressRoute = createRoute({
-  method: 'put',
+const deleteAllBookReadingProgressRoute = createRoute({
+  method: 'delete',
   path: '/books/{id}/reading-progress',
   tags: ['Progress'],
-  summary: 'Upsert reading progress for a book (LWW conflict-safe)',
+  summary: 'Reset/delete reading progress across all ebooks of a book',
+  request: { params: BookIdParamSchema },
+  responses: {
+    200: {
+      description: 'Reading progress cleared',
+      content: {
+        'application/json': {
+          schema: z.object({ deleted: z.boolean(), deletedCount: z.number().int().min(0) }),
+        },
+      },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getEbookReadingProgressRoute = createRoute({
+  method: 'get',
+  path: '/books/{id}/ebooks/{ebookId}/reading-progress',
+  tags: ['Progress'],
+  summary: 'Get reading progress for a specific ebook of a book',
+  request: { params: BookEbookParamSchema },
+  responses: {
+    200: {
+      description: 'Reading progress (or null)',
+      content: {
+        'application/json': {
+          schema: z.object({ readingProgress: ReadingProgressSchema.nullable() }),
+        },
+      },
+    },
+    404: {
+      description: 'Book or ebook not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const putEbookReadingProgressRoute = createRoute({
+  method: 'put',
+  path: '/books/{id}/ebooks/{ebookId}/reading-progress',
+  tags: ['Progress'],
+  summary: 'Upsert reading progress for a specific ebook of a book (LWW conflict-safe)',
   request: {
-    params: z.object({ id: z.string().min(1) }),
+    params: BookEbookParamSchema,
     body: {
       required: true,
       content: { 'application/json': { schema: UpsertReadingProgressBodySchema } },
@@ -84,18 +135,18 @@ const putBookReadingProgressRoute = createRoute({
       },
     },
     404: {
-      description: 'Book not found',
+      description: 'Book or ebook not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
 });
 
-const deleteBookReadingProgressRoute = createRoute({
+const deleteEbookReadingProgressRoute = createRoute({
   method: 'delete',
-  path: '/books/{id}/reading-progress',
+  path: '/books/{id}/ebooks/{ebookId}/reading-progress',
   tags: ['Progress'],
-  summary: 'Reset/delete reading progress for a book',
-  request: { params: z.object({ id: z.string().min(1) }) },
+  summary: 'Reset/delete reading progress for a specific ebook of a book',
+  request: { params: BookEbookParamSchema },
   responses: {
     200: {
       description: 'Reading progress cleared',
@@ -106,7 +157,7 @@ const deleteBookReadingProgressRoute = createRoute({
       },
     },
     404: {
-      description: 'Book not found',
+      description: 'Book or ebook not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -144,32 +195,86 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
   const requireAuth = createAuthMiddleware(deps);
 
   router.use('/books/:id/reading-progress', requireAuth);
+  router.use('/books/:id/ebooks/:ebookId/reading-progress', requireAuth);
   router.use('/reading-progress', requireAuth);
 
-  router.openapi(getBookReadingProgressRoute, (c) => {
+  router.openapi(listBookReadingProgressRoute, (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book || book.trashedAt || !canAccessBook(auth, book)) {
       return c.json({ error: 'Book not found' }, 404);
     }
-    const row = deps.db
+    const rows = deps.db
       .select()
       .from(readingProgress)
       .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+      .orderBy(desc(readingProgress.serverUpdatedAt), asc(readingProgress.ebookId))
+      .all();
+    return c.json({ items: rows.map(serializeReadingProgress) }, 200);
+  });
+
+  router.openapi(deleteAllBookReadingProgressRoute, (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || book.trashedAt || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    const existing = deps.db
+      .select({ ebookId: readingProgress.ebookId })
+      .from(readingProgress)
+      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+      .all();
+    if (existing.length > 0) {
+      deps.db
+        .delete(readingProgress)
+        .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+        .run();
+    }
+    return c.json({ deleted: existing.length > 0, deletedCount: existing.length }, 200);
+  });
+
+  router.openapi(getEbookReadingProgressRoute, (c) => {
+    const auth = c.get('auth');
+    const { id, ebookId } = c.req.valid('param');
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || book.trashedAt || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    const ebook = deps.db
+      .select({ id: bookEbooks.id })
+      .from(bookEbooks)
+      .where(and(eq(bookEbooks.id, ebookId), eq(bookEbooks.bookId, id)))
+      .get();
+    if (!ebook) {
+      return c.json({ error: 'Ebook not found' }, 404);
+    }
+    const row = deps.db
+      .select()
+      .from(readingProgress)
+      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.ebookId, ebookId)))
       .get();
 
     return c.json({ readingProgress: row ? serializeReadingProgress(row) : null }, 200);
   });
 
-  router.openapi(putBookReadingProgressRoute, (c) => {
+  router.openapi(putEbookReadingProgressRoute, (c) => {
     const auth = c.get('auth');
-    const { id } = c.req.valid('param');
+    const { id, ebookId } = c.req.valid('param');
     const body = c.req.valid('json');
 
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book || book.trashedAt || !canAccessBook(auth, book)) {
       return c.json({ error: 'Book not found' }, 404);
+    }
+    const ebook = deps.db
+      .select({ id: bookEbooks.id, sha256: bookEbooks.sha256 })
+      .from(bookEbooks)
+      .where(and(eq(bookEbooks.id, ebookId), eq(bookEbooks.bookId, id)))
+      .get();
+    if (!ebook) {
+      return c.json({ error: 'Ebook not found' }, 404);
     }
 
     const nowMs = Date.now();
@@ -184,7 +289,7 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
     const existing = deps.db
       .select()
       .from(readingProgress)
-      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.ebookId, ebookId)))
       .get();
 
     if (existing) {
@@ -203,6 +308,7 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
     const nextRow: ReadingProgressRow = {
       userId: auth.userId,
       bookId: id,
+      ebookId,
       cfi: body.cfi !== undefined ? body.cfi : (existing?.cfi ?? null),
       fraction: body.fraction,
       chapterIndex:
@@ -214,7 +320,9 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
           ? body.chapterFraction
           : (existing?.chapterFraction ?? null),
       ebookSha256:
-        body.ebookSha256 !== undefined ? body.ebookSha256 : (existing?.ebookSha256 ?? null),
+        body.ebookSha256 !== undefined
+          ? (body.ebookSha256 ?? ebook.sha256)
+          : (existing?.ebookSha256 ?? ebook.sha256),
       clientUpdatedAt,
       serverUpdatedAt: nowIso,
     };
@@ -223,6 +331,7 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
       deps.db
         .update(readingProgress)
         .set({
+          bookId: id,
           cfi: nextRow.cfi,
           fraction: nextRow.fraction,
           chapterIndex: nextRow.chapterIndex,
@@ -232,7 +341,7 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
           clientUpdatedAt: nextRow.clientUpdatedAt,
           serverUpdatedAt: nextRow.serverUpdatedAt,
         })
-        .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+        .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.ebookId, ebookId)))
         .run();
     } else {
       deps.db.insert(readingProgress).values(nextRow).run();
@@ -259,22 +368,30 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
     );
   });
 
-  router.openapi(deleteBookReadingProgressRoute, (c) => {
+  router.openapi(deleteEbookReadingProgressRoute, (c) => {
     const auth = c.get('auth');
-    const { id } = c.req.valid('param');
+    const { id, ebookId } = c.req.valid('param');
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book || book.trashedAt || !canAccessBook(auth, book)) {
       return c.json({ error: 'Book not found' }, 404);
     }
+    const ebook = deps.db
+      .select({ id: bookEbooks.id })
+      .from(bookEbooks)
+      .where(and(eq(bookEbooks.id, ebookId), eq(bookEbooks.bookId, id)))
+      .get();
+    if (!ebook) {
+      return c.json({ error: 'Ebook not found' }, 404);
+    }
     const existing = deps.db
-      .select({ bookId: readingProgress.bookId })
+      .select({ ebookId: readingProgress.ebookId })
       .from(readingProgress)
-      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+      .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.ebookId, ebookId)))
       .get();
     if (existing) {
       deps.db
         .delete(readingProgress)
-        .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.bookId, id)))
+        .where(and(eq(readingProgress.userId, auth.userId), eq(readingProgress.ebookId, ebookId)))
         .run();
     }
     return c.json({ deleted: Boolean(existing) }, 200);
@@ -294,7 +411,7 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
       .select()
       .from(readingProgress)
       .where(and(...conditions))
-      .orderBy(desc(readingProgress.serverUpdatedAt))
+      .orderBy(desc(readingProgress.serverUpdatedAt), asc(readingProgress.ebookId))
       .limit(limit)
       .offset(offset)
       .all();

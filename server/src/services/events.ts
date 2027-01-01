@@ -302,6 +302,7 @@ export type LibraryUpdateReason =
 
 export interface ReadingProgressEventPayload {
   bookId: string;
+  ebookId: string;
   cfi: string | null;
   fraction: number;
   chapterIndex: number | null;

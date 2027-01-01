@@ -224,7 +224,8 @@ export function BookMetadataGrid({
 
   const hasAudio = detail ? detail.tracks.length > 0 : displayBook.hasAudio !== false;
   const totalSizeBytes = detail
-    ? detail.tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0) + (detail.ebook?.sizeBytes ?? 0)
+    ? detail.tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0) +
+      (detail.ebooks ?? []).reduce((sum, e) => sum + (e.sizeBytes ?? 0), 0)
     : displayBook.sizeBytes;
   const audioCodecLabel = (() => {
     if (!detail) return null;

@@ -100,7 +100,14 @@ export function buildLibraryStats(
       .where(and(eq(readingProgress.userId, auth.userId), inArray(readingProgress.bookId, chunk)))
       .all()
   );
-  const readingFractionByBook = new Map(userReadingProgressRows.map((r) => [r.bookId, r.fraction]));
+  const readingFractionByBook = new Map<string, number>();
+  for (const r of userReadingProgressRows) {
+    const prev = readingFractionByBook.get(r.bookId) ?? 0;
+    const next = Number.isFinite(r.fraction) ? r.fraction : 0;
+    if (next > prev) {
+      readingFractionByBook.set(r.bookId, next);
+    }
+  }
   const inProgressBookIds = new Set<string>();
 
   let totalDurationSec = 0;

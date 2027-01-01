@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { books, tracks } from '../../../db/schema';
+import { bookEbooks, books, tracks } from '../../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../../lib/audio-formats';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
+import { removeManagedEbookDir } from '../../../lib/ebook-files';
 import {
   hasAnyPathInsideRoot,
   isStrictlyInsideRoot,
@@ -12,7 +13,7 @@ import {
   resolvePathInsideRoot,
   sortResolvedPaths,
 } from '../../../lib/path-safety';
-import { isStandaloneFileBook } from '../../../lib/series-folder';
+import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../../lib/sidecar';
 import { queryInChunks } from '../../../lib/sql-chunks';
 import type { BatchJobItemResult, BatchJobState } from '../../events';
@@ -218,10 +219,24 @@ export function startBatchDeleteJob(
                   warnings.push('Skipped deleting files: unsafe path');
                 } else {
                   const isStandaloneFile =
-                    AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
+                    (AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) ||
+                      isStandaloneBookFileRelativePath(book.relativePath)) &&
                     isStandaloneFileBook(book.relativePath, { absBookPath });
                   if (isStandaloneFile) {
                     if (existsSync(absBookPath)) rmSync(absBookPath, { force: true });
+                    const libraryEbooks = host.db
+                      .select()
+                      .from(bookEbooks)
+                      .where(
+                        and(eq(bookEbooks.bookId, book.id), eq(bookEbooks.storageKind, 'library'))
+                      )
+                      .all();
+                    for (const eb of libraryEbooks) {
+                      const ebAbs = resolvePathInsideRoot(rootDir, eb.relativePath, {
+                        strict: true,
+                      });
+                      if (ebAbs && existsSync(ebAbs)) rmSync(ebAbs, { force: true });
+                    }
                     const sidecarMeta = resolveSidecarMetadataPath(rootDir, book.relativePath);
                     if (sidecarMeta && existsSync(sidecarMeta))
                       rmSync(sidecarMeta, { force: true });
@@ -260,7 +275,22 @@ export function startBatchDeleteJob(
                           rmSync(trackAbs, { force: true });
                         }
                       }
-                      warnings.push('Kept shared folder (deleted audio files only)');
+                      const libraryEbooks = host.db
+                        .select()
+                        .from(bookEbooks)
+                        .where(
+                          and(eq(bookEbooks.bookId, book.id), eq(bookEbooks.storageKind, 'library'))
+                        )
+                        .all();
+                      for (const eb of libraryEbooks) {
+                        const ebAbs = resolvePathInsideRoot(rootDir, eb.relativePath, {
+                          strict: true,
+                        });
+                        if (ebAbs && existsSync(ebAbs) && statSync(ebAbs).isFile()) {
+                          rmSync(ebAbs, { force: true });
+                        }
+                      }
+                      warnings.push('Kept shared folder (deleted book files only)');
                     } else if (existsSync(absBookPath)) {
                       rmSync(absBookPath, { recursive: true, force: true });
                     }
@@ -290,6 +320,7 @@ export function startBatchDeleteJob(
                 }
               }
               invalidateCoverThumbnail(host.config.coversDir, book.id);
+              removeManagedEbookDir(host.config, book.id);
 
               const deleteDetails = buildItemDetails([
                 {

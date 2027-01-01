@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { EBOOK_FILE_INPUT_ACCEPT, getEbookFormatLabel } from '../../lib/ebook-formats';
 import { deleteOfflineEbook } from '../../lib/offline-db';
-import type { BookDetail } from '../../types/api';
+import type { BookEbook } from '../../types/api';
+import { showFeedbackSonnerToast } from '../ui/AppToaster';
+import { ConfirmModal } from '../ui/ConfirmModal';
+import { Modal } from '../ui/Modal';
 
-type BookEbook = NonNullable<BookDetail['ebook']>;
 export type BookEbookAlignEstimates = Awaited<
   ReturnType<typeof api.getBookEbookAlignEstimates>
 >['estimates'];
@@ -18,47 +20,50 @@ export function formatAlignEstimate(estimatedSec: number): string {
   const mins = totalMins % 60;
   return mins > 0 ? `~${hours}h ${mins}m` : `~${hours}h`;
 }
-import { showFeedbackSonnerToast } from '../ui/AppToaster';
-import { ConfirmModal } from '../ui/ConfirmModal';
-import { Modal } from '../ui/Modal';
 
 interface UseBookEbookActionsOptions {
   bookId: string | undefined;
-  initialEbook: BookEbook | null;
+  initialEbooks: BookEbook[];
   selectedVersionId?: string | null;
-  isEbookOnly?: boolean;
+  onEbooksChanged?: (nextEbooks: BookEbook[]) => void;
 }
 
 export function useBookEbookActions({
   bookId,
-  initialEbook,
+  initialEbooks,
   selectedVersionId = null,
-  isEbookOnly = false,
+  onEbooksChanged,
 }: UseBookEbookActionsOptions) {
   const epubInputRef = useRef<HTMLInputElement | null>(null);
-  const [ebook, setEbook] = useState<BookEbook | null>(initialEbook);
+  const [ebooks, setEbooks] = useState<BookEbook[]>(initialEbooks);
   const [ebookBusy, setEbookBusy] = useState(false);
-  const [alignModalOpen, setAlignModalOpen] = useState(false);
-  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const [alignTargetEbook, setAlignTargetEbook] = useState<BookEbook | null>(null);
+  const [removeTargetEbook, setRemoveTargetEbook] = useState<BookEbook | null>(null);
   const [alignModel, setAlignModel] = useState<'tiny' | 'base'>('tiny');
   const [alignEstimates, setAlignEstimates] = useState<BookEbookAlignEstimates | null>(null);
 
   useEffect(() => {
-    setEbook(initialEbook);
-  }, [initialEbook, bookId]);
+    setEbooks((prev) =>
+      prev === initialEbooks || (prev.length === 0 && initialEbooks.length === 0)
+        ? prev
+        : initialEbooks
+    );
+  }, [initialEbooks, bookId]);
 
   useEffect(() => {
-    setAlignModalOpen(false);
-    setConfirmRemoveOpen(false);
+    setAlignTargetEbook(null);
+    setRemoveTargetEbook(null);
     setAlignEstimates(null);
   }, [bookId]);
 
+  const alignTargetId = alignTargetEbook?.id ?? null;
+
   useEffect(() => {
-    if (!alignModalOpen || !bookId) return;
+    if (!alignTargetId || !bookId) return;
     const controller = new AbortController();
     let cancelled = false;
     void api
-      .getBookEbookAlignEstimates(bookId, selectedVersionId, controller.signal)
+      .getBookEbookAlignEstimates(bookId, alignTargetId, selectedVersionId, controller.signal)
       .then((res) => {
         if (!cancelled) setAlignEstimates(res.estimates);
       })
@@ -69,7 +74,7 @@ export function useBookEbookActions({
       cancelled = true;
       controller.abort();
     };
-  }, [alignModalOpen, bookId, selectedVersionId]);
+  }, [alignTargetId, bookId, selectedVersionId]);
 
   const triggerUploadEbook = useCallback(() => {
     epubInputRef.current?.click();
@@ -81,10 +86,11 @@ export function useBookEbookActions({
       setEbookBusy(true);
       try {
         const res = await api.uploadBookEbook(bookId, file);
-        setEbook(res.ebook);
+        setEbooks(res.ebooks);
+        onEbooksChanged?.(res.ebooks);
         const formatLabel = getEbookFormatLabel(res.ebook);
         showFeedbackSonnerToast({
-          title: isEbookOnly ? `${formatLabel} replaced` : `Companion ${formatLabel} attached`,
+          title: `${formatLabel} added`,
           description: res.fellBackToManaged
             ? `"${res.ebook.filename}" stored in server data directory`
             : res.ebook.filename,
@@ -100,39 +106,94 @@ export function useBookEbookActions({
         setEbookBusy(false);
       }
     },
-    [bookId, isEbookOnly]
+    [bookId, onEbooksChanged]
+  );
+
+  const handleSetPrimaryEbook = useCallback(
+    async (target: BookEbook) => {
+      if (!bookId) return;
+      setEbookBusy(true);
+      try {
+        const res = await api.updateBookEbook(bookId, target.id, { isPrimary: true });
+        setEbooks(res.ebooks);
+        onEbooksChanged?.(res.ebooks);
+        showFeedbackSonnerToast({
+          title: 'Primary ebook updated',
+          description: target.label || target.filename,
+          tone: 'success',
+        });
+      } catch (err) {
+        showFeedbackSonnerToast({
+          title: 'Failed to set primary ebook',
+          description: err instanceof Error ? err.message : undefined,
+          tone: 'error',
+        });
+      } finally {
+        setEbookBusy(false);
+      }
+    },
+    [bookId, onEbooksChanged]
+  );
+
+  const handleUpdateEbookLabel = useCallback(
+    async (target: BookEbook, label: string | null) => {
+      if (!bookId) return;
+      setEbookBusy(true);
+      try {
+        const res = await api.updateBookEbook(bookId, target.id, { label });
+        setEbooks(res.ebooks);
+        onEbooksChanged?.(res.ebooks);
+        showFeedbackSonnerToast({
+          title: 'Ebook label saved',
+          tone: 'success',
+        });
+      } catch (err) {
+        showFeedbackSonnerToast({
+          title: 'Failed to update ebook label',
+          description: err instanceof Error ? err.message : undefined,
+          tone: 'error',
+        });
+      } finally {
+        setEbookBusy(false);
+      }
+    },
+    [bookId, onEbooksChanged]
   );
 
   const handleConfirmRemoveEbook = useCallback(async () => {
-    if (!bookId) return;
+    if (!bookId || !removeTargetEbook) return;
+    const target = removeTargetEbook;
     setEbookBusy(true);
     try {
-      await api.deleteBookEbook(bookId, true);
-      await deleteOfflineEbook(bookId);
-      setEbook(null);
-      setConfirmRemoveOpen(false);
+      const res = await api.deleteBookEbook(bookId, target.id, true);
+      await deleteOfflineEbook(bookId, target.id);
+      setEbooks(res.ebooks);
+      onEbooksChanged?.(res.ebooks);
+      setRemoveTargetEbook(null);
       showFeedbackSonnerToast({
-        title: 'Companion EPUB removed',
+        title: `${getEbookFormatLabel(target)} removed`,
+        description: target.label || target.filename,
         tone: 'success',
       });
     } catch (err) {
       showFeedbackSonnerToast({
-        title: 'Failed to remove EPUB',
+        title: 'Failed to remove ebook',
         description: err instanceof Error ? err.message : undefined,
         tone: 'error',
       });
     } finally {
       setEbookBusy(false);
     }
-  }, [bookId]);
+  }, [bookId, removeTargetEbook, onEbooksChanged]);
 
   const handleAlignEbook = useCallback(
     async (mode: 'fast' | 'full') => {
-      if (!bookId) return;
-      setAlignModalOpen(false);
+      if (!bookId || !alignTargetEbook) return;
+      const targetId = alignTargetEbook.id;
+      setAlignTargetEbook(null);
       setEbookBusy(true);
       try {
-        await api.alignBookEbook(bookId, selectedVersionId, mode, alignModel);
+        await api.alignBookEbook(bookId, targetId, selectedVersionId, mode, alignModel);
       } catch (err) {
         showFeedbackSonnerToast({
           title: 'Failed to start alignment',
@@ -143,22 +204,24 @@ export function useBookEbookActions({
         setEbookBusy(false);
       }
     },
-    [bookId, selectedVersionId, alignModel]
+    [bookId, alignTargetEbook, selectedVersionId, alignModel]
   );
 
   return {
     epubInputRef,
-    ebook,
+    ebooks,
     ebookBusy,
-    alignModalOpen,
-    setAlignModalOpen,
-    confirmRemoveOpen,
-    setConfirmRemoveOpen,
+    alignTargetEbook,
+    setAlignTargetEbook,
+    removeTargetEbook,
+    setRemoveTargetEbook,
     alignModel,
     setAlignModel,
     alignEstimates,
     triggerUploadEbook,
     handleUploadEbook,
+    handleSetPrimaryEbook,
+    handleUpdateEbookLabel,
     handleConfirmRemoveEbook,
     handleAlignEbook,
   };
@@ -167,15 +230,14 @@ export function useBookEbookActions({
 interface BookEbookModalsProps {
   bookId: string;
   epubInputRef: React.RefObject<HTMLInputElement | null>;
-  ebook: BookEbook | null;
+  alignTargetEbook: BookEbook | null;
+  removeTargetEbook: BookEbook | null;
   ebookBusy: boolean;
-  alignModalOpen: boolean;
   onCloseAlignModal: () => void;
   alignModel: 'tiny' | 'base';
   onChangeAlignModel: (model: 'tiny' | 'base') => void;
   alignEstimates?: BookEbookAlignEstimates | null;
   onAlign: (mode: 'fast' | 'full') => Promise<void>;
-  confirmRemoveOpen: boolean;
   onCloseConfirmRemove: () => void;
   onConfirmRemove: () => Promise<void>;
   onUploadFile: (file: File) => Promise<void>;
@@ -184,15 +246,14 @@ interface BookEbookModalsProps {
 export function BookEbookModals({
   bookId,
   epubInputRef,
-  ebook,
+  alignTargetEbook,
+  removeTargetEbook,
   ebookBusy,
-  alignModalOpen,
   onCloseAlignModal,
   alignModel,
   onChangeAlignModel,
   alignEstimates = null,
   onAlign,
-  confirmRemoveOpen,
   onCloseConfirmRemove,
   onConfirmRemove,
   onUploadFile,
@@ -213,7 +274,7 @@ export function BookEbookModals({
         }}
       />
 
-      {alignModalOpen && (
+      {alignTargetEbook && (
         <Modal
           onClose={onCloseAlignModal}
           ariaLabel="Align Audio & EPUB"
@@ -223,8 +284,9 @@ export function BookEbookModals({
         >
           <div className="shrink-0 border-b border-stone-800 px-5 py-3.5">
             <h2 className="text-sm font-semibold text-stone-100">Align Audio &amp; EPUB Text</h2>
-            <p className="mt-0.5 text-xs text-stone-400">
-              Choose how Whisper aligns timestamps for Read-Along highlighting.
+            <p className="mt-0.5 truncate text-xs text-stone-400">
+              {alignTargetEbook.label || alignTargetEbook.filename} — choose how Whisper aligns
+              timestamps for Read-Along highlighting.
             </p>
           </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
@@ -304,10 +366,10 @@ export function BookEbookModals({
         </Modal>
       )}
 
-      {confirmRemoveOpen && (
+      {removeTargetEbook && (
         <ConfirmModal
-          title="Remove Companion EPUB"
-          message={`Remove "${ebook?.filename ?? 'companion EPUB'}" from this book?`}
+          title={`Remove ${getEbookFormatLabel(removeTargetEbook)}`}
+          message={`Remove "${removeTargetEbook.label || removeTargetEbook.filename}" from this book?`}
           confirmLabel="Remove"
           tone="danger"
           busy={ebookBusy}

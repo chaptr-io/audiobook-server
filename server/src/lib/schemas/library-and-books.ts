@@ -11,6 +11,7 @@ import {
 } from './player-and-preferences';
 
 export const BookEbookAlignmentSummarySchema = z.object({
+  ebookId: z.string(),
   versionId: z.string(),
   ebookSha256: z.string(),
   status: z.enum(['ready', 'failed']),
@@ -25,25 +26,9 @@ export type SerializedBookEbookAlignmentSummary = z.infer<typeof BookEbookAlignm
 
 export const BookEbookFormatSchema = z.enum(['epub', 'azw3', 'mobi', 'fb2', 'cbz', 'pdf']);
 
-export const BookEbookSummarySchema = z.object({
-  bookId: z.string(),
-  filename: z.string(),
-  mimeType: z.string(),
-  format: BookEbookFormatSchema.optional(),
-  sizeBytes: z.number().int().min(0),
-  sha256: z.string(),
-  storageKind: z.enum(['library', 'managed']),
-  source: z.enum(['scan', 'upload', 'sync']),
-  downloadUrl: z.string(),
-  alignment: BookEbookAlignmentSummarySchema.nullable().optional(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export type SerializedBookEbook = z.infer<typeof BookEbookSummarySchema>;
-
 export const ReadingProgressSchema = z.object({
   bookId: z.string(),
+  ebookId: z.string(),
   cfi: z.string().nullable(),
   fraction: z.number().min(0).max(1),
   chapterIndex: z.number().int().min(0).nullable(),
@@ -55,6 +40,27 @@ export const ReadingProgressSchema = z.object({
 });
 
 export type SerializedReadingProgress = z.infer<typeof ReadingProgressSchema>;
+
+export const BookEbookSummarySchema = z.object({
+  id: z.string(),
+  bookId: z.string(),
+  label: z.string().nullable(),
+  isPrimary: z.boolean(),
+  filename: z.string(),
+  mimeType: z.string(),
+  format: BookEbookFormatSchema,
+  sizeBytes: z.number().int().min(0),
+  sha256: z.string(),
+  storageKind: z.enum(['library', 'managed']),
+  source: z.enum(['scan', 'upload', 'sync']),
+  downloadUrl: z.string(),
+  alignment: BookEbookAlignmentSummarySchema.nullable().optional(),
+  readingProgress: ReadingProgressSchema.nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type SerializedBookEbook = z.infer<typeof BookEbookSummarySchema>;
 
 export const BOOK_VERSION_ID_REGEX =
   /^(?:ver-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -259,6 +265,8 @@ export const BookSummarySchema = z
     trackCount: z.number().int().nonnegative().optional(),
     hasAudio: z.boolean().optional(),
     hasEbook: z.boolean().optional(),
+    ebookCount: z.number().int().nonnegative().optional(),
+    ebookFormats: z.array(BookEbookFormatSchema).optional(),
     chapterCount: z.number().int().nonnegative(),
     audioCodec: z.string().nullable().optional(),
     isSingleFile: z.boolean(),
@@ -288,6 +296,7 @@ export const BookSummarySchema = z
     progress: ProgressSchema.nullable(),
     readingProgressSummary: z
       .object({
+        ebookId: z.string(),
         fraction: z.number().min(0).max(1),
         chapterIndex: z.number().int().min(0).nullable(),
         chapterTitle: z.string().nullable(),
@@ -317,8 +326,7 @@ export const BookDetailSchema = BookSummarySchema.extend({
   tracks: z.array(TrackSchema),
   chapters: z.array(ChapterSchema),
   bookmarks: z.array(BookmarkSchema),
-  ebook: BookEbookSummarySchema.nullable().optional(),
-  readingProgress: ReadingProgressSchema.nullable().optional(),
+  ebooks: z.array(BookEbookSummarySchema),
 }).openapi('BookDetail');
 
 export const BookLibraryFilesSchema = z

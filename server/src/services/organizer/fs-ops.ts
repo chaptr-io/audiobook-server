@@ -505,7 +505,7 @@ export async function ensureAncestorDirCasing(opts: {
             }
 
             const folderEbooks = db
-              .select({ bookId: bookEbooks.bookId, relativePath: bookEbooks.relativePath })
+              .select({ id: bookEbooks.id, relativePath: bookEbooks.relativePath })
               .from(bookEbooks)
               .where(
                 and(
@@ -519,7 +519,7 @@ export async function ensureAncestorDirCasing(opts: {
                 const updatedEbookRel = newPrefix + eb.relativePath.slice(oldPrefix.length);
                 db.update(bookEbooks)
                   .set({ relativePath: updatedEbookRel, updatedAt: nowIso })
-                  .where(eq(bookEbooks.bookId, eb.bookId))
+                  .where(eq(bookEbooks.id, eb.id))
                   .run();
               }
             }
