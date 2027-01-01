@@ -116,9 +116,10 @@ export function NormalizeAuthorRolesModal({
               id="normalize-remove-translators"
               name="removeTranslators"
               type="checkbox"
+              disabled={applying || loading}
               checked={removeTranslators}
               onChange={(e) => setRemoveTranslators(e.target.checked)}
-              className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
+              className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500 disabled:opacity-50"
             />
             <span>
               Remove translator entries from books{' '}
@@ -208,10 +209,10 @@ export function NormalizeAuthorRolesModal({
         >
           {result ? 'Done' : 'Cancel'}
         </button>
-        {!result && changes.length > 0 && (
+        {!result && !loading && changes.length > 0 && (
           <button
             type="button"
-            disabled={applying}
+            disabled={applying || loading}
             onClick={() => void handleApply()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
           >

@@ -512,7 +512,7 @@ export function LibraryFilterPopover({
         options: matchOptions,
         selected: selectedMatch,
         activeLabel: selectedMatch ? LIBRARY_MATCH_LABELS[selectedMatch] : null,
-        showInCategories: true,
+        showInCategories: matchOptions.length > 0 || Boolean(selectedMatch),
         onSelect: (val) => onSelectMatch(val),
         onClear: () => onSelectMatch(null),
       });
@@ -526,7 +526,7 @@ export function LibraryFilterPopover({
         activeLabel: selectedOrganization
           ? LIBRARY_ORGANIZATION_LABELS[selectedOrganization]
           : null,
-        showInCategories: true,
+        showInCategories: organizationOptions.length > 0 || Boolean(selectedOrganization),
         onSelect: (val) => onSelectOrganization(val),
         onClear: () => onSelectOrganization(null),
       });
@@ -545,7 +545,7 @@ export function LibraryFilterPopover({
         chipLabel: selectedFileMetadata
           ? `File: ${LIBRARY_FILE_METADATA_LABELS[selectedFileMetadata]}`
           : null,
-        showInCategories: true,
+        showInCategories: fileMetadataOptions.length > 0 || Boolean(selectedFileMetadata),
         onSelect: (val) => onSelectFileMetadata(val),
         onClear: () => onSelectFileMetadata(null),
         renderFooter:
@@ -634,7 +634,7 @@ export function LibraryFilterPopover({
         options: issues,
         selected: selectedIssue,
         activeLabel: selectedIssue ? LIBRARY_ISSUE_LABELS[selectedIssue] : null,
-        showInCategories: true,
+        showInCategories: issues.length > 0 || Boolean(selectedIssue),
         onSelect: (val) => onSelectIssue(val),
         onClear: () => onSelectIssue(null),
       });
@@ -752,6 +752,15 @@ export function LibraryFilterPopover({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.isComposing) return;
+        const activeEl = document.activeElement;
+        if (
+          activeEl instanceof HTMLElement &&
+          activeEl.closest('[role="dialog"], dialog[open]') &&
+          !panelRef.current?.contains(activeEl)
+        ) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         if (isFilterMenuOpen && filterQuery.length > 0) {
@@ -791,20 +800,29 @@ export function LibraryFilterPopover({
     query,
   ]);
 
-  // Auto-focus search input on pointer-fine (desktop) devices when opening a searchable view.
-  // Skip on coarse-pointer (touch/mobile) devices so tapping a category doesn't immediately pop up
-  // the soft keyboard and obscure the filter list.
+  // Auto-focus search input (or first focusable control in non-searchable views) on pointer-fine
+  // desktop devices so keyboard navigation stays inside the popover portal across transitions.
   useEffect(() => {
-    if (!open || (!isSearchableCategory && !isFilterMenuOpen)) return;
+    if (!open) return;
     const isCoarsePointer =
       typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     if (isCoarsePointer) return;
-    const targetRef = isSearchableCategory ? searchInputRef : filterSearchInputRef;
     const id = window.setTimeout(() => {
-      targetRef.current?.focus({ preventScroll: true });
+      if (isSearchableCategory) {
+        searchInputRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (isFilterMenuOpen) {
+        filterSearchInputRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      const firstFocusable = panelRef.current?.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      firstFocusable?.focus({ preventScroll: true });
     }, 0);
     return () => window.clearTimeout(id);
-  }, [isFilterMenuOpen, isSearchableCategory, open]);
+  }, [activeCategory, isFilterMenuOpen, isSearchableCategory, open]);
 
   const searchableCategories = useMemo<FilterSearchCategoryInput<FilterCategory>[]>(() => {
     if (!open) return [];

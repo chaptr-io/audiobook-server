@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
-import { type MouseEvent, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import { formatSeriesBookRef } from '../../lib/series-metadata';
@@ -67,17 +67,19 @@ export function CollapsibleStatusBookList({
 export interface SeriesBooksSectionProps {
   seriesId: string;
   seriesName: string;
+  libraryId?: string | null;
   items: SeriesGridItem[];
   viewMode: 'grid' | 'list';
   cardSizePx: number;
   coverVersions: Record<string, number>;
   selection?: BookSelectionProps;
-  onBookToggleSelect: (e: MouseEvent, book: BookSummary) => void;
+  onBookToggleSelect: (e: { shiftKey: boolean }, book: BookSummary) => void;
 }
 
 export function SeriesBooksSection({
   seriesId,
   seriesName,
+  libraryId,
   items,
   viewMode,
   cardSizePx,
@@ -86,6 +88,7 @@ export function SeriesBooksSection({
   onBookToggleSelect,
 }: SeriesBooksSectionProps) {
   const navigate = useNavigate();
+  const isCompactCard = cardSizePx <= 150;
 
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
@@ -131,16 +134,24 @@ export function SeriesBooksSection({
                       : 'grid gap-4 overflow-visible'
                   }
                 >
-                  {rowItems.map((item) => {
+                  {rowItems.map((item, colIdx) => {
                     if (item.kind === 'missing') {
                       const trackedBookId = item.missing.trackedBookId ?? null;
+                      const detailHref = buildMissingBookDetailHref({
+                        trackedBookId,
+                        asin: item.missing.asin,
+                        seriesId,
+                        sequence: item.missing.sequence,
+                        libraryId,
+                      });
                       return (
                         <MissingSeriesBookCard
                           key={item.key}
                           item={item.missing}
                           seriesId={seriesId}
                           seriesName={seriesName}
-                          bookHref={trackedBookId ? `/tracked-books/${trackedBookId}` : undefined}
+                          libraryId={libraryId}
+                          bookHref={detailHref ?? undefined}
                           trackedBookId={trackedBookId}
                           isUnmonitored={Boolean(item.missing.isUnmonitored)}
                         />
@@ -153,6 +164,8 @@ export function SeriesBooksSection({
                         book={book}
                         coverVersion={coverVersions[book.id] ?? 0}
                         sequenceBadge={book.sequence}
+                        compact={isCompactCard}
+                        priority={rowIdx === 0 && colIdx < 4}
                         selectionMode={selection?.selectionMode}
                         isSelected={selection?.selectedIds.has(book.id)}
                         onToggleSelect={selection ? onBookToggleSelect : undefined}
@@ -190,6 +203,7 @@ export function SeriesBooksSection({
                     asin: item.missing.asin,
                     seriesId,
                     sequence: item.missing.sequence,
+                    libraryId,
                   });
                   const linkState =
                     detailHref && !trackedBookId
@@ -252,14 +266,43 @@ export function SeriesBooksSection({
                   );
                 }
                 const book = item.book;
+                const isSelected = Boolean(selection?.selectedIds.has(book.id));
+                const inSelectionMode = Boolean(selection?.selectionMode);
                 return (
                   <tr
                     key={book.id}
-                    onClick={() => navigate(`/books/${book.id}`, { state: { bookSummary: book } })}
-                    className="cursor-pointer border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/70"
+                    onClick={(e) => {
+                      if (selection && (inSelectionMode || e.shiftKey)) {
+                        e.preventDefault();
+                        onBookToggleSelect(e, book);
+                        return;
+                      }
+                      void navigate(`/books/${book.id}`, { state: { bookSummary: book } });
+                    }}
+                    className={`cursor-pointer border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/70 ${
+                      isSelected ? 'bg-amber-500/10' : ''
+                    }`}
                   >
                     <td className="py-2.5 pl-4 pr-2 font-mono text-xs text-stone-400">
-                      {book.sequence ? `#${book.sequence}` : '—'}
+                      <div className="flex items-center gap-2">
+                        {selection && (inSelectionMode || isSelected) && (
+                          <input
+                            type="checkbox"
+                            name={`select-book-${book.id}`}
+                            checked={isSelected}
+                            onChange={() => {}}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onBookToggleSelect(e, book);
+                            }}
+                            aria-label={
+                              isSelected ? `Deselect ${book.title}` : `Select ${book.title}`
+                            }
+                            className="h-3.5 w-3.5 rounded border-stone-600 bg-stone-950 accent-amber-500"
+                          />
+                        )}
+                        <span>{book.sequence ? `#${book.sequence}` : '—'}</span>
+                      </div>
                     </td>
                     <td className="min-w-0 px-3 py-2.5">
                       <div className="flex min-w-0 items-center gap-3">
@@ -275,7 +318,15 @@ export function SeriesBooksSection({
                           <Link
                             to={`/books/${book.id}`}
                             state={{ bookSummary: book }}
-                            onClick={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              if (selection && (inSelectionMode || e.shiftKey)) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onBookToggleSelect(e, book);
+                                return;
+                              }
+                              e.stopPropagation();
+                            }}
                             className="block truncate text-sm font-medium text-stone-100 hover:text-amber-300"
                           >
                             {book.title}
@@ -290,16 +341,26 @@ export function SeriesBooksSection({
                       {book.author ?? '—'}
                     </td>
                     <td className="hidden whitespace-nowrap px-3 py-2.5 text-right text-xs lg:table-cell">
-                      {book.rating != null && book.rating > 0 ? (
-                        <RatingBadge
-                          rating={book.rating}
-                          ratingCount={book.ratingCount}
-                          ratingSource={book.ratingSource}
-                          compact
-                        />
-                      ) : (
-                        <span className="text-stone-500">—</span>
-                      )}
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {book.userRating != null && book.userRating > 0 && (
+                          <span
+                            title={`Your rating: ${book.userRating}/5`}
+                            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
+                          >
+                            ★ {book.userRating}
+                          </span>
+                        )}
+                        {book.rating != null && book.rating > 0 ? (
+                          <RatingBadge
+                            rating={book.rating}
+                            ratingCount={book.ratingCount}
+                            ratingSource={book.ratingSource}
+                            compact
+                          />
+                        ) : !book.userRating ? (
+                          <span className="text-stone-500">—</span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="hidden whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-xs tabular-nums text-stone-400 md:table-cell">
                       {book.durationSec > 0 ? formatDuration(book.durationSec) : '—'}

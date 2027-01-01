@@ -250,6 +250,7 @@ export function SeriesManageMenu({
 
                       {(onToggleEdit ||
                         (onQuickMatch && bookCount > 0) ||
+                        (onManualMatch && bookCount > 0) ||
                         onCheckAudible ||
                         onToggleIgnoreMissing) && (
                         <ToolbarMenuSection label="Metadata & Matching" first={!showDownloadItem} />

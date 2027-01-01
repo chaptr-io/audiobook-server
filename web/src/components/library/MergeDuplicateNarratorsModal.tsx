@@ -72,14 +72,27 @@ export function MergeDuplicateNarratorsModal({
   const groups = useMemo(() => findDuplicateNarratorGroups(narrators), [narrators]);
   const [targetByGroup, setTargetByGroup] = useState<Record<string, string>>({});
   const [mergingKey, setMergingKey] = useState<string | null>(null);
+  const [submittedKeys, setSubmittedKeys] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
+
+  const visibleGroups = useMemo(
+    () => groups.filter((g) => !submittedKeys.has(g.key)),
+    [groups, submittedKeys]
+  );
 
   const isBusy = mergingKey !== null;
 
-  const getTargetId = (group: DuplicateNarratorGroup) =>
-    targetByGroup[group.key] ?? group.defaultTargetId;
+  const getTargetId = (group: DuplicateNarratorGroup) => {
+    const candidate = targetByGroup[group.key];
+    if (candidate && group.narrators.some((n) => n.id === candidate)) {
+      return candidate;
+    }
+    return group.defaultTargetId;
+  };
 
-  const runMergeTasks = async (tasks: Array<{ targetId: string; sourceIds: string[] }>) => {
+  const runMergeTasks = async (
+    tasks: Array<{ groupKey: string; targetId: string; sourceIds: string[] }>
+  ) => {
     if (tasks.length === 0) return;
     const job = await api.batchMergeNarrators(
       tasks.map((task) => ({
@@ -88,10 +101,16 @@ export function MergeDuplicateNarratorsModal({
       }))
     );
     onBatchJobUpdate(job);
+    setSubmittedKeys((prev) => {
+      const next = new Set(prev);
+      for (const task of tasks) next.add(task.groupKey);
+      return next;
+    });
     onMerged(tasks.flatMap((task) => task.sourceIds));
   };
 
   const handleMergeGroup = async (group: DuplicateNarratorGroup) => {
+    if (submittedKeys.has(group.key)) return;
     const targetId = getTargetId(group);
     const sourceIds = group.narrators.filter((n) => n.id !== targetId).map((n) => n.id);
     if (sourceIds.length === 0) return;
@@ -99,7 +118,7 @@ export function MergeDuplicateNarratorsModal({
     setMergingKey(group.key);
     setError(null);
     try {
-      await runMergeTasks([{ targetId, sourceIds }]);
+      await runMergeTasks([{ groupKey: group.key, targetId, sourceIds }]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to start narrator merge job');
     } finally {
@@ -108,11 +127,11 @@ export function MergeDuplicateNarratorsModal({
   };
 
   const handleMergeAll = async () => {
-    const tasks = groups
+    const tasks = visibleGroups
       .map((group) => {
         const targetId = getTargetId(group);
         const sourceIds = group.narrators.filter((n) => n.id !== targetId).map((n) => n.id);
-        return { targetId, sourceIds };
+        return { groupKey: group.key, targetId, sourceIds };
       })
       .filter((t) => t.sourceIds.length > 0);
     if (tasks.length === 0) return;

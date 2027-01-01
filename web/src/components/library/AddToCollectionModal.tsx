@@ -64,11 +64,12 @@ export function AddToCollectionModal({
   const singleBookId = isSingleBook ? bookIds[0]! : null;
 
   const handleToggle = async (col: CollectionSummary) => {
-    if (busyId) return;
+    if (isBusy) return;
+    const hasAll = bookIds.every((id) => col.bookIds.includes(id));
+    if (!isSingleBook && hasAll) return;
     setBusyId(col.id);
     setActionError(null);
     try {
-      const hasAll = bookIds.every((id) => col.bookIds.includes(id));
       if (isSingleBook && singleBookId && hasAll) {
         await api.removeBookFromCollection(col.id, singleBookId);
         queryClient.setQueryData<CollectionSummary[]>(queryKeys.collections.list(), (prev) =>
@@ -109,24 +110,31 @@ export function AddToCollectionModal({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newName.trim();
-    if (!trimmed || creating) return;
+    if (!trimmed || isBusy) return;
     setCreating(true);
     setActionError(null);
+    let createdCollectionId: string | null = null;
     try {
       const { collection } = await api.createCollection({
         name: trimmed,
         isShared: isAdmin ? newShared : false,
       });
-      if (bookIds.length > 0) {
-        await api.addBooksToCollection(collection.id, bookIds);
-      }
+      createdCollectionId = collection.id;
       setNewName('');
       setNewShared(false);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
+      if (bookIds.length > 0) {
+        await api.addBooksToCollection(collection.id, bookIds);
+        await queryClient.invalidateQueries({ queryKey: queryKeys.collections.all });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.home.collections() });
+      }
       onChanged?.();
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to create collection');
+      const msg = err instanceof ApiError ? err.message : 'Failed to create collection';
+      setActionError(
+        createdCollectionId ? `Collection created, but adding books failed: ${msg}` : msg
+      );
     } finally {
       setCreating(false);
     }

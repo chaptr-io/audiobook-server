@@ -535,9 +535,7 @@ export function SeriesExternalLinksMenu({
 
     if (missingBooks && missingBooks.length > 0) {
       return missingBooks.map((book) => {
-        const matchedLink =
-          book.customSearchLinks.find((link) => link.id === firstCustomLink.id) ??
-          book.customSearchLinks[0];
+        const matchedLink = book.customSearchLinks.find((link) => link.id === firstCustomLink.id);
         const href =
           matchedLink?.href ??
           buildCustomSearchUrl(firstCustomLink.urlTemplate, {

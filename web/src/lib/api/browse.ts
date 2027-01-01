@@ -152,6 +152,7 @@ export const browseApi = {
         dryRun: options?.dryRun ?? false,
         removeTranslators: options?.removeTranslators ?? false,
       },
+      timeoutMs: 120_000,
     }),
   mergeNarrators: (data: { targetNarratorId: string; sourceNarratorIds: string[] }) =>
     typedRequest('post', '/api/narrators/merge', { body: data }),

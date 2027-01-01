@@ -66,7 +66,7 @@ interface BookCardProps {
   anchorId?: string;
   selectionMode?: boolean;
   isSelected?: boolean;
-  onToggleSelect?: (event: MouseEvent, book: BookSummary) => void;
+  onToggleSelect?: (event: { shiftKey: boolean }, book: BookSummary) => void;
   priority?: boolean;
   showRating?: boolean;
   headingLevel?: 'h2' | 'h3';
@@ -105,7 +105,7 @@ export const BookCard = memo(function BookCard({
 
   const longPressHandlers = useLongPress({
     enabled: Boolean(onToggleSelect) && !selectionMode,
-    onLongPress: () => onToggleSelect?.({ shiftKey: false } as MouseEvent, book),
+    onLongPress: () => onToggleSelect?.({ shiftKey: false }, book),
   });
 
   const cancelPrefetchRef = useRef<(() => void) | null>(null);
@@ -196,7 +196,7 @@ export const BookCard = memo(function BookCard({
             title={
               isSelected ? 'Deselect (Shift+Click for range)' : 'Select (Shift+Click for range)'
             }
-            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               isSelected
                 ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
                 : selectionMode
@@ -257,7 +257,7 @@ export const BookCard = memo(function BookCard({
               onToggleSelect && (selectionMode || isSelected)
                 ? 'left-9'
                 : onToggleSelect
-                  ? 'left-1.5 group-hover:left-9 @[140px]:left-2'
+                  ? 'left-1.5 group-hover:left-9 group-focus-within:left-9 @[140px]:left-2'
                   : 'left-1.5 @[140px]:left-2'
             }`}
           >

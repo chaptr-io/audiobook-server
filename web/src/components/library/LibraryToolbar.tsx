@@ -205,6 +205,8 @@ interface LibraryToolbarProps {
   libraryScopeControl?: LibraryScopeControlConfig;
 }
 
+const EMPTY_FILTER_OPTIONS: never[] = [];
+
 export function LibraryToolbar({
   heading,
   headerLeading,
@@ -474,14 +476,18 @@ export function LibraryToolbar({
                 direction: sortDir,
                 onChange: (nextSort, nextDir) => onSortChange(nextSort as LibrarySort, nextDir),
               }}
-              authors={hideAuthorFilter ? [] : authorOptions}
-              genres={isShowingMissingBooks ? [] : genreOptions}
-              tags={isShowingMissingBooks ? [] : tagOptions}
-              narrators={hideNarratorFilter ? [] : narratorOptions}
-              matchOptions={isShowingMissingBooks ? [] : matchOptions}
-              organizationOptions={isShowingMissingBooks ? [] : organizationOptions}
-              fileMetadataOptions={isShowingMissingBooks ? [] : fileMetadataOptions}
-              codecOptions={isShowingMissingBooks ? [] : codecOptions}
+              authors={hideAuthorFilter ? EMPTY_FILTER_OPTIONS : authorOptions}
+              genres={isShowingMissingBooks ? EMPTY_FILTER_OPTIONS : genreOptions}
+              tags={isShowingMissingBooks ? EMPTY_FILTER_OPTIONS : tagOptions}
+              narrators={hideNarratorFilter ? EMPTY_FILTER_OPTIONS : narratorOptions}
+              matchOptions={isShowingMissingBooks ? EMPTY_FILTER_OPTIONS : matchOptions}
+              organizationOptions={
+                isShowingMissingBooks ? EMPTY_FILTER_OPTIONS : organizationOptions
+              }
+              fileMetadataOptions={
+                isShowingMissingBooks ? EMPTY_FILTER_OPTIONS : fileMetadataOptions
+              }
+              codecOptions={isShowingMissingBooks ? EMPTY_FILTER_OPTIONS : codecOptions}
               issues={issueOptions}
               selectedAuthor={hideAuthorFilter ? '' : selectedAuthor}
               selectedGenre={selectedGenre}
@@ -1022,9 +1028,28 @@ export function LibraryToolbar({
       )}
 
       {/* Active secondary filter chips */}
-      {hasSecondaryFilters && (
+      {(hasSecondaryFilters || statusFilter !== 'all') && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-stone-500">Filtered by:</span>
+          {statusFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => onUpdateQueryParam('filter', 'all')}
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25"
+            >
+              Status:{' '}
+              {statusFilter === 'in_progress'
+                ? 'In Progress'
+                : statusFilter === 'up_next'
+                  ? 'Up Next'
+                  : statusFilter === 'unread'
+                    ? 'Not Started'
+                    : statusFilter === 'finished'
+                      ? 'Finished'
+                      : statusFilter}
+              <X className="h-3 w-3" />
+            </button>
+          )}
           {selectedType !== 'all' && (
             <button
               type="button"
@@ -1193,7 +1218,7 @@ export function LibraryToolbar({
           )}
           <button
             type="button"
-            onClick={onClearSecondaryFilters}
+            onClick={handleClearAllFilters}
             className="text-xs font-medium text-stone-400 transition hover:text-amber-300"
           >
             Clear all

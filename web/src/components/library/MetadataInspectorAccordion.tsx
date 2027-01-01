@@ -500,10 +500,7 @@ export function MetadataInspectorAccordion({
           )}
         </button>
 
-        <div
-          onClick={() => setOpen((v) => !v)}
-          className="flex shrink-0 cursor-pointer items-center gap-2 py-3.5 pl-2 pr-4"
-        >
+        <div className="flex shrink-0 items-center gap-2 py-3.5 pl-2 pr-4">
           {open && (
             <button
               type="button"
@@ -519,11 +516,12 @@ export function MetadataInspectorAccordion({
               Refresh
             </button>
           )}
-          {open ? (
-            <ChevronUp className="h-4 w-4 text-stone-400" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-stone-400" />
-          )}
+          <span
+            onClick={() => setOpen((v) => !v)}
+            className="cursor-pointer rounded p-1 text-stone-400 hover:text-stone-200"
+          >
+            {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </span>
         </div>
       </div>
 
@@ -624,7 +622,7 @@ export function MetadataInspectorAccordion({
                           type="button"
                           onClick={() => {
                             setConfirmImportSource('sidecar');
-                            setImportCover(Boolean(data.sidecar.cover));
+                            setImportCover(Boolean(data.sidecar.cover?.url));
                             setImportError(null);
                           }}
                           className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"

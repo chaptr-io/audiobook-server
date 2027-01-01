@@ -14,7 +14,6 @@ import {
 import {
   type CSSProperties,
   lazy,
-  type MouseEvent,
   type ReactNode,
   startTransition,
   Suspense,
@@ -717,7 +716,7 @@ export function HomePage({
   homeVisibleBooksRef.current = allHomeVisibleBooks;
 
   const handleBookCardToggleSelect = useCallback(
-    (e: MouseEvent, book: BookSummary) => {
+    (e: { shiftKey: boolean }, book: BookSummary) => {
       onToggleSelect(book, homeVisibleBooksRef.current, e.shiftKey);
     },
     [onToggleSelect]

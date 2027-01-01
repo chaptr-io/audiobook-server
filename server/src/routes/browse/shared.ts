@@ -7,6 +7,7 @@ import {
   buildAudibleProductUrl,
   countReleasedMissingBooks,
 } from '../../lib/audible';
+import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
 
 export { resolveAuthorImageFullPath } from '../../services/sidecar-sync';
@@ -62,9 +63,16 @@ export function parseCachedAudibleMissingBooks(
 ): Array<NormalizedCachedAudibleMissingBook | NormalizedCachedAuthorAudibleMissingBook> | null {
   if (!raw) return null;
   const includeSeriesName = Boolean(options?.includeSeriesName);
-  const cacheKey = `${includeSeriesName ? '1' : '0'}:${raw}`;
+  const rawHash =
+    typeof Bun !== 'undefined' && typeof Bun.hash === 'function'
+      ? String(Bun.hash(raw))
+      : `${raw.slice(0, 64)}:${raw.slice(-64)}`;
+  const cacheKey = `${includeSeriesName ? '1' : '0'}:${raw.length}:${rawHash}`;
   const cached = parsedAudibleMissingCache.get(cacheKey);
   if (cached) {
+    // Refresh LRU position
+    parsedAudibleMissingCache.delete(cacheKey);
+    parsedAudibleMissingCache.set(cacheKey, cached);
     return cached.map((entry) => ({ ...entry }));
   }
   let parsed: unknown;
@@ -93,10 +101,14 @@ export function parseCachedAudibleMissingBooks(
     const narrators = Array.isArray(rec.narrators)
       ? rec.narrators.filter((n): n is string => typeof n === 'string')
       : [];
+    const rawAudibleUrl = typeof rec.audibleUrl === 'string' ? rec.audibleUrl.trim() : '';
     const audibleUrl =
-      typeof rec.audibleUrl === 'string' && rec.audibleUrl.trim().length > 0
-        ? rec.audibleUrl
+      rawAudibleUrl.length > 0 && /^https?:\/\//i.test(rawAudibleUrl)
+        ? rawAudibleUrl
         : buildAudibleProductUrl(asin, region);
+    const rawCoverUrl = typeof rec.coverUrl === 'string' ? rec.coverUrl.trim() : '';
+    const coverUrl =
+      rawCoverUrl.length > 0 && /^https?:\/\//i.test(rawCoverUrl) ? rawCoverUrl : null;
     const base: NormalizedCachedAudibleMissingBook = {
       asin,
       title,
@@ -104,7 +116,7 @@ export function parseCachedAudibleMissingBooks(
       authors,
       narrators,
       sequence: typeof rec.sequence === 'string' ? rec.sequence : null,
-      coverUrl: typeof rec.coverUrl === 'string' ? rec.coverUrl : null,
+      coverUrl,
       publishedDate: typeof rec.publishedDate === 'string' ? rec.publishedDate : null,
       durationSec:
         typeof rec.durationSec === 'number' &&
@@ -166,20 +178,38 @@ export function getUserProgressMap(
 ): Map<string, Progress> {
   if (bookIds !== undefined) {
     if (bookIds.length === 0) return new Map();
-    const rows = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, userId), inArray(progress.bookId, bookIds)))
-      .all();
+    const rows = queryInChunks(bookIds, (chunk) =>
+      deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, userId), inArray(progress.bookId, chunk)))
+        .all()
+    );
     return new Map(rows.map((r) => [r.bookId, r]));
   }
   const rows = deps.db.select().from(progress).where(eq(progress.userId, userId)).all();
   return new Map(rows.map((r) => [r.bookId, r]));
 }
 
+function normalizeUnmonitoredKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.toLowerCase().startsWith('asin:')) {
+    const val = trimmed.slice(5).trim();
+    return val.toLowerCase().startsWith('hc:')
+      ? `asin:hc:${val.slice(3).trim()}`
+      : `asin:${val.toUpperCase()}`;
+  }
+  return trimmed;
+}
+
 export function loadUnmonitoredMissingKeySet(db: AppDependencies['db']): Set<string> {
   const rows = db.select({ key: unmonitoredMissingBooks.key }).from(unmonitoredMissingBooks).all();
-  return new Set(rows.map((r) => r.key));
+  const keys = new Set<string>();
+  for (const r of rows) {
+    keys.add(r.key);
+    keys.add(normalizeUnmonitoredKey(r.key));
+  }
+  return keys;
 }
 
 export function countMonitoredReleasedMissingBooks(
@@ -188,6 +218,10 @@ export function countMonitoredReleasedMissingBooks(
 ): number {
   if (unmonitoredKeys.size === 0) return countReleasedMissingBooks(items);
   return countReleasedMissingBooks(
-    items.filter((item) => !item.asin || !unmonitoredKeys.has(`asin:${item.asin}`))
+    items.filter((item) => {
+      if (!item.asin) return true;
+      const normKey = normalizeUnmonitoredKey(`asin:${item.asin}`);
+      return !unmonitoredKeys.has(`asin:${item.asin}`) && !unmonitoredKeys.has(normKey);
+    })
   );
 }

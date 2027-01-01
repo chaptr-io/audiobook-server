@@ -24,6 +24,7 @@ export function SeriesDownloadModal({
   const [skipFinished, setSkipFinished] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const summary = useMemo(
     () => summarizeSeriesDownloads(books, downloads.getDownload, skipFinished),
@@ -51,9 +52,12 @@ export function SeriesDownloadModal({
   const handleRemoveDownloaded = async () => {
     if (summary.downloadedBooks.length === 0) return;
     setBusy(true);
+    setRemoveError(null);
     try {
       await downloads.deleteDownloads(summary.downloadedBooks.map((b) => b.id));
       setConfirmRemove(false);
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : 'Failed to remove offline downloads');
     } finally {
       setBusy(false);
     }
@@ -233,6 +237,11 @@ export function SeriesDownloadModal({
                 Remove downloaded
               </button>
             )}
+          </div>
+        )}
+        {removeError && (
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            {removeError}
           </div>
         )}
       </div>

@@ -731,6 +731,7 @@ class ApiClient(
         inProgress: Boolean? = null,
         compact: Boolean = false,
         includeOrgStatus: Boolean = true,
+        format: String? = null,
     ): BooksPageResponse {
         val params = mutableListOf("limit=$limit", "offset=$offset")
         if (!libraryId.isNullOrBlank()) params.add("libraryId=${enc(libraryId)}")
@@ -739,6 +740,7 @@ class ApiClient(
         if (inProgress == true) params.add("inProgress=true")
         if (compact) params.add("compact=true")
         if (!includeOrgStatus) params.add("includeOrgStatus=false")
+        if (!format.isNullOrBlank()) params.add("format=${enc(format)}")
         return getJson("/api/books?${params.joinToString("&")}")
     }
 

@@ -16,6 +16,7 @@ import {
   getAudibleTldForRegion,
   getPrimaryAuthor,
   readStoredCustomSearchLinks,
+  sanitizeHttpUrl,
   type SeriesExternalLinkInput,
 } from './external-links';
 
@@ -180,7 +181,9 @@ export function buildAuthorMissingBookItems(
         durationSec: book.durationSec,
         rating: book.rating ?? null,
         ratingCount: book.ratingCount ?? null,
-        audibleUrl: book.audibleUrl,
+        audibleUrl:
+          sanitizeHttpUrl(book.audibleUrl) ??
+          `https://www.audible.${getAudibleTldForRegion(book.region)}/pd/${encodeURIComponent(book.asin)}`,
         audibleTld:
           book.region === 'uk'
             ? 'co.uk'
@@ -249,7 +252,7 @@ export function buildTrackedBookMissingItem(
     durationSec: tracked.durationSec ?? null,
     rating: tracked.rating ?? null,
     ratingCount: tracked.ratingCount ?? null,
-    audibleUrl: tracked.audibleUrl || fallbackSearchUrl,
+    audibleUrl: sanitizeHttpUrl(tracked.audibleUrl) || fallbackSearchUrl,
     audibleTld: tld,
     customSearchLinks: itemCustomLinks,
     source: tracked.asin ? 'audible' : 'gap',
@@ -355,7 +358,9 @@ export function mergeSeriesBooksWithMissing(
         durationSec: book.durationSec,
         rating: book.rating ?? null,
         ratingCount: book.ratingCount ?? null,
-        audibleUrl: book.audibleUrl,
+        audibleUrl:
+          sanitizeHttpUrl(book.audibleUrl) ??
+          `https://www.audible.${getAudibleTldForRegion(book.region ?? region)}/pd/${encodeURIComponent(book.asin)}`,
         audibleTld: getAudibleTldForRegion(book.region ?? region),
         customSearchLinks: itemCustomLinks,
         source: 'audible',

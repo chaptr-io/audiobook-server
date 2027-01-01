@@ -9,6 +9,23 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.23.2',
+    date: '2027-01-01',
+    title: 'Keep Offline Mini-Player Visible for Buffered Streams',
+    changes: [
+      'Kept the offline library mini-player visible when a non-downloaded buffered book is active in ExoPlayer',
+    ],
+  },
+  {
+    version: '1.23.1',
+    date: '2027-01-01',
+    title: 'Android Auto Offline & Offline Library Fixes',
+    changes: [
+      'Added offline browse fallbacks, audio-only pagination filtering, and localized tab titles in Android Auto',
+      'Fixed offline cover cache invalidation and combo-book offline EPUB reading progress',
+    ],
+  },
+  {
     version: '1.23.0',
     date: '2027-01-01',
     title: 'Multiple Ebooks per Book',

@@ -823,6 +823,12 @@ export const MetadataSourcesResponseSchema = z
 
 export const SeriesDiscoveryProviderSchema = z.enum(['audible', 'hardcover']);
 
+const TrackedBookHttpUrlSchema = z
+  .string()
+  .url()
+  .max(2000)
+  .refine((u) => /^https?:\/\//i.test(u), 'URL must use http:// or https://');
+
 export const DiscoverSeriesBookSchema = z.object({
   title: z.string(),
   sequence: z.string().nullable(),
@@ -834,6 +840,20 @@ export const DiscoverSeriesBookSchema = z.object({
   isUpcoming: z.boolean(),
   authors: z.array(z.string()),
   narrators: z.array(z.string()),
+  source: SeriesDiscoveryProviderSchema,
+});
+
+export const TrackSeriesDiscoveredBookInputSchema = z.object({
+  title: z.string().trim().min(1).max(500),
+  sequence: z.string().trim().max(64).nullable(),
+  publishedDate: z.string().trim().max(32).nullable(),
+  coverUrl: TrackedBookHttpUrlSchema.nullable(),
+  asin: z.string().trim().max(64).nullable(),
+  audibleUrl: TrackedBookHttpUrlSchema.nullable(),
+  hardcoverUrl: TrackedBookHttpUrlSchema.nullable().optional(),
+  isUpcoming: z.boolean(),
+  authors: z.array(z.string().trim().min(1).max(200)).max(50),
+  narrators: z.array(z.string().trim().min(1).max(200)).max(50),
   source: SeriesDiscoveryProviderSchema,
 });
 
@@ -889,7 +909,7 @@ export const TrackSeriesRequestSchema = z
     description: z.string().max(10000).nullable().optional(),
     libraryId: z.string().uuid().nullable().optional(),
     region: AudibleRegionSchema.optional().default('us'),
-    discoveredBooks: z.array(DiscoverSeriesBookSchema).max(200).optional(),
+    discoveredBooks: z.array(TrackSeriesDiscoveredBookInputSchema).max(200).optional(),
   })
   .openapi('TrackSeriesRequest');
 
@@ -1300,12 +1320,6 @@ export const UpdateBookMetadataSchema = z
   .openapi('UpdateBookMetadataRequest');
 
 export const BookDiscoveryProviderSchema = z.enum(['audible', 'hardcover']);
-
-const TrackedBookHttpUrlSchema = z
-  .string()
-  .url()
-  .max(2000)
-  .refine((u) => /^https?:\/\//i.test(u), 'URL must use http:// or https://');
 
 export const UpdateTrackedBookRequestSchema = z
   .object({

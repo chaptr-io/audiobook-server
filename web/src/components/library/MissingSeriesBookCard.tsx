@@ -137,7 +137,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
               ? 'Unmonitored'
               : isUpcoming
                 ? 'Upcoming'
-                : trackedBookId
+                : resolvedTrackedBookId
                   ? 'Tracked'
                   : 'Missing'}
           </div>
@@ -189,7 +189,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
               >
                 {item.title}
               </Link>
-            ) : (
+            ) : item.audibleUrl ? (
               <a
                 href={item.audibleUrl}
                 target="_blank"
@@ -201,6 +201,15 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
               >
                 {item.title}
               </a>
+            ) : (
+              <span
+                className={`min-w-0 flex-1 line-clamp-2 font-medium leading-snug text-stone-100 ${
+                  compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
+                }`}
+                title={item.title}
+              >
+                {item.title}
+              </span>
             )}
           </div>
           {item.authorLabel && (

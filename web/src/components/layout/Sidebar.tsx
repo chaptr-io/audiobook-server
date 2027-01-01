@@ -90,6 +90,23 @@ function formatCompactBadgeCount(count: number): string {
   return count > 99 ? '99+' : String(count);
 }
 
+/**
+ * Returns true when the current URL is already at `target` (ignoring purely sort-only
+ * query params like `sort`/`dir` so clicking an active top-level nav item scrolls to top
+ * instead of pushing a duplicate history entry or dropping the user's sort preference).
+ */
+function isSameTopLevelUrl(pathname: string, search: string, target: string): boolean {
+  if (`${pathname}${search}` === target) return true;
+  if (pathname !== target || !search) return false;
+  const params = new URLSearchParams(search);
+  for (const key of params.keys()) {
+    if (key !== 'sort' && key !== 'dir') {
+      return false;
+    }
+  }
+  return true;
+}
+
 function MobileBottomNav({
   pathname,
   isAdmin,
@@ -120,7 +137,11 @@ function MobileBottomNav({
     const onNativeNavigate = (ev: Event) => {
       const path = (ev as CustomEvent<string>).detail;
       if (typeof path === 'string' && path) {
-        if (path === pathname && window.scrollY > 0) {
+        if (isSameTopLevelUrl(pathname, window.location.search, path)) {
+          if (window.scrollY > 0) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        } else if (path === pathname && window.scrollY > 0) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } else {
           void navigate(path);
@@ -308,7 +329,7 @@ function MobileBottomNav({
                       if (window.scrollY > 0) {
                         e.preventDefault();
                         window.scrollTo({ top: 0, behavior: 'smooth' });
-                      } else if (`${pathname}${window.location.search}` === item.to) {
+                      } else if (isSameTopLevelUrl(pathname, window.location.search, item.to)) {
                         e.preventDefault();
                       }
                     }
@@ -566,7 +587,6 @@ export function Sidebar({
   const navPages = getNavPages(activeLibraryId, isAdmin, hasIssues, showDownloads);
   const activeNavKey = getActiveNavKey(pathname, isAdmin, search);
   const exactTopLevelKey = getExactTopLevelNavKey(pathname, isAdmin);
-  const currentUrl = `${pathname}${search}`;
 
   const navMeta: Record<
     NavPageKey,
@@ -713,7 +733,11 @@ export function Sidebar({
                     prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
                   }}
                   onClick={(e) => {
-                    if (isActive && exactTopLevelKey === item.key && currentUrl === item.to) {
+                    if (
+                      isActive &&
+                      exactTopLevelKey === item.key &&
+                      isSameTopLevelUrl(pathname, search, item.to)
+                    ) {
                       e.preventDefault();
                       if (window.scrollY > 0) {
                         window.scrollTo({ top: 0, behavior: 'smooth' });

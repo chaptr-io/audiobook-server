@@ -10,6 +10,7 @@ import {
   progress,
   series,
 } from '../../db/schema';
+import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { compareSemver, extractAndroidAppVersion } from '../../lib/android-client-version';
 import { isTranslatorAuthor, normalizeAuthorRole } from '../../lib/metadata-utils';
@@ -29,6 +30,7 @@ import {
   refreshBookSummaries,
 } from '../../services/relations';
 import { syncBookSidecars } from '../../services/sidecar-sync';
+import { recordActivity } from '../../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { AuthorDetailSchema, AuthorSummarySchema, BatchJobSchema, ErrorSchema } from '../schemas';
 import { registerAuthorAudibleRoutes } from './author-audible';
@@ -716,11 +718,19 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       const willMerge =
         (existingId !== undefined && existingId !== author.id) || plannedTargets.has(targetLower);
       plannedTargets.add(targetLower);
+      const removedHere =
+        removeTranslators && translatorAuthorIds.has(author.id)
+          ? (removableBookIdsByAuthorId.get(author.id)?.length ?? 0)
+          : 0;
+      const remainingBookCount = Math.max(
+        0,
+        (bookCountByAuthorId.get(author.id) ?? 0) - removedHere
+      );
       candidates.push({
         author,
         to: normalized,
         action: willMerge ? 'merge' : 'rename',
-        bookCount: bookCountByAuthorId.get(author.id) ?? 0,
+        bookCount: remainingBookCount,
       });
     }
 
@@ -737,13 +747,26 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     const removedCount = changes.filter((ch) => ch.action === 'remove').length;
 
     if (dryRun || candidates.length === 0) {
+      const dryRunAffectedBooks = new Set<string>();
+      for (const item of candidates) {
+        if (item.action === 'remove') {
+          for (const bid of item.removableBookIds ?? []) dryRunAffectedBooks.add(bid);
+        } else {
+          const linkedRows = deps.db
+            .select({ bookId: bookAuthors.bookId })
+            .from(bookAuthors)
+            .where(eq(bookAuthors.authorId, item.author.id))
+            .all();
+          for (const row of linkedRows) dryRunAffectedBooks.add(row.bookId);
+        }
+      }
       return c.json(
         {
           dryRun,
           renamedCount,
           mergedCount,
           removedCount,
-          affectedBookCount: 0,
+          affectedBookCount: dryRunAffectedBooks.size,
           changes,
         },
         200
@@ -914,7 +937,28 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       } catch {
         // ignore cleanup errors
       }
+      const match = /^authors\/([^/]+)\.[^.]+$/.exec(imgPath);
+      if (match?.[1]) {
+        invalidateCoverThumbnail(deps.config.coversDir, `author-${match[1]}`);
+      }
     }
+
+    recordActivity(deps.db, {
+      category: 'admin',
+      action: 'authors.normalize_roles',
+      status: 'completed',
+      summary: `Normalized author roles (${renamedCount} renamed, ${mergedCount} merged, ${removedCount} removed)`,
+      actorUserId: auth.userId,
+      actorUsername: auth.username,
+      targetType: 'authors',
+      details: {
+        renamedCount,
+        mergedCount,
+        removedCount,
+        affectedBookCount: affectedBookIds.length,
+        removeTranslators,
+      },
+    });
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json(
@@ -1082,7 +1126,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         bio: a.bio,
         imageUrl: a.imagePath ? `/api/authors/${a.id}/image` : null,
         updatedAt: a.updatedAt,
-        bookCount: authorBooks.length,
+        bookCount: serializedBooks.length,
         completedCount,
         totalDurationSec,
         audibleMissingCount: audibleMissingBooks

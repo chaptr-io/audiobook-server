@@ -274,7 +274,7 @@ export function CheckAudibleScopeModal({
           onClick={() => {
             if (scope) onConfirm(scope);
           }}
-          disabled={submitting || !scope}
+          disabled={submitting || !scope || (scope === 'current' && !canCheckCurrent)}
           className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? (

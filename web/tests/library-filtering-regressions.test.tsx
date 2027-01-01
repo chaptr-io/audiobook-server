@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { Sidebar } from '../src/components/layout/Sidebar';
 import { canIncludeMissingBooksInMainView } from '../src/components/library/buildLibraryDisplayEntries';
 import { LibraryFilterPopover } from '../src/components/library/LibraryFilterPopover';
 import { useLibraryFiltering } from '../src/components/library/useLibraryFiltering';
@@ -341,5 +342,135 @@ describe('Library filtering regressions (Finding #14)', () => {
     expect(latestFiltering.fileMetadataOptions.find((o) => o.value === 'unchecked')?.count).toBe(1);
     expect(latestFiltering.fileMetadataOptions.find((o) => o.value === 'in_sync')?.count).toBe(1);
     expect(latestFiltering.filteredBooks.map((b) => b.id)).toEqual(['audio-unchecked']);
+  });
+
+  it('preserves saved sort on same-page PUSH to bare library URL while keeping Browser Back POP and explicit reset working', () => {
+    let latestSearch = '';
+    let latestFiltering!: ReturnType<typeof useLibraryFiltering>;
+    let navigateFn!: ReturnType<typeof useNavigate>;
+    const books = [makeBook()];
+
+    function Probe() {
+      const location = useLocation();
+      latestSearch = location.search;
+      navigateFn = useNavigate();
+      latestFiltering = useLibraryFiltering({
+        books,
+        seriesList: [],
+        trackedBooks: [],
+        libraryId: 'lib-1',
+        paths: libraryPaths('lib-1'),
+        search: '',
+        isAdmin: true,
+        persistFilters: true,
+        hideAuthorFilter: false,
+        hideNarratorFilter: false,
+        storageKeyPrefix: 'audiobook_library',
+        authorMissingBooks: [],
+        audibleRegion: 'us',
+        customSearchLinks: [],
+        unmonitoredKeys: new Set(),
+        showUnmonitoredMissing: false,
+      });
+      return null;
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/library/lib-1/books']}>
+        <Probe />
+      </MemoryRouter>
+    );
+
+    // User changes sort to rating asc (non-default field + non-default direction)
+    act(() => {
+      latestFiltering.handleSortChange('rating', 'asc');
+    });
+    expect(latestFiltering.sort).toBe('rating');
+    expect(latestFiltering.sortDir).toBe('asc');
+    expect(latestSearch).toBe('?sort=rating&dir=asc');
+
+    // User also applies a genre filter
+    act(() => {
+      latestFiltering.updateQueryParam('genre', 'Sci-Fi');
+    });
+    expect(latestFiltering.selectedGenre).toBe('Sci-Fi');
+
+    // Clicking the Library nav link while already on the library page pushes the bare URL:
+    // filters should clear, while the user's saved sort must be preserved.
+    act(() => {
+      void navigateFn('/library/lib-1/books');
+    });
+    expect(latestFiltering.selectedGenre).toBe('');
+    expect(latestFiltering.sort).toBe('rating');
+    expect(latestFiltering.sortDir).toBe('asc');
+    expect(latestSearch).toBe('?sort=rating&dir=asc');
+
+    // Explicit reset back to default title/asc via sort control must still work
+    act(() => {
+      latestFiltering.handleSortChange('title', 'asc');
+    });
+    expect(latestFiltering.sort).toBe('title');
+    expect(latestFiltering.sortDir).toBe('asc');
+    expect(latestSearch).toBe('');
+
+    // Set a non-default sort, then navigate Back (POP) to the earlier unsorted entry
+    act(() => {
+      latestFiltering.handleSortChange('recent', 'desc');
+    });
+    expect(latestFiltering.sort).toBe('recent');
+    expect(latestSearch).toBe('?sort=recent');
+
+    act(() => {
+      void navigateFn(-1);
+    });
+    expect(latestFiltering.sort).toBe('title');
+    expect(latestFiltering.sortDir).toBe('asc');
+    expect(latestSearch).toBe('');
+  });
+
+  it('clicking the active desktop Sidebar Library link with only sort params keeps sort and does not clear URL params', () => {
+    const prevMatchMedia = window.matchMedia;
+    window.matchMedia = (() => ({
+      matches: true,
+      media: '(min-width: 768px)',
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent() {
+        return false;
+      },
+    })) as typeof window.matchMedia;
+
+    let latestUrl = '';
+    function LocationProbe() {
+      const loc = useLocation();
+      latestUrl = `${loc.pathname}${loc.search}`;
+      return null;
+    }
+
+    try {
+      const view = render(
+        <MemoryRouter initialEntries={['/library/lib-1/books?sort=rating&dir=asc']}>
+          <Sidebar
+            activeLibraryId="lib-1"
+            collapsed={false}
+            isAdmin={true}
+            showDownloads={true}
+            counts={{ books: 10, series: 2, authors: 3, downloads: 0, inbox: 0, issues: 0 }}
+            onToggleCollapse={() => {}}
+          />
+          <LocationProbe />
+        </MemoryRouter>
+      );
+
+      expect(latestUrl).toBe('/library/lib-1/books?sort=rating&dir=asc');
+      const libraryLink = view.getByRole('link', { name: /Library/i });
+      fireEvent.click(libraryLink);
+      expect(latestUrl).toBe('/library/lib-1/books?sort=rating&dir=asc');
+    } finally {
+      window.matchMedia = prevMatchMedia;
+    }
   });
 });

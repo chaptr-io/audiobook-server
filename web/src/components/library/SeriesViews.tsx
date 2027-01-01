@@ -1,13 +1,5 @@
 import { AlertTriangle, ArrowLeft, Loader2, Trash2, X } from 'lucide-react';
-import {
-  type FormEvent,
-  type MouseEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloadsShallow } from '../../context/DownloadsContext';
@@ -124,7 +116,6 @@ export function SeriesDetailView({
   const navigate = useNavigate();
   const { user } = useAuth();
   const downloads = useDownloadsShallow((s) => ({
-    items: s.items,
     isOnline: s.isOnline,
     getDownload: s.getDownload,
     cancelDownloads: s.cancelDownloads,
@@ -270,18 +261,19 @@ export function SeriesDetailView({
     if (!detail || togglingIgnoreMissing || !downloads.isOnline) return;
     const nextValue = !detail.ignoreMissingReleased;
     setTogglingIgnoreMissing(true);
+    setActionError(null);
     try {
       const updated = await api.updateSeries(detail.id, { ignoreMissingReleased: nextValue });
       setDetail((prev) =>
         prev ? { ...prev, ignoreMissingReleased: updated.ignoreMissingReleased } : prev
       );
       onEntityUpdated();
-    } catch {
-      // ignore error; user can retry
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to update series setting');
     } finally {
       setTogglingIgnoreMissing(false);
     }
-  }, [detail, togglingIgnoreMissing, downloads.isOnline, onEntityUpdated]);
+  }, [detail, togglingIgnoreMissing, downloads.isOnline, onEntityUpdated, setDetail]);
 
   const handleAudibleRegionChange = useCallback((nextRegion: AudibleRegion) => {
     setAudibleRegion(nextRegion);
@@ -342,11 +334,26 @@ export function SeriesDetailView({
   useEffect(() => {
     setShowDownloadModal(false);
     setShowCheckProvidersModal(false);
+    setShowDeleteConfirm(false);
+    setDeleteError(null);
+    setShowUnmonitored(false);
   }, [seriesId]);
+
+  const seriesDownloadVersion = useDownloadsShallow((s) => {
+    const books = detail?.books;
+    if (!books || books.length === 0) return '';
+    return books
+      .map((b) => {
+        const item = s.getDownload(b.id);
+        return item ? `${b.id}:${item.status}:${item.bytesDownloaded ?? 0}` : '';
+      })
+      .join('|');
+  });
 
   const downloadSummary = useMemo(
     () => (detail ? summarizeSeriesDownloads(detail.books, downloads.getDownload, false) : null),
-    [detail, downloads]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seriesDownloadVersion tracks only this series' download changes
+    [detail, downloads.getDownload, seriesDownloadVersion]
   );
 
   const error =
@@ -422,29 +429,19 @@ export function SeriesDetailView({
     () => summarizeSeriesBookStatus(detail?.books ?? []),
     [detail?.books]
   );
-  const ownedBooksForGrid = useMemo(() => {
+  const missingSequences = useMemo(() => {
     if (!detail) return [];
-    if (editionFilter === 'all') return detail.books;
-    return detail.books.filter((b) => Boolean(b.dramatized) === (editionFilter === 'dramatized'));
+    const booksForGaps =
+      editionFilter === 'dramatized'
+        ? detail.books.filter((b) => Boolean(b.dramatized))
+        : detail.books.filter((b) => !b.dramatized);
+    return detectSeriesSequenceGaps(booksForGaps.map((b) => b.sequence));
   }, [detail, editionFilter]);
-
-  const audibleMissingForGrid = useMemo(() => {
-    if (!audibleMissing) return null;
-    if (dramatizedBookCount === 0 && editionFilter === 'all') return audibleMissing;
-    return audibleMissing.filter(
-      (m) => Boolean(m.dramatized) === (effectiveMissingEdition === 'dramatized')
-    );
-  }, [audibleMissing, dramatizedBookCount, editionFilter, effectiveMissingEdition]);
-
-  const missingSequences = useMemo(
-    () => (detail ? detectSeriesSequenceGaps(ownedBooksForGrid.map((b) => b.sequence)) : []),
-    [detail, ownedBooksForGrid]
-  );
   const mergedGrid = useMemo(() => {
     if (!detail) return { items: [], missingCount: 0, upcomingCount: 0, unmonitoredCount: 0 };
     return detail.ignoreMissingReleased
       ? mergeSeriesBooksWithMissing(
-          ownedBooksForGrid,
+          detail.books,
           [],
           null,
           { name: detail.name, authors: seriesAuthors },
@@ -455,9 +452,9 @@ export function SeriesDetailView({
           }
         )
       : mergeSeriesBooksWithMissing(
-          ownedBooksForGrid,
+          detail.books,
           missingSequences,
-          audibleMissingForGrid,
+          audibleMissing,
           { name: detail.name, authors: seriesAuthors },
           detail.audibleCheckedRegion ?? audibleRegion,
           customSearchLinks,
@@ -470,9 +467,8 @@ export function SeriesDetailView({
         );
   }, [
     detail,
-    ownedBooksForGrid,
     missingSequences,
-    audibleMissingForGrid,
+    audibleMissing,
     seriesAuthors,
     audibleRegion,
     customSearchLinks,
@@ -500,9 +496,57 @@ export function SeriesDetailView({
     [mergedGrid.items, effectiveFilter]
   );
 
+  const { standardGridItems, dramatizedGridItems } = useMemo(() => {
+    const standard: typeof filteredGridItems = [];
+    const dramatized: typeof filteredGridItems = [];
+    for (const item of filteredGridItems) {
+      const isDramatized =
+        item.kind === 'owned' ? Boolean(item.book.dramatized) : Boolean(item.missing.dramatized);
+      if (isDramatized) {
+        if (editionFilter !== 'standard') dramatized.push(item);
+      } else {
+        if (editionFilter !== 'dramatized') standard.push(item);
+      }
+    }
+    return { standardGridItems: standard, dramatizedGridItems: dramatized };
+  }, [filteredGridItems, editionFilter]);
+
+  const { standardMissingCount, dramatizedMissingCount, standardItemCount, dramatizedItemCount } =
+    useMemo(() => {
+      let stdMissing = 0;
+      let dramMissing = 0;
+      let stdItems = 0;
+      let dramItems = 0;
+      for (const item of mergedGrid.items) {
+        const isDramatized =
+          item.kind === 'owned' ? Boolean(item.book.dramatized) : Boolean(item.missing.dramatized);
+        if (isDramatized) {
+          dramItems += 1;
+        } else {
+          stdItems += 1;
+        }
+        if (item.kind === 'missing' && !item.missing.isUpcoming && !item.missing.isUnmonitored) {
+          if (isDramatized) {
+            dramMissing += 1;
+          } else {
+            stdMissing += 1;
+          }
+        }
+      }
+      return {
+        standardMissingCount: stdMissing,
+        dramatizedMissingCount: dramMissing,
+        standardItemCount: stdItems,
+        dramatizedItemCount: dramItems,
+      };
+    }, [mergedGrid.items]);
+
   const visibleOwnedBooks = useMemo(
-    () => filteredGridItems.flatMap((item) => (item.kind === 'owned' ? [item.book] : [])),
-    [filteredGridItems]
+    () => [
+      ...standardGridItems.flatMap((item) => (item.kind === 'owned' ? [item.book] : [])),
+      ...dramatizedGridItems.flatMap((item) => (item.kind === 'owned' ? [item.book] : [])),
+    ],
+    [standardGridItems, dramatizedGridItems]
   );
 
   const onVisibleBooksChange = selection?.onVisibleBooksChange;
@@ -516,7 +560,7 @@ export function SeriesDetailView({
   detailBooksRef.current = visibleOwnedBooks;
   const onToggleSelectBook = selection?.onToggleSelect;
   const handleBookToggleSelect = useCallback(
-    (e: MouseEvent, book: BookSummary) => {
+    (e: { shiftKey: boolean }, book: BookSummary) => {
       onToggleSelectBook?.(book, detailBooksRef.current, e.shiftKey);
     },
     [onToggleSelectBook]
@@ -544,6 +588,7 @@ export function SeriesDetailView({
       const updated = await api.updateSeries(detail.id, payload);
       const nextTrackedLibraryId = updated.trackedLibraryId;
       const shouldNavigateToTrackedLibrary = Boolean(
+        libraryId &&
         detail.bookCount === 0 &&
         nextTrackedLibraryId &&
         nextTrackedLibraryId !== libraryId &&
@@ -670,6 +715,9 @@ export function SeriesDetailView({
         missingSequences={missingSequences}
         missingBooks={missingBooks}
         missingCount={mergedGrid.missingCount}
+        standardMissingCount={standardMissingCount}
+        standardItemCount={standardItemCount}
+        dramatizedItemCount={dramatizedItemCount}
         upcomingCount={mergedGrid.upcomingCount}
         unmonitoredCount={mergedGrid.unmonitoredCount}
         showUnmonitored={showUnmonitored}
@@ -739,16 +787,53 @@ export function SeriesDetailView({
         onGrowCardSize={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
       />
 
-      <SeriesBooksSection
-        seriesId={detail.id}
-        seriesName={detail.name}
-        items={filteredGridItems}
-        viewMode={viewMode}
-        cardSizePx={cardSizePx}
-        coverVersions={coverVersions}
-        selection={selection}
-        onBookToggleSelect={handleBookToggleSelect}
-      />
+      {(standardGridItems.length > 0 || dramatizedGridItems.length === 0) && (
+        <SeriesBooksSection
+          seriesId={detail.id}
+          seriesName={detail.name}
+          libraryId={libraryId}
+          items={standardGridItems}
+          viewMode={viewMode}
+          cardSizePx={cardSizePx}
+          coverVersions={coverVersions}
+          selection={selection}
+          onBookToggleSelect={handleBookToggleSelect}
+        />
+      )}
+
+      {dramatizedGridItems.length > 0 && (
+        <section
+          aria-label="Dramatized Adaptations"
+          className={standardGridItems.length > 0 ? 'space-y-3 pt-2' : 'space-y-3'}
+        >
+          <div className="flex flex-wrap items-center gap-2 border-t border-stone-800/80 pt-4">
+            <h2 className="text-sm font-semibold text-stone-100">Dramatized Adaptations</h2>
+            <span className="rounded-full bg-violet-950/80 px-2 py-0.5 text-[11px] font-semibold text-violet-200 ring-1 ring-violet-400/30">
+              {dramatizedGridItems.length}
+            </span>
+            {!detail.ignoreMissingReleased && dramatizedMissingCount > 0 && (
+              <span
+                title={`${dramatizedMissingCount} missing dramatized ${dramatizedMissingCount === 1 ? 'adaptation' : 'adaptations'}`}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300"
+              >
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+                <span>{dramatizedMissingCount} missing</span>
+              </span>
+            )}
+          </div>
+          <SeriesBooksSection
+            seriesId={detail.id}
+            seriesName={detail.name}
+            libraryId={libraryId}
+            items={dramatizedGridItems}
+            viewMode={viewMode}
+            cardSizePx={cardSizePx}
+            coverVersions={coverVersions}
+            selection={selection}
+            onBookToggleSelect={handleBookToggleSelect}
+          />
+        </section>
+      )}
 
       {canDownload && showDownloadModal && (
         <SeriesDownloadModal

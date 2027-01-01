@@ -118,13 +118,13 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
                 ? `Deselect all books in ${group.name}`
                 : `Select all books in ${group.name}`
             }
-            aria-pressed={allSelected}
+            aria-pressed={allSelected ? true : someSelected ? 'mixed' : false}
             title={
               allSelected
                 ? `Deselect ${group.books.length} books in series`
                 : `Select all ${group.books.length} books in series`
             }
-            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               allSelected
                 ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
                 : someSelected

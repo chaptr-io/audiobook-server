@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
-import { type CSSProperties, memo, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useIsOnline } from '../../context/DownloadsContext';
 import { COMPACT_CARD_SIZE_THRESHOLD, DEFAULT_CARD_SIZE } from '../../lib/card-size';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
@@ -63,8 +64,15 @@ export function AuthorPortrait({
   updatedAt: string;
   priority?: boolean;
 }) {
+  const isOnline = useIsOnline();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = buildAuthorImageSrc(imageUrl, updatedAt, 'thumb');
+
+  useEffect(() => {
+    if (isOnline) {
+      setFailedSrc(null);
+    }
+  }, [isOnline]);
 
   if (!src || failedSrc === src) {
     return <AuthorPortraitPlaceholder />;
@@ -203,7 +211,13 @@ const AuthorGridCard = memo(function AuthorGridCard({
   priority?: boolean;
 }) {
   const paths = libraryPaths(libraryId);
+  const isOnline = useIsOnline();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (isOnline) {
+      setFailedSrc(null);
+    }
+  }, [isOnline]);
   const portraitSize = author.previewBooks.length > 0 ? 'small' : 'thumb';
   const portraitSrc = buildAuthorImageSrc(author.imageUrl, author.updatedAt, portraitSize);
   const activePortraitSrc = portraitSrc && failedSrc !== portraitSrc ? portraitSrc : null;
@@ -240,7 +254,7 @@ const AuthorGridCard = memo(function AuthorGridCard({
         {author.completedCount > 0 && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5 bg-stone-950/80 @[180px]:h-1">
             <div
-              className={`h-full transition-all ${pct === 100 ? 'bg-emerald-500' : 'bg-amber-400'}`}
+              className={`h-full transition-all ${pct === 100 ? 'theme-accent-2-bar' : 'bg-amber-400'}`}
               style={{ width: `${pct}%` }}
             />
           </div>
@@ -497,7 +511,7 @@ export function AuthorsTableView({
                       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-stone-800">
                         <div
                           className={`h-full transition-all ${
-                            pct === 100 ? 'bg-emerald-500' : 'bg-amber-400'
+                            pct === 100 ? 'theme-accent-2-bar' : 'bg-amber-400'
                           }`}
                           style={{ width: `${pct}%` }}
                         />

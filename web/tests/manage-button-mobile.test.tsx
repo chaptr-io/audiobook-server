@@ -64,6 +64,7 @@ describe('Manage button mobile icon-only collapse', () => {
     const html = renderToStaticMarkup(
       <BookManageMenu
         book={{ id: 'book-1', title: 'Short', missingAt: null }}
+        isAdmin
         editing={false}
         onToggleEdit={() => {}}
         isQuickMatching={false}
@@ -200,6 +201,7 @@ describe('Manage menu item labels', () => {
     const { getByRole } = render(
       <BookManageMenu
         book={{ id: 'book-1', title: 'Gideon the Ninth', missingAt: null }}
+        isAdmin
         editing={false}
         onToggleEdit={() => {}}
         onDelete={() => {}}

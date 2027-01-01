@@ -383,13 +383,13 @@ export const SeriesCard = memo(function SeriesCard({
                 ? `Deselect all books in ${series.name}`
                 : `Select all books in ${series.name}`
             }
-            aria-pressed={allSelected}
+            aria-pressed={allSelected ? true : someSelected ? 'mixed' : false}
             title={
               allSelected
                 ? `Deselect ${series.bookCount} books in series`
                 : `Select all ${series.bookCount} books in series`
             }
-            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               allSelected
                 ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
                 : someSelected
@@ -422,7 +422,7 @@ export const SeriesCard = memo(function SeriesCard({
         {isComplete && (
           <div
             title="Complete"
-            className="pointer-events-none absolute bottom-2 left-1.5 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-stone-950 shadow @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:px-2"
+            className="theme-accent-2-solid pointer-events-none absolute bottom-2 left-1.5 z-20 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold shadow @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:px-2"
           >
             <CheckCircle2 className="h-3 w-3 shrink-0" />
             <span className="hidden @[140px]:inline">Complete</span>
@@ -433,7 +433,7 @@ export const SeriesCard = memo(function SeriesCard({
         {hasProgress && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-0.5 bg-stone-950/80 @[180px]:h-1">
             <div
-              className={`h-full transition-all ${isComplete ? 'bg-emerald-500' : 'bg-amber-400'}`}
+              className={`h-full transition-all ${isComplete ? 'theme-accent-2-bar' : 'bg-amber-400'}`}
               style={{ width: `${Math.min(100, Math.max(isComplete ? 100 : 2, pct))}%` }}
             />
           </div>

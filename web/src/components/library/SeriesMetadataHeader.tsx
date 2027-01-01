@@ -73,6 +73,9 @@ export interface SeriesMetadataHeaderProps {
   missingSequences: number[];
   missingBooks: MissingSeriesBookItem[];
   missingCount: number;
+  standardMissingCount?: number;
+  standardItemCount?: number;
+  dramatizedItemCount?: number;
   upcomingCount: number;
   unmonitoredCount: number;
   showUnmonitored: boolean;
@@ -142,6 +145,9 @@ export function SeriesMetadataHeader({
   missingSequences,
   missingBooks,
   missingCount,
+  standardMissingCount,
+  standardItemCount,
+  dramatizedItemCount,
   upcomingCount,
   unmonitoredCount,
   showUnmonitored,
@@ -502,6 +508,13 @@ export function SeriesMetadataHeader({
           <span>
             {detail.bookCount} {detail.bookCount === 1 ? 'Book' : 'Books'}
           </span>
+          {dramatizedBookCount > 0 && (
+            <span className="ml-2 text-xs text-stone-400">
+              {standardBookCount > 0
+                ? `(${standardBookCount} standard · ${dramatizedBookCount} dramatized)`
+                : '(dramatized)'}
+            </span>
+          )}
           {detail.completedCount > 0 && (
             <span
               className={`ml-2.5 text-xs font-medium ${
@@ -1065,15 +1078,24 @@ export function SeriesMetadataHeader({
         const nonEmptyCategoryCount = [
           ownedCount > 0,
           !detail.ignoreMissingReleased && filterCounts.missing > 0,
-          !detail.ignoreMissingReleased && filterCounts.upcoming > 0,
+          filterCounts.upcoming > 0,
         ].filter(Boolean).length;
         const showFilterBar = nonEmptyCategoryCount >= 2;
         const fallbackAudibleMissingCount =
           detail.audibleMissingBooks == null ? (detail.audibleMissingCount ?? 0) : 0;
-        const displayedMissingCount = Math.max(filterCounts.missing, fallbackAudibleMissingCount);
+        const effectiveStandardMissingCount =
+          editionFilter === 'dramatized'
+            ? filterCounts.missing
+            : (standardMissingCount ?? filterCounts.missing);
+        const displayedMissingCount = Math.max(
+          effectiveStandardMissingCount,
+          fallbackAudibleMissingCount
+        );
         const missingBookDetailsUnavailable =
-          filterCounts.missing === 0 && fallbackAudibleMissingCount > 0;
-        const hasMixedEditions = standardBookCount > 0 && dramatizedBookCount > 0;
+          effectiveStandardMissingCount === 0 && fallbackAudibleMissingCount > 0;
+        const effectiveStandardCount = standardItemCount ?? standardBookCount;
+        const effectiveDramatizedCount = dramatizedItemCount ?? dramatizedBookCount;
+        const hasMixedEditions = effectiveStandardCount > 0 && effectiveDramatizedCount > 0;
         const hasStatusOrFilterPills =
           showFilterBar ||
           hasMixedEditions ||
@@ -1123,8 +1145,8 @@ export function SeriesMetadataHeader({
                 {(
                   [
                     { id: 'all', label: 'All Editions' },
-                    { id: 'standard', label: `Standard (${standardBookCount})` },
-                    { id: 'dramatized', label: `Dramatized (${dramatizedBookCount})` },
+                    { id: 'standard', label: `Standard (${effectiveStandardCount})` },
+                    { id: 'dramatized', label: `Dramatized (${effectiveDramatizedCount})` },
                   ] as const
                 ).map((opt) => {
                   const active = editionFilter === opt.id;
@@ -1158,88 +1180,86 @@ export function SeriesMetadataHeader({
                 <span>Ignoring missing</span>
               </span>
             ) : (
-              <>
-                {displayedMissingCount > 0 &&
-                  (showFilterBar && !missingBookDetailsUnavailable ? (
-                    <button
-                      type="button"
-                      aria-pressed={activeFilter === 'missing'}
-                      onClick={() => handleFilterClick('missing')}
-                      title={
-                        audibleChecked
-                          ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (including Audible lookup)`
-                          : `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} detected from sequence gaps`
-                      }
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition ${
-                        activeFilter === 'missing'
-                          ? 'border-amber-400 bg-amber-500/30 text-amber-100 ring-1 ring-amber-400/50'
-                          : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:border-amber-400/60 hover:bg-amber-500/25'
-                      }`}
-                    >
-                      <AlertTriangle className="h-3 w-3 shrink-0" />
-                      <span>Missing</span>
-                      <span className="opacity-80">{displayedMissingCount}</span>
-                    </button>
-                  ) : (
-                    <span
-                      title={
-                        missingBookDetailsUnavailable
-                          ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (re-check Audible to load book details)`
-                          : audibleChecked
-                            ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (including Audible lookup)`
-                            : `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} detected from sequence gaps`
-                      }
-                      className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300"
-                    >
-                      <AlertTriangle className="h-3 w-3 shrink-0" />
-                      <span>{displayedMissingCount} missing</span>
-                    </span>
-                  ))}
+              displayedMissingCount > 0 &&
+              (showFilterBar && !missingBookDetailsUnavailable ? (
+                <button
+                  type="button"
+                  aria-pressed={activeFilter === 'missing'}
+                  onClick={() => handleFilterClick('missing')}
+                  title={
+                    audibleChecked
+                      ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (including Audible lookup)`
+                      : `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} detected from sequence gaps`
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition ${
+                    activeFilter === 'missing'
+                      ? 'border-amber-400 bg-amber-500/30 text-amber-100 ring-1 ring-amber-400/50'
+                      : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:border-amber-400/60 hover:bg-amber-500/25'
+                  }`}
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>Missing</span>
+                  <span className="opacity-80">{displayedMissingCount}</span>
+                </button>
+              ) : (
+                <span
+                  title={
+                    missingBookDetailsUnavailable
+                      ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (re-check Audible to load book details)`
+                      : audibleChecked
+                        ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (including Audible lookup)`
+                        : `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} detected from sequence gaps`
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300"
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>{displayedMissingCount} missing</span>
+                </span>
+              ))
+            )}
 
-                {filterCounts.upcoming > 0 &&
-                  (showFilterBar ? (
-                    <button
-                      type="button"
-                      aria-pressed={activeFilter === 'upcoming'}
-                      onClick={() => handleFilterClick('upcoming')}
-                      title={`${filterCounts.upcoming} upcoming ${filterCounts.upcoming === 1 ? 'release' : 'releases'} on Audible`}
-                      className={`inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold transition ${
-                        activeFilter === 'upcoming'
-                          ? 'ring-1 ring-current brightness-110'
-                          : 'opacity-90 hover:opacity-100'
-                      }`}
-                    >
-                      <CalendarClock className="h-3 w-3 shrink-0" />
-                      <span>Upcoming</span>
-                      <span className="opacity-80">{filterCounts.upcoming}</span>
-                    </button>
-                  ) : (
-                    <span
-                      title={`${filterCounts.upcoming} upcoming ${filterCounts.upcoming === 1 ? 'release' : 'releases'} on Audible`}
-                      className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold"
-                    >
-                      <CalendarClock className="h-3 w-3 shrink-0" />
-                      <span>{filterCounts.upcoming} upcoming</span>
-                    </span>
-                  ))}
+            {filterCounts.upcoming > 0 &&
+              (showFilterBar ? (
+                <button
+                  type="button"
+                  aria-pressed={activeFilter === 'upcoming'}
+                  onClick={() => handleFilterClick('upcoming')}
+                  title={`${filterCounts.upcoming} upcoming ${filterCounts.upcoming === 1 ? 'release' : 'releases'} on Audible`}
+                  className={`inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold transition ${
+                    activeFilter === 'upcoming'
+                      ? 'ring-1 ring-current brightness-110'
+                      : 'opacity-90 hover:opacity-100'
+                  }`}
+                >
+                  <CalendarClock className="h-3 w-3 shrink-0" />
+                  <span>Upcoming</span>
+                  <span className="opacity-80">{filterCounts.upcoming}</span>
+                </button>
+              ) : (
+                <span
+                  title={`${filterCounts.upcoming} upcoming ${filterCounts.upcoming === 1 ? 'release' : 'releases'} on Audible`}
+                  className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold"
+                >
+                  <CalendarClock className="h-3 w-3 shrink-0" />
+                  <span>{filterCounts.upcoming} upcoming</span>
+                </span>
+              ))}
 
-                {unmonitoredCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={onToggleShowUnmonitored}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
-                      showUnmonitored
-                        ? 'border-stone-500 bg-stone-800 text-stone-100'
-                        : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
-                    }`}
-                  >
-                    <EyeOff className="h-3 w-3 shrink-0" />
-                    <span>
-                      {showUnmonitored ? 'Hide' : 'Show'} unmonitored ({unmonitoredCount})
-                    </span>
-                  </button>
-                )}
-              </>
+            {unmonitoredCount > 0 && (
+              <button
+                type="button"
+                onClick={onToggleShowUnmonitored}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                  showUnmonitored
+                    ? 'border-stone-500 bg-stone-800 text-stone-100'
+                    : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                }`}
+              >
+                <EyeOff className="h-3 w-3 shrink-0" />
+                <span>
+                  {showUnmonitored ? 'Hide' : 'Show'} unmonitored ({unmonitoredCount})
+                </span>
+              </button>
             )}
           </div>
         );

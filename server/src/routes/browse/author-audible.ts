@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { authors, bookAuthors, books } from '../../db/schema';
@@ -9,6 +10,7 @@ import {
   searchAudibleAuthorBooks,
   searchAudnexusAuthors,
 } from '../../lib/audible';
+import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { safeClientError } from '../../lib/error-response';
 import { HardcoverClient } from '../../lib/hardcover';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
@@ -24,9 +26,13 @@ import {
   ErrorSchema,
 } from '../schemas';
 import { saveAuthorPortraitBytes } from './author-images';
-import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './shared';
+import {
+  countMonitoredReleasedMissingBooks,
+  idParam,
+  loadUnmonitoredMissingKeySet,
+  resolveAuthorImageFullPath,
+} from './shared';
 import { syncBookSidecars } from '../../services/sidecar-sync';
-import { idParam } from './shared';
 
 const getAuthorAudibleMissingRoute = createRoute({
   method: 'get',
@@ -542,6 +548,17 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         );
         nextImagePath = saved.relImagePath;
         nextImageHash = saved.imageHash;
+        invalidateCoverThumbnail(deps.config.coversDir, `author-${existing.id}`);
+        if (existing.imagePath && existing.imagePath !== saved.relImagePath) {
+          const oldPath = resolveAuthorImageFullPath(deps.config.coversDir, existing.imagePath);
+          if (oldPath) {
+            try {
+              rmSync(oldPath, { force: true });
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+        }
         imageUpdated = true;
       } catch (err) {
         imageError = err instanceof Error ? err.message : 'Failed to download author portrait';

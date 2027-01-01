@@ -92,4 +92,24 @@ class OfflineLibraryScreenTest {
 
         assertEquals(0.42f, computeOfflineBookProgress(ebookOnly), 0.0001f)
     }
+
+    @Test
+    fun `computes offline ebook reading progress for combo books when audio progress is zero`() {
+        val combo = BookDownloadStateDto(
+            bookId = "book-6",
+            title = "Combo Book",
+            status = "downloaded",
+            durationSec = 1000.0,
+            hasAudio = true,
+            hasEbook = true,
+            ebookCount = 1,
+            progress = null,
+            readingProgressSummary = ReadingProgressSummaryDto(
+                ebookId = "ebk-2",
+                fraction = 0.65,
+            ),
+        )
+
+        assertEquals(0.65f, computeOfflineBookProgress(combo), 0.0001f)
+    }
 }

@@ -579,7 +579,7 @@ const MATCH_PROVIDER_LINK_LABELS: Record<string, string> = {
   internet_archive: 'Internet Archive',
 };
 
-function sanitizeHttpUrl(raw: string | null | undefined): string | null {
+export function sanitizeHttpUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -1070,6 +1070,8 @@ export function buildMissingBookExternalLinks(
 
   const amazon = buildAmazonBookUrl(bookInput, region);
   const audibleTld = item.audibleTld || AUDIBLE_REGION_TLD[region];
+  const safeAudibleHref =
+    sanitizeHttpUrl(item.audibleUrl) ?? buildAudibleBookUrl(bookInput, region).href;
   const byId = new Map<string, ExternalLinkItem>([
     [
       'audible',
@@ -1077,7 +1079,7 @@ export function buildMissingBookExternalLinks(
         id: 'audible',
         siteId: 'audible',
         label: 'Audible',
-        href: item.audibleUrl,
+        href: safeAudibleHref,
         description: item.asin ? `Direct page · ${item.asin}` : `Search audible.${audibleTld}`,
         kind: item.source === 'audible' && item.asin ? 'direct' : 'search',
       },

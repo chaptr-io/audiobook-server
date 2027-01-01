@@ -1,7 +1,7 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { BookDashed, CalendarCheck2, CalendarClock, EyeOff, Loader2, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import {
   buildReleaseWindowEntries,
@@ -97,10 +97,16 @@ function GroupedReleaseSeriesCard({
   const missingEntries = group.entries.filter(
     (e): e is Extract<ReleaseEntry, { kind: 'missing' }> => e.kind === 'missing'
   );
+  const hasTrackedEntries = missingEntries.some((e) => Boolean(e.trackedBookId));
   const monitorableMissing = missingEntries.filter((e) => !e.trackedBookId);
   const firstMissing = missingEntries[0] ?? null;
   const allUnmonitored =
-    monitorableMissing.length > 0 && monitorableMissing.every((e) => e.isUnmonitored);
+    !hasTrackedEntries &&
+    monitorableMissing.length > 0 &&
+    monitorableMissing.every((e) => e.isUnmonitored);
+  const isUpcomingGroup =
+    missingEntries.length > 0 && missingEntries.every((e) => Boolean(e.missing.isUpcoming));
+  const missingBadgeWord = isUpcomingGroup ? 'Upcoming' : 'Missing';
 
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -132,11 +138,11 @@ function GroupedReleaseSeriesCard({
 
           {allMissing ? (
             <div className="pointer-events-none absolute left-1.5 top-1.5 z-20 rounded-full border border-amber-500/40 bg-stone-950/85 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow @[160px]:left-2 @[160px]:top-2 @[160px]:px-2">
-              {allUnmonitored ? 'Unmonitored' : 'Missing'}
+              {allUnmonitored ? 'Unmonitored' : missingBadgeWord}
             </div>
           ) : mixed ? (
             <div className="pointer-events-none absolute left-1.5 top-1.5 z-20 rounded-full border border-amber-500/40 bg-stone-950/85 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow @[160px]:left-2 @[160px]:top-2 @[160px]:px-2">
-              {group.missingCount} Missing
+              {group.missingCount} {missingBadgeWord}
             </div>
           ) : null}
 
@@ -381,11 +387,19 @@ function ReleaseSectionContent({
                 const { group } = item;
                 const releaseLabel =
                   formatPublishedDate(group.publishedDate, null) ?? group.publishedDate;
+                const groupMissingEntries = group.entries.filter(
+                  (e): e is Extract<ReleaseEntry, { kind: 'missing' }> => e.kind === 'missing'
+                );
+                const groupMissingWord =
+                  groupMissingEntries.length > 0 &&
+                  groupMissingEntries.every((e) => Boolean(e.missing.isUpcoming))
+                    ? 'Upcoming'
+                    : 'Missing';
                 const statusText =
                   group.missingCount > 0 && group.ownedCount === 0
-                    ? `${group.missingCount} Missing`
+                    ? `${group.missingCount} ${groupMissingWord}`
                     : group.missingCount > 0
-                      ? `${group.ownedCount} In Library · ${group.missingCount} Missing`
+                      ? `${group.ownedCount} In Library · ${group.missingCount} ${groupMissingWord}`
                       : `${group.ownedCount} In Library`;
                 return (
                   <tr
@@ -677,12 +691,16 @@ export function RecentUpcomingReleasesView({
   showUnmonitoredMissing,
   onToggleShowUnmonitored,
 }: RecentUpcomingReleasesViewProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [sourceFilter, setSourceFilter] = useState<ReleaseSourceFilter>(
     () => loadReleaseViewSettings().sourceFilter
   );
-  const [activeTab, setActiveTab] = useState<ReleaseViewTab>(
+  const urlTabParam = searchParams.get('releaseTab');
+  const [storedActiveTab, setStoredActiveTab] = useState<ReleaseViewTab>(
     () => loadReleaseViewSettings().activeTab
   );
+  const activeTab: ReleaseViewTab =
+    urlTabParam === 'recent' || urlTabParam === 'upcoming' ? urlTabParam : storedActiveTab;
   const [groupBySeries, setGroupBySeries] = useState<boolean>(
     () => loadReleaseViewSettings().groupBySeries
   );
@@ -693,8 +711,16 @@ export function RecentUpcomingReleasesView({
   };
 
   const handleActiveTabChange = (next: ReleaseViewTab) => {
-    setActiveTab(next);
+    setStoredActiveTab(next);
     saveReleaseViewSettings({ activeTab: next });
+    setSearchParams(
+      (prev) => {
+        const updated = new URLSearchParams(prev);
+        updated.set('releaseTab', next);
+        return updated;
+      },
+      { replace: false }
+    );
   };
 
   const handleGroupBySeriesChange = (next: boolean) => {
@@ -752,60 +778,59 @@ export function RecentUpcomingReleasesView({
         : unmonitoredRecentCount;
 
   return (
-    <div className="space-y-4">
+    <Tabs.Root
+      value={activeTab}
+      onValueChange={(value) => {
+        if (value === 'recent' || value === 'upcoming') handleActiveTabChange(value);
+      }}
+      className="space-y-4"
+    >
       {/* Tabs */}
-      <Tabs.Root
-        value={activeTab}
-        onValueChange={(value) => {
-          if (value === 'recent' || value === 'upcoming') handleActiveTabChange(value);
-        }}
+      <Tabs.List
+        aria-label="Release sections"
+        className="inline-flex rounded-xl border border-stone-800/80 bg-stone-900/60 p-1"
       >
-        <Tabs.List
-          aria-label="Release sections"
-          className="inline-flex rounded-xl border border-stone-800/80 bg-stone-900/60 p-1"
+        <Tabs.Tab
+          value="recent"
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+            activeTab === 'recent'
+              ? 'bg-amber-500/20 text-amber-300 shadow-sm'
+              : 'text-stone-400 hover:text-stone-200'
+          }`}
         >
-          <Tabs.Tab
-            value="recent"
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+          <CalendarCheck2 className="h-4 w-4" />
+          <span>Recently Released</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
               activeTab === 'recent'
-                ? 'bg-amber-500/20 text-amber-300 shadow-sm'
-                : 'text-stone-400 hover:text-stone-200'
+                ? 'bg-amber-500/25 text-amber-200'
+                : 'bg-stone-800 text-stone-400'
             }`}
           >
-            <CalendarCheck2 className="h-4 w-4" />
-            <span>Recently Released</span>
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
-                activeTab === 'recent'
-                  ? 'bg-amber-500/25 text-amber-200'
-                  : 'bg-stone-800 text-stone-400'
-              }`}
-            >
-              {recent.length}
-            </span>
-          </Tabs.Tab>
-          <Tabs.Tab
-            value="upcoming"
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+            {recent.length}
+          </span>
+        </Tabs.Tab>
+        <Tabs.Tab
+          value="upcoming"
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+            activeTab === 'upcoming'
+              ? 'theme-accent-2-pill shadow-sm'
+              : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <CalendarClock className="h-4 w-4" />
+          <span>Upcoming Releases</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
               activeTab === 'upcoming'
-                ? 'theme-accent-2-pill shadow-sm'
-                : 'text-stone-400 hover:text-stone-200'
+                ? 'bg-stone-950/30 text-current'
+                : 'bg-stone-800 text-stone-400'
             }`}
           >
-            <CalendarClock className="h-4 w-4" />
-            <span>Upcoming Releases</span>
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
-                activeTab === 'upcoming'
-                  ? 'bg-stone-950/30 text-current'
-                  : 'bg-stone-800 text-stone-400'
-              }`}
-            >
-              {upcoming.length}
-            </span>
-          </Tabs.Tab>
-        </Tabs.List>
-      </Tabs.Root>
+            {upcoming.length}
+          </span>
+        </Tabs.Tab>
+      </Tabs.List>
 
       {/* Controls bar */}
       <div className="theme-card-elevation relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 px-4 py-3">
@@ -940,43 +965,42 @@ export function RecentUpcomingReleasesView({
       </div>
 
       {/* Active Tab Content */}
-      <div role="tabpanel">
-        {activeTab === 'recent' ? (
-          <ReleaseSectionContent
-            key="recent"
-            entries={recent}
-            emptyText={`No recently released books found in the last ${pastDays} days.`}
-            showLibrary={libraryScope === 'all'}
-            groupBySeries={groupBySeries}
-            viewMode={viewMode}
-            cardSizePx={cardSizePx}
-            isCompactCard={isCompactCard}
-            coverVersions={coverVersions}
-            isAdmin={isAdmin}
-            removingTrackedBookId={removingTrackedBookId}
-            onRemoveTrackedBook={onRemoveTrackedBook}
-          />
-        ) : (
-          <ReleaseSectionContent
-            key="upcoming"
-            entries={upcoming}
-            emptyText={`${
-              futureDays === 'all'
-                ? 'No upcoming releases found.'
-                : `No upcoming releases found in the next ${futureDays} days.`
-            }${isAdmin ? ' Use Manage → Check Providers to scan series for upcoming releases.' : ''}`}
-            showLibrary={libraryScope === 'all'}
-            groupBySeries={groupBySeries}
-            viewMode={viewMode}
-            cardSizePx={cardSizePx}
-            isCompactCard={isCompactCard}
-            coverVersions={coverVersions}
-            isAdmin={isAdmin}
-            removingTrackedBookId={removingTrackedBookId}
-            onRemoveTrackedBook={onRemoveTrackedBook}
-          />
-        )}
-      </div>
-    </div>
+      <Tabs.Panel value="recent">
+        <ReleaseSectionContent
+          key="recent"
+          entries={recent}
+          emptyText={`No recently released books found in the last ${pastDays} days.`}
+          showLibrary={libraryScope === 'all'}
+          groupBySeries={groupBySeries}
+          viewMode={viewMode}
+          cardSizePx={cardSizePx}
+          isCompactCard={isCompactCard}
+          coverVersions={coverVersions}
+          isAdmin={isAdmin}
+          removingTrackedBookId={removingTrackedBookId}
+          onRemoveTrackedBook={onRemoveTrackedBook}
+        />
+      </Tabs.Panel>
+      <Tabs.Panel value="upcoming">
+        <ReleaseSectionContent
+          key="upcoming"
+          entries={upcoming}
+          emptyText={`${
+            futureDays === 'all'
+              ? 'No upcoming releases found.'
+              : `No upcoming releases found in the next ${futureDays} days.`
+          }${isAdmin ? ' Use Manage → Check Providers to scan series for upcoming releases.' : ''}`}
+          showLibrary={libraryScope === 'all'}
+          groupBySeries={groupBySeries}
+          viewMode={viewMode}
+          cardSizePx={cardSizePx}
+          isCompactCard={isCompactCard}
+          coverVersions={coverVersions}
+          isAdmin={isAdmin}
+          removingTrackedBookId={removingTrackedBookId}
+          onRemoveTrackedBook={onRemoveTrackedBook}
+        />
+      </Tabs.Panel>
+    </Tabs.Root>
   );
 }

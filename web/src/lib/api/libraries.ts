@@ -26,7 +26,8 @@ export const librariesApi = {
       folders?: Array<{ id?: string; fullPath: string; clientPath?: string | null }>;
     }
   ) => typedRequest('patch', '/api/libraries/{id}', { params: { id }, body: data }),
-  deleteLibrary: (id: string) => typedRequest('delete', '/api/libraries/{id}', { params: { id } }),
+  deleteLibrary: (id: string) =>
+    typedRequest('delete', '/api/libraries/{id}', { params: { id }, timeoutMs: 120_000 }),
   reorderLibraries: (libraryIds: string[]) =>
     typedRequest('post', '/api/libraries/reorder', { body: { libraryIds } }),
   scanLibrary: (id: string, force = false, async = false) =>

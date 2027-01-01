@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigationType, useSearchParams } from 'react-router-dom';
 import {
   bookSupportsEmbeddedFileMetadata,
   matchesBookFileMetadataFilter,
@@ -164,13 +164,13 @@ export function useLibraryFiltering({
   authorMissingBooks,
   audibleRegion,
   customSearchLinks,
-  paths,
   resolveSeriesLibraryId,
   unmonitoredKeys,
   showUnmonitoredMissing,
   showMissingInLibrary = false,
 }: UseLibraryFilteringOptions) {
   const stableCatalogBooks = catalogBooks ?? books;
+  const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const sortFieldStorageKey = `${storageKeyPrefix}_sort_field`;
@@ -226,21 +226,21 @@ export function useLibraryFiltering({
   // Compute effective search params synchronously on initial entry for a library scope
   // so persisted filters (and persisted non-default sort) apply immediately without flashing,
   // while allowing subsequent Back/POP navigation to an empty URL to stay unfiltered / default title asc.
+  // On in-app PUSH/REPLACE navigations to a bare library URL (e.g. clicking the Library nav link
+  // while already on the library page), filters clear as requested while the user's saved sort is preserved.
   const restoredScopeRef = useRef<string | null>(null);
   const scopeKey = libraryId ?? '__default__';
   const isInitialScopeEntry = restoredScopeRef.current !== scopeKey;
   const effectiveSearchParams = useMemo(() => {
-    if (!isInitialScopeEntry) {
-      return searchParams;
-    }
     let next = searchParams;
-    if (persistFilters && !hasExplicitLibraryFilterParams(next)) {
+    if (isInitialScopeEntry && persistFilters && !hasExplicitLibraryFilterParams(next)) {
       const saved = loadPersistedLibraryFilters(libraryId, isAdmin);
       if (hasAnyPersistedLibraryFilters(saved)) {
         next = applyLibraryFiltersToSearchParams(next, saved, isAdmin);
       }
     }
-    if (!next.get('sort') && !next.get('dir')) {
+    const shouldRestoreSavedSort = isInitialScopeEntry || navigationType !== 'POP';
+    if (shouldRestoreSavedSort && !next.get('sort') && !next.get('dir')) {
       const effectiveSavedSort =
         hideAuthorFilter && (savedSort === 'author' || savedSort === 'author_last_first')
           ? 'title'
@@ -261,6 +261,7 @@ export function useLibraryFiltering({
     isAdmin,
     isInitialScopeEntry,
     libraryId,
+    navigationType,
     persistFilters,
     savedSort,
     savedSortDir,
@@ -494,7 +495,6 @@ export function useLibraryFiltering({
     audibleRegion,
     customSearchLinks,
     libraryId,
-    paths,
     resolveSeriesLibraryId,
     unmonitoredKeys,
     includeUnmonitoredInPool,
@@ -571,29 +571,29 @@ export function useLibraryFiltering({
   }
 
   // Sync restored persisted library filters/sort into the URL on initial entry for a scope;
-  // on subsequent searchParams changes (including Back/POP), keep localStorage in sync with URL.
+  // on subsequent searchParams changes (including Back/POP), keep persisted filters in sync
+  // without clobbering saved sort preferences on unsorted in-app navigations.
   useEffect(() => {
     const isInitialScope = restoredScopeRef.current !== scopeKey;
     restoredScopeRef.current = scopeKey;
     if (effectiveSearchParams !== searchParams) {
-      setSearchParams(effectiveSearchParams, { replace: true });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(effectiveSearchParams);
+          if (!prev.has('groupSeries')) {
+            next.delete('groupSeries');
+          }
+          return next;
+        },
+        { replace: true }
+      );
       return;
     }
-    if (!isInitialScope) {
-      if (persistFilters) {
-        savePersistedLibraryFilters(
-          libraryId,
-          extractLibraryFiltersFromSearchParams(searchParams, isAdmin)
-        );
-      }
-      setSavedSort(sort);
-      setSavedSortDir(sortDir);
-      try {
-        localStorage.setItem(sortFieldStorageKey, sort);
-        localStorage.setItem(sortDirStorageKey, sortDir);
-      } catch {
-        // ignore storage errors
-      }
+    if (!isInitialScope && persistFilters) {
+      savePersistedLibraryFilters(
+        libraryId,
+        extractLibraryFiltersFromSearchParams(searchParams, isAdmin)
+      );
     }
   }, [
     effectiveSearchParams,
@@ -603,10 +603,6 @@ export function useLibraryFiltering({
     scopeKey,
     searchParams,
     setSearchParams,
-    sort,
-    sortDir,
-    sortDirStorageKey,
-    sortFieldStorageKey,
   ]);
 
   const updateQueryParams = useCallback(
@@ -1142,7 +1138,8 @@ export function useLibraryFiltering({
     };
   }, [
     stableCatalogBooks,
-    allMissingReleasedBooks.length,
+    allMissingReleasedBooks,
+    showUnmonitoredMissing,
     allMonitoredMissingEntries,
     seriesIssueSets,
     seriesList,
@@ -1157,6 +1154,16 @@ export function useLibraryFiltering({
   const isShowingRecentUpcoming = selectedIssue === 'recent_upcoming';
   const isShowingMissingBooks = selectedIssue === 'missing_released';
   const activeMissingPool = allMissingReleasedBooks;
+
+  const ratingPrior = useMemo(
+    () => computeRatingSortPrior(stableCatalogBooks),
+    [stableCatalogBooks]
+  );
+
+  const userRatingPrior = useMemo(
+    () => computeUserRatingSortPrior(stableCatalogBooks),
+    [stableCatalogBooks]
+  );
 
   const filteredMissingBooks = useMemo(() => {
     if (!isShowingMissingBooks) return [];
@@ -1260,6 +1267,7 @@ export function useLibraryFiltering({
     selectedRating,
     sort,
     sortDir,
+    ratingPrior,
   ]);
 
   // Base-filtered catalog books (everything except status pill, independent of 30s progress ticks)
@@ -1418,16 +1426,6 @@ export function useLibraryFiltering({
       statusFilteredIdSet: filteredIds,
     };
   }, [baseFilteredBooks, statusFilter, upNextBookIds]);
-
-  const ratingPrior = useMemo(
-    () => computeRatingSortPrior(stableCatalogBooks),
-    [stableCatalogBooks]
-  );
-
-  const userRatingPrior = useMemo(
-    () => computeUserRatingSortPrior(stableCatalogBooks),
-    [stableCatalogBooks]
-  );
 
   const catalogSeriesBookCounts = useMemo(
     () => buildSeriesBookCountMap(baseFilteredCatalogBooks),
@@ -1601,14 +1599,14 @@ export function useLibraryFiltering({
     return {
       groupedMissingSeries: groupAndSortMissingBooksBySeries(
         seriesEntries,
-        stableCatalogBooks,
+        books,
         sort,
         sortDir,
         ratingPrior
       ),
       ungroupedMissingBooks: ungrouped,
     };
-  }, [isShowingMissingBooks, filteredMissingBooks, stableCatalogBooks, sort, sortDir, ratingPrior]);
+  }, [isShowingMissingBooks, filteredMissingBooks, books, sort, sortDir, ratingPrior]);
 
   const sortOptions = useMemo(() => {
     const base = hideAuthorFilter

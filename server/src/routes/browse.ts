@@ -72,6 +72,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
   router.use('/narrators/merge', requireAdmin);
   router.use('/narrators/merge/batch', requireAdmin);
   router.use('/narrators/batch/check-audible', requireAdmin);
+  router.use('/narrators/:id/audible-missing/refresh', requireAdmin);
   router.use('/authors/:id/audnexus/apply', requireAdmin);
   router.use('/authors/:id/image', async (c, next) => {
     if (c.req.method === 'PUT' || c.req.method === 'DELETE') {

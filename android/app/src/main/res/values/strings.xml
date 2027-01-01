@@ -20,6 +20,7 @@
     <string name="auto_tab_downloads">Downloads</string>
     <string name="auto_tab_libraries">Libraries</string>
     <string name="auto_tab_browse">Browse</string>
+    <string name="auto_tab_browse_subtitle">Series &amp; Authors</string>
     <string name="auto_tab_series">Series</string>
     <string name="auto_tab_authors">Authors</string>
     <string name="auto_fallback_library">Library</string>

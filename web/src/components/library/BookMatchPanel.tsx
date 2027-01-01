@@ -348,6 +348,8 @@ export function BookMatchPanel({
   // (the server searches exact DB metadata first, falling back to path/filename cues if not confident)
   useEffect(() => {
     const currentDetail = detailRef.current;
+    setCurrentCoverDims(null);
+    setProvider(DEFAULT_MATCH_PROVIDER);
     setSearchTitle(currentDetail.title);
     setSearchAuthor(currentDetail.author ?? '');
     setSearchNarrator(currentDetail.narrator ?? '');
@@ -486,7 +488,8 @@ export function BookMatchPanel({
     : 0;
 
   const handleApply = async () => {
-    if (!selectedMatch) return;
+    if (!selectedMatch || selectedCount === 0) return;
+    const targetBookId = detail.id;
     setApplying(true);
     setApplyError(null);
 
@@ -494,8 +497,12 @@ export function BookMatchPanel({
       writeSidecar: true,
       embedAudio,
       excludeTranslators,
-      source: selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source,
-      sourceUrl: selectedMatch.sourceUrl?.trim() || null,
+      ...(!isEbookMode || isEbookOnly
+        ? {
+            source: selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source,
+            sourceUrl: selectedMatch.sourceUrl?.trim() || null,
+          }
+        : {}),
     };
 
     if (selectedFields.title && selectedMatch.title) {
@@ -529,8 +536,8 @@ export function BookMatchPanel({
     if (selectedFields.language) {
       payload.language = selectedMatch.language;
     }
-    if (selectedFields.asin && selectedMatch.asin) {
-      payload.asin = selectedMatch.asin;
+    if (selectedFields.asin) {
+      payload.asin = selectedMatch.asin || null;
     }
     if (selectedFields.isbn) {
       payload.isbn = selectedMatch.isbn;
@@ -550,18 +557,24 @@ export function BookMatchPanel({
     if (selectedFields.cover && selectedMatch.coverUrl) {
       payload.coverUrl = selectedMatch.coverUrl;
     }
-    if (selectedMatch.rating != null && selectedMatch.rating > 0) {
+    if (
+      (!isEbookMode || isEbookOnly || detail.rating == null) &&
+      selectedMatch.rating != null &&
+      selectedMatch.rating > 0
+    ) {
       payload.rating = selectedMatch.rating;
       payload.ratingCount = selectedMatch.ratingCount ?? null;
     }
 
     try {
       if (embedAudio) {
-        await releaseActivePlayerIfTargetingBooks([detail.id]);
+        await releaseActivePlayerIfTargetingBooks([targetBookId]);
       }
-      const res = await api.applyAudibleMatch(detail.id, payload);
+      const res = await api.applyAudibleMatch(targetBookId, payload);
+      if (detailRef.current.id !== targetBookId) return;
       onApplied(res);
     } catch (err) {
+      if (detailRef.current.id !== targetBookId) return;
       setApplyError(
         err instanceof ApiError ? err.message : `Failed to apply ${providerLabel} metadata`
       );
@@ -812,7 +825,7 @@ export function BookMatchPanel({
               )}
               <button
                 type="button"
-                disabled={applying}
+                disabled={applying || selectedCount === 0}
                 onClick={() => void handleApply()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60 sm:px-4"
               >
@@ -1071,6 +1084,9 @@ export function BookMatchPanel({
                         } else if (/^B0[A-Z0-9]{8}$/i.test(trimmed)) {
                           setSearchAsin(val);
                           setSearchIsbn('');
+                        } else if (/^[0-9]{9}[0-9X]$/i.test(trimmed)) {
+                          setSearchAsin(val);
+                          setSearchIsbn(val);
                         } else {
                           setSearchIsbn(val);
                           setSearchAsin('');
@@ -1130,7 +1146,7 @@ export function BookMatchPanel({
                         nextIsbn?.trim()
                       );
                       void runSearch({
-                        mode: hasManualInput ? 'manual' : 'auto',
+                        mode: lastSearchMode === 'manual' && hasManualInput ? 'manual' : 'auto',
                         title: searchTitle,
                         author: searchAuthor,
                         narrator: searchNarrator,
@@ -1345,6 +1361,8 @@ export function BookMatchPanel({
                           author: searchAuthor,
                           narrator: searchNarrator,
                           publisher: searchPublisher,
+                          series: searchSeries,
+                          seriesIndex: searchSeriesIndex,
                           asin: '',
                           isbn: searchIsbn,
                           region,
@@ -1360,12 +1378,15 @@ export function BookMatchPanel({
                       type="button"
                       onClick={() => {
                         setSearchAuthor('');
+                        setSearchAsin('');
                         void runSearch({
                           mode: 'manual',
                           title: searchTitle,
                           author: '',
                           narrator: searchNarrator,
                           publisher: searchPublisher,
+                          series: searchSeries,
+                          seriesIndex: searchSeriesIndex,
                           asin: '',
                           isbn: searchIsbn,
                           region,

@@ -260,7 +260,11 @@ export function LibraryMissingBooksView({
                             activeBookId &&
                             item.seriesGroup.books.some((b) => b.id === activeBookId)
                           )}
-                          isPlaying={isPlaying}
+                          isPlaying={Boolean(
+                            isPlaying &&
+                            activeBookId &&
+                            item.seriesGroup.books.some((b) => b.id === activeBookId)
+                          )}
                           priority={rowIdx * columnCount + colIdx < 10}
                         />
                       );

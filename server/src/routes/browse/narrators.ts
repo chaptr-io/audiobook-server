@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   authors,
   bookAuthors,
@@ -7,10 +7,12 @@ import {
   books,
   bookSeries,
   narrators,
+  progress,
   series,
   trackedBooks,
   unmonitoredMissingBooks,
 } from '../../db/schema';
+import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import {
   countReleasedMissingBooks,
   filterMissingAudibleAuthorBooks,
@@ -24,6 +26,7 @@ import { naturalCompare } from '../../lib/natural-sort';
 import {
   buildAccessibleBooksConditions,
   canAccessTrackedSeries,
+  getAccessScopeEtagKey,
   isContentRestricted,
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
@@ -70,6 +73,7 @@ const listNarratorsRoute = createRoute({
         'application/json': { schema: z.object({ items: z.array(NarratorSummarySchema) }) },
       },
     },
+    304: { description: 'Not Modified' },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
   },
 });
@@ -146,6 +150,10 @@ const refreshNarratorAudibleMissingRoute = createRoute({
       content: { 'application/json': { schema: NarratorAudibleMissingResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     404: {
       description: 'Narrator not found',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -353,7 +361,46 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       return c.json({ items: [] }, 200);
     }
 
-    const allNarrators = deps.db.select().from(narrators).orderBy(asc(narrators.nameLower)).all();
+    const etagStamps = deps.db
+      .select({
+        narratorsCount: sql<number>`(select count(*) from ${narrators})`,
+        narratorsMaxUpdated: sql<string>`(select coalesce(max(${narrators.updatedAt}), '') from ${narrators})`,
+        booksCount: sql<number>`(select count(*) from ${books} where ${books.missingAt} is null)`,
+        booksMaxUpdated: sql<string>`(select coalesce(max(${books.updatedAt}), '') from ${books})`,
+        progressCount: sql<number>`(select count(*) from ${progress} where ${progress.userId} = ${auth.userId} and ${progress.isFinished} = 1)`,
+        progressMaxUpdated: sql<string>`(select coalesce(max(${progress.serverUpdatedAt}), '') from ${progress} where ${progress.userId} = ${auth.userId})`,
+      })
+      .from(sql`(select 1)`)
+      .get();
+
+    const etag = computeWeakEtag([
+      'narrators-list-v1',
+      auth.userId,
+      getAccessScopeEtagKey(auth),
+      libraryId ?? '',
+      q,
+      etagStamps?.narratorsCount ?? 0,
+      etagStamps?.narratorsMaxUpdated ?? '',
+      etagStamps?.booksCount ?? 0,
+      etagStamps?.booksMaxUpdated ?? '',
+      etagStamps?.progressCount ?? 0,
+      etagStamps?.progressMaxUpdated ?? '',
+    ]);
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'private, no-cache');
+    if (isNotModified(c.req.header('if-none-match'), etag)) {
+      return c.body(null, 304);
+    }
+
+    const allNarrators = deps.db
+      .select({
+        id: narrators.id,
+        name: narrators.name,
+        nameLower: narrators.nameLower,
+      })
+      .from(narrators)
+      .orderBy(asc(narrators.nameLower))
+      .all();
     const bookJoinCond = and(
       eq(bookNarrators.bookId, books.id),
       isNull(books.missingAt),
@@ -375,7 +422,14 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       .innerJoin(books, bookJoinCond)
       .all();
 
-    const progressMap = getUserProgressMap(deps, auth.userId);
+    const finishedBookIds = new Set(
+      deps.db
+        .select({ bookId: progress.bookId })
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), eq(progress.isFinished, true)))
+        .all()
+        .map((r) => r.bookId)
+    );
     const byNarrator = new Map<string, Array<(typeof links)[number]['book']>>();
     for (const row of links) {
       const list = byNarrator.get(row.narratorId) ?? [];
@@ -402,7 +456,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
           title: b.title,
           coverUrl: buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt),
           durationSec: b.durationSec,
-          isFinished: progressMap.get(b.id)?.isFinished ?? false,
+          isFinished: finishedBookIds.has(b.id),
         })),
       });
     }
@@ -646,7 +700,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     const missingCount = countReleasedMissingBooks(missing, checkedAt.slice(0, 10));
     const upcomingCount = Math.max(0, missing.length - missingCount);
 
-    if (persist && !isContentRestricted(auth)) {
+    if (persist && auth.role === 'admin') {
       let cacheMissing = missing;
       let cacheReleasedCount = missingCount;
       if (libraryId) {
@@ -971,6 +1025,32 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
             // ignore malformed JSON
           }
         }
+        const narratorsWithAccessibleBooks = deps.db
+          .select({ audibleMissingJson: narrators.audibleMissingJson })
+          .from(narrators)
+          .innerJoin(bookNarrators, eq(bookNarrators.narratorId, narrators.id))
+          .innerJoin(books, eq(bookNarrators.bookId, books.id))
+          .where(and(isNull(books.missingAt), isNull(books.trashedAt), ...access.conditions))
+          .all();
+        for (const row of narratorsWithAccessibleBooks) {
+          if (!row.audibleMissingJson) continue;
+          try {
+            const parsed = JSON.parse(row.audibleMissingJson) as unknown;
+            if (!Array.isArray(parsed)) continue;
+            for (const entry of parsed) {
+              const asin =
+                entry &&
+                typeof entry === 'object' &&
+                'asin' in entry &&
+                typeof entry.asin === 'string'
+                  ? entry.asin.trim().toUpperCase()
+                  : '';
+              if (asin) accessibleAuthorMissingAsins.add(asin);
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        }
       }
 
       const trackedSeriesRows = deps.db
@@ -983,9 +1063,20 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
         }
       }
 
+      const trackedBookRows = deps.db
+        .select({ asin: trackedBooks.asin, libraryId: trackedBooks.libraryId })
+        .from(trackedBooks)
+        .where(isNotNull(trackedBooks.asin))
+        .all();
+      for (const tb of trackedBookRows) {
+        if (tb.asin && canAccessTrackedSeries(auth, tb.libraryId)) {
+          accessibleAuthorMissingAsins.add(tb.asin.trim().toUpperCase());
+        }
+      }
+
       rows = allRows.filter((row) => {
-        if (row.seriesId) {
-          return accessibleSeriesIds.has(row.seriesId);
+        if (row.seriesId && accessibleSeriesIds.has(row.seriesId)) {
+          return true;
         }
         if (row.asin && accessibleAuthorMissingAsins.has(row.asin.trim().toUpperCase())) {
           return true;

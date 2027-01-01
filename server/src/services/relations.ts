@@ -113,7 +113,14 @@ export function normalizeEntityDuplicateKey(rawName: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/ł/g, 'l')
+    .replace(/ø/g, 'o')
+    .replace(/æ/g, 'ae')
+    .replace(/œ/g, 'oe')
+    .replace(/ð/g, 'd')
+    .replace(/þ/g, 'th');
 
   // Convert "Last, First" to "First Last" unless the part after the comma is a suffix (e.g. "Jr.")
   const commaParts = cleaned.split(',');
@@ -126,8 +133,8 @@ export function normalizeEntityDuplicateKey(rawName: string): string {
     }
   }
 
-  // Strip punctuation and whitespace so initials/spacing variants collapse together
-  return cleaned.replace(/[^a-z0-9]/g, '');
+  // Strip punctuation and whitespace while preserving non-Latin letters/digits
+  return cleaned.replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 export function dedupeSeriesEntries(entries: SeriesEntryInput[]): SeriesEntryInput[] {

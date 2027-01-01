@@ -182,13 +182,15 @@ export const BookCover = memo(function BookCover({
 
   if (src) {
     const useBlurredBackdrop = isRectangular && objectFit === 'cover' && !decorative;
+    const effectiveSrcSet = src !== localCoverUrl ? srcSet : undefined;
+    const effectiveSizes = effectiveSrcSet ? sizes : undefined;
     const imgEl = (
       <img
         key={retryAttempt > 0 ? retryAttempt : undefined}
         ref={imgRef}
         src={src}
-        srcSet={src !== localCoverUrl ? srcSet : undefined}
-        sizes={src !== localCoverUrl && srcSet ? sizes : undefined}
+        srcSet={effectiveSrcSet}
+        sizes={effectiveSizes}
         alt={decorative ? '' : title}
         aria-hidden={decorative || undefined}
         loading={priority ? 'eager' : 'lazy'}
@@ -216,27 +218,29 @@ export const BookCover = memo(function BookCover({
         className={
           useBlurredBackdrop
             ? `relative h-full w-full object-contain ${fadeClass}`
-            : `h-full w-full ${objectFit === 'fill' ? 'object-fill' : 'object-cover'} ${fadeClass} ${className}`
+            : `h-full w-full ${objectFit === 'fill' ? 'object-fill' : 'object-cover'} ${fadeClass}`
         }
       />
     );
 
-    if (useBlurredBackdrop) {
-      return (
-        <div className={`relative isolate h-full w-full overflow-hidden bg-stone-950 ${className}`}>
+    return (
+      <div
+        className={`relative isolate h-full w-full overflow-hidden ${useBlurredBackdrop ? 'bg-stone-950' : ''} ${className}`}
+      >
+        {useBlurredBackdrop && (
           <img
             src={src}
+            srcSet={effectiveSrcSet}
+            sizes={effectiveSizes}
             alt=""
             aria-hidden="true"
             decoding="async"
             className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-md"
           />
-          {imgEl}
-        </div>
-      );
-    }
-
-    return imgEl;
+        )}
+        {imgEl}
+      </div>
+    );
   }
 
   if (decorative) {

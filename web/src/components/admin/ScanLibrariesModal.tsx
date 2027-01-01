@@ -67,12 +67,15 @@ export function ScanLibrariesModal({
 
   const hasLibraries = libraries.length > 0;
   const allSelected = hasLibraries && selectedIds.size === libraries.length;
+  const isLibraryScanning = (lib: LibrarySummary) =>
+    Boolean(lib.isScanning) || scanningLibraryIds.has(lib.id);
   const selectedLibraries = libraries.filter((lib) => selectedIds.has(lib.id));
-  const scannableSelected = selectedLibraries.filter((lib) => !scanningLibraryIds.has(lib.id));
+  const scannableSelected = selectedLibraries.filter((lib) => !isLibraryScanning(lib));
   const isConfirmDisabled =
     !hasLibraries ||
     selectedLibraries.length === 0 ||
-    (allSelected ? isAllScanning : scannableSelected.length === 0);
+    isAllScanning ||
+    scannableSelected.length === 0;
 
   const toggleAll = () => {
     if (allSelected) {
@@ -97,16 +100,17 @@ export function ScanLibrariesModal({
   const handleConfirm = () => {
     if (isConfirmDisabled) return;
     onConfirm({
-      all: allSelected,
-      libraries: selectedLibraries,
+      all: allSelected && scannableSelected.length === libraries.length,
+      libraries: scannableSelected,
     });
   };
 
-  const confirmLabel = allSelected
-    ? 'Scan All Libraries'
-    : selectedLibraries.length === 1
-      ? 'Scan 1 Library'
-      : `Scan ${selectedLibraries.length} Libraries`;
+  const confirmLabel =
+    allSelected && scannableSelected.length === libraries.length
+      ? 'Scan All Libraries'
+      : scannableSelected.length === 1
+        ? 'Scan 1 Library'
+        : `Scan ${scannableSelected.length} Libraries`;
 
   return (
     <Modal
@@ -174,7 +178,7 @@ export function ScanLibrariesModal({
             <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
               {libraries.map((library) => {
                 const checked = selectedIds.has(library.id);
-                const isScanning = scanningLibraryIds.has(library.id);
+                const isScanning = isLibraryScanning(library);
                 return (
                   <label
                     key={library.id}

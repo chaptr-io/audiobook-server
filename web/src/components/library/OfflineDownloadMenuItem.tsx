@@ -1,4 +1,6 @@
 import { Download, FileArchive, Loader2, X } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 
@@ -18,7 +20,12 @@ export function hasOfflineDownloadAction(
   canDownload: boolean
 ): boolean {
   if (bookCount === 0 || !summary) return false;
-  return summary.isDownloading || summary.allDownloaded || canDownload;
+  return (
+    summary.isDownloading ||
+    summary.allDownloaded ||
+    summary.downloadedBooks.length > 0 ||
+    canDownload
+  );
 }
 
 export function OfflineDownloadMenuItem({
@@ -97,11 +104,12 @@ export function OfflineDownloadMenuItem({
     );
   }
 
-  if (!canDownload) {
+  const hasLocalDownloads = summary.downloadedBooks.length > 0;
+  if (!canDownload && !hasLocalDownloads) {
     return null;
   }
 
-  const disabled = summary.availableBooks.length === 0 || !isOnline;
+  const disabled = !hasLocalDownloads && (summary.availableBooks.length === 0 || !isOnline);
 
   return (
     <button
@@ -113,11 +121,13 @@ export function OfflineDownloadMenuItem({
         onOpenModal();
       }}
       title={
-        summary.availableBooks.length === 0
-          ? 'No available audiobooks to download'
-          : !isOnline
-            ? 'Reconnect to download audiobooks'
-            : `Download ${lowerEntity} audiobooks for offline playback`
+        hasLocalDownloads && (!canDownload || !isOnline)
+          ? 'Manage or remove offline downloads on this device'
+          : summary.availableBooks.length === 0
+            ? 'No available audiobooks to download'
+            : !isOnline
+              ? 'Reconnect to download audiobooks'
+              : `Download ${lowerEntity} audiobooks for offline playback`
       }
       className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
     >
@@ -129,16 +139,20 @@ export function OfflineDownloadMenuItem({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-          {summary.downloadedBooks.length > 0
-            ? `Download (${summary.downloadedBooks.length}/${summary.availableBooks.length})`
+          {hasLocalDownloads
+            ? canDownload && isOnline
+              ? `Download (${summary.downloadedBooks.length}/${summary.availableBooks.length})`
+              : `Downloaded (${summary.downloadedBooks.length}/${summary.availableBooks.length})`
             : 'Download for Offline'}
         </span>
         <span className="block truncate text-[11px] text-stone-400">
-          {summary.availableBooks.length === 0
-            ? 'No available audiobooks to download'
-            : !isOnline
-              ? 'Reconnect to download audiobooks'
-              : `Download ${lowerEntity} audiobooks for offline playback`}
+          {hasLocalDownloads && (!canDownload || !isOnline)
+            ? 'Manage or remove downloaded books on this device'
+            : summary.availableBooks.length === 0
+              ? 'No available audiobooks to download'
+              : !isOnline
+                ? 'Reconnect to download audiobooks'
+                : `Download ${lowerEntity} audiobooks for offline playback`}
         </span>
       </span>
     </button>
@@ -158,12 +172,14 @@ export function DownloadZipMenuItem({
   canDownload,
   onCloseMenu,
 }: DownloadZipMenuItemProps) {
+  const [startingZip, setStartingZip] = useState(false);
+
   if (!canDownload || availableBookIds.length === 0) {
     return null;
   }
 
   const count = availableBookIds.length;
-  const disabled = !isOnline;
+  const disabled = !isOnline || startingZip;
 
   return (
     <button
@@ -171,8 +187,17 @@ export function DownloadZipMenuItem({
       role="menuitem"
       disabled={disabled}
       onClick={() => {
+        if (startingZip) return;
+        setStartingZip(true);
         onCloseMenu();
-        void api.downloadBatchZip(availableBookIds);
+        void api
+          .downloadBatchZip(availableBookIds)
+          .catch((err) => {
+            toast.error(err instanceof Error ? err.message : 'Failed to start ZIP download');
+          })
+          .finally(() => {
+            setStartingZip(false);
+          });
       }}
       title={
         disabled

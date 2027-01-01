@@ -1,7 +1,6 @@
 import {
   type CSSProperties,
   lazy,
-  type MouseEvent,
   type ReactNode,
   Suspense,
   useCallback,
@@ -380,7 +379,12 @@ export function LibraryPage({
     ) {
       return;
     }
-    const booksToSave = allLibrariesBooksQuery.data.items;
+    const booksToSave = allLibrariesOrgStatusQuery.data?.statuses
+      ? allLibrariesBooksQuery.data.items.map((book) => {
+          const nextStatus = allLibrariesOrgStatusQuery.data!.statuses[book.id] ?? null;
+          return nextStatus === book.isOrganized ? book : { ...book, isOrganized: nextStatus };
+        })
+      : allLibrariesBooksQuery.data.items;
     const seriesToSave = allLibrariesSeriesQuery.data.items;
     const trackedToSave = allLibrariesTrackedQuery.data?.items;
     setMemoryAllLibrariesSnapshot({
@@ -417,6 +421,7 @@ export function LibraryPage({
     allLibrariesBooksQuery.data,
     allLibrariesSeriesQuery.data,
     allLibrariesTrackedQuery.data,
+    allLibrariesOrgStatusQuery.data,
   ]);
 
   const hasFreshAllLibrariesData = Boolean(
@@ -479,11 +484,41 @@ export function LibraryPage({
     allLibrariesOrgStatusQuery.data?.statuses,
   ]);
 
-  const effectiveCatalogBooks = isWaitingForInitialAllLibraries
-    ? EMPTY_BOOKS
-    : hasAllLibrariesData && rawAllLibrariesBooks
-      ? rawAllLibrariesBooks
-      : catalogBooks;
+  const effectiveCatalogBooks = useMemo(() => {
+    if (isWaitingForInitialAllLibraries) return EMPTY_BOOKS;
+    if (!hasAllLibrariesData || !rawAllLibrariesBooks) return catalogBooks;
+    const orgStatuses = allLibrariesOrgStatusQuery.data?.statuses;
+    const currentById =
+      orgStatuses === undefined
+        ? new Map((catalogBooks ?? EMPTY_BOOKS).map((b) => [b.id, b]))
+        : null;
+    let changed = false;
+    const merged = rawAllLibrariesBooks.map((book) => {
+      const nextIsOrganized =
+        orgStatuses !== undefined
+          ? (orgStatuses[book.id] ?? null)
+          : currentById
+            ? (() => {
+                const current = currentById.get(book.id);
+                return current &&
+                  typeof current.isOrganized === 'boolean' &&
+                  book.isOrganized === null
+                  ? current.isOrganized
+                  : book.isOrganized;
+              })()
+            : book.isOrganized;
+      if (nextIsOrganized === book.isOrganized) return book;
+      changed = true;
+      return { ...book, isOrganized: nextIsOrganized };
+    });
+    return changed ? merged : rawAllLibrariesBooks;
+  }, [
+    isWaitingForInitialAllLibraries,
+    hasAllLibrariesData,
+    rawAllLibrariesBooks,
+    catalogBooks,
+    allLibrariesOrgStatusQuery.data?.statuses,
+  ]);
   const effectiveSeriesList = isWaitingForInitialAllLibraries
     ? EMPTY_SERIES
     : hasAllLibrariesData && rawAllLibrariesSeries
@@ -774,7 +809,7 @@ export function LibraryPage({
   const visualOrderedBooksRef = useRef<BookSummary[]>(filteredBooks);
 
   const handleBookCardToggleSelect = useCallback(
-    (e: MouseEvent, book: BookSummary) => {
+    (e: { shiftKey: boolean }, book: BookSummary) => {
       onToggleSelect(book, visualOrderedBooksRef.current, e.shiftKey);
     },
     [onToggleSelect]
@@ -783,7 +818,17 @@ export function LibraryPage({
   const visibleSelectableBooks = useMemo(() => {
     if (isShowingRecentUpcoming) return [];
     if (isShowingMissingBooks) {
-      return groupSeries ? groupedMissingSeries.flatMap((item) => item.seriesGroup.books) : [];
+      if (!groupSeries) return [];
+      const seen = new Set<string>();
+      const unique: BookSummary[] = [];
+      for (const item of groupedMissingSeries) {
+        for (const b of item.seriesGroup.books) {
+          if (seen.has(b.id)) continue;
+          seen.add(b.id);
+          unique.push(b);
+        }
+      }
+      return unique;
     }
     return filteredBooks;
   }, [
@@ -1296,7 +1341,12 @@ export function LibraryPage({
               isAdmin && onRemoveTrackedBook ? handleRemoveTrackedBook : undefined
             }
             libraryNamesById={
-              releaseLibraryScope === 'all' ? allLibrariesReleaseWindow?.libraryNames : undefined
+              releaseLibraryScope === 'all'
+                ? (allLibrariesReleaseWindow?.libraryNames ??
+                  (useLocalReleaseFallback && libraries
+                    ? Object.fromEntries(libraries.map((l) => [l.id, l.name]))
+                    : undefined))
+                : undefined
             }
             pastDays={releasePastDays}
             onPastDaysChange={handleReleasePastDaysChange}

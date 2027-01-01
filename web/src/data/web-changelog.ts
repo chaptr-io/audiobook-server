@@ -7,6 +7,41 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.105.3',
+    date: '2027-01-01',
+    title: 'Library Audit Security, Stability & Offline Fixes',
+    changes: [
+      'Fixed crashes when sorting missing released books by rating and when filtering author missing books',
+      'Hardened narrator refresh admin authorization, tracked/cached URL validation, explicit-content filtering, and unmonitored release counts',
+      'Improved offline workspace resilience, All-Libraries organization filtering, Unicode duplicate-author detection, and library/series modal polish',
+    ],
+  },
+  {
+    version: '1.105.2',
+    date: '2027-01-01',
+    title: 'Dramatized Section Missing Pill',
+    changes: [
+      'Moved the dramatized missing count pill from the top series header into the Dramatized Adaptations section header',
+    ],
+  },
+  {
+    version: '1.105.1',
+    date: '2027-01-01',
+    title: 'Fix Edition Filter Visibility',
+    changes: [
+      'Fixed the All Editions / Standard / Dramatized selector disappearing on the series detail page when filtering to a single edition',
+    ],
+  },
+  {
+    version: '1.105.0',
+    date: '2027-01-01',
+    title: 'Separate Dramatized Series Section',
+    changes: [
+      'Separated dramatized editions (both owned and missing) into a dedicated Dramatized Adaptations section on the series detail page',
+      'Updated the series detail header to show standard vs. dramatized book breakdowns and separate dramatized missing counts',
+    ],
+  },
+  {
     version: '1.104.3',
     date: '2027-01-01',
     title: 'Dramatized Badge Placement',

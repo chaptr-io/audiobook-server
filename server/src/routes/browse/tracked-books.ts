@@ -17,7 +17,7 @@ import {
   normalizeIsbnKey,
 } from '../../lib/book-discovery';
 import { generateId } from '../../lib/crypto';
-import { canAccessTrackedSeries } from '../../lib/permissions';
+import { buildAccessibleBooksConditions, canAccessTrackedSeries } from '../../lib/permissions';
 import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import {
   buildLibraryLookupContext,
@@ -110,19 +110,26 @@ export function serializeTrackedBook(
   };
 }
 
-function buildOwnedBookLookup(deps: AppDependencies) {
-  const ownedRows = deps.db
-    .select({
-      id: books.id,
-      asin: books.asin,
-      isbn: books.isbn,
-      title: books.title,
-      author: books.author,
-      seriesIndex: books.seriesIndex,
-    })
-    .from(books)
-    .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
-    .all();
+function buildOwnedBookLookup(deps: AppDependencies, auth?: AuthContext, libraryId?: string) {
+  const access = auth ? buildAccessibleBooksConditions(auth, libraryId) : null;
+  const ownedRows = access?.impossible
+    ? []
+    : deps.db
+        .select({
+          id: books.id,
+          asin: books.asin,
+          isbn: books.isbn,
+          title: books.title,
+          author: books.author,
+          seriesIndex: books.seriesIndex,
+        })
+        .from(books)
+        .where(
+          access
+            ? and(isNull(books.missingAt), isNull(books.trashedAt), ...access.conditions)
+            : and(isNull(books.missingAt), isNull(books.trashedAt))
+        )
+        .all();
 
   const byAsin = new Map<string, string>();
   const byIsbn = new Map<string, Array<{ id: string; asin: string | null }>>();
@@ -364,7 +371,7 @@ export function loadAccessibleTrackedBooksForSeries(
   if (matchingRows.length === 0) return [];
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const ownedLookup = buildOwnedBookLookup(deps);
+  const ownedLookup = buildOwnedBookLookup(deps, auth, libraryId);
   const seriesIdByLower = buildSeriesIdByLowerMap(deps);
   const items = [];
   for (const row of matchingRows) {
@@ -740,7 +747,9 @@ export function registerTrackedBookBrowseRoutes(
     const nextPublishedYear =
       body.publishedYear !== undefined
         ? body.publishedYear
-        : normalizeYearFromDate(existing.publishedYear, nextPublishedDate);
+        : body.publishedDate !== undefined
+          ? normalizeYearFromDate(null, nextPublishedDate)
+          : normalizeYearFromDate(existing.publishedYear, nextPublishedDate);
     const nextAsin = body.asin !== undefined ? body.asin?.trim() || null : existing.asin;
     const nextRegion = body.region ?? existing.region;
     const existingAutoUrl = existing.asin

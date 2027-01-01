@@ -1,6 +1,7 @@
 import { AlertCircle, Check, Loader2, Search, Sparkles, UserRound, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { readStoredAudibleRegion } from '../../lib/external-links';
 import type { AudibleRegion, AudnexusAuthorMatch, AuthorDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { RichText } from '../ui/RichText';
@@ -44,7 +45,7 @@ export function AuthorMatchPanel({
 }: AuthorMatchPanelProps) {
   const [query, setQuery] = useState(author.name);
   const [asin, setAsin] = useState('');
-  const [region, setRegion] = useState<AudibleRegion>('us');
+  const [region, setRegion] = useState<AudibleRegion>(() => readStoredAudibleRegion());
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [results, setResults] = useState<AudnexusAuthorMatch[]>([]);
@@ -56,6 +57,8 @@ export function AuthorMatchPanel({
   const [error, setError] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
   const searchSeqRef = useRef(0);
+  const authorIdRef = useRef(author.id);
+  authorIdRef.current = author.id;
 
   useEffect(() => {
     return () => {
@@ -94,9 +97,11 @@ export function AuthorMatchPanel({
   );
 
   useEffect(() => {
+    const defaultRegion = readStoredAudibleRegion();
     setQuery(author.name);
     setAsin('');
-    void runSearch({ name: author.name, region: 'us' });
+    setRegion(defaultRegion);
+    void runSearch({ name: author.name, region: defaultRegion });
   }, [author.id, author.name, runSearch]);
 
   const selectedMatch = results.find((r) => r.asin === selectedAsin) ?? null;
@@ -142,15 +147,20 @@ export function AuthorMatchPanel({
       return;
     }
 
+    const targetAuthorId = author.id;
     setApplying(true);
     setApplyError(null);
     try {
-      const res = await api.applyAudnexusAuthor(author.id, payload);
+      const res = await api.applyAudnexusAuthor(targetAuthorId, payload);
+      if (authorIdRef.current !== targetAuthorId) return;
       onApplied(res);
     } catch (err) {
+      if (authorIdRef.current !== targetAuthorId) return;
       setApplyError(err instanceof ApiError ? err.message : 'Failed to apply author match');
     } finally {
-      setApplying(false);
+      if (authorIdRef.current === targetAuthorId) {
+        setApplying(false);
+      }
     }
   };
 
@@ -282,7 +292,7 @@ export function AuthorMatchPanel({
               className={`sticky ${
                 stickyOffset === 'container'
                   ? 'top-2'
-                  : 'top-[calc(var(--app-sticky-top,65px)+0.5rem)]'
+                  : 'top-[calc(var(--app-sticky-top,65px)+3.75rem)]'
               } z-20 space-y-2 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md sm:px-3.5 sm:py-2.5`}
             >
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">

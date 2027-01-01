@@ -137,6 +137,12 @@ export function useLibraryWorkspaceData({
   // Libraries state (URL /library/:libraryId takes precedence over localStorage for bookmarkability)
   const [libraries, setLibraries] = useState<LibrarySummary[]>(() => readCachedLibraries());
   const [librariesLoaded, setLibrariesLoaded] = useState(false);
+  const [librariesVerified, setLibrariesVerified] = useState(false);
+  const librariesVerifiedRef = useRef(false);
+  librariesVerifiedRef.current = librariesVerified;
+  const fullLibraryLoadErrorRef = useRef<string | null>(null);
+  const inFlightLibraryIdRef = useRef<string | null>(null);
+  const trackedBooksRef = useRef<TrackedBookSummary[]>([]);
   const [storedLibraryId, setStoredLibraryId] = useState<string | null>(() => {
     try {
       return localStorage.getItem(ACTIVE_LIBRARY_STORAGE_KEY);
@@ -158,7 +164,7 @@ export function useLibraryWorkspaceData({
   });
 
   const activeLibraryId = useMemo(() => {
-    if (!librariesLoaded) {
+    if (!librariesVerified) {
       return urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null;
     }
     if (urlLibraryId && libraries.some((l) => l.id === urlLibraryId)) {
@@ -168,7 +174,7 @@ export function useLibraryWorkspaceData({
       return storedLibraryId;
     }
     return libraries[0]?.id ?? null;
-  }, [libraries, librariesLoaded, storedLibraryId, urlLibraryId]);
+  }, [libraries, librariesVerified, storedLibraryId, urlLibraryId]);
 
   const activeLibrary = useMemo(
     () => libraries.find((l) => l.id === activeLibraryId) ?? null,
@@ -207,6 +213,7 @@ export function useLibraryWorkspaceData({
     () => initialBrowseLists?.narrators ?? []
   );
   const [trackedBooks, setTrackedBooks] = useState<TrackedBookSummary[]>([]);
+  trackedBooksRef.current = trackedBooks;
   const [missingBooks, setMissingBooks] = useState<MissingBookSummary[]>([]);
   const [orphanedMissingTracks, setOrphanedMissingTracks] = useState(0);
   const [booksWithMissingTracks, setBooksWithMissingTracks] = useState<BookWithMissingTracks[]>([]);
@@ -341,17 +348,17 @@ export function useLibraryWorkspaceData({
     }
   }, []);
 
-  // Keep localStorage synced whenever activeLibraryId changes (e.g. from bookmarked URL or back/forward)
+  // Keep localStorage synced whenever activeLibraryId changes (only after server verifies libraries)
   useEffect(() => {
-    if (!librariesLoaded) return;
+    if (!librariesVerified) return;
     if (activeLibraryId !== storedLibraryId) {
       persistActiveLibraryId(activeLibraryId);
     }
-  }, [activeLibraryId, librariesLoaded, persistActiveLibraryId, storedLibraryId]);
+  }, [activeLibraryId, librariesVerified, persistActiveLibraryId, storedLibraryId]);
 
   // Canonicalize invalid /library/:libraryId URLs (e.g. bookmark to a deleted library)
   useEffect(() => {
-    if (!librariesLoaded) return;
+    if (!librariesVerified) return;
     if (!activeLibraryId) {
       if (pathname.startsWith('/library/')) {
         void navigate('/', { replace: true });
@@ -364,7 +371,7 @@ export function useLibraryWorkspaceData({
   }, [
     activeLibraryId,
     libraries,
-    librariesLoaded,
+    librariesVerified,
     pathname,
     locationState,
     navigate,
@@ -381,6 +388,7 @@ export function useLibraryWorkspaceData({
       });
       if (requestId !== loadLibrariesRequestIdRef.current) return;
       setLibraries(res.items);
+      setLibrariesVerified(true);
       writeCachedLibraries(res.items);
     } catch (err) {
       if (requestId !== loadLibrariesRequestIdRef.current) return;
@@ -418,28 +426,34 @@ export function useLibraryWorkspaceData({
 
     if (!activeLibraryId) {
       loadAllAbortRef.current = null;
+      inFlightLibraryIdRef.current = null;
       loadedLibraryIdRef.current = null;
       setLoadedLibraryId(null);
       hasFullLibraryDataRef.current = false;
       setHasFullLibraryData(false);
-      setCatalogBooks([]);
-      setProgressOverrides({});
-      setSeriesList([]);
-      setAuthorsList([]);
-      setNarratorsList([]);
-      setTrackedBooks([]);
-      setMissingBooks([]);
-      setOrphanedMissingTracks(0);
-      setBooksWithMissingTracks([]);
-      setError(null);
+      fullLibraryLoadErrorRef.current = null;
+      if (librariesVerifiedRef.current) {
+        setCatalogBooks([]);
+        setProgressOverrides({});
+        setSeriesList([]);
+        setAuthorsList([]);
+        setNarratorsList([]);
+        setTrackedBooks([]);
+        setMissingBooks([]);
+        setOrphanedMissingTracks(0);
+        setBooksWithMissingTracks([]);
+        setError(null);
+      }
       setLoading(false);
       setStartupReady(true);
       return;
     }
 
     const targetLibraryId = activeLibraryId;
-    const prevLibraryId = loadedLibraryIdRef.current;
-    const isSameLibrarySwitch = prevLibraryId === targetLibraryId;
+    const prevLibraryId = inFlightLibraryIdRef.current ?? loadedLibraryIdRef.current;
+    const isSameLibrarySwitch = loadedLibraryIdRef.current === targetLibraryId;
+    inFlightLibraryIdRef.current = targetLibraryId;
+    fullLibraryLoadErrorRef.current = null;
     const catalogStaleTime = isSameLibrarySwitch ? 0 : DEFAULT_QUERY_STALE_TIME_MS;
     const controller = new AbortController();
     loadAllAbortRef.current = controller;
@@ -447,6 +461,7 @@ export function useLibraryWorkspaceData({
     const cancelLibraryQueries = (libId: string, includeAllLibraries = false) =>
       Promise.all([
         queryClient.cancelQueries({ queryKey: queryKeys.books.list(libId, !isAdmin) }),
+        queryClient.cancelQueries({ queryKey: queryKeys.books.orgStatus(libId) }),
         queryClient.cancelQueries({ queryKey: queryKeys.series.list(libId) }),
         queryClient.cancelQueries({ queryKey: queryKeys.authors.list(libId) }),
         queryClient.cancelQueries({ queryKey: queryKeys.narrators.list(libId) }),
@@ -455,6 +470,7 @@ export function useLibraryWorkspaceData({
         ...(includeAllLibraries
           ? [
               queryClient.cancelQueries({ queryKey: queryKeys.books.list(null, !isAdmin) }),
+              queryClient.cancelQueries({ queryKey: queryKeys.books.orgStatus(null) }),
               queryClient.cancelQueries({ queryKey: queryKeys.series.list(null) }),
               queryClient.cancelQueries({ queryKey: queryKeys.books.tracked(null) }),
             ]
@@ -680,6 +696,8 @@ export function useLibraryWorkspaceData({
                         ? preserveBookOrgStatus(prev, firstPage.items)
                         : firstPage.items
                     );
+                    loadedLibraryIdRef.current = targetLibraryId;
+                    setLoadedLibraryId(targetLibraryId);
                     setLoading(false);
                     setStartupReady(true);
                   }
@@ -725,49 +743,64 @@ export function useLibraryWorkspaceData({
         }
         return keptAny ? next : {};
       });
-      void import('../lib/offline-db')
-        .then(({ listPendingProgress }) => listPendingProgress())
-        .then((pending) => {
-          if (
-            pending.length === 0 ||
-            requestId !== loadAllRequestIdRef.current ||
-            controller.signal.aborted
-          ) {
-            return;
-          }
-          setProgressOverrides((prev) => {
-            let changed = false;
-            const next = { ...prev };
-            for (const item of pending) {
-              const fetched = fetchedProgressById.get(item.bookId);
-              if (fetched === undefined) continue;
-              const pendingMs = Date.parse(item.updatedAt);
-              const existing = prev[item.bookId] ?? fetched;
-              const existingMs = existing
-                ? Date.parse(existing.clientUpdatedAt || existing.serverUpdatedAt)
-                : Number.NaN;
-              if (
-                Number.isFinite(pendingMs) &&
-                (!Number.isFinite(existingMs) || pendingMs > existingMs)
-              ) {
-                next[item.bookId] = {
-                  bookId: item.bookId,
-                  trackId: item.trackId,
-                  positionSec: item.positionSec,
-                  overallPositionSec: existing?.overallPositionSec ?? item.positionSec,
-                  isFinished: item.isFinished,
-                  finishedAt: item.isFinished ? item.updatedAt : null,
-                  playbackRate: item.playbackRate,
-                  clientUpdatedAt: item.updatedAt,
-                  serverUpdatedAt: item.updatedAt,
-                };
-                changed = true;
-              }
+      const hydratePendingProgress = (fetchedProgressById?: Map<string, Progress | null>) => {
+        void import('../lib/offline-db')
+          .then(({ listPendingProgress }) => listPendingProgress())
+          .then((pending) => {
+            if (
+              pending.length === 0 ||
+              requestId !== loadAllRequestIdRef.current ||
+              controller.signal.aborted
+            ) {
+              return;
             }
-            return changed ? next : prev;
-          });
-        })
-        .catch(() => {});
+            setProgressOverrides((prev) => {
+              let changed = false;
+              const next = { ...prev };
+              for (const item of pending) {
+                const fetched = fetchedProgressById?.get(item.bookId) ?? null;
+                const pendingMs = Date.parse(item.updatedAt);
+                const existing = prev[item.bookId] ?? fetched;
+                const existingMs = existing
+                  ? Date.parse(existing.clientUpdatedAt || existing.serverUpdatedAt)
+                  : Number.NaN;
+                if (
+                  Number.isFinite(pendingMs) &&
+                  (!Number.isFinite(existingMs) || pendingMs > existingMs)
+                ) {
+                  const computedOverall =
+                    typeof item.overallPositionSec === 'number' &&
+                    Number.isFinite(item.overallPositionSec)
+                      ? item.overallPositionSec
+                      : existing &&
+                          existing.trackId === item.trackId &&
+                          typeof existing.overallPositionSec === 'number' &&
+                          Number.isFinite(existing.overallPositionSec)
+                        ? Math.max(
+                            0,
+                            existing.overallPositionSec - existing.positionSec + item.positionSec
+                          )
+                        : item.positionSec;
+                  next[item.bookId] = {
+                    bookId: item.bookId,
+                    trackId: item.trackId,
+                    positionSec: item.positionSec,
+                    overallPositionSec: computedOverall,
+                    isFinished: item.isFinished,
+                    finishedAt: item.isFinished ? item.updatedAt : null,
+                    playbackRate: item.playbackRate,
+                    clientUpdatedAt: item.updatedAt,
+                    serverUpdatedAt: item.updatedAt,
+                  };
+                  changed = true;
+                }
+              }
+              return changed ? next : prev;
+            });
+          })
+          .catch(() => {});
+      };
+      hydratePendingProgress(fetchedProgressById);
       setBooksLoadRevision((r) => r + 1);
       const activeBookId = sseCallbacksRef.current.activePlayerBookId;
       if (activeBookId) {
@@ -878,6 +911,65 @@ export function useLibraryWorkspaceData({
           return;
         }
       }
+      // Also hydrate queued offline playback progress on offline fallback
+      void import('../lib/offline-db')
+        .then(({ listPendingProgress }) => listPendingProgress())
+        .then((pending) => {
+          if (
+            pending.length === 0 ||
+            requestId !== loadAllRequestIdRef.current ||
+            controller.signal.aborted
+          ) {
+            return;
+          }
+          setProgressOverrides((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const item of pending) {
+              const pendingMs = Date.parse(item.updatedAt);
+              const existing = prev[item.bookId];
+              const existingMs = existing
+                ? Date.parse(existing.clientUpdatedAt || existing.serverUpdatedAt)
+                : Number.NaN;
+              if (
+                Number.isFinite(pendingMs) &&
+                (!Number.isFinite(existingMs) || pendingMs > existingMs)
+              ) {
+                const computedOverall =
+                  typeof item.overallPositionSec === 'number' &&
+                  Number.isFinite(item.overallPositionSec)
+                    ? item.overallPositionSec
+                    : existing &&
+                        existing.trackId === item.trackId &&
+                        typeof existing.overallPositionSec === 'number' &&
+                        Number.isFinite(existing.overallPositionSec)
+                      ? Math.max(
+                          0,
+                          existing.overallPositionSec - existing.positionSec + item.positionSec
+                        )
+                      : item.positionSec;
+                next[item.bookId] = {
+                  bookId: item.bookId,
+                  trackId: item.trackId,
+                  positionSec: item.positionSec,
+                  overallPositionSec: computedOverall,
+                  isFinished: item.isFinished,
+                  finishedAt: item.isFinished ? item.updatedAt : null,
+                  playbackRate: item.playbackRate,
+                  clientUpdatedAt: item.updatedAt,
+                  serverUpdatedAt: item.updatedAt,
+                };
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        })
+        .catch(() => {});
+      const errMessage = err instanceof ApiError ? err.message : 'Failed to load library';
+      if (!hasFullLibraryDataRef.current) {
+        fullLibraryLoadErrorRef.current = errMessage;
+      }
       const currentSection = extractLibrarySection(pathnameRef.current);
       const isHomeView = currentSection === 'home' || pathnameRef.current === '/';
       const hasSectionCache =
@@ -888,12 +980,15 @@ export function useLibraryWorkspaceData({
         loadedLibraryIdRef.current !== targetLibraryId ||
         (needsFullLibraryData && !hasFullLibraryDataRef.current)
       ) {
-        setError(err instanceof ApiError ? err.message : 'Failed to load library');
+        setError(errMessage);
       }
     } finally {
       if (requestId === loadAllRequestIdRef.current) {
         if (loadAllAbortRef.current === controller) {
           loadAllAbortRef.current = null;
+        }
+        if (inFlightLibraryIdRef.current === targetLibraryId) {
+          inFlightLibraryIdRef.current = null;
         }
         setLoading(false);
         setStartupReady(true);
@@ -909,6 +1004,23 @@ export function useLibraryWorkspaceData({
       loadAllAbortRef.current?.abort();
     };
   }, [loadAll]);
+
+  // If offline loadAll succeeded partially (cached Home/Authors/Narrators) and the user
+  // later navigates to a route requiring full library data, surface the deferred error
+  // instead of hanging on computeIsWorkspaceLoading forever.
+  useEffect(() => {
+    if (loading || hasFullLibraryData || !activeLibraryId || !fullLibraryLoadErrorRef.current) {
+      return;
+    }
+    const section = extractLibrarySection(pathname);
+    const isHomeView = section === 'home' || pathname === '/';
+    if (isHomeView) return;
+    if (section === 'authors' && authorsListRef.current.length > 0) return;
+    if (section === 'narrators' && narratorsListRef.current.length > 0) return;
+    if (section !== null) {
+      setError(fullLibraryLoadErrorRef.current);
+    }
+  }, [activeLibraryId, hasFullLibraryData, loading, pathname]);
 
   useAppRefresh(async () => {
     invalidateCatalogQueries({ includeLibraries: true });
@@ -934,9 +1046,12 @@ export function useLibraryWorkspaceData({
       isBooksBrowsePathname(pathname) &&
       librariesRef.current.length > 1 &&
       readStoredLibraryAllLibraries();
+    const orgStatusQueryKey = queryKeys.books.orgStatus(
+      reuseAllLibrariesOrgStatus ? null : targetLibId
+    );
     queryClient
       .fetchQuery({
-        queryKey: queryKeys.books.orgStatus(reuseAllLibrariesOrgStatus ? null : targetLibId),
+        queryKey: orgStatusQueryKey,
         queryFn: ({ signal }) =>
           booksApi.getBooksOrgStatus(
             reuseAllLibrariesOrgStatus ? undefined : { libraryId: targetLibId },
@@ -948,6 +1063,7 @@ export function useLibraryWorkspaceData({
         if (controller.signal.aborted || loadedLibraryIdRef.current !== targetLibId) return;
         hasOrgStatusRef.current = true;
         orgStatusForceRefreshRef.current = false;
+        let snapshotBooksToPersist: BookSummary[] | null = null;
         setCatalogBooks((prev) => {
           let changed = false;
           const next = prev.map((b) => {
@@ -957,14 +1073,23 @@ export function useLibraryWorkspaceData({
             return { ...b, isOrganized: nextStatus };
           });
           if (changed) {
-            void writeCachedFullLibrarySnapshot(targetLibId, next, seriesListRef.current);
+            snapshotBooksToPersist = next;
           }
           return changed ? next : prev;
         });
+        if (snapshotBooksToPersist) {
+          void writeCachedFullLibrarySnapshot(
+            targetLibId,
+            snapshotBooksToPersist,
+            seriesListRef.current,
+            trackedBooksRef.current
+          );
+        }
       })
       .catch(() => {});
     return () => {
       controller.abort();
+      void queryClient.cancelQueries({ queryKey: orgStatusQueryKey });
     };
   }, [
     activeLibraryId,
@@ -1087,6 +1212,7 @@ export function useLibraryWorkspaceData({
   // torn down when PlayerContext state (e.g. currentTime) ticks during playback.
   const sseCallbacksRef = useRef({
     sessionId,
+    isAdmin,
     activeLibraryId,
     activePlayerBookId: player.book?.id ?? null,
     applyProgressUpdate,
@@ -1103,6 +1229,7 @@ export function useLibraryWorkspaceData({
   });
   sseCallbacksRef.current = {
     sessionId,
+    isAdmin,
     activeLibraryId,
     activePlayerBookId: player.book?.id ?? null,
     applyProgressUpdate,
@@ -1298,9 +1425,10 @@ export function useLibraryWorkspaceData({
           }
           return next;
         };
+        const currentIsAdmin = sseCallbacksRef.current.isAdmin;
         for (const libKey of [null, ev.libraryId] as const) {
           queryClient.setQueryData<{ total: number; items: BookSummary[] }>(
-            queryKeys.books.list(libKey, !isAdmin),
+            queryKeys.books.list(libKey, !currentIsAdmin),
             (old) => {
               if (!old) return old;
               const merged = mergeBooksList(old.items);
@@ -1311,16 +1439,16 @@ export function useLibraryWorkspaceData({
 
         if (ev.libraryId === sseCallbacksRef.current.activeLibraryId) {
           setCatalogBooks(mergeBooksList);
+        }
 
-          if (ev.coverRefreshedIds.length > 0) {
-            setCoverVersions((prev) => {
-              const next = { ...prev };
-              for (const id of ev.coverRefreshedIds) {
-                next[id] = (next[id] ?? 0) + 1;
-              }
-              return next;
-            });
-          }
+        if (ev.coverRefreshedIds.length > 0) {
+          setCoverVersions((prev) => {
+            const next = { ...prev };
+            for (const id of ev.coverRefreshedIds) {
+              next[id] = (next[id] ?? 0) + 1;
+            }
+            return next;
+          });
         }
 
         if (ev.booksAddedDelta > 0) {

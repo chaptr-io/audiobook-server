@@ -33,6 +33,7 @@ class AutoBrowseTreeTest {
                 offset = 0,
                 compact = true,
                 includeOrgStatus = false,
+                format = "audio",
             )
         } returns BooksPageResponse(
             items = listOf(
@@ -52,7 +53,13 @@ class AutoBrowseTreeTest {
         )
         coEvery { api.listLibraries() } returns listOf(LibrarySummaryDto(id = "l1", name = "Fiction", bookCount = 10))
         coEvery {
-            api.listBooks(search = "dune", limit = 25, compact = true, includeOrgStatus = false)
+            api.listBooks(
+                search = "dune",
+                limit = 25,
+                compact = true,
+                includeOrgStatus = false,
+                format = "audio",
+            )
         } returns BooksPageResponse(
             items = listOf(BookSummaryDto(id = "b-dune", libraryId = "l1", title = "Dune"))
         )
@@ -116,6 +123,7 @@ class AutoBrowseTreeTest {
                 offset = 0,
                 compact = true,
                 includeOrgStatus = false,
+                format = "audio",
             )
         } throws IOException("Offline")
 
@@ -141,7 +149,15 @@ class AutoBrowseTreeTest {
     @Test
     fun `search falls back to downloaded books when offline (M19)`() = runTest {
         val api = mockk<ApiClient>()
-        coEvery { api.listBooks(search = any(), limit = 25, compact = true, includeOrgStatus = false) } throws IOException("Offline")
+        coEvery {
+            api.listBooks(
+                search = any(),
+                limit = 25,
+                compact = true,
+                includeOrgStatus = false,
+                format = "audio",
+            )
+        } throws IOException("Offline")
 
         val downloadStore = DownloadStore(tempFolder.newFolder("downloads-search-offline"))
         downloadStore.saveDownloadedBook(

@@ -348,6 +348,16 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         imageBytes,
         ext
       );
+      if (author.imagePath && author.imagePath !== relImagePath) {
+        const oldFullPath = resolveAuthorImageFullPath(deps.config.coversDir, author.imagePath);
+        if (oldFullPath) {
+          try {
+            rmSync(oldFullPath, { force: true });
+          } catch {
+            // ignore cleanup errors
+          }
+        }
+      }
       invalidateCoverThumbnail(deps.config.coversDir, `author-${author.id}`);
       const nowIso = new Date().toISOString();
       deps.db

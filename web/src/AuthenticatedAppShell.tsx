@@ -66,6 +66,11 @@ import {
   libraryPaths,
   readStoredLibraryAllLibraries,
 } from './lib/library-routes';
+import {
+  clearCachedFullLibrarySnapshots,
+  setMemoryAllLibrariesSnapshot,
+} from './lib/library-snapshot-idb';
+import { invalidateCatalogQueries } from './lib/query-client';
 import { isNativeAndroid, openNativeServerSettings } from './lib/native-bridge';
 import { buildOrganizeUrl, type OrganizeTarget } from './lib/organize-route';
 import { canUserDownload } from './lib/permissions';
@@ -1148,16 +1153,12 @@ function LibraryWorkspace() {
                             const removed = new Set(mergedIds);
                             setAuthorsList((prev) => prev.filter((a) => !removed.has(a.id)));
                           }
-                          void loadAll();
-                          bumpRefreshKey();
                         }}
                         onNarratorsMerged={(mergedIds) => {
                           if (mergedIds.length > 0) {
                             const removed = new Set(mergedIds);
                             setNarratorsList((prev) => prev.filter((n) => !removed.has(n.id)));
                           }
-                          void loadAll();
-                          bumpRefreshKey();
                         }}
                         onLibraryChanged={() => {
                           void loadLibraries();
@@ -1211,9 +1212,15 @@ function LibraryWorkspace() {
                           setLibraries(ordered);
                         }}
                         onLibraryDeleted={(deletedId) => {
+                          if (player.book?.libraryId === deletedId) {
+                            void releasePlayerIfTargetingBooks(player, [player.book.id]);
+                          }
                           const remaining = libraries.filter((l) => l.id !== deletedId);
                           invalidatePendingLibrariesLoad();
                           setLibraries(remaining);
+                          setMemoryAllLibrariesSnapshot(null);
+                          void clearCachedFullLibrarySnapshots();
+                          invalidateCatalogQueries({ includeLibraries: true });
                           if (activeLibraryId === deletedId) {
                             persistActiveLibraryId(remaining[0]?.id ?? null);
                           }

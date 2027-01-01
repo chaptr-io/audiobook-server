@@ -12,8 +12,8 @@ import {
   Minus,
   Trash2,
 } from 'lucide-react';
-import { memo, type RefObject, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { memo, type RefObject, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatBytes, formatDuration } from '../../lib/format';
 import {
@@ -106,6 +106,7 @@ const LibraryListBookRow = memo(function LibraryListBookRow({
   const seq = getBookSeriesSequence(book);
   const primaryAuthorId = book.authors[0]?.id ?? null;
 
+  const navigate = useNavigate();
   const longPressHandlers = useLongPress({
     enabled: !selectionMode,
     onLongPress: () => onToggleSelect(book, filteredBooks, false),
@@ -116,13 +117,16 @@ const LibraryListBookRow = memo(function LibraryListBookRow({
       id={anchorId}
       {...longPressHandlers}
       onClick={(e) => {
-        if (selectionMode) {
+        if (selectionMode || e.shiftKey) {
           onToggleSelect(book, filteredBooks, e.shiftKey);
+          return;
         }
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('a, button, input, select, textarea, [role="menu"]')) return;
+        void navigate(`/books/${book.id}`, { state: { bookSummary: book } });
       }}
-      className={`group scroll-mt-24 select-none border-b border-stone-800/70 transition [-webkit-touch-callout:none] last:border-b-0 ${
-        selectionMode ? 'cursor-pointer ' : ''
-      }${
+      className={`group scroll-mt-24 cursor-pointer select-none border-b border-stone-800/70 transition [-webkit-touch-callout:none] last:border-b-0 ${
         isSelected
           ? 'bg-amber-500/10'
           : indented
@@ -373,27 +377,40 @@ const LibraryListMissingBookRow = memo(function LibraryListMissingBookRow({
         }
       : undefined;
 
-  const thumbnailContent = missing.coverUrl ? (
-    <img
-      src={missing.coverUrl}
-      alt={missing.title}
-      loading="lazy"
-      decoding="async"
-      className="h-full w-full object-cover opacity-65"
-    />
-  ) : (
-    <div
-      className={`flex h-full w-full items-center justify-center ${
-        isUpcoming ? 'theme-accent-2-text' : 'text-amber-400/75'
-      }`}
-    >
-      {isUpcoming ? <CalendarClock className="h-4 w-4" /> : <BookDashed className="h-4 w-4" />}
-    </div>
-  );
+  const navigate = useNavigate();
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  const thumbnailContent =
+    missing.coverUrl && !thumbFailed ? (
+      <img
+        src={missing.coverUrl}
+        alt={missing.title}
+        loading="lazy"
+        decoding="async"
+        onError={() => setThumbFailed(true)}
+        className="h-full w-full object-cover opacity-65"
+      />
+    ) : (
+      <div
+        className={`flex h-full w-full items-center justify-center ${
+          isUpcoming ? 'theme-accent-2-text' : 'text-amber-400/75'
+        }`}
+      >
+        {isUpcoming ? <CalendarClock className="h-4 w-4" /> : <BookDashed className="h-4 w-4" />}
+      </div>
+    );
 
   return (
     <tr
+      onClick={(e) => {
+        if (!internalHref || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('a, button, input, select, textarea, [role="menu"]')) return;
+        void navigate(internalHref, linkState ? { state: linkState } : undefined);
+      }}
       className={`scroll-mt-24 border-b border-stone-800/70 transition last:border-b-0 ${
+        internalHref ? 'cursor-pointer ' : ''
+      }${
         indented ? 'bg-stone-950/50 hover:bg-stone-900/70' : 'bg-stone-950/25 hover:bg-stone-900/60'
       }`}
     >
@@ -657,6 +674,7 @@ const LibraryListSeriesRow = memo(function LibraryListSeriesRow({
                 ? `Deselect all books in ${entry.name}`
                 : `Select all books in ${entry.name}`
             }
+            aria-pressed={allSelected ? true : someSelected ? 'mixed' : false}
             className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${
               allSelected
                 ? 'border-amber-400 bg-amber-400 text-stone-950'
@@ -1028,7 +1046,7 @@ export function LibraryListTable({
                 selectionMode={selectionMode}
                 checkboxCellClass={checkboxCellClass}
                 isActiveSeries={isActiveSeries}
-                isPlaying={isPlaying}
+                isPlaying={isActiveSeries && isPlaying}
                 coverVersions={coverVersions}
                 paths={seriesPaths}
                 priority={rowIdx < 12}

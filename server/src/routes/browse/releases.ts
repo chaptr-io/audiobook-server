@@ -19,6 +19,7 @@ import {
 } from '../schemas';
 import {
   getUserProgressMap,
+  loadUnmonitoredMissingKeySet,
   type NormalizedCachedAudibleMissingBook,
   parseCachedAudibleMissingBooks,
 } from './shared';
@@ -123,13 +124,15 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         trackedMaxUpdated: sql<string>`(select coalesce(max(${trackedBooks.updatedAt}), '') from ${trackedBooks})`,
         progressCount: sql<number>`(select count(*) from ${progress} where ${progress.userId} = ${auth.userId})`,
         progressMaxUpdated: sql<string>`(select coalesce(max(${progress.serverUpdatedAt}), '') from ${progress} where ${progress.userId} = ${auth.userId})`,
+        librariesCount: sql<number>`(select count(*) from ${libraries})`,
         librariesMaxUpdated: sql<string>`(select coalesce(max(${libraries.updatedAt}), '') from ${libraries})`,
+        unmonitoredCount: sql<number>`(select count(*) from unmonitored_missing_books)`,
       })
       .from(sql`(select 1)`)
       .get();
 
     const etag = computeWeakEtag([
-      'releases-window-v2',
+      'releases-window-v3',
       auth.userId,
       getAccessScopeEtagKey(auth),
       todayIso,
@@ -144,7 +147,9 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       etagStamps?.trackedMaxUpdated ?? '',
       etagStamps?.progressCount ?? 0,
       etagStamps?.progressMaxUpdated ?? '',
+      etagStamps?.librariesCount ?? 0,
       etagStamps?.librariesMaxUpdated ?? '',
+      etagStamps?.unmonitoredCount ?? 0,
     ]);
     c.header('ETag', etag);
     c.header('Cache-Control', 'private, no-cache');
@@ -275,11 +280,19 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         const parsed = parseAudibleMissingJson(s.audibleMissingJson);
         if (parsed.length === 0) continue;
 
+        const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
         const matching: NormalizedCachedAudibleMissingBook[] = [];
         for (const item of parsed) {
           if (!isInWindow(item.publishedDate)) continue;
           const normalizedAsin = item.asin?.trim().toUpperCase() || null;
           if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
+          if (
+            normalizedAsin &&
+            (unmonitoredKeys.has(`asin:${normalizedAsin}`) ||
+              unmonitoredKeys.has(`asin:${item.asin}`))
+          ) {
+            continue;
+          }
           const authorLabel = item.authors?.join(', ') ?? null;
           const titleAuthorKey = `${normalizeDedupText(item.title)}|${normalizeDedupText(authorLabel)}`;
           if (matchesOwnedByTitleAuthor(titleAuthorKey, normalizedAsin)) continue;

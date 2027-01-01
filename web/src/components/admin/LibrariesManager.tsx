@@ -96,6 +96,7 @@ export function LibrariesManager({
   };
 
   const moveByOffset = (index: number, delta: -1 | 1) => {
+    if (reordering) return;
     const targetIdx = index + delta;
     if (targetIdx < 0 || targetIdx >= libraries.length) return;
     void commitReorder(arrayMove(libraries, index, targetIdx));

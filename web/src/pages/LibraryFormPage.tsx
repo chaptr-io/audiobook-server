@@ -58,6 +58,21 @@ function normalizeFolderPathInput(rawPath: string): string {
   return trimmed.replace(/\/+$/, '') || '/';
 }
 
+function validateFolderPathInput(normalized: string): string | null {
+  if (!normalized) return 'Folder path is required';
+  if (normalized === '/' || /^[A-Za-z]:[\\/]?$/.test(normalized)) {
+    return 'Filesystem root cannot be added as a library folder';
+  }
+  if (!normalized.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(normalized)) {
+    return 'Folder path must be an absolute path (e.g., /audiobooks/fiction)';
+  }
+  const segments = normalized.split(/[\\/]+/);
+  if (segments.some((seg) => seg === '..')) {
+    return 'Folder path cannot contain ".." parent traversal segments';
+  }
+  return null;
+}
+
 export function LibraryFormPage({
   libraries,
   librariesLoaded = true,
@@ -231,7 +246,7 @@ function LibraryFormContent({
   const [useCustomOrganization, setUseCustomOrganization] = useState<boolean>(() =>
     Boolean(library?.hasCustomOrganization)
   );
-  const [serverDefaultOrg, setServerDefaultOrg] = useState<LibraryOrganizationConfig>(() =>
+  const [, setServerDefaultOrg] = useState<LibraryOrganizationConfig>(() =>
     library?.organization
       ? { ...DEFAULT_ORGANIZATION_CONFIG, ...library.organization }
       : { ...DEFAULT_ORGANIZATION_CONFIG }
@@ -253,6 +268,8 @@ function LibraryFormContent({
       )
   );
 
+  const orgTouchedRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     void api
@@ -261,7 +278,7 @@ function LibraryFormContent({
         if (!active) return;
         const merged = { ...DEFAULT_ORGANIZATION_CONFIG, ...res };
         setServerDefaultOrg(merged);
-        if (!library?.hasCustomOrganization) {
+        if (!library?.hasCustomOrganization && !orgTouchedRef.current) {
           setOrganization(merged);
         }
       })
@@ -347,6 +364,8 @@ function LibraryFormContent({
   const openFolderBrowser = () => {
     setBrowsing(true);
     setShowIconPicker(false);
+    setBrowseData(null);
+    setBrowseError(null);
     const startPath = newFolderInput.trim() || undefined;
     void loadDirectory(startPath);
   };
@@ -354,6 +373,11 @@ function LibraryFormContent({
   const addFolderPath = (rawPath: string) => {
     const normalized = normalizeFolderPathInput(rawPath);
     if (!normalized) return;
+    const pathError = validateFolderPathInput(normalized);
+    if (pathError) {
+      setError(pathError);
+      return;
+    }
     if (folders.some((f) => f.fullPath === normalized)) {
       setError(`Folder already added: ${normalized}`);
       return;
@@ -838,11 +862,10 @@ function LibraryFormContent({
                     checked={useCustomOrganization}
                     onChange={(e) => {
                       const next = e.target.checked;
+                      orgTouchedRef.current = true;
                       setUseCustomOrganization(next);
                       if (next) {
                         setOrgExpanded(true);
-                      } else {
-                        setOrganization(serverDefaultOrg);
                       }
                     }}
                     className="h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"

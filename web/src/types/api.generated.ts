@@ -8925,6 +8925,9 @@ export interface paths {
             };
           };
         };
+        "304": {
+          content?: never;
+        };
         "401": {
           content: {
             "application/json": components['schemas']['Error'];
@@ -9061,6 +9064,11 @@ export interface paths {
           };
         };
         "401": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "403": {
           content: {
             "application/json": components['schemas']['Error'];
           };

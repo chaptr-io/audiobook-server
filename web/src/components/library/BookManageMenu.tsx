@@ -90,7 +90,7 @@ export interface BookManageMenuProps {
 
 export function BookManageMenu({
   book,
-  isAdmin = true,
+  isAdmin = false,
   editing = false,
   onToggleEdit,
   onDelete,
@@ -179,7 +179,8 @@ export function BookManageMenu({
   const embedDisabled = isEmbedding || Boolean(book.missingAt) || (trackCount === 0 && !hasAnyEpub);
   const analyzeLoudnessDisabled =
     isAnalyzingLoudness || Boolean(book.missingAt) || trackCount === 0;
-  const downloadDisabled = Boolean(book.missingAt) || (trackCount === 0 && !hasAnyEbook);
+  const downloadDisabled =
+    !isOnline || Boolean(book.missingAt) || (trackCount === 0 && !hasAnyEbook);
 
   let hasRenderedSection = false;
   const nextSectionIsFirst = () => {
@@ -423,15 +424,17 @@ export function BookManageMenu({
                                   Download for Offline
                                 </span>
                                 <span className="block truncate text-[11px] text-stone-400">
-                                  {book.missingAt
-                                    ? 'Files are missing on disk'
-                                    : trackCount === 0
-                                      ? hasAnyEbook
-                                        ? `Save ${ebooks.length === 1 ? 'ebook' : `${ebooks.length} ebooks`} to this device for offline reading`
-                                        : 'No downloadable files available'
-                                      : hasAnyEbook
-                                        ? `Save audio & ${ebooks.length === 1 ? 'ebook' : `${ebooks.length} ebooks`} for offline use`
-                                        : 'Save audio to this device for offline listening'}
+                                  {!isOnline
+                                    ? 'Reconnect to download for offline use'
+                                    : book.missingAt
+                                      ? 'Files are missing on disk'
+                                      : trackCount === 0
+                                        ? hasAnyEbook
+                                          ? `Save ${ebooks.length === 1 ? 'ebook' : `${ebooks.length} ebooks`} to this device for offline reading`
+                                          : 'No downloadable files available'
+                                        : hasAnyEbook
+                                          ? `Save audio & ${ebooks.length === 1 ? 'ebook' : `${ebooks.length} ebooks`} for offline use`
+                                          : 'Save audio to this device for offline listening'}
                                 </span>
                               </span>
                             </button>
@@ -506,7 +509,7 @@ export function BookManageMenu({
                             <button
                               type="button"
                               role="menuitem"
-                              disabled={ebookBusy}
+                              disabled={ebookBusy || Boolean(book.missingAt)}
                               onClick={() => {
                                 setOpen(false);
                                 onAlignEbook(primaryEpub);
@@ -842,11 +845,12 @@ export function BookManageMenu({
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={Boolean(book.missingAt)}
                           onClick={() => {
                             setOpen(false);
                             onOrganize();
                           }}
-                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                         >
                           <span
                             aria-hidden="true"

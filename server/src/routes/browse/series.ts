@@ -13,7 +13,6 @@ import {
   unmonitoredMissingBooks,
 } from '../../db/schema';
 import {
-  countReleasedMissingBooks,
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
   searchAudibleSeriesBooks,
@@ -948,7 +947,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         region,
         language: preferredLanguage,
         fetchFn: deps.fetchFn,
-        signal: c.req.raw.signal,
+        signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20_000)]),
       });
       const missing = filterMissingAudibleSeriesBooks(
         audibleBooks,
@@ -958,7 +957,8 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           title: r.book.title,
         }))
       );
-      const releasedCount = countReleasedMissingBooks(missing);
+      const unmonitoredKeysForWrite = loadUnmonitoredMissingKeySet(deps.db);
+      const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeysForWrite);
       const checkedAt = new Date().toISOString();
 
       if (ownedRows.length > 0) {
@@ -999,15 +999,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     if (!finalRow) {
       return c.json({ error: 'Series not found' }, 404);
     }
-    let audibleMissingBooks = null;
-    if (finalRow.audibleMissingJson) {
-      try {
-        const parsed = JSON.parse(finalRow.audibleMissingJson);
-        if (Array.isArray(parsed)) audibleMissingBooks = parsed;
-      } catch {
-        audibleMissingBooks = null;
-      }
-    }
+    const audibleMissingBooks = parseCachedAudibleMissingBooks(finalRow.audibleMissingJson);
 
     // Persist any discovered books (e.g. Hardcover-only upcoming releases) that Audible
     // did not return and that are not already owned or tracked for this series.
@@ -1415,9 +1407,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       const otherEditionCached = existingCached.filter(
         (item) => Boolean(item.dramatized) !== (resolvedEdition === 'dramatized')
       );
-      const mergedMissing = [...otherEditionCached, ...missing];
       const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
-      const releasedCount = countMonitoredReleasedMissingBooks(mergedMissing, unmonitoredKeys);
       const now = new Date().toISOString();
       const updatedRatingBookIds = new Set<string>();
       applyAudibleSeriesRatingsToOwnedBooks(
@@ -1430,42 +1420,74 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         await syncBookSidecars(deps, Array.from(updatedRatingBookIds));
       }
 
-      if (!libraryId) {
-        deps.db
-          .update(series)
-          .set({
-            audibleMissingCount: releasedCount,
-            audibleMissingJson: JSON.stringify(mergedMissing),
-            audibleCheckedAt: now,
-            audibleCheckedRegion: region,
-            updatedAt: now,
+      let cacheMissing = missing;
+      let cacheOwnedRows = rows;
+      if (libraryId) {
+        const allSeriesOwnedRows = deps.db
+          .select({
+            book: books,
+            sequence: bookSeries.sequence,
           })
-          .where(eq(series.id, s.id))
-          .run();
+          .from(bookSeries)
+          .innerJoin(
+            books,
+            and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
+          )
+          .where(eq(bookSeries.seriesId, s.id))
+          .all();
+        cacheOwnedRows = allSeriesOwnedRows;
+        const allEditionOwned = allSeriesOwnedRows.filter((r) =>
+          resolvedEdition === 'dramatized' ? Boolean(r.book.dramatized) : !r.book.dramatized
+        );
+        cacheMissing = filterMissingAudibleSeriesBooks(
+          audibleBooks,
+          allEditionOwned.map((r) => ({
+            asin: r.book.asin,
+            sequence: r.sequence,
+            title: r.book.title,
+          }))
+        );
+      }
+      const cacheMergedMissing = [...otherEditionCached, ...cacheMissing];
+      const cacheReleasedCount = countMonitoredReleasedMissingBooks(
+        cacheMergedMissing,
+        unmonitoredKeys
+      );
 
-        const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
-        if (hardcoverToken) {
-          await syncHardcoverTrackedBooksForSeries({
-            db: deps.db,
-            seriesName: s.name,
-            authorHint: primaryAuthor,
-            libraryId: resolveSeriesTrackedLibraryId(
-              s.trackedLibraryId,
-              rows.map((r) => r.book.libraryId)
-            ),
-            region,
-            hardcoverToken,
-            ownedBooks: rows.map((r) => ({
-              asin: r.book.asin,
-              sequence: r.sequence,
-              title: r.book.title,
-            })),
-            audibleMissingBooks: missing,
-            fetchFn: deps.fetchFn,
-            signal: lookupSignal,
-            nowIso: now,
-          });
-        }
+      deps.db
+        .update(series)
+        .set({
+          audibleMissingCount: cacheReleasedCount,
+          audibleMissingJson: JSON.stringify(cacheMergedMissing),
+          audibleCheckedAt: now,
+          audibleCheckedRegion: region,
+          updatedAt: now,
+        })
+        .where(eq(series.id, s.id))
+        .run();
+
+      const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+      if (hardcoverToken) {
+        await syncHardcoverTrackedBooksForSeries({
+          db: deps.db,
+          seriesName: s.name,
+          authorHint: primaryAuthor,
+          libraryId: resolveSeriesTrackedLibraryId(
+            s.trackedLibraryId,
+            cacheOwnedRows.map((r) => r.book.libraryId)
+          ),
+          region,
+          hardcoverToken,
+          ownedBooks: cacheOwnedRows.map((r) => ({
+            asin: r.book.asin,
+            sequence: r.sequence,
+            title: r.book.title,
+          })),
+          audibleMissingBooks: cacheMergedMissing,
+          fetchFn: deps.fetchFn,
+          signal: lookupSignal,
+          nowIso: now,
+        });
       }
     }
 
@@ -1688,6 +1710,20 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     tx();
 
     await syncBookSidecars(deps, affectedBookIds);
+
+    const auth = c.get('auth');
+    recordActivity(deps.db, {
+      category: 'admin',
+      action: 'series.delete',
+      status: 'completed',
+      summary: `Deleted series "${existing.name}"`,
+      actorUserId: auth?.userId ?? null,
+      actorUsername: auth?.username ?? null,
+      targetType: 'series',
+      targetId: id,
+      targetLabel: existing.name,
+      details: { affectedBookCount: affectedBookIds.length },
+    });
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json({ deleted: true as const, id, affectedBookCount: affectedBookIds.length }, 200);

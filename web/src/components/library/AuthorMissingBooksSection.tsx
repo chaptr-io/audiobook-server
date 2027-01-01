@@ -238,14 +238,10 @@ export function AuthorMissingBooksSection({
   );
   const visibleReleasedMissingCount = filteredAuthorMissingBooks.length - visibleUpcomingCount;
   const hasActiveDiscoveryFilters = enableDiscoveryControls && (onlyUpcoming || soloAndDuoOnly);
-
-  if (
+  const isEmptySection =
     filteredAuthorMissingBooks.length === 0 &&
     authorUnmonitoredCount === 0 &&
-    !(hasActiveDiscoveryFilters && searchFilteredMissingBooks.length > 0)
-  ) {
-    return null;
-  }
+    !(hasActiveDiscoveryFilters && searchFilteredMissingBooks.length > 0);
 
   const standaloneGridRef = useRef<HTMLDivElement | null>(null);
   const standaloneGridWidth = useContainerWidth(standaloneGridRef);
@@ -254,19 +250,37 @@ export function AuthorMissingBooksSection({
     (typeof rawCardSize === 'string' || typeof rawCardSize === 'number'
       ? Number.parseInt(String(rawCardSize), 10)
       : Number.NaN) || 180;
-  const standaloneColumns = computeGridColumnCount(standaloneGridWidth.width, cardSizePx, 16, 2);
+  const standaloneColumns = computeGridColumnCount(
+    standaloneGridWidth.width,
+    cardSizePx,
+    16,
+    640,
+    standaloneGridWidth.windowWidth
+  );
+  const standaloneColWidth =
+    standaloneGridWidth.width > 0
+      ? (standaloneGridWidth.width - Math.max(0, standaloneColumns - 1) * 16) /
+        Math.max(1, standaloneColumns)
+      : cardSizePx;
   const standaloneRowCount = Math.ceil(
     authorMissingCollapsed.standalones.length / Math.max(1, standaloneColumns)
   );
   const standaloneGridVirtual = useWindowVirtualizer({
     count:
-      viewMode === 'grid' && authorMissingCollapsed.standalones.length > 0 ? standaloneRowCount : 0,
-    rowHeight: Math.round(cardSizePx + 96),
+      !isEmptySection && viewMode === 'grid' && authorMissingCollapsed.standalones.length > 0
+        ? standaloneRowCount
+        : 0,
+    rowHeight: Math.round(standaloneColWidth + 96),
     containerRef: standaloneGridRef,
     overscan: 4,
     rowGapPx: 16,
     resetKey: `author-missing-grid:${discoverySort}:${standaloneColumns}:${authorMissingCollapsed.standalones.length}:${authorMissingCollapsed.standalones[0]?.key ?? ''}`,
   });
+
+  if (isEmptySection) {
+    return null;
+  }
+
   const visibleStandaloneGridItems =
     standaloneGridVirtual.endIndex >= standaloneGridVirtual.startIndex
       ? authorMissingCollapsed.standalones.slice(
@@ -723,15 +737,20 @@ export function AuthorMissingBooksSection({
               const seriesLabel = entry.seriesName
                 ? `${entry.seriesName}${entry.missing.sequence ? ` #${entry.missing.sequence}` : ''}`
                 : 'Standalone';
+              const matchedSeriesId = entry.seriesName
+                ? (seriesIdByName.get(entry.seriesName.trim().toLowerCase()) ?? null)
+                : null;
               const detailHref = buildMissingBookDetailHref({
                 trackedBookId: entry.missing.trackedBookId,
                 asin: entry.missing.asin,
+                seriesId: matchedSeriesId,
                 sequence: entry.missing.sequence,
                 libraryId,
               });
               const detailState = detailHref
                 ? {
                     missingPreview: buildMissingBookDetailPreview(entry.missing, {
+                      seriesId: matchedSeriesId,
                       seriesName: entry.seriesName,
                     }),
                   }
@@ -914,14 +933,20 @@ export function AuthorMissingBooksSection({
                 const seriesLabel = entry.seriesName
                   ? `${entry.seriesName}${entry.missing.sequence ? ` #${entry.missing.sequence}` : ''}`
                   : 'Standalone';
+                const matchedSeriesId = entry.seriesName
+                  ? (seriesIdByName.get(entry.seriesName.trim().toLowerCase()) ?? null)
+                  : null;
                 const detailHref = buildMissingBookDetailHref({
                   trackedBookId: entry.missing.trackedBookId,
                   asin: entry.missing.asin,
+                  seriesId: matchedSeriesId,
                   sequence: entry.missing.sequence,
+                  libraryId,
                 });
                 const detailState = detailHref
                   ? {
                       missingPreview: buildMissingBookDetailPreview(entry.missing, {
+                        seriesId: matchedSeriesId,
                         seriesName: entry.seriesName,
                       }),
                     }

@@ -3,9 +3,11 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import {
   authors,
   bookAuthors,
+  bookNarrators,
   bookSeries,
   books,
   libraries,
+  narrators as narratorsTable,
   series,
   trackedBooks,
 } from '../../db/schema';
@@ -416,6 +418,49 @@ export function registerMissingBookBrowseRoutes(
       }
     }
 
+    // 5b. Scan narrators.audibleMissingJson for matching ASIN
+    const accessibleNarratorIds = isContentRestricted(auth)
+      ? new Set(
+          deps.db
+            .select({ narratorId: bookNarrators.narratorId })
+            .from(bookNarrators)
+            .innerJoin(books, and(eq(bookNarrators.bookId, books.id), accessibleBookJoin))
+            .all()
+            .map((r) => r.narratorId)
+        )
+      : null;
+
+    const narratorRows = deps.db
+      .select({
+        id: narratorsTable.id,
+        audibleMissingJson: narratorsTable.audibleMissingJson,
+        audibleCheckedRegion: narratorsTable.audibleCheckedRegion,
+      })
+      .from(narratorsTable)
+      .where(isNotNull(narratorsTable.audibleMissingJson))
+      .all();
+
+    for (const nr of narratorRows) {
+      if (!nr.audibleMissingJson) continue;
+      const items = parseAudibleMissingArray(nr.audibleMissingJson);
+      const hit = items.find((item) => normalizeMissingAsinKey(item.asin) === asinKey);
+      if (!hit) continue;
+
+      if (accessibleNarratorIds && !accessibleNarratorIds.has(nr.id)) {
+        matchedInaccessible = true;
+        continue;
+      }
+
+      if (!authorMissingSeriesName && hit.seriesName?.trim()) {
+        authorMissingSeriesName = hit.seriesName.trim();
+        authorMissingSequence = hit.sequence?.trim() || null;
+      }
+      if (!bestItem) {
+        bestItem = hit;
+        bestRegion = parseRegion(hit.region ?? nr.audibleCheckedRegion, requestedRegion ?? 'us');
+      }
+    }
+
     const hasLocalMatch = Boolean(bestItem || trackedBookId || ownedBookId);
     if (
       !hasLocalMatch &&
@@ -451,13 +496,11 @@ export function registerMissingBookBrowseRoutes(
       ? null
       : await fetchEnrichedAudibleMetadata(asinKey, region, deps, c.req.raw.signal);
 
-    if (!hasLocalMatch) {
-      if (!enriched) {
-        return c.json({ error: 'Missing book not found' }, 404);
-      }
-      if (!auth.permissions.canAccessExplicit && enriched.explicit) {
-        return c.json({ error: 'Missing book not found' }, 404);
-      }
+    if (!hasLocalMatch && !enriched) {
+      return c.json({ error: 'Missing book not found' }, 404);
+    }
+    if (auth.role !== 'admin' && !auth.permissions.canAccessExplicit && enriched?.explicit) {
+      return c.json({ error: 'Missing book not found' }, 404);
     }
 
     // Merge any additional series from Audible/Audnexus (e.g. a book belonging to both

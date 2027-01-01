@@ -83,9 +83,11 @@ class AutoBrowseTree(
                 val bookId = extractBookId(mediaId)
                 val local = withContext(Dispatchers.IO) { downloadStore?.getDownloadedBook(bookId) }
                 if (local != null) {
+                    if (!hasPlayableAudio(local)) return null
                     bookToPlayableItem(downloadedBookToSummary(local))
                 } else {
                     val detail = suspendRunCatching { apiClient.getBook(bookId) }.getOrNull() ?: return null
+                    if (!detail.hasAudio) return null
                     bookToPlayableItem(
                         BookSummaryDto(
                             id = detail.id,
@@ -97,6 +99,7 @@ class AutoBrowseTree(
                             series = detail.series,
                             seriesIndex = detail.seriesIndex,
                             durationSec = detail.durationSec,
+                            hasAudio = detail.hasAudio,
                             coverUrl = detail.coverUrl,
                             progress = detail.progress,
                         )
@@ -125,11 +128,15 @@ class AutoBrowseTree(
                         offset = safePage * safePageSize,
                         compact = true,
                         includeOrgStatus = false,
+                        format = "audio",
                     ).items
                 }.getOrElse { err ->
                     if (err is AuthExpiredException) throw err
                     val local = withContext(Dispatchers.IO) {
-                        downloadStore?.listDownloadedBooks()?.map { downloadedBookToSummary(it) }.orEmpty()
+                        downloadStore?.listDownloadedBooks()
+                            ?.filter { hasPlayableAudio(it) }
+                            ?.map { downloadedBookToSummary(it) }
+                            .orEmpty()
                     }
                     slicePage(
                         local.filter { b ->
@@ -152,61 +159,120 @@ class AutoBrowseTree(
                 slicePage(all, safePage, safePageSize)
             }
             parentId == TAB_LIBRARIES -> {
-                val all = apiClient.listLibraries().map { lib ->
-                    browsableItem(
-                        id = "$PREFIX_LIBRARY${lib.id}",
-                        title = lib.name,
-                        subtitle = "${lib.bookCount} books",
-                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
-                    )
+                val all = suspendRunCatching {
+                    apiClient.listLibraries().map { lib ->
+                        browsableItem(
+                            id = "$PREFIX_LIBRARY${lib.id}",
+                            title = lib.name,
+                            subtitle = "${lib.bookCount} books",
+                            mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                        )
+                    }
+                }.getOrElse { err ->
+                    if (err is AuthExpiredException) throw err
+                    offlineLibraryFolders()
                 }
                 slicePage(all, safePage, safePageSize)
             }
             parentId == TAB_SERIES -> {
-                val all = apiClient.listSeries().map { series ->
-                    browsableItem(
-                        id = "$PREFIX_SERIES${series.id}",
-                        title = series.name,
-                        subtitle = "${series.bookCount} books",
-                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
-                    )
+                val all = suspendRunCatching {
+                    apiClient.listSeries().map { series ->
+                        browsableItem(
+                            id = "$PREFIX_SERIES${series.id}",
+                            title = series.name,
+                            subtitle = "${series.bookCount} books",
+                            mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                        )
+                    }
+                }.getOrElse { err ->
+                    if (err is AuthExpiredException) throw err
+                    offlineSeriesFolders()
                 }
                 slicePage(all, safePage, safePageSize)
             }
             parentId == TAB_AUTHORS -> {
-                val all = apiClient.listAuthors().map { author ->
-                    browsableItem(
-                        id = "$PREFIX_AUTHOR${author.id}",
-                        title = author.name,
-                        subtitle = "${author.bookCount} books",
-                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
-                    )
+                val all = suspendRunCatching {
+                    apiClient.listAuthors().map { author ->
+                        browsableItem(
+                            id = "$PREFIX_AUTHOR${author.id}",
+                            title = author.name,
+                            subtitle = "${author.bookCount} books",
+                            mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
+                        )
+                    }
+                }.getOrElse { err ->
+                    if (err is AuthExpiredException) throw err
+                    offlineAuthorFolders()
                 }
                 slicePage(all, safePage, safePageSize)
             }
             parentId.startsWith(PREFIX_LIBRARY) -> {
                 val libId = parentId.removePrefix(PREFIX_LIBRARY)
-                apiClient.listBooks(
-                    libraryId = libId,
-                    sort = "title",
-                    limit = safePageSize,
-                    offset = safePage * safePageSize,
-                    compact = true,
-                    includeOrgStatus = false,
-                ).items.filter { it.hasAudio }.map { bookToPlayableItem(it) }
+                val books = suspendRunCatching {
+                    apiClient.listBooks(
+                        libraryId = libId,
+                        sort = "title",
+                        limit = safePageSize,
+                        offset = safePage * safePageSize,
+                        compact = true,
+                        includeOrgStatus = false,
+                        format = "audio",
+                    ).items
+                }.getOrElse { err ->
+                    if (err is AuthExpiredException) throw err
+                    val local = withContext(Dispatchers.IO) {
+                        downloadStore?.listDownloadedBooks()
+                            ?.filter { hasPlayableAudio(it) && it.book.libraryId == libId }
+                            ?.map { downloadedBookToSummary(it) }
+                            ?.sortedBy { it.title.lowercase() }
+                            .orEmpty()
+                    }
+                    slicePage(local, safePage, safePageSize)
+                }
+                books.filter { it.hasAudio }.map { bookToPlayableItem(it) }
             }
             parentId.startsWith(PREFIX_SERIES) -> {
                 val seriesId = parentId.removePrefix(PREFIX_SERIES)
-                val all = apiClient.getSeries(seriesId).books
-                    .filter { it.hasAudio }
-                    .map { bookToPlayableItem(it) }
+                val all = suspendRunCatching {
+                    apiClient.getSeries(seriesId).books
+                        .filter { it.hasAudio }
+                        .map { bookToPlayableItem(it) }
+                }.getOrElse { err ->
+                    if (err is AuthExpiredException) throw err
+                    val local = withContext(Dispatchers.IO) {
+                        downloadStore?.listDownloadedBooks()
+                            ?.filter { rec ->
+                                hasPlayableAudio(rec) &&
+                                    (rec.book.series?.equals(seriesId, ignoreCase = true) == true ||
+                                        rec.book.seriesList.any { it.id == seriesId || it.name.equals(seriesId, ignoreCase = true) })
+                            }
+                            ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
+                            .orEmpty()
+                    }
+                    local
+                }
                 slicePage(all, safePage, safePageSize)
             }
             parentId.startsWith(PREFIX_AUTHOR) -> {
                 val authorId = parentId.removePrefix(PREFIX_AUTHOR)
-                val all = apiClient.getAuthor(authorId).books
-                    .filter { it.hasAudio }
-                    .map { bookToPlayableItem(it) }
+                val all = suspendRunCatching {
+                    apiClient.getAuthor(authorId).books
+                        .filter { it.hasAudio }
+                        .map { bookToPlayableItem(it) }
+                }.getOrElse { err ->
+                    if (err is AuthExpiredException) throw err
+                    val local = withContext(Dispatchers.IO) {
+                        downloadStore?.listDownloadedBooks()
+                            ?.filter { rec ->
+                                hasPlayableAudio(rec) &&
+                                    (rec.book.author?.equals(authorId, ignoreCase = true) == true ||
+                                        rec.book.authors.any { it.id == authorId || it.name.equals(authorId, ignoreCase = true) })
+                            }
+                            ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
+                            .orEmpty()
+                    }
+                    local
+                }
                 slicePage(all, safePage, safePageSize)
             }
             else -> emptyList()
@@ -216,7 +282,15 @@ class AutoBrowseTree(
     suspend fun search(query: String): List<MediaItem> {
         val clean = query.trim()
         if (clean.isEmpty()) return emptyList()
-        val books = suspendRunCatching { apiClient.listBooks(search = clean, limit = 25, compact = true, includeOrgStatus = false).items }
+        val books = suspendRunCatching {
+            apiClient.listBooks(
+                search = clean,
+                limit = 25,
+                compact = true,
+                includeOrgStatus = false,
+                format = "audio",
+            ).items
+        }
             .getOrElse { err ->
                 if (err is AuthExpiredException) throw err
                 val needle = clean.lowercase()
@@ -261,16 +335,80 @@ class AutoBrowseTree(
     private fun hasPlayableAudio(rec: com.audiobookserver.app.data.DownloadedBookRecord): Boolean =
         rec.book.hasAudio && (rec.book.tracks.isNotEmpty() || (rec.book.ebooks.isEmpty() && rec.ebookFiles.isEmpty()))
 
+    private suspend fun offlineLibraryFolders(): List<MediaItem> = withContext(Dispatchers.IO) {
+        val playable = downloadStore?.listDownloadedBooks()?.filter { hasPlayableAudio(it) }.orEmpty()
+        playable.groupBy { it.book.libraryId }.entries
+            .filter { !it.key.isNullOrBlank() }
+            .map { (libId, recs) ->
+                browsableItem(
+                    id = "$PREFIX_LIBRARY$libId",
+                    title = str(R.string.auto_fallback_library, "Library"),
+                    subtitle = "${recs.size} books",
+                    mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                )
+            }
+    }
+
+    private suspend fun offlineSeriesFolders(): List<MediaItem> = withContext(Dispatchers.IO) {
+        val playable = downloadStore?.listDownloadedBooks()?.filter { hasPlayableAudio(it) }.orEmpty()
+        val bySeries = linkedMapOf<String, Pair<String, Int>>()
+        for (rec in playable) {
+            val entries = if (rec.book.seriesList.isNotEmpty()) {
+                rec.book.seriesList.map { it.id to it.name }
+            } else {
+                val name = rec.book.series?.trim().orEmpty()
+                if (name.isNotEmpty()) listOf(name to name) else emptyList()
+            }
+            for ((sId, sName) in entries) {
+                val prev = bySeries[sId]
+                bySeries[sId] = sName to ((prev?.second ?: 0) + 1)
+            }
+        }
+        bySeries.entries.sortedBy { it.value.first.lowercase() }.map { (id, pair) ->
+            browsableItem(
+                id = "$PREFIX_SERIES$id",
+                title = pair.first,
+                subtitle = "${pair.second} books",
+                mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+            )
+        }
+    }
+
+    private suspend fun offlineAuthorFolders(): List<MediaItem> = withContext(Dispatchers.IO) {
+        val playable = downloadStore?.listDownloadedBooks()?.filter { hasPlayableAudio(it) }.orEmpty()
+        val byAuthor = linkedMapOf<String, Pair<String, Int>>()
+        for (rec in playable) {
+            val entries = if (rec.book.authors.isNotEmpty()) {
+                rec.book.authors.map { it.id to it.name }
+            } else {
+                val name = rec.book.author?.trim().orEmpty()
+                if (name.isNotEmpty()) listOf(name to name) else emptyList()
+            }
+            for ((aId, aName) in entries) {
+                val prev = byAuthor[aId]
+                byAuthor[aId] = aName to ((prev?.second ?: 0) + 1)
+            }
+        }
+        byAuthor.entries.sortedBy { it.value.first.lowercase() }.map { (id, pair) ->
+            browsableItem(
+                id = "$PREFIX_AUTHOR$id",
+                title = pair.first,
+                subtitle = "${pair.second} books",
+                mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
+            )
+        }
+    }
+
     private fun rootTabs(): List<MediaItem> = listOf(
-        browsableItem(TAB_CONTINUE, "Continue Listening", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-        browsableItem(TAB_DOWNLOADS, "Downloads", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-        browsableItem(TAB_LIBRARIES, "Libraries", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-        browsableItem(TAB_BROWSE, "Browse", "Series & Authors", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+        browsableItem(TAB_CONTINUE, str(R.string.auto_tab_continue, "Continue Listening"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+        browsableItem(TAB_DOWNLOADS, str(R.string.auto_tab_downloads, "Downloads"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+        browsableItem(TAB_LIBRARIES, str(R.string.auto_tab_libraries, "Libraries"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+        browsableItem(TAB_BROWSE, str(R.string.auto_tab_browse, "Browse"), str(R.string.auto_tab_browse_subtitle, "Series & Authors"), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
     )
 
     private fun browseTabs(): List<MediaItem> = listOf(
-        browsableItem(TAB_SERIES, "Series", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-        browsableItem(TAB_AUTHORS, "Authors", null, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS),
+        browsableItem(TAB_SERIES, str(R.string.auto_tab_series, "Series"), null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+        browsableItem(TAB_AUTHORS, str(R.string.auto_tab_authors, "Authors"), null, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS),
     )
 
     private fun browsableItem(

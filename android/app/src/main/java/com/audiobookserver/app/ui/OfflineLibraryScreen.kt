@@ -123,7 +123,7 @@ fun OfflineLibraryScreen(
     val activeItem = remember(downloaded, activeBookId) {
         downloaded.firstOrNull { it.bookId == activeBookId }
     }
-    val offlineActiveBookId = activeItem?.bookId
+    val offlineActiveBookId = activeItem?.bookId ?: activeBookId
 
     val theme = LocalVisualTheme.current
     val density = LocalDensity.current
@@ -309,7 +309,7 @@ fun OfflineLibraryScreen(
             ) {
                 OfflineMiniPlayerHost(
                     bookDetail = activeBookDetail,
-                    fallbackTitle = activeItem.title,
+                    fallbackTitle = activeItem?.title ?: activeBookDetail?.title ?: "Now Playing",
                     playerStateProvider = playerStateProvider,
                     coverBitmap = activeCoverBitmap,
                     motionState = offlineSheetMotion,
@@ -347,8 +347,8 @@ fun OfflineLibraryScreen(
                 coverFileProvider = coverFileProvider,
             )
             OfflineExpandedPlayerHost(
-                title = activeItem.title,
-                author = activeItem.author ?: activeBookDetail?.author,
+                title = activeItem?.title ?: activeBookDetail?.title ?: "Now Playing",
+                author = activeItem?.author ?: activeBookDetail?.author,
                 coverBitmap = activeCoverBitmap,
                 bookDetail = activeBookDetail,
                 serverId = serverId,
@@ -891,8 +891,19 @@ internal object OfflineCoverCache {
     private fun cacheKey(path: String, lastModified: Long, maxSizePx: Int): String =
         "$path@$lastModified@$maxSizePx"
 
-    fun getCached(bookId: String, maxSizePx: Int, serverId: String? = null): Bitmap? {
-        val pathAndMtime = pathCache[pathCacheKey(serverId, bookId)] ?: return null
+    fun getCached(
+        bookId: String,
+        maxSizePx: Int,
+        serverId: String? = null,
+        coverFileProvider: ((String) -> File?)? = null,
+    ): Bitmap? {
+        val pKey = pathCacheKey(serverId, bookId)
+        val pathAndMtime = pathCache[pKey] ?: return null
+        if (coverFileProvider != null) {
+            val file = coverFileProvider(bookId) ?: return null
+            val expected = "${file.absolutePath}@${runCatching { file.lastModified() }.getOrDefault(0L)}"
+            if (expected != pathAndMtime) return null
+        }
         return bitmapCache.get("$pathAndMtime@$maxSizePx")
     }
 
@@ -930,11 +941,11 @@ private fun rememberOfflineCoverBitmap(
     coverFileProvider: (String) -> File?,
 ): Bitmap? {
     val cached = remember(serverId, bookId, maxSizePx, coverFileProvider) {
-        OfflineCoverCache.getCached(bookId, maxSizePx, serverId)
+        OfflineCoverCache.getCached(bookId, maxSizePx, serverId, coverFileProvider)
     }
-    var bitmap by remember(serverId, bookId, maxSizePx) { mutableStateOf(cached) }
+    var bitmap by remember(serverId, bookId, maxSizePx, coverFileProvider) { mutableStateOf(cached) }
     LaunchedEffect(serverId, bookId, maxSizePx, coverFileProvider) {
-        bitmap = cached ?: withContext(Dispatchers.IO) {
+        bitmap = withContext(Dispatchers.IO) {
             OfflineCoverCache.load(bookId, maxSizePx, serverId, coverFileProvider)
         }
     }
@@ -958,18 +969,19 @@ private fun rememberOfflineCoverImage(
 }
 
 internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
-    if (!item.hasAudio && item.hasEbook) {
-        val fraction = item.readingProgressSummary?.fraction
-        if (fraction != null && fraction.isFinite()) {
-            return fraction.toFloat().coerceIn(0f, 1f)
-        }
-        return 0f
+    val ebookFraction = if (item.hasEbook) {
+        item.readingProgressSummary?.fraction?.takeIf { it.isFinite() }?.toFloat()?.coerceIn(0f, 1f)
+    } else {
+        null
     }
-    val progress = item.progress ?: return 0f
+    if (!item.hasAudio && item.hasEbook) {
+        return ebookFraction ?: 0f
+    }
+    val progress = item.progress ?: return ebookFraction ?: 0f
     if (progress.isFinished) return 1f
     val totalDurationSec = item.durationSec.takeIf { it > 0.0 }
         ?: item.tracks.sumOf { it.durationSec.coerceAtLeast(0.0) }
-    if (totalDurationSec <= 0.0) return 0f
+    if (totalDurationSec <= 0.0) return ebookFraction ?: 0f
 
     val trackId = progress.trackId
     val matchedTrackIndex = if (!trackId.isNullOrBlank() && item.tracks.isNotEmpty()) {
@@ -991,7 +1003,8 @@ internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
         }
         else -> progress.positionSec.coerceAtLeast(0.0)
     }
-    return (overallPositionSec / totalDurationSec).toFloat().coerceIn(0f, 1f)
+    val audioFraction = (overallPositionSec / totalDurationSec).toFloat().coerceIn(0f, 1f)
+    return maxOf(audioFraction, ebookFraction ?: 0f)
 }
 
 private fun formatBytes(bytes: Long): String {

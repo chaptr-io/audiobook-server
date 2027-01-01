@@ -13,6 +13,7 @@ import {
 import { canAccessLibrary, getAccessScopeEtagKey } from '../lib/permissions';
 import { getDefaultOrganizationConfig } from '../lib/app-settings';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { recordActivity } from '../services/activity-log';
 import { invalidateInboxListingCache } from '../services/inbox';
 import {
   cleanupDeletedBookCovers,
@@ -832,8 +833,20 @@ export function createLibraryRoutes(deps: AppDependencies) {
       );
     }
 
+    const auth = c.get('auth');
     deleteLibraryWithCleanup(deps.db, deps.sqlite, deps.config.coversDir, id);
     invalidateInboxListingCache();
+    recordActivity(deps.db, {
+      category: 'admin',
+      action: 'library.delete',
+      status: 'completed',
+      summary: `Deleted library "${existing.name}"`,
+      actorUserId: auth?.userId ?? null,
+      actorUsername: auth?.username ?? null,
+      targetType: 'library',
+      targetId: id,
+      targetLabel: existing.name,
+    });
     deps.events.emitLibraryUpdated('libraries_changed', undefined, id);
     return c.json({ deleted: true, id }, 200);
   });

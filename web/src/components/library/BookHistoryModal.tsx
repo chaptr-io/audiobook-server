@@ -66,7 +66,16 @@ function useBookHistory({
   });
 
   useEffect(() => {
-    if (!active) return;
+    setActionError(null);
+    setNotice(null);
+    setPendingRevert(null);
+  }, [bookId]);
+
+  useEffect(() => {
+    if (!active) {
+      prevRefreshKeyRef.current = refreshKey;
+      return;
+    }
     setNotice(null);
     if (prevRefreshKeyRef.current !== refreshKey) {
       prevRefreshKeyRef.current = refreshKey;

@@ -214,18 +214,27 @@ export function registerMissingSeriesBrowseRoutes(
     let candidate = getCachedDiscovery(cacheKey);
     if (candidate === undefined) {
       const query = authorHint ? `${seriesName} ${authorHint}` : seriesName;
+      let shouldCache = true;
       try {
+        const lookupSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(12_000)]);
         const result = await discoverSeriesFromProviders({
           query,
           region: region as AudibleRegion,
           providers: ['audible'],
           fetchFn: deps.fetchFn,
+          signal: lookupSignal,
         });
         candidate = pickBestCandidate(result.candidates, targetKey, authorHint);
+        if (!candidate && result.providerErrors.length > 0) {
+          shouldCache = false;
+        }
       } catch {
         candidate = null;
+        shouldCache = false;
       }
-      setCachedDiscovery(cacheKey, candidate);
+      if (shouldCache) {
+        setCachedDiscovery(cacheKey, candidate);
+      }
     }
 
     // 3. Fallback / supplement from cached authors.audibleMissingJson
