@@ -1296,39 +1296,42 @@ function buildCombinedSignal(
 
 const GEMINI_IDENTIFY_PROMPT = [
   'You are analyzing short intro/outro audio clips from an audiobook to identify its bibliographic credits.',
-  'Return ONLY a valid JSON object matching this exact schema (use null or [] when not spoken/heard):',
-  '{',
-  '  "title": string | null,',
-  '  "subtitle": string | null,',
-  '  "authors": string[],',
-  '  "narrators": string[],',
-  '  "series": string | null,',
-  '  "seriesIndex": string | null,',
-  '  "publisher": string | null,',
-  '  "publishedYear": number | null,',
-  '  "abridged": boolean | null,',
-  '  "dramatized": boolean | null,',
-  '  "transcript": string',
-  '}',
   'Rules:',
-  '- Only extract details actually spoken in the audio (credits, title announcements, publisher/copyright).',
+  '- Only extract details actually spoken in the audio (credits, title announcements, publisher/copyright); use null or [] when not spoken/heard.',
   '- Set "dramatized": true if GraphicAudio, "a movie in your mind", full-cast audio drama, or dramatized adaptation is announced.',
   '- Set "abridged": false if "unabridged" is announced, true if "abridged" is announced, null if not mentioned.',
   '- Keep "transcript" concise (verbatim spoken intro/outro credits).',
 ].join('\n');
 
-function extractJsonObject(raw: string): Record<string, unknown> {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
-  const firstBrace = candidate.indexOf('{');
-  const lastBrace = candidate.lastIndexOf('}');
-  const jsonText =
-    firstBrace >= 0 && lastBrace > firstBrace
-      ? candidate.slice(firstBrace, lastBrace + 1)
-      : candidate;
-  return JSON.parse(jsonText) as Record<string, unknown>;
-}
+const GEMINI_IDENTIFY_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    title: { type: 'STRING', nullable: true },
+    subtitle: { type: 'STRING', nullable: true },
+    authors: { type: 'ARRAY', items: { type: 'STRING' } },
+    narrators: { type: 'ARRAY', items: { type: 'STRING' } },
+    series: { type: 'STRING', nullable: true },
+    seriesIndex: { type: 'STRING', nullable: true },
+    publisher: { type: 'STRING', nullable: true },
+    publishedYear: { type: 'INTEGER', nullable: true },
+    abridged: { type: 'BOOLEAN', nullable: true },
+    dramatized: { type: 'BOOLEAN', nullable: true },
+    transcript: { type: 'STRING' },
+  },
+  required: [
+    'title',
+    'subtitle',
+    'authors',
+    'narrators',
+    'series',
+    'seriesIndex',
+    'publisher',
+    'publishedYear',
+    'abridged',
+    'dramatized',
+    'transcript',
+  ],
+} as const;
 
 function toStringOrNull(val: unknown): string | null {
   if (typeof val !== 'string') return null;
@@ -1404,6 +1407,7 @@ export async function identifyWithGemini(params: {
         generationConfig: {
           temperature: 0,
           responseMimeType: 'application/json',
+          responseSchema: GEMINI_IDENTIFY_RESPONSE_SCHEMA,
         },
       }),
       redirect: 'error',
@@ -1437,7 +1441,7 @@ export async function identifyWithGemini(params: {
       throw new Error('Gemini API returned an empty response');
     }
 
-    const parsed = extractJsonObject(rawText);
+    const parsed = JSON.parse(rawText) as Record<string, unknown>;
     params.onProgress?.({
       percent: 92,
       stage: 'Parsing detected credits from Gemini response…',

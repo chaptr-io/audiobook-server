@@ -90,6 +90,8 @@ interface MobileNowPlayingSheetProps {
   prevLabel: string;
   nextLabel: string;
   dragLockRef: MutableRefObject<boolean>;
+  skippedRenderWhileLockedRef?: MutableRefObject<boolean>;
+  onAnimLockReleased?: () => void;
   barRef: RefObject<HTMLDivElement | null>;
   miniBarRef: RefObject<HTMLDivElement | null>;
   miniCoverRef: RefObject<HTMLDivElement | null>;
@@ -101,13 +103,25 @@ interface MobileNowPlayingSheetProps {
   onClosePlayer: () => void;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [role="slider"]:not([aria-disabled="true"])';
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.closest('[inert]') && el.getAttribute('aria-hidden') !== 'true'
+  );
+}
+
 function MobileNowPlayingSheetImpl({
   open,
   hasChapters,
+  hasChaptersOrTracks,
   chapterHeading,
   prevLabel,
   nextLabel,
   dragLockRef,
+  onAnimLockReleased,
   barRef,
   miniBarRef,
   miniCoverRef,
@@ -127,6 +141,9 @@ function MobileNowPlayingSheetImpl({
   const [unlockHolding, setUnlockHolding] = useState(false);
   const [viewportH, setViewportH] = useState<number>(readViewportHeight);
   const unlockTimeoutRef = useRef<number | null>(null);
+  const lockOverlayRef = useRef<HTMLDivElement | null>(null);
+  const unlockButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const onMinimizeRef = useRef(onMinimize);
   onMinimizeRef.current = onMinimize;
 
@@ -206,6 +223,7 @@ function MobileNowPlayingSheetImpl({
     onMinimize,
     onClosePlayer,
     onSettledClosed: handleSettledClosed,
+    onAnimLockReleased,
   });
 
   const book = player.book;
@@ -222,7 +240,67 @@ function MobileNowPlayingSheetImpl({
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    sheetRef.current?.focus({ preventScroll: true });
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected && !prev.closest('[inert]')) {
+        prev.focus({ preventScroll: true });
+      }
+    };
+  }, [open, sheetRef]);
+
+  useEffect(() => {
+    const sheetEl = sheetRef.current;
+    if (!open || !sheetEl) return;
+    if (controlsLocked) {
+      sheetEl.setAttribute('aria-hidden', 'true');
+      if ('inert' in sheetEl) sheetEl.inert = true;
+      unlockButtonRef.current?.focus({ preventScroll: true });
+    } else {
+      sheetEl.removeAttribute('aria-hidden');
+      if ('inert' in sheetEl) sheetEl.inert = false;
+    }
+  }, [open, controlsLocked, sheetRef]);
+
+  useEffect(() => {
+    if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        if (
+          !controlsLocked &&
+          (activeModal !== null ||
+            activePanel !== null ||
+            showHeaderMenu ||
+            mobileDownload.downloadDialog !== null)
+        ) {
+          return;
+        }
+        const container = controlsLocked ? lockOverlayRef.current : sheetRef.current;
+        if (!container) return;
+        const focusables = getFocusableElements(container);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          container.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (!activeEl || !container.contains(activeEl)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && activeEl === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && activeEl === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (
         controlsLocked ||
@@ -244,6 +322,7 @@ function MobileNowPlayingSheetImpl({
     controlsLocked,
     mobileDownload.downloadDialog,
     open,
+    sheetRef,
     showHeaderMenu,
   ]);
   const ambientCoverSrc = book
@@ -324,7 +403,8 @@ function MobileNowPlayingSheetImpl({
           role="dialog"
           aria-modal="true"
           aria-label="Now playing"
-          className="absolute inset-0 flex flex-col overflow-hidden overscroll-contain bg-transparent theme-sheet-shadow"
+          tabIndex={-1}
+          className="absolute inset-0 flex flex-col overflow-hidden overscroll-contain bg-transparent outline-none theme-sheet-shadow"
           style={{
             paddingTop: 'var(--safe-inset-top)',
             paddingBottom:
@@ -385,10 +465,9 @@ function MobileNowPlayingSheetImpl({
                   ) : mobileDownload.isFailed ? (
                     <button
                       type="button"
-                      disabled={!mobileDownload.canStartDownload}
-                      onClick={mobileDownload.startDownload}
-                      aria-label="Retry offline download"
-                      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25 disabled:cursor-default"
+                      onClick={() => mobileDownload.setDownloadDialog('failed')}
+                      aria-label="Download failed — view options"
+                      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25"
                     >
                       <AlertCircle className="h-3 w-3" />
                       <span>{mobileDownload.canStartDownload ? 'Failed · Retry' : 'Failed'}</span>
@@ -479,6 +558,18 @@ function MobileNowPlayingSheetImpl({
                                   >
                                     <X className="h-4 w-4 text-stone-400" />
                                     Cancel download
+                                  </Menu.Item>
+                                )}
+                                {mobileDownload.isFailed && (
+                                  <Menu.Item
+                                    onClick={() => {
+                                      setShowHeaderMenu(false);
+                                      mobileDownload.dismissFailedDownload();
+                                    }}
+                                    className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 outline-none transition data-[highlighted]:bg-stone-800"
+                                  >
+                                    <X className="h-4 w-4 text-stone-400" />
+                                    Dismiss failed download
                                   </Menu.Item>
                                 )}
                                 {!mobileDownload.isDownloading &&
@@ -614,6 +705,7 @@ function MobileNowPlayingSheetImpl({
               <MobileSheetTransport
                 active={open}
                 hasChapters={hasChapters}
+                hasChaptersOrTracks={hasChaptersOrTracks}
                 chapterHeading={chapterHeading}
                 prevLabel={prevLabel}
                 nextLabel={nextLabel}
@@ -888,8 +980,13 @@ function MobileNowPlayingSheetImpl({
 
       {open && controlsLocked && (
         <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/55 backdrop-blur-[2px] select-none touch-none"
-          style={{ paddingBottom: 'calc(3rem + var(--safe-inset-bottom, 0px))' }}
+          ref={lockOverlayRef}
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/55 backdrop-blur-[2px] outline-none select-none touch-none"
+          style={{
+            paddingBottom:
+              'calc(3rem + max(var(--native-bottom-chrome-height, 0px), var(--safe-inset-bottom, 0px)))',
+          }}
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
@@ -902,7 +999,10 @@ function MobileNowPlayingSheetImpl({
             <span>Controls locked</span>
           </div>
           <button
+            ref={unlockButtonRef}
             type="button"
+            aria-label="Hold to unlock player controls"
+            aria-keyshortcuts="Enter Space"
             onPointerDown={(e) => {
               e.stopPropagation();
               startUnlockHold();
@@ -913,6 +1013,23 @@ function MobileNowPlayingSheetImpl({
             }}
             onPointerLeave={cancelUnlockHold}
             onPointerCancel={cancelUnlockHold}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.repeat) {
+                  startUnlockHold();
+                }
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                cancelUnlockHold();
+              }
+            }}
+            onBlur={cancelUnlockHold}
             onContextMenu={(e) => e.preventDefault()}
             className="relative overflow-hidden rounded-full border border-amber-500/50 bg-stone-900/95 px-6 py-3 text-sm font-semibold text-amber-300 theme-popover-shadow transition active:scale-95"
           >
@@ -933,6 +1050,9 @@ function MobileNowPlayingSheetImpl({
       <MobilePlayerDownloadDialog
         bookTitle={book.title}
         downloadDialog={mobileDownload.downloadDialog}
+        failedError={mobileDownload.failedError}
+        canRetry={mobileDownload.canStartDownload}
+        onRetry={mobileDownload.startDownload}
         onDismiss={() => mobileDownload.setDownloadDialog(null)}
         onConfirm={mobileDownload.confirmDialogAction}
       />
@@ -940,10 +1060,16 @@ function MobileNowPlayingSheetImpl({
   );
 }
 
-export const MobileNowPlayingSheet = memo(
-  MobileNowPlayingSheetImpl,
-  (prev, next) =>
+export const MobileNowPlayingSheet = memo(MobileNowPlayingSheetImpl, (prev, next) => {
+  if (
     prev.open === next.open &&
     prev.activeModal === next.activeModal &&
     (next.dragLockRef.current || (!prev.open && !next.open))
-);
+  ) {
+    if (next.dragLockRef.current && next.skippedRenderWhileLockedRef) {
+      next.skippedRenderWhileLockedRef.current = true;
+    }
+    return true;
+  }
+  return false;
+});

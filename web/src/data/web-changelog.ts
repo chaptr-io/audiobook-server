@@ -7,6 +7,24 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.17',
+    date: '2026-12-31',
+    title: 'Player UI, Accessibility & Offline Parity Fixes',
+    changes: [
+      'Prevented mobile scrubber drags from triggering Now Playing sheet minimize, added focus trapping/inert background and keyboard unlock to the mobile player sheet and lock overlay, and updated live scrub-preview progress labels.',
+      'Aligned player parity across desktop and mobile web: hid Bookmarks/History tabs on Inbox previews, enabled single-track Tracks modal access and offline download removal on mobile, added failed-download details/dismissal, and confirmed active download cancels on desktop.',
+      'Fixed File Info to report live playbackSource, removed the redundant mobile 0 dB Volume Boost Reset button, and hardened BookmarksModal Escape handling.',
+    ],
+  },
+  {
+    version: '1.103.16',
+    date: '2026-12-31',
+    title: 'Gemini Structured Output Schema',
+    changes: [
+      'Use native Gemini responseSchema for audiobook audio identification instead of prompt-level JSON coercion and regex extraction',
+    ],
+  },
+  {
     version: '1.103.15',
     date: '2026-12-31',
     title: 'Offline Sync, Ratings, & Frontend Performance',

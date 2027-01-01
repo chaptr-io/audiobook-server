@@ -58,6 +58,7 @@ export function BookmarksModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         if (editingId !== null) {

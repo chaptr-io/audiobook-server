@@ -169,6 +169,14 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const miniCoverRef = useRef<HTMLDivElement | null>(null);
   const suppressMiniClickUntilRef = useRef(0);
   const sheetDragLockRef = useRef(false);
+  const sheetSkippedRenderRef = useRef(false);
+  const [, setSheetSyncTick] = useState(0);
+  const handleSheetAnimLockReleased = useCallback(() => {
+    if (sheetSkippedRenderRef.current) {
+      sheetSkippedRenderRef.current = false;
+      setSheetSyncTick((n) => n + 1);
+    }
+  }, []);
   useElementHeightVar(barRef, '--app-player-height', isDesktop ? 'desktop' : mobileDockSlot, '0px');
 
   const mobileExpanded = isMobilePlayerExpandedState(location.state);
@@ -1003,6 +1011,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
               prevLabel={prevLabel}
               nextLabel={nextLabel}
               dragLockRef={sheetDragLockRef}
+              skippedRenderWhileLockedRef={sheetSkippedRenderRef}
+              onAnimLockReleased={handleSheetAnimLockReleased}
               barRef={barRef}
               miniBarRef={miniBarRef}
               miniCoverRef={miniCoverRef}
@@ -1059,7 +1069,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   currentTrackId={currentTrack.id}
                   isPlaying={player.isPlaying}
                   onSelectChapter={(ch) => void player.selectTimelineChapter(ch, true)}
-                  onSwitchTab={handleSwitchTabbedModal}
+                  onSwitchTab={player.isPreviewOnly ? undefined : handleSwitchTabbedModal}
                   onClose={handleCloseTabbedModal}
                 />
               )}
@@ -1115,6 +1125,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
             <FileInfoModal
               book={book}
               currentTrack={player.currentTrack}
+              playbackSource={player.playbackSource}
               onClose={() => setActiveModal(null)}
             />
           )}

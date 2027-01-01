@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.22.1',
+    date: '2026-12-31',
+    title: 'Player Dialogs, Offline Parity & Slider Performance',
+    changes: [
+      'Fixed Bookmarks dialog inline-edit row click, added Cancel-Edit, dirty-gated Save, 250-char limit, busy dismiss/Back guards, IME scrolling, and replaced the History clear AlertDialog with an in-window confirm dialog.',
+      'Added nav-bar clearance to the Controls Locked overlay, moved slider persistence/IPC writes off the drag hot path and disk sync off the main thread, and aligned chapter-skip buttons, offline download removal, failed-download recovery, and File Info fallbacks.',
+      'Added the Custom Vocal EQ chip and light-theme track contrast in settings, hydrated custom sleep timers with shake sensitivity readouts, fixed fade-out draft commit-on-blur, and updated live scrub-preview book progress.',
+    ],
+  },
+  {
     version: '1.22.0',
     date: '2026-12-31',
     title: 'Multi-Format Ebook Offline Support',

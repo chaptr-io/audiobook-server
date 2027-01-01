@@ -187,7 +187,9 @@ fun OfflineNowPlayingSheet(
     }
 
     BackHandler(enabled = activePanel != null && !controlsLocked) {
-        activePanel = null
+        if (!(activePanel == OfflineSheetPanel.BOOKMARKS && bookmarksBusy)) {
+            activePanel = null
+        }
     }
 
     LaunchedEffect(skipBadgeSeq, skipBadgeDeltaSec) {
@@ -210,13 +212,25 @@ fun OfflineNowPlayingSheet(
         playerState.sleepRemainingSec,
         playerState.sleepTimerKind,
     )
-    val hasChapters = !bookDetail?.chapters.isNullOrEmpty()
-    val hasMultipleTracks = (bookDetail?.tracks?.size ?: 0) > 1
+    val chapters = bookDetail?.chapters.orEmpty()
+    val trackCount = bookDetail?.tracks?.size ?: 0
+    val hasChapters = chapters.isNotEmpty()
+    val hasMultipleTracks = trackCount > 1
     val canNavigateChapters = hasChapters || hasMultipleTracks
-    val hasChaptersOrTracks = (bookDetail?.chapters?.isNotEmpty() == true) || (bookDetail?.tracks?.isNotEmpty() == true)
+    val canSkipNext = if (hasChapters) {
+        val activeIdx = scrubber.activeChapter?.let { active ->
+            chapters.indexOfFirst { it.id == active.id }
+        } ?: -1
+        if (activeIdx >= 0) activeIdx < chapters.lastIndex else chapters.size > 1
+    } else {
+        hasMultipleTracks && playerState.trackIndex < trackCount - 1
+    }
+    val hasChaptersOrTracks = hasChapters || trackCount > 0
     val dlStatus = downloadState?.status
     val isDownloading = dlStatus == "queued" || dlStatus == "downloading"
-    val isDownloaded = dlStatus == "downloaded" || !isOnline
+    val isFailed = dlStatus == "failed"
+    val isDownloaded = !isFailed && (dlStatus == "downloaded" || !isOnline)
+    val canRetryDownload = isFailed && isOnline && onStartDownload != null
     val downloadPercentLabel = if (isDownloading) {
         val total = downloadState.totalBytes
         val downloaded = downloadState.bytesDownloaded
@@ -233,7 +247,8 @@ fun OfflineNowPlayingSheet(
     }
     val downloadEnabled = when {
         isDownloading -> onCancelDownload != null
-        isDownloaded -> isOnline && onRemoveDownload != null
+        isFailed -> canRetryDownload || onCancelDownload != null
+        isDownloaded -> onRemoveDownload != null
         else -> isOnline && onStartDownload != null
     }
 
@@ -381,7 +396,9 @@ fun OfflineNowPlayingSheet(
                     isOnline = isOnline,
                     isPlayingLocal = playerState.isPlayingLocal,
                     isDownloading = isDownloading,
+                    isFailed = isFailed,
                     isDownloaded = isDownloaded,
+                    canRetryDownload = canRetryDownload,
                     downloadPercentLabel = downloadPercentLabel,
                     downloadEnabled = downloadEnabled,
                     onCollapse = onCollapse,
@@ -392,6 +409,8 @@ fun OfflineNowPlayingSheet(
                     },
                     onOpenSettings = { activePanel = OfflineSheetPanel.SETTINGS },
                     onOpenFileInfo = { activePanel = OfflineSheetPanel.FILE_INFO },
+                    onRetryDownload = { onStartDownload?.invoke() },
+                    onDismissFailedDownload = { onCancelDownload?.invoke() },
                     onDownloadChipClick = {
                         when {
                             isDownloading -> activePanel = OfflineSheetPanel.DOWNLOAD_CANCEL
@@ -669,6 +688,7 @@ fun OfflineNowPlayingSheet(
                     showChapterSkipButtons = preferences.showChapterSkipButtons,
                     hasChapters = hasChapters,
                     canNavigateChapters = canNavigateChapters,
+                    canSkipNext = canSkipNext,
                     onTogglePlay = controls.onTogglePlay,
                     onSkip = { deltaSec ->
                         skipBadgeDeltaSec = ThumbOnlyScrubberMath.accumulateSkipDelta(

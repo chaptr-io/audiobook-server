@@ -52,6 +52,7 @@ internal fun PlayerTransportControls(
     showChapterSkipButtons: Boolean,
     hasChapters: Boolean,
     canNavigateChapters: Boolean,
+    canSkipNext: Boolean = canNavigateChapters,
     onTogglePlay: () -> Unit,
     onSkip: (Double) -> Unit,
     onPrevChapter: () -> Unit,
@@ -69,15 +70,14 @@ internal fun PlayerTransportControls(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showChapterSkipButtons) {
+        if (showChapterSkipButtons && canNavigateChapters) {
             IconButton(
                 onClick = { if (hasChapters) onPrevChapter() else onPrevTrack() },
-                enabled = canNavigateChapters,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_prev_chapter),
                     contentDescription = "Previous chapter",
-                    tint = if (canNavigateChapters) theme.text else theme.muted.copy(alpha = 0.4f),
+                    tint = theme.text,
                     modifier = Modifier.size(28.dp),
                 )
             }
@@ -159,15 +159,15 @@ internal fun PlayerTransportControls(
             onLongClick = { onSkip(playerState.longForwardSec.toDouble()) },
         )
 
-        if (showChapterSkipButtons) {
+        if (showChapterSkipButtons && canNavigateChapters) {
             IconButton(
                 onClick = { if (hasChapters) onNextChapter() else onNextTrack() },
-                enabled = canNavigateChapters,
+                enabled = canSkipNext,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_next_chapter),
                     contentDescription = "Next chapter",
-                    tint = if (canNavigateChapters) theme.text else theme.muted.copy(alpha = 0.4f),
+                    tint = if (canSkipNext) theme.text else theme.muted.copy(alpha = 0.4f),
                     modifier = Modifier.size(28.dp),
                 )
             }

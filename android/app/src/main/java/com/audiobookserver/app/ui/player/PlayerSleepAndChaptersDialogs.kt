@@ -44,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audiobookserver.app.data.BookDetailDto
+import com.audiobookserver.app.media.ShakeIntensity
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,8 +77,26 @@ internal fun OfflineSleepTimerDialog(
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
-    var customMinutesText by remember { mutableStateOf("") }
-    var customSecondsText by remember { mutableStateOf("") }
+    val initialCustomDuration = if (
+        sleepTimerKind == "minutes" &&
+        sleepDurationSec != null &&
+        sleepDurationSec > 0 &&
+        SLEEP_PRESETS.none { it * 60 == sleepDurationSec }
+    ) {
+        sleepDurationSec
+    } else {
+        null
+    }
+    var customMinutesText by remember(initialCustomDuration) {
+        mutableStateOf(
+            initialCustomDuration?.let { (it / 60).takeIf { m -> m > 0 }?.toString().orEmpty() }.orEmpty(),
+        )
+    }
+    var customSecondsText by remember(initialCustomDuration) {
+        mutableStateOf(
+            initialCustomDuration?.let { (it % 60).takeIf { s -> s > 0 }?.toString().orEmpty() }.orEmpty(),
+        )
+    }
     var customError by remember { mutableStateOf<String?>(null) }
     val activeLabel = OfflineChapterTimeline.formatSleepCountdown(sleepRemainingSec, sleepTimerKind)
 
@@ -244,13 +264,37 @@ internal fun OfflineSleepTimerDialog(
                         )
                     }
                     if (shakeToResetEnabled && onChangeShakeIntensity != null) {
+                        var draftShakeIntensity by remember {
+                            mutableIntStateOf(shakeIntensity.coerceIn(0, 100))
+                        }
+                        LaunchedEffect(shakeIntensity) {
+                            draftShakeIntensity = shakeIntensity.coerceIn(0, 100)
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Sensitivity",
+                                    color = theme.muted,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Text(
+                                    text = "${draftShakeIntensity}% · ${ShakeIntensity.labelFor(draftShakeIntensity)}",
+                                    color = theme.accent,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                             PlayerSlider(
-                                value = shakeIntensity.toFloat().coerceIn(0f, 100f),
+                                value = draftShakeIntensity.toFloat(),
                                 onValueChange = { raw ->
-                                    val next = raw.roundToInt().coerceIn(0, 100)
-                                    if (next != shakeIntensity) {
-                                        onChangeShakeIntensity(next)
+                                    draftShakeIntensity = raw.roundToInt().coerceIn(0, 100)
+                                },
+                                onValueChangeFinished = {
+                                    if (draftShakeIntensity != shakeIntensity) {
+                                        onChangeShakeIntensity(draftShakeIntensity)
                                     }
                                 },
                                 valueRange = 0f..100f,

@@ -33,14 +33,16 @@ export interface MobilePlayerDownloadState {
   isOnline: boolean;
   isDownloading: boolean;
   isFailed: boolean;
+  failedError: string | null;
   isDownloaded: boolean;
   canStartDownload: boolean;
   showDownloadButton: boolean;
   canRemoveDownload: boolean;
   savingLabel: string;
-  downloadDialog: 'cancel' | 'remove' | null;
-  setDownloadDialog: (dialog: 'cancel' | 'remove' | null) => void;
+  downloadDialog: 'cancel' | 'remove' | 'failed' | null;
+  setDownloadDialog: (dialog: 'cancel' | 'remove' | 'failed' | null) => void;
   startDownload: () => void;
+  dismissFailedDownload: () => void;
   confirmDialogAction: () => void;
 }
 
@@ -55,7 +57,7 @@ export function useMobilePlayerDownload({
   const dl = useDownloadEntry(bookId);
   const isOnline = useIsOnline();
   const dlProgress = useDownloadProgress(bookId);
-  const [downloadDialog, setDownloadDialog] = useState<'cancel' | 'remove' | null>(null);
+  const [downloadDialog, setDownloadDialog] = useState<'cancel' | 'remove' | 'failed' | null>(null);
 
   useModalBackHandler(() => setDownloadDialog(null), {
     enabled: downloadDialog !== null,
@@ -78,24 +80,31 @@ export function useMobilePlayerDownload({
   const isDownloading =
     dl?.status === 'downloading' || dl?.status === 'queued' || dl?.status === 'saving';
   const isFailed = dl?.status === 'failed';
+  const failedError = dl?.error ?? null;
   const isDownloaded = dl?.status === 'downloaded';
   const canStartDownload = canDownload && isOnline && !missingAt && trackCount > 0;
   const showDownloadButton =
     !isDownloading && !isFailed && !isDownloaded && playbackSource !== 'local' && canStartDownload;
-  const canRemoveDownload = isOnline && isDownloaded;
+  const canRemoveDownload = isDownloaded;
   const savingLabel =
     dl?.status === 'queued' || dl?.status === 'saving' ? 'Saving…' : `Saving ${dlPct}%`;
 
   const startDownload = () => {
     if (canStartDownload) {
+      setDownloadDialog(null);
       void useDownloadsStore.getState().downloadBook(bookId);
     }
+  };
+
+  const dismissFailedDownload = () => {
+    setDownloadDialog(null);
+    void useDownloadsStore.getState().cancelDownload(bookId);
   };
 
   const confirmDialogAction = () => {
     const action = downloadDialog;
     setDownloadDialog(null);
-    if (action === 'cancel') {
+    if (action === 'cancel' || action === 'failed') {
       void useDownloadsStore.getState().cancelDownload(bookId);
     } else if (action === 'remove') {
       void useDownloadsStore.getState().deleteDownload(bookId);
@@ -106,6 +115,7 @@ export function useMobilePlayerDownload({
     isOnline: isOnline,
     isDownloading,
     isFailed,
+    failedError,
     isDownloaded,
     canStartDownload,
     showDownloadButton,
@@ -114,6 +124,7 @@ export function useMobilePlayerDownload({
     downloadDialog,
     setDownloadDialog,
     startDownload,
+    dismissFailedDownload,
     confirmDialogAction,
   };
 }
@@ -121,11 +132,17 @@ export function useMobilePlayerDownload({
 export function MobilePlayerDownloadDialog({
   bookTitle,
   downloadDialog,
+  failedError,
+  canRetry,
+  onRetry,
   onDismiss,
   onConfirm,
 }: {
   bookTitle: string;
-  downloadDialog: 'cancel' | 'remove' | null;
+  downloadDialog: 'cancel' | 'remove' | 'failed' | null;
+  failedError?: string | null;
+  canRetry?: boolean;
+  onRetry?: () => void;
   onDismiss: () => void;
   onConfirm: () => void;
 }) {
@@ -137,32 +154,67 @@ export function MobilePlayerDownloadDialog({
     <Modal
       onClose={onDismiss}
       handleBackButton={false}
-      ariaLabel={downloadDialog === 'cancel' ? 'Cancel download' : 'Remove download'}
-      panelClassName="max-w-xs overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
+      ariaLabel={
+        downloadDialog === 'cancel'
+          ? 'Cancel download'
+          : downloadDialog === 'failed'
+            ? 'Download failed'
+            : 'Remove download'
+      }
+      panelClassName="animate-modal-in max-w-xs overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950 p-5 theme-modal-shadow"
     >
       <h2 className="text-base font-semibold text-stone-100">
-        {downloadDialog === 'cancel' ? 'Cancel Download?' : 'Remove Download?'}
+        {downloadDialog === 'cancel'
+          ? 'Cancel Download?'
+          : downloadDialog === 'failed'
+            ? 'Download Failed'
+            : 'Remove Download?'}
       </h2>
       <p className="mt-2 text-sm text-stone-400">
         {downloadDialog === 'cancel'
           ? `Stop downloading "${bookTitle}" for offline listening?`
-          : `Remove the offline copy of "${bookTitle}" from this device?`}
+          : downloadDialog === 'failed'
+            ? (failedError ?? `Failed to download "${bookTitle}" for offline listening.`)
+            : `Remove the offline copy of "${bookTitle}" from this device?`}
       </p>
       <div className="mt-5 flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
-        >
-          Keep
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
-        >
-          {downloadDialog === 'cancel' ? 'Cancel Download' : 'Remove'}
-        </button>
+        {downloadDialog === 'failed' ? (
+          <>
+            <button
+              type="button"
+              onClick={onConfirm}
+              className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+            >
+              Dismiss
+            </button>
+            {canRetry && onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+              >
+                Retry
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+            >
+              Keep
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
+            >
+              {downloadDialog === 'cancel' ? 'Cancel Download' : 'Remove'}
+            </button>
+          </>
+        )}
       </div>
     </Modal>
   );
@@ -176,14 +228,17 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
   const isOnline = useIsOnline();
   const dlProgress = useDownloadProgress(bookId);
   const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
+  const [confirmCancelDownload, setConfirmCancelDownload] = useState(false);
 
   useEffect(() => {
     setConfirmDeleteDownload(false);
+    setConfirmCancelDownload(false);
   }, [bookId]);
 
   useEffect(() => {
     if (!props.open) {
       setConfirmDeleteDownload(false);
+      setConfirmCancelDownload(false);
     }
   }, [props.open]);
 
@@ -305,14 +360,37 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
                             style={{ width: `${dlPct}%` }}
                           />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void useDownloadsStore.getState().cancelDownload(bookId)}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/40 hover:text-rose-200"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Cancel download
-                        </button>
+                        {confirmCancelDownload ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmCancelDownload(false);
+                                props.onClose();
+                                void useDownloadsStore.getState().cancelDownload(bookId);
+                              }}
+                              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500"
+                            >
+                              Cancel download
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCancelDownload(false)}
+                              className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
+                            >
+                              Keep
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancelDownload(true)}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/40 hover:text-rose-200"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            Cancel download
+                          </button>
+                        )}
                       </div>
                     ) : dl?.status === 'downloaded' ? (
                       <div className="space-y-2.5">

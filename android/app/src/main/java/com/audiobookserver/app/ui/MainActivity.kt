@@ -1204,26 +1204,33 @@ class MainActivity : ComponentActivity() {
     )
 
     internal fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {
-        // Persist synchronously so settings survive immediate app close or disconnected MediaController.
+        // Persist SharedPreferences synchronously so settings survive immediate app close,
+        // then record the offline sync queue file off the main thread.
         app.serverConfigStore.writeSyncedPlayerPreferences(prefs)
         val persisted = readCurrentPlayerPreferences()
         mediaController?.sendCustomCommand(
             SessionCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY),
             Bundle.EMPTY,
         )
-        app.offlineSyncStore.recordPreferences(persisted)
         nativeChromeState.playerPreferences = persisted
         overlayComposeState?.playerPreferences = persisted
-        schedulePreferencesFlush()
+        schedulePreferencesFlush(pendingPrefs = persisted)
     }
 
-    internal fun schedulePreferencesFlush(immediate: Boolean = false) {
+    internal fun schedulePreferencesFlush(
+        immediate: Boolean = false,
+        pendingPrefs: PlayerPreferencesDto? = null,
+    ) {
         preferencesFlushJob?.cancel()
-        if (!hasActiveNetwork()) {
+        if (pendingPrefs == null && !hasActiveNetwork()) {
             preferencesFlushJob = null
             return
         }
         preferencesFlushJob = lifecycleScope.launch(Dispatchers.IO) {
+            if (pendingPrefs != null) {
+                suspendRunCatching { app.offlineSyncStore.recordPreferences(pendingPrefs) }
+            }
+            if (!hasActiveNetwork()) return@launch
             if (!immediate) {
                 delay(350L)
             }

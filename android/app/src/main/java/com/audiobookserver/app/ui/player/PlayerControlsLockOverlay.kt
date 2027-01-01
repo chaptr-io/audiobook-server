@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,7 +61,9 @@ internal fun PlayerControlsLockOverlay(
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            modifier = Modifier.padding(bottom = 52.dp),
+            modifier = Modifier
+                .navigationBarsPadding()
+                .padding(bottom = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

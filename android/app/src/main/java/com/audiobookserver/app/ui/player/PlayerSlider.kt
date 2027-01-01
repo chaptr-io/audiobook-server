@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,10 +40,12 @@ internal fun PlayerSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
     colors: SliderColors = SliderDefaults.colors(),
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val theme = LocalVisualTheme.current
     var locked by remember { mutableStateOf(true) }
     val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
     val sliderState = rememberSliderState(
         value = clamped,
         trackRange = valueRange,
@@ -64,6 +67,11 @@ internal fun PlayerSlider(
                 if (!locked) {
                     sliderState.value = next
                     onValueChange(next)
+                }
+            },
+            onValueChangeFinished = {
+                if (!locked) {
+                    latestOnFinished?.invoke()
                 }
             },
             modifier = Modifier

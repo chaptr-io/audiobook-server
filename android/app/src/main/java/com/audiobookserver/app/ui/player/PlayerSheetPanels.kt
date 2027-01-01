@@ -51,7 +51,7 @@ internal fun PlayerSheetPanelHost(
     PlayerModalBackdrop(
         visible = isModalVisible,
         onDismiss = {
-            if (isModalVisible) {
+            if (isModalVisible && !(activePanel == OfflineSheetPanel.BOOKMARKS && bookmarksBusy)) {
                 onPanelChange(null)
             }
         },

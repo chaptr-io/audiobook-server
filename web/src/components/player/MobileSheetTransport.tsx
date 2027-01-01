@@ -64,6 +64,7 @@ const MobileChapterTicks = memo(function MobileChapterTicks({
 export interface MobileSheetTransportProps {
   active?: boolean;
   hasChapters: boolean;
+  hasChaptersOrTracks?: boolean;
   chapterHeading: string;
   prevLabel: string;
   nextLabel: string;
@@ -86,6 +87,7 @@ export function MobileSheetTransport({ active = true, ...props }: MobileSheetTra
 
 function MobileSheetTransportLive({
   hasChapters,
+  hasChaptersOrTracks = hasChapters,
   chapterHeading,
   prevLabel,
   nextLabel,
@@ -127,9 +129,9 @@ function MobileSheetTransportLive({
             hasChapters && player.showChapterSkipButtons ? 'justify-between' : 'justify-center'
           }`}
         >
-          {hasChapters ? (
+          {hasChaptersOrTracks ? (
             <>
-              {player.showChapterSkipButtons && (
+              {hasChapters && player.showChapterSkipButtons && (
                 <button
                   type="button"
                   onClick={() => void player.prevChapter()}
@@ -155,7 +157,7 @@ function MobileSheetTransportLive({
                 )}
               </button>
 
-              {player.showChapterSkipButtons && (
+              {hasChapters && player.showChapterSkipButtons && (
                 <button
                   type="button"
                   onClick={() => void player.nextChapter()}
@@ -284,13 +286,17 @@ function MobileSheetTransportLive({
           <span className="shrink-0">{formatClock(scrubPreviewValue ?? scrubber.value)}</span>
           {scrubber.overallDuration > 0 &&
             (() => {
+              const displayedOverallSec =
+                scrubPreviewValue !== null
+                  ? scrubber.toTargetOverallSec(scrubPreviewValue)
+                  : scrubber.overallTime;
               const overallRemainingSec = Math.max(
                 0,
-                scrubber.overallDuration - scrubber.overallTime
+                scrubber.overallDuration - displayedOverallSec
               );
               const bookPct = Math.min(
                 100,
-                Math.max(0, Math.round((scrubber.overallTime / scrubber.overallDuration) * 100))
+                Math.max(0, Math.round((displayedOverallSec / scrubber.overallDuration) * 100))
               );
               return (
                 <span className="min-w-0 truncate font-sans text-[11px] tabular-nums text-stone-400/90">

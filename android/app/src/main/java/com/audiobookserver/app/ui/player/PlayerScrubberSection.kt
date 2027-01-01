@@ -171,11 +171,12 @@ internal fun PlayerScrubberSection(
             maxLines = 1,
         )
         if (scrubber.overallDurationSec > 0.0) {
-            val bookPct = ((scrubber.overallPositionSec / scrubber.overallDurationSec) * 100)
+            val displayedOverallSec = scrubber.toOverallSec(displayedSec)
+            val bookPct = ((displayedOverallSec / scrubber.overallDurationSec) * 100)
                 .roundToInt()
                 .coerceIn(0, 100)
             val centerText = if (scrubber.mode == OfflineScrubberState.Mode.CHAPTER) {
-                val overallRem = (scrubber.overallDurationSec - scrubber.overallPositionSec)
+                val overallRem = (scrubber.overallDurationSec - displayedOverallSec)
                     .coerceAtLeast(0.0)
                 "${formatCompactDuration(overallRem)} left · $bookPct%"
             } else {

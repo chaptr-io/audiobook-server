@@ -25,13 +25,18 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -305,6 +310,12 @@ internal fun PlaybackSettingsTab(
             title = "Default Speed",
             summary = formatSpeedLabel(prefs.defaultPlaybackRate),
         ) {
+            var draftDefaultRate by remember {
+                mutableFloatStateOf(prefs.defaultPlaybackRate.coerceIn(0.5f, 3.0f))
+            }
+            LaunchedEffect(prefs.defaultPlaybackRate) {
+                draftDefaultRate = prefs.defaultPlaybackRate.coerceIn(0.5f, 3.0f)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -323,7 +334,7 @@ internal fun PlaybackSettingsTab(
                     )
                 }
                 Text(
-                    text = formatSpeedLabel(prefs.defaultPlaybackRate),
+                    text = formatSpeedLabel(draftDefaultRate),
                     color = theme.accent,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -333,13 +344,19 @@ internal fun PlaybackSettingsTab(
             ChipOptionRow(
                 options = speedOptions,
                 selectedValue = prefs.defaultPlaybackRate,
-                onSelect = { rate -> onUpdate { it.copy(defaultPlaybackRate = rate) } },
+                onSelect = { rate ->
+                    draftDefaultRate = rate
+                    onUpdate { it.copy(defaultPlaybackRate = rate) }
+                },
             )
 
             PlayerSlider(
-                value = prefs.defaultPlaybackRate.coerceIn(0.5f, 3.0f),
+                value = draftDefaultRate,
                 onValueChange = { raw ->
-                    val snapped = ((raw * 40f).roundToInt() / 40f).coerceIn(0.5f, 3.0f)
+                    draftDefaultRate = ((raw * 40f).roundToInt() / 40f).coerceIn(0.5f, 3.0f)
+                },
+                onValueChangeFinished = {
+                    val snapped = ((draftDefaultRate * 40f).roundToInt() / 40f).coerceIn(0.5f, 3.0f)
                     if (snapped != prefs.defaultPlaybackRate) {
                         onUpdate { it.copy(defaultPlaybackRate = snapped) }
                     }
@@ -396,6 +413,13 @@ internal fun SleepTimerSettingsTab(
             if (prefs.shakeToResetSleepTimer) {
                 HorizontalDivider(color = theme.border)
 
+                var draftShakeIntensity by remember {
+                    mutableIntStateOf(prefs.shakeToResetIntensity.coerceIn(0, 100))
+                }
+                LaunchedEffect(prefs.shakeToResetIntensity) {
+                    draftShakeIntensity = prefs.shakeToResetIntensity.coerceIn(0, 100)
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -407,17 +431,19 @@ internal fun SleepTimerSettingsTab(
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(
-                        "${prefs.shakeToResetIntensity}% · ${ShakeIntensity.labelFor(prefs.shakeToResetIntensity)}",
+                        "${draftShakeIntensity}% · ${ShakeIntensity.labelFor(draftShakeIntensity)}",
                         color = theme.accent,
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
                 PlayerSlider(
-                    value = prefs.shakeToResetIntensity.toFloat(),
+                    value = draftShakeIntensity.toFloat(),
                     onValueChange = { raw ->
-                        val next = raw.roundToInt().coerceIn(0, 100)
-                        if (next != prefs.shakeToResetIntensity) {
-                            onUpdate { it.copy(shakeToResetIntensity = next) }
+                        draftShakeIntensity = raw.roundToInt().coerceIn(0, 100)
+                    },
+                    onValueChangeFinished = {
+                        if (draftShakeIntensity != prefs.shakeToResetIntensity) {
+                            onUpdate { it.copy(shakeToResetIntensity = draftShakeIntensity) }
                         }
                     },
                     valueRange = 0f..100f,
@@ -574,19 +600,33 @@ internal fun SleepTimerSettingsTab(
                 HorizontalDivider(color = theme.border)
 
                 var fadeDraft by remember { mutableStateOf(prefs.sleepTimerFadeOutSec.toString()) }
+                var fadeSliderDraft by remember {
+                    mutableIntStateOf(prefs.sleepTimerFadeOutSec.coerceIn(5, 300))
+                }
+                var fadeFieldHadFocus by remember { mutableStateOf(false) }
                 LaunchedEffect(prefs.sleepTimerFadeOutSec) {
                     fadeDraft = prefs.sleepTimerFadeOutSec.toString()
+                    fadeSliderDraft = prefs.sleepTimerFadeOutSec.coerceIn(5, 300)
                 }
+                val latestFadeSec by rememberUpdatedState(prefs.sleepTimerFadeOutSec)
+                val latestOnUpdate by rememberUpdatedState(onUpdate)
                 val commitFadeDraft = {
                     val parsed = fadeDraft.trim().toIntOrNull()
                     if (parsed != null) {
                         val clamped = parsed.coerceIn(5, 300)
                         fadeDraft = clamped.toString()
-                        if (clamped != prefs.sleepTimerFadeOutSec) {
-                            onUpdate { it.copy(sleepTimerFadeOutSec = clamped) }
+                        fadeSliderDraft = clamped
+                        if (clamped != latestFadeSec) {
+                            latestOnUpdate { it.copy(sleepTimerFadeOutSec = clamped) }
                         }
                     } else {
-                        fadeDraft = prefs.sleepTimerFadeOutSec.toString()
+                        fadeDraft = latestFadeSec.toString()
+                        fadeSliderDraft = latestFadeSec.coerceIn(5, 300)
+                    }
+                }
+                DisposableEffect(Unit) {
+                    onDispose {
+                        commitFadeDraft()
                     }
                 }
 
@@ -614,12 +654,15 @@ internal fun SleepTimerSettingsTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PlayerSlider(
-                        value = prefs.sleepTimerFadeOutSec.toFloat(),
+                        value = fadeSliderDraft.toFloat(),
                         onValueChange = { raw ->
                             val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(5, 300)
+                            fadeSliderDraft = snapped
                             fadeDraft = snapped.toString()
-                            if (snapped != prefs.sleepTimerFadeOutSec) {
-                                onUpdate { it.copy(sleepTimerFadeOutSec = snapped) }
+                        },
+                        onValueChangeFinished = {
+                            if (fadeSliderDraft != prefs.sleepTimerFadeOutSec) {
+                                onUpdate { it.copy(sleepTimerFadeOutSec = fadeSliderDraft) }
                             }
                         },
                         valueRange = 5f..300f,
@@ -633,12 +676,7 @@ internal fun SleepTimerSettingsTab(
                     OutlinedTextField(
                         value = fadeDraft,
                         onValueChange = { raw ->
-                            val digits = raw.filter { it.isDigit() }.take(3)
-                            fadeDraft = digits
-                            val parsed = digits.toIntOrNull()
-                            if (parsed != null && parsed in 5..300 && parsed != prefs.sleepTimerFadeOutSec) {
-                                onUpdate { it.copy(sleepTimerFadeOutSec = parsed) }
-                            }
+                            fadeDraft = raw.filter { it.isDigit() }.take(3)
                         },
                         singleLine = true,
                         suffix = {
@@ -661,7 +699,16 @@ internal fun SleepTimerSettingsTab(
                             unfocusedTextColor = theme.text,
                             cursorColor = theme.accent,
                         ),
-                        modifier = Modifier.width(84.dp),
+                        modifier = Modifier
+                            .width(84.dp)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    fadeFieldHadFocus = true
+                                } else if (fadeFieldHadFocus) {
+                                    fadeFieldHadFocus = false
+                                    commitFadeDraft()
+                                }
+                            },
                     )
                 }
             }
@@ -780,11 +827,32 @@ internal fun AudioDefaultsSettingsTab(
                     ),
                 )
             }
+            val customSelected = prefs.eqPreset == "custom"
+            FilterChip(
+                selected = customSelected,
+                onClick = { onUpdate { it.copy(eqPreset = "custom", eqBands = activeBands) } },
+                label = { Text("Custom") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = theme.accent,
+                    selectedLabelColor = theme.onAccent,
+                    labelColor = theme.textSecondary,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = customSelected,
+                    borderColor = theme.border,
+                    selectedBorderColor = theme.accent,
+                ),
+            )
         }
 
+        var draftBands by remember { mutableStateOf(activeBands) }
+        LaunchedEffect(activeBands) {
+            draftBands = activeBands
+        }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             bandLabels.forEachIndexed { idx, label ->
-                val bandVal = activeBands.getOrElse(idx) { 0f }
+                val bandVal = draftBands.getOrElse(idx) { 0f }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -800,15 +868,21 @@ internal fun AudioDefaultsSettingsTab(
                         value = bandVal,
                         onValueChange = { raw ->
                             val snapped = (raw.coerceIn(-12f, 12f) * 2f).roundToInt() / 2f
-                            val next = activeBands.toMutableList().apply { set(idx, snapped) }
-                            onUpdate { it.copy(eqPreset = "custom", eqBands = next) }
+                            val next = draftBands.toMutableList()
+                            if (idx < next.size) {
+                                next[idx] = snapped
+                                draftBands = next
+                            }
+                        },
+                        onValueChangeFinished = {
+                            onUpdate { it.copy(eqPreset = "custom", eqBands = draftBands) }
                         },
                         valueRange = -12f..12f,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
                             thumbColor = theme.accent,
                             activeTrackColor = theme.accent,
-                            inactiveTrackColor = theme.surfaceElevated,
+                            inactiveTrackColor = theme.trackColor,
                         ),
                     )
                     Text(

@@ -38,6 +38,8 @@ function InfoRow({ label, value, mono = false }: InfoRowProps) {
 export interface FileInfoContentProps {
   book: BookDetail;
   currentTrack: Track | null;
+  /** Live playback source from PlayerState when opened from the player. */
+  playbackSource?: 'local' | 'stream' | null;
   /** 'player' shows the playing/local copy; 'book-detail' shows the server's active version. */
   context?: 'player' | 'book-detail';
 }
@@ -130,10 +132,17 @@ function VirtualizedTracksList({
   );
 }
 
-export function FileInfoContent({ book, currentTrack, context = 'player' }: FileInfoContentProps) {
+export function FileInfoContent({
+  book,
+  currentTrack,
+  playbackSource,
+  context = 'player',
+}: FileInfoContentProps) {
   const dl = useDownloadEntry(book.id);
   const downloaded = dl?.status === 'downloaded';
-  const hasUpdate = downloaded && dl?.syncStatus === 'update_available';
+  const isPlayingLocal =
+    context === 'player' && playbackSource != null ? playbackSource === 'local' : downloaded;
+  const hasUpdate = isPlayingLocal && downloaded && dl?.syncStatus === 'update_available';
 
   const tracks = book.tracks ?? [];
   const activeTrack = currentTrack ?? tracks[0] ?? null;
@@ -160,7 +169,7 @@ export function FileInfoContent({ book, currentTrack, context = 'player' }: File
     : null;
   const containerFormat = trackExt ?? activeVersion?.format?.toUpperCase() ?? null;
 
-  const playbackSourceLabel = !downloaded
+  const playbackSourceLabel = !isPlayingLocal
     ? 'Streaming'
     : hasUpdate
       ? context === 'player'
@@ -188,7 +197,7 @@ export function FileInfoContent({ book, currentTrack, context = 'player' }: File
       {/* Source & Summary */}
       <section className="rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-3">
         <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-stone-400">
-          {downloaded ? (
+          {isPlayingLocal ? (
             <HardDrive className="h-3.5 w-3.5 text-amber-400" />
           ) : (
             <Radio className="h-3.5 w-3.5 text-amber-400" />
@@ -282,10 +291,11 @@ export function FileInfoContent({ book, currentTrack, context = 'player' }: File
 interface FileInfoModalProps {
   book: BookDetail;
   currentTrack: Track | null;
+  playbackSource?: 'local' | 'stream' | null;
   onClose: () => void;
 }
 
-export function FileInfoModal({ book, currentTrack, onClose }: FileInfoModalProps) {
+export function FileInfoModal({ book, currentTrack, playbackSource, onClose }: FileInfoModalProps) {
   return (
     <Modal
       onClose={onClose}
@@ -313,7 +323,7 @@ export function FileInfoModal({ book, currentTrack, onClose }: FileInfoModalProp
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <FileInfoContent book={book} currentTrack={currentTrack} />
+        <FileInfoContent book={book} currentTrack={currentTrack} playbackSource={playbackSource} />
       </div>
     </Modal>
   );

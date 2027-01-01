@@ -160,8 +160,8 @@ internal fun PlayerFileInfoDialog(
         }
     }
 
-    val totalSizeBytes = activeVersion?.totalSizeBytes
-        ?: tracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }.takeIf { it > 0L }
+    val totalSizeBytes = tracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }.takeIf { it > 0L }
+        ?: activeVersion?.totalSizeBytes
         ?: localMeta?.sizeBytes
     val totalDurationSec = (bookDetail?.durationSec?.takeIf { it > 0.0 })
         ?: tracks.sumOf { it.durationSec.coerceAtLeast(0.0) }.takeIf { it > 0.0 }
@@ -179,8 +179,8 @@ internal fun PlayerFileInfoDialog(
         monoFallback = activeVersion?.mono,
     )
     val mimeType = activeTrack?.mimeType?.ifBlank { null } ?: localMeta?.mimeType
-    val containerFormat = activeVersion?.format?.uppercase()
-        ?: activeTrack?.filename?.substringAfterLast('.', "")?.uppercase()?.ifBlank { null }
+    val containerFormat = activeTrack?.filename?.substringAfterLast('.', "")?.uppercase()?.ifBlank { null }
+        ?: activeVersion?.format?.uppercase()
 
     val loudness = bookDetail?.loudness
     val hasLoudness = loudness != null &&

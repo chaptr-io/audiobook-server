@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -44,6 +46,8 @@ import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.PlaybackHistoryStore
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
+
+private const val MAX_BOOKMARK_NOTE_LENGTH = 250
 
 @Composable
 internal fun NativeBookmarksDialog(
@@ -77,7 +81,10 @@ internal fun NativeBookmarksDialog(
         textContentColor = theme.textSecondary,
         title = { Text("Bookmarks") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -85,7 +92,7 @@ internal fun NativeBookmarksDialog(
                 ) {
                     OutlinedTextField(
                         value = newNote,
-                        onValueChange = { newNote = it },
+                        onValueChange = { newNote = it.take(MAX_BOOKMARK_NOTE_LENGTH) },
                         placeholder = { Text("Add note (optional)") },
                         singleLine = true,
                         enabled = !isBusy,
@@ -137,23 +144,26 @@ internal fun NativeBookmarksDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(bookmarks, key = { it.id }) { bm ->
+                            val isEditingThis = editingId == bm.id
+                            val trimmedEdit = editingTitle.trim()
+                            val isEditDirty = trimmedEdit != bm.title.orEmpty().trim()
                             Surface(
                                 color = theme.surfaceElevated,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onJump(bm) },
+                                    .clickable(enabled = !isEditingThis) { onJump(bm) },
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    if (editingId == bm.id) {
+                                    if (isEditingThis) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             OutlinedTextField(
                                                 value = editingTitle,
-                                                onValueChange = { editingTitle = it },
+                                                onValueChange = { editingTitle = it.take(MAX_BOOKMARK_NOTE_LENGTH) },
                                                 singleLine = true,
                                                 enabled = !isBusy,
                                                 colors = textFieldColors,
@@ -161,15 +171,37 @@ internal fun NativeBookmarksDialog(
                                             )
                                             TextButton(
                                                 onClick = {
-                                                    val trimmed = editingTitle.trim()
-                                                    if (trimmed.isNotEmpty()) {
-                                                        onUpdate(bm.id, trimmed)
+                                                    if (trimmedEdit.isNotEmpty() && isEditDirty) {
+                                                        onUpdate(bm.id, trimmedEdit)
                                                         editingId = null
                                                     }
                                                 },
-                                                enabled = !isBusy && editingTitle.trim().isNotEmpty(),
+                                                enabled = !isBusy && trimmedEdit.isNotEmpty() && isEditDirty,
+                                                contentPadding = PaddingValues(horizontal = 6.dp),
                                             ) {
-                                                Text("Save", color = theme.accent)
+                                                Text(
+                                                    "Save",
+                                                    color = if (!isBusy && trimmedEdit.isNotEmpty() && isEditDirty) {
+                                                        theme.accent
+                                                    } else {
+                                                        theme.muted
+                                                    },
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    editingId = null
+                                                    editingTitle = ""
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.size(32.dp),
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_lucide_x),
+                                                    contentDescription = "Cancel edit",
+                                                    tint = theme.textSecondary,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
                                             }
                                         }
                                     } else {
@@ -224,8 +256,8 @@ internal fun NativeBookmarksDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = theme.accent)
+            TextButton(onClick = onDismiss, enabled = !isBusy) {
+                Text("Close", color = if (isBusy) theme.muted else theme.accent)
             }
         },
     )
@@ -243,8 +275,7 @@ internal fun NativePlaybackHistoryDialog(
     var showClearConfirm by remember { mutableStateOf(false) }
 
     if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
+        PlayerModalDialogCard(
             containerColor = theme.surface,
             titleContentColor = theme.text,
             textContentColor = theme.textSecondary,
@@ -280,6 +311,7 @@ internal fun NativePlaybackHistoryDialog(
                 }
             },
         )
+        return
     }
 
     PlayerModalDialogCard(

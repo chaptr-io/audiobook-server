@@ -163,6 +163,7 @@ export interface UseSheetMorphGestureOptions {
   onMinimize: () => void;
   onClosePlayer: () => void;
   onSettledClosed?: () => void;
+  onAnimLockReleased?: () => void;
 }
 
 export function useSheetMorphGesture({
@@ -179,6 +180,7 @@ export function useSheetMorphGesture({
   onMinimize,
   onClosePlayer,
   onSettledClosed,
+  onAnimLockReleased,
 }: UseSheetMorphGestureOptions) {
   const scrimRef = useRef<HTMLDivElement | null>(null);
   const sheetClipRef = useRef<HTMLDivElement | null>(null);
@@ -207,6 +209,7 @@ export function useSheetMorphGesture({
   const isClosingRef = useRef(false);
   const bodySheetActiveRef = useRef(false);
   const savedBodyOverflowRef = useRef('');
+  const backgroundInertElsRef = useRef<Set<HTMLElement>>(new Set());
   const animTimePauseRef = useRef<(() => void) | null>(null);
   const velocityTrackerRef = useRef(createVelocityTracker());
 
@@ -220,6 +223,8 @@ export function useSheetMorphGesture({
   onClosePlayerRef.current = onClosePlayer;
   const onSettledClosedRef = useRef(onSettledClosed);
   onSettledClosedRef.current = onSettledClosed;
+  const onAnimLockReleasedRef = useRef(onAnimLockReleased);
+  onAnimLockReleasedRef.current = onAnimLockReleased;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const togglePlayRef = useRef(togglePlay);
@@ -241,21 +246,83 @@ export function useSheetMorphGesture({
       animTimePauseRef.current = null;
       release();
     }
+    onAnimLockReleasedRef.current?.();
   }, [dragLockRef]);
 
-  const setBodySheetActive = useCallback((active: boolean) => {
-    if (typeof document === 'undefined') return;
-    if (active === bodySheetActiveRef.current) return;
-    bodySheetActiveRef.current = active;
-    if (active) {
-      savedBodyOverflowRef.current = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      document.body.dataset.mobilePlayerSheetOpen = 'true';
-    } else {
-      document.body.style.overflow = savedBodyOverflowRef.current;
-      delete document.body.dataset.mobilePlayerSheetOpen;
-    }
-  }, []);
+  const setBackgroundInert = useCallback(
+    (active: boolean) => {
+      if (typeof document === 'undefined') return;
+      if (!active) {
+        for (const el of backgroundInertElsRef.current) {
+          el.removeAttribute('aria-hidden');
+          if ('inert' in el) el.inert = false;
+        }
+        backgroundInertElsRef.current.clear();
+        return;
+      }
+
+      const markInert = (el: HTMLElement | null) => {
+        if (!el || backgroundInertElsRef.current.has(el)) return;
+        if (el.getAttribute('aria-hidden') === 'true' || ('inert' in el && el.inert)) return;
+        el.setAttribute('aria-hidden', 'true');
+        if ('inert' in el) el.inert = true;
+        backgroundInertElsRef.current.add(el);
+      };
+
+      markInert(barRef.current);
+      markInert(getBottomNavEl());
+
+      // Walk ancestors from sheetClipEl to document.body and mark occluded siblings inert,
+      // skipping dialogs, live regions, and non-rendered elements.
+      let node: HTMLElement | null = sheetClipRef.current ?? sheetRef.current;
+      while (node && node !== document.body) {
+        const parent: HTMLElement | null = node.parentElement;
+        if (!parent) break;
+        for (const sibling of Array.from(parent.children)) {
+          if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+          const tag = sibling.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'TEMPLATE') {
+            continue;
+          }
+          if (
+            sibling.getAttribute('role') === 'dialog' ||
+            sibling.getAttribute('aria-modal') === 'true' ||
+            sibling.hasAttribute('aria-live')
+          ) {
+            continue;
+          }
+          if (
+            sibling === scrimRef.current ||
+            sibling === flyingCoverRef.current ||
+            sibling === sheetClipRef.current
+          ) {
+            continue;
+          }
+          markInert(sibling);
+        }
+        node = parent;
+      }
+    },
+    [barRef]
+  );
+
+  const setBodySheetActive = useCallback(
+    (active: boolean) => {
+      if (typeof document === 'undefined') return;
+      setBackgroundInert(active);
+      if (active === bodySheetActiveRef.current) return;
+      bodySheetActiveRef.current = active;
+      if (active) {
+        savedBodyOverflowRef.current = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        document.body.dataset.mobilePlayerSheetOpen = 'true';
+      } else {
+        document.body.style.overflow = savedBodyOverflowRef.current;
+        delete document.body.dataset.mobilePlayerSheetOpen;
+      }
+    },
+    [setBackgroundInert]
+  );
 
   const cancelActiveAnims = useCallback(() => {
     animGenRef.current += 1;
@@ -942,7 +1009,7 @@ export function useSheetMorphGesture({
         return;
       }
       const target = e.target as HTMLElement | null;
-      if (source === 'sheet' && target?.closest('input, textarea, select')) {
+      if (source === 'sheet' && target?.closest('input, textarea, select, [role="slider"]')) {
         gesture = null;
         return;
       }

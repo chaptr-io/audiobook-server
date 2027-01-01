@@ -38,7 +38,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +63,10 @@ internal fun OfflineSpeedDialog(
 ) {
     val theme = LocalVisualTheme.current
     val hasBookOverride = kotlin.math.abs(currentRate - defaultRate) >= 0.005f
+    var draftRate by remember { mutableFloatStateOf(currentRate.coerceIn(0.5f, 3.0f)) }
+    LaunchedEffect(currentRate) {
+        draftRate = currentRate.coerceIn(0.5f, 3.0f)
+    }
     PlayerModalDialogCard(
         containerColor = theme.surface,
         titleContentColor = theme.text,
@@ -87,6 +94,7 @@ internal fun OfflineSpeedDialog(
         },
         text = {
             Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -96,37 +104,42 @@ internal fun OfflineSpeedDialog(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val next = ((currentRate - 0.025f).coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
+                            val next = ((draftRate - 0.025f).coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
+                            draftRate = next.toFloat()
                             onSetRate(next)
                         },
-                        enabled = currentRate > 0.501f,
+                        enabled = draftRate > 0.501f,
                         border = BorderStroke(1.dp, theme.border),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("-0.025x", color = if (currentRate > 0.501f) theme.text else theme.muted)
+                        Text("-0.025x", color = if (draftRate > 0.501f) theme.text else theme.muted)
                     }
                     Text(
-                        text = OfflineChapterTimeline.formatPlaybackRate(currentRate),
+                        text = OfflineChapterTimeline.formatPlaybackRate(draftRate),
                         color = theme.accent,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     OutlinedButton(
                         onClick = {
-                            val next = ((currentRate + 0.025f).coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
+                            val next = ((draftRate + 0.025f).coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
+                            draftRate = next.toFloat()
                             onSetRate(next)
                         },
-                        enabled = currentRate < 2.999f,
+                        enabled = draftRate < 2.999f,
                         border = BorderStroke(1.dp, theme.border),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("+0.025x", color = if (currentRate < 2.999f) theme.text else theme.muted)
+                        Text("+0.025x", color = if (draftRate < 2.999f) theme.text else theme.muted)
                     }
                 }
                 PlayerSlider(
-                    value = currentRate.coerceIn(0.5f, 3.0f),
+                    value = draftRate,
                     onValueChange = { raw ->
-                        val snapped = (raw.coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
+                        draftRate = ((raw.coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40f)
+                    },
+                    onValueChangeFinished = {
+                        val snapped = (draftRate.coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
                         onSetRate(snapped)
                     },
                     valueRange = 0.5f..3.0f,
@@ -552,9 +565,13 @@ internal fun OfflineVolumeBoostDialog(
                     )
                 }
 
+                var draftBands by remember { mutableStateOf(activeBands) }
+                LaunchedEffect(activeBands) {
+                    draftBands = activeBands
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     bandLabels.forEachIndexed { idx, label ->
-                        val db = activeBands.getOrElse(idx) { 0f }
+                        val db = draftBands.getOrElse(idx) { 0f }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -569,16 +586,21 @@ internal fun OfflineVolumeBoostDialog(
                                 value = db,
                                 onValueChange = { nextVal ->
                                     val snapped = (kotlin.math.round(nextVal * 2f) / 2f).coerceIn(-12f, 12f)
-                                    val updated = activeBands.toMutableList()
-                                    updated[idx] = snapped
-                                    onSetAudioEq("custom", encodeBands(updated))
+                                    val updated = draftBands.toMutableList()
+                                    if (idx < updated.size) {
+                                        updated[idx] = snapped
+                                        draftBands = updated
+                                    }
+                                },
+                                onValueChangeFinished = {
+                                    onSetAudioEq("custom", encodeBands(draftBands))
                                 },
                                 valueRange = -12f..12f,
                                 modifier = Modifier.weight(1f),
                                 colors = SliderDefaults.colors(
                                     thumbColor = theme.accent,
                                     activeTrackColor = theme.accent,
-                                    inactiveTrackColor = theme.surfaceElevated,
+                                    inactiveTrackColor = theme.trackColor,
                                 ),
                             )
                             val formattedDb = if (db % 1f == 0f) {

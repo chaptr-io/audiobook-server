@@ -53,7 +53,9 @@ internal fun PlayerSheetHeader(
     isOnline: Boolean,
     isPlayingLocal: Boolean,
     isDownloading: Boolean,
+    isFailed: Boolean = false,
     isDownloaded: Boolean,
+    canRetryDownload: Boolean = false,
     downloadPercentLabel: String?,
     downloadEnabled: Boolean,
     onCollapse: () -> Unit,
@@ -61,6 +63,8 @@ internal fun PlayerSheetHeader(
     onLockControls: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFileInfo: () -> Unit,
+    onRetryDownload: () -> Unit = {},
+    onDismissFailedDownload: () -> Unit = {},
     onDownloadChipClick: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -101,7 +105,7 @@ internal fun PlayerSheetHeader(
         )
         Spacer(modifier = Modifier.height(6.dp))
         val showDownloadButton =
-            isOnline && downloadEnabled && !isDownloaded && !isPlayingLocal && !isDownloading
+            isOnline && downloadEnabled && !isDownloaded && !isPlayingLocal && !isDownloading && !isFailed
         Box(modifier = Modifier.fillMaxWidth()) {
             IconButton(
                 onClick = onCollapse,
@@ -141,6 +145,30 @@ internal fun PlayerSheetHeader(
                         Text(
                             text = "Saving ${downloadPercentLabel ?: "..."}",
                             color = theme.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            } else if (isFailed) {
+                Surface(
+                    color = theme.danger.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, theme.danger.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(enabled = canRetryDownload, onClick = onRetryDownload),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = if (canRetryDownload) "Failed · Retry" else "Failed",
+                            color = theme.danger,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -285,7 +313,56 @@ internal fun PlayerSheetHeader(
                                     onDownloadChipClick()
                                 },
                             )
-                        } else if (isOnline && isDownloaded) {
+                        } else if (isFailed) {
+                            if (canRetryDownload) {
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_lucide_download),
+                                            contentDescription = null,
+                                            tint = theme.accent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    text = {
+                                        Text(
+                                            text = "Retry download",
+                                            color = theme.text,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                    onClick = {
+                                        showHeaderMenu = false
+                                        onRetryDownload()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_lucide_x),
+                                        contentDescription = null,
+                                        tint = theme.muted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = "Dismiss failed download",
+                                        color = theme.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                onClick = {
+                                    showHeaderMenu = false
+                                    onDismissFailedDownload()
+                                },
+                            )
+                        } else if (isDownloaded && downloadEnabled) {
                             DropdownMenuItem(
                                 leadingIcon = {
                                     Icon(

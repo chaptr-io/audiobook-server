@@ -124,15 +124,6 @@ export function AudioBoostEqPanel({
               <span className="font-mono text-xs font-semibold tabular-nums text-amber-300">
                 {formatVolumeBoostLabel(volumeBoostDb)}
               </span>
-              {volumeBoostDb > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onSetVolumeBoostDb(0)}
-                  className="rounded-md border border-stone-700 bg-stone-950/60 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
-                >
-                  Reset
-                </button>
-              )}
             </div>
           </div>
         ) : (

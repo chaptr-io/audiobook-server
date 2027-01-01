@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -344,6 +345,10 @@ internal fun ToneLoudnessSliderRow(
     onLoudnessChange: (Int) -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    var draftLoudness by remember { mutableIntStateOf(loudness.coerceIn(0, 100)) }
+    LaunchedEffect(loudness) {
+        draftLoudness = loudness.coerceIn(0, 100)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -351,15 +356,20 @@ internal fun ToneLoudnessSliderRow(
     ) {
         Text("Loudness", color = theme.muted, style = MaterialTheme.typography.labelMedium)
         Text(
-            text = if (loudness == 0) "Muted" else "$loudness%",
+            text = if (draftLoudness == 0) "Muted" else "$draftLoudness%",
             color = theme.accent,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
         )
     }
     PlayerSlider(
-        value = loudness.toFloat(),
-        onValueChange = { v -> onLoudnessChange(v.toInt().coerceIn(0, 100)) },
+        value = draftLoudness.toFloat(),
+        onValueChange = { v -> draftLoudness = v.toInt().coerceIn(0, 100) },
+        onValueChangeFinished = {
+            if (draftLoudness != loudness) {
+                onLoudnessChange(draftLoudness)
+            }
+        },
         valueRange = 0f..100f,
         colors = SliderDefaults.colors(
             thumbColor = theme.accent,
@@ -376,6 +386,10 @@ internal fun ToneDuckingSliderRow(
 ) {
     val theme = LocalVisualTheme.current
     val clamped = duckPercent.coerceIn(0, 100)
+    var draftDuck by remember { mutableIntStateOf(clamped) }
+    LaunchedEffect(clamped) {
+        draftDuck = clamped
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -384,9 +398,9 @@ internal fun ToneDuckingSliderRow(
         Text("Playback ducking", color = theme.muted, style = MaterialTheme.typography.labelMedium)
         Text(
             text = when {
-                clamped <= 0 -> "Off"
-                clamped >= 100 -> "Mute"
-                else -> "-$clamped%"
+                draftDuck <= 0 -> "Off"
+                draftDuck >= 100 -> "Mute"
+                else -> "-$draftDuck%"
             },
             color = theme.accent,
             style = MaterialTheme.typography.labelMedium,
@@ -394,8 +408,13 @@ internal fun ToneDuckingSliderRow(
         )
     }
     PlayerSlider(
-        value = clamped.toFloat(),
-        onValueChange = { v -> onDuckPercentChange(v.toInt().coerceIn(0, 100)) },
+        value = draftDuck.toFloat(),
+        onValueChange = { v -> draftDuck = v.toInt().coerceIn(0, 100) },
+        onValueChangeFinished = {
+            if (draftDuck != clamped) {
+                onDuckPercentChange(draftDuck)
+            }
+        },
         valueRange = 0f..100f,
         colors = SliderDefaults.colors(
             thumbColor = theme.accent,

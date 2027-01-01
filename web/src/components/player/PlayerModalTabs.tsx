@@ -9,7 +9,7 @@ export type PlayerModalTab = 'chapters' | 'bookmarks' | 'history';
  * switching tabs never causes the modal or tab bar to jump vertically.
  */
 export const PLAYER_MODAL_PANEL_CLASS =
-  'max-w-lg rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl sm:h-[42rem]';
+  'animate-modal-in max-w-lg rounded-2xl border border-stone-800 bg-stone-950 theme-modal-shadow sm:h-[42rem]';
 
 interface PlayerModalTabsProps {
   activeTab: PlayerModalTab;
