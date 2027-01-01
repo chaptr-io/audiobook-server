@@ -18,6 +18,12 @@ import {
   type StageRestoreOptions,
   type StageRestoreResult,
 } from './backup';
+import {
+  evaluateCancelJob,
+  evaluatePauseJob,
+  evaluateResumeJob,
+  isEffectivePauseRequested,
+} from './batch/lifecycle';
 import { type BatchJobPauseState, isBatchJobKindPausable } from './batch/pause-state';
 import { BatchJobPersistence, MAX_RETAINED_JOBS } from './batch/persistence';
 import { BatchResultCaches } from './batch/result-caches';
@@ -533,7 +539,21 @@ export class BatchJobManager {
 
   async cancelJob(jobId: string, waitTimeoutMs = 5000): Promise<CancelBatchJobOutcome> {
     const queuedIdx = this.queuedJobs.findIndex((q) => q.jobId === jobId);
-    if (queuedIdx !== -1) {
+    const entry = this.activeJobs.get(jobId);
+    const existing = this.jobs.get(jobId);
+
+    if (queuedIdx === -1 && !entry && !existing) {
+      return { outcome: 'not_found' };
+    }
+
+    const decision = evaluateCancelJob({
+      status: existing?.status ?? 'queued',
+      inQueue: queuedIdx !== -1,
+      hasActiveEntry: Boolean(entry),
+      cancelRequested: Boolean(entry?.cancelRequested),
+    });
+
+    if (decision === 'cancel_queued') {
       const [queued] = this.queuedJobs.splice(queuedIdx, 1);
       try {
         queued?.onCancelQueued?.();
@@ -561,30 +581,28 @@ export class BatchJobManager {
       return { outcome: 'not_found' };
     }
 
-    const entry = this.activeJobs.get(jobId);
-    if (!entry) {
-      const existing = this.jobs.get(jobId);
-      if (existing) {
-        if (existing.status === 'paused') {
-          this.pauseStates.delete(jobId);
-          existing.status = 'cancelled';
-          existing.queuePosition = null;
-          existing.stage = null;
-          existing.currentBookId = null;
-          existing.currentBookTitle = null;
-          this.clearJobTelemetry(existing);
-          existing.finishedAt = new Date().toISOString();
-          this.persistJobSnapshot(existing);
-          this.prunePersistedJobs();
-          this.emitBatchProgress(existing);
-          return { outcome: 'cancelled', job: this.cloneJob(existing) };
-        }
-        return { outcome: 'not_running', job: this.cloneJob(existing) };
-      }
-      return { outcome: 'not_found' };
+    if (decision === 'cancel_paused' && existing) {
+      this.pauseStates.delete(jobId);
+      existing.status = 'cancelled';
+      existing.queuePosition = null;
+      existing.stage = null;
+      existing.currentBookId = null;
+      existing.currentBookTitle = null;
+      this.clearJobTelemetry(existing);
+      existing.finishedAt = new Date().toISOString();
+      this.persistJobSnapshot(existing);
+      this.prunePersistedJobs();
+      this.emitBatchProgress(existing);
+      return { outcome: 'cancelled', job: this.cloneJob(existing) };
     }
 
-    if (!entry.cancelRequested) {
+    if (decision === 'not_running' || !entry) {
+      return existing
+        ? { outcome: 'not_running', job: this.cloneJob(existing) }
+        : { outcome: 'not_found' };
+    }
+
+    if (decision === 'request_cancel') {
       entry.cancelRequested = true;
       entry.pauseRequested = false;
       const job = this.jobs.get(jobId);
@@ -624,38 +642,44 @@ export class BatchJobManager {
     if (!existing) {
       return { outcome: 'not_found' };
     }
-    if (!isBatchJobKindPausable(existing.kind)) {
+
+    const queuedIdx = this.queuedJobs.findIndex((q) => q.jobId === jobId);
+    const queued = queuedIdx !== -1 ? this.queuedJobs[queuedIdx]! : null;
+    const queuedPauseState = queued ? (queued.getPauseState?.() ?? null) : null;
+    const entry = this.activeJobs.get(jobId);
+
+    const decision = evaluatePauseJob({
+      status: existing.status,
+      pausable: isBatchJobKindPausable(existing.kind),
+      inQueue: queuedIdx !== -1,
+      hasQueuedPauseState: queuedPauseState !== null,
+      hasActiveEntry: Boolean(entry),
+      cancelRequested: Boolean(entry?.cancelRequested),
+      pauseRequested: Boolean(entry?.pauseRequested),
+    });
+
+    if (decision === 'not_pausable') {
       return { outcome: 'not_pausable', job: this.cloneJob(existing) };
     }
 
-    const queuedIdx = this.queuedJobs.findIndex((q) => q.jobId === jobId);
-    if (queuedIdx !== -1) {
-      const queued = this.queuedJobs[queuedIdx]!;
-      const pauseState = queued.getPauseState?.();
-      if (!pauseState) {
-        return { outcome: 'not_pausable', job: this.cloneJob(existing) };
-      }
+    if (decision === 'pause_queued' && queued && queuedPauseState) {
       this.queuedJobs.splice(queuedIdx, 1);
       this.activeJobs.delete(jobId);
-      const pausedSnapshot = this.pauseJobAtBoundary(jobId, pauseState);
+      const pausedSnapshot = this.pauseJobAtBoundary(jobId, queuedPauseState);
       queued.resolvePromise(pausedSnapshot);
       this.drainQueue();
       return { outcome: 'paused', job: pausedSnapshot };
     }
 
-    const entry = this.activeJobs.get(jobId);
-    if (!entry) {
-      if (existing.status === 'paused') {
-        return { outcome: 'paused', job: this.cloneJob(existing) };
-      }
+    if (decision === 'already_paused') {
+      return { outcome: 'paused', job: this.cloneJob(existing) };
+    }
+
+    if (decision === 'not_running' || !entry) {
       return { outcome: 'not_running', job: this.cloneJob(existing) };
     }
 
-    if (entry.cancelRequested || existing.status === 'cancelling') {
-      return { outcome: 'not_running', job: this.cloneJob(existing) };
-    }
-
-    if (!entry.pauseRequested) {
+    if (decision === 'request_pause') {
       entry.pauseRequested = true;
       if (existing.status === 'running') {
         existing.status = 'pausing';
@@ -695,12 +719,25 @@ export class BatchJobManager {
     if (!existing) {
       return { outcome: 'not_found' };
     }
-    if (existing.status !== 'paused') {
+
+    const pauseState = this.pauseStates.get(jobId);
+    const remainingCount = pauseState
+      ? pauseState.kind === 'convert'
+        ? pauseState.bookIds.length
+        : pauseState.queue.length
+      : 0;
+
+    const decision = evaluateResumeJob({
+      status: existing.status,
+      hasPauseState: pauseState !== undefined,
+      pauseStateRemainingCount: remainingCount,
+    });
+
+    if (decision === 'not_paused') {
       return { outcome: 'not_paused', job: this.cloneJob(existing) };
     }
 
-    const pauseState = this.pauseStates.get(jobId);
-    if (!pauseState) {
+    if (decision === 'fail_missing_pause_state') {
       existing.status = 'failed';
       existing.error = 'Unable to resume: persisted pause state is missing or corrupted';
       existing.finishedAt = new Date().toISOString();
@@ -709,9 +746,7 @@ export class BatchJobManager {
       return { outcome: 'failed', job: this.cloneJob(existing) };
     }
 
-    const remainingCount =
-      pauseState.kind === 'convert' ? pauseState.bookIds.length : pauseState.queue.length;
-    if (remainingCount === 0) {
+    if (decision === 'complete_empty_pause_state') {
       this.pauseStates.delete(jobId);
       existing.status = 'completed';
       existing.percent = 100;
@@ -726,7 +761,7 @@ export class BatchJobManager {
     existing.error = null;
 
     try {
-      const resumed = this.dispatchResumePauseState(jobId, pauseState, context);
+      const resumed = this.dispatchResumePauseState(jobId, pauseState!, context);
       return { outcome: 'resumed', job: resumed };
     } catch (err) {
       existing.status = 'failed';
@@ -809,8 +844,7 @@ export class BatchJobManager {
   }
 
   private isPauseRequested(jobId: string): boolean {
-    const entry = this.activeJobs.get(jobId);
-    return Boolean(entry?.pauseRequested && !entry.cancelRequested);
+    return isEffectivePauseRequested(this.activeJobs.get(jobId));
   }
 
   private pauseJobAtBoundary(jobId: string, pauseState: BatchJobPauseState): BatchJobState {

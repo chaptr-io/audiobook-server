@@ -17,29 +17,54 @@ interface QueueWaiter {
   onAbort?: () => void;
 }
 
+export interface PrioritySemaphoreWaiter<T> {
+  payload: T;
+  priority: number;
+}
+
+export interface PrioritySemaphoreReleaseResult<T> {
+  transferred: T | null;
+  droppedAborted: T[];
+}
+
+export interface PrioritySemaphoreCore<T> {
+  readonly limit: number;
+  readonly activeCount: number;
+  readonly queuedCount: number;
+  readonly headIndex: number;
+  readonly rawQueueLength: number;
+  queuedEntries(): ReadonlyArray<PrioritySemaphoreWaiter<T>>;
+  tryAcquireImmediate(): boolean;
+  acquire(payload: T, priority?: number): 'granted' | 'queued';
+  abort(payload: T): boolean;
+  release(isAborted?: (payload: T) => boolean): PrioritySemaphoreReleaseResult<T>;
+}
+
 /**
- * Creates an async concurrency limiter (semaphore) with AbortSignal-aware queueing
- * and optional priority ordering (lower priority number runs first; FIFO within equal priority).
- * Ensures at most `limit` operations execute concurrently and immediately cancels
- * queued waiters if their AbortSignal fires.
+ * Pure synchronous priority-semaphore scheduler core used by `createConcurrencyLimiter`.
+ * Lower priority numbers run first; FIFO is preserved within equal priority.
  */
-export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
+export function createPrioritySemaphoreCore<T>(
+  limit: number,
+  compactThreshold = 64
+): PrioritySemaphoreCore<T> {
   const maxConcurrent = Math.max(1, Math.floor(limit));
+  const minCompactHead = Math.max(1, Math.floor(compactThreshold));
   let active = 0;
-  let queue: QueueWaiter[] = [];
+  let queue: PrioritySemaphoreWaiter<T>[] = [];
   let head = 0;
 
   const compactIfNeeded = () => {
     if (head === queue.length) {
       queue = [];
       head = 0;
-    } else if (head >= 64 && head * 2 >= queue.length) {
+    } else if (head >= minCompactHead && head * 2 >= queue.length) {
       queue = queue.slice(head);
       head = 0;
     }
   };
 
-  const enqueue = (waiter: QueueWaiter) => {
+  const enqueue = (waiter: PrioritySemaphoreWaiter<T>) => {
     if (head === queue.length || queue[queue.length - 1]!.priority <= waiter.priority) {
       queue.push(waiter);
       return;
@@ -51,12 +76,82 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
     queue.splice(insertAt, 0, waiter);
   };
 
+  return {
+    get limit() {
+      return maxConcurrent;
+    },
+    get activeCount() {
+      return active;
+    },
+    get queuedCount() {
+      return queue.length - head;
+    },
+    get headIndex() {
+      return head;
+    },
+    get rawQueueLength() {
+      return queue.length;
+    },
+    queuedEntries() {
+      return queue.slice(head);
+    },
+    tryAcquireImmediate() {
+      if (active < maxConcurrent) {
+        active++;
+        return true;
+      }
+      return false;
+    },
+    acquire(payload: T, priority = 0): 'granted' | 'queued' {
+      if (active < maxConcurrent) {
+        active++;
+        return 'granted';
+      }
+      enqueue({ payload, priority });
+      return 'queued';
+    },
+    abort(payload: T): boolean {
+      for (let i = head; i < queue.length; i++) {
+        if (queue[i]!.payload === payload) {
+          queue.splice(i, 1);
+          compactIfNeeded();
+          return true;
+        }
+      }
+      return false;
+    },
+    release(isAborted?: (payload: T) => boolean): PrioritySemaphoreReleaseResult<T> {
+      const droppedAborted: T[] = [];
+      while (head < queue.length) {
+        const next = queue[head++]!;
+        compactIfNeeded();
+        if (isAborted?.(next.payload)) {
+          droppedAborted.push(next.payload);
+          continue;
+        }
+        // Transfer the active slot directly to the next queued waiter
+        return { transferred: next.payload, droppedAborted };
+      }
+      active = Math.max(0, active - 1);
+      return { transferred: null, droppedAborted };
+    },
+  };
+}
+
+/**
+ * Creates an async concurrency limiter (semaphore) with AbortSignal-aware queueing
+ * and optional priority ordering (lower priority number runs first; FIFO within equal priority).
+ * Ensures at most `limit` operations execute concurrently and immediately cancels
+ * queued waiters if their AbortSignal fires.
+ */
+export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
+  const core = createPrioritySemaphoreCore<QueueWaiter>(limit);
+
   const acquire = (signal?: AbortSignal, priority = 0): Promise<void> => {
     if (signal?.aborted) {
       return Promise.reject(createLimiterAbortError());
     }
-    if (active < maxConcurrent) {
-      active++;
+    if (core.tryAcquireImmediate()) {
       return Promise.resolve();
     }
 
@@ -65,10 +160,7 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
 
       if (signal) {
         const onAbort = () => {
-          const idx = queue.indexOf(waiter, head);
-          if (idx !== -1) {
-            queue.splice(idx, 1);
-            compactIfNeeded();
+          if (core.abort(waiter)) {
             reject(createLimiterAbortError());
           }
         };
@@ -76,30 +168,32 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
         signal.addEventListener('abort', onAbort, { once: true });
       }
 
-      enqueue(waiter);
+      if (core.acquire(waiter, priority) === 'granted') {
+        if (signal && waiter.onAbort) {
+          signal.removeEventListener('abort', waiter.onAbort);
+        }
+        resolve();
+      }
     });
   };
 
   const release = () => {
-    while (head < queue.length) {
-      const next = queue[head++]!;
-      compactIfNeeded();
+    const { transferred, droppedAborted } = core.release((next) => {
       if (next.signal && next.onAbort) {
         next.signal.removeEventListener('abort', next.onAbort);
       }
-      if (next.signal?.aborted) {
-        next.reject(createLimiterAbortError());
-        continue;
-      }
-      // Transfer the active slot directly to the next queued waiter
-      next.resolve();
-      return;
+      return Boolean(next.signal?.aborted);
+    });
+    for (const abortedWaiter of droppedAborted) {
+      abortedWaiter.reject(createLimiterAbortError());
     }
-    active = Math.max(0, active - 1);
+    if (transferred) {
+      transferred.resolve();
+    }
   };
 
   return {
-    limit: maxConcurrent,
+    limit: core.limit,
     async run<T>(fn: () => Promise<T>, signal?: AbortSignal, priority = 0): Promise<T> {
       await acquire(signal, priority);
       try {

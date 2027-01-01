@@ -7,6 +7,31 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.12',
+    date: '2026-12-31',
+    title: 'Dependency & Fontsource v6 Updates',
+    changes: [
+      'Updated server and web packages including Hono, music-metadata, TanStack Query/Virtual, Tiptap, Lucide icons, Oxlint/Oxfmt, and Knip.',
+      'Upgraded @fontsource-variable/inter to v6 (WOFF2-only variable font build).',
+    ],
+  },
+  {
+    version: '1.103.11',
+    date: '2026-12-31',
+    title: 'Property-Checker Coverage for Batch Job Lifecycle',
+    changes: [
+      'Extracted pure batch job cancel/pause/resume lifecycle helpers and added exhaustive property-checker verification',
+    ],
+  },
+  {
+    version: '1.103.10',
+    date: '2026-12-31',
+    title: 'Property-Checker Coverage for Semaphore & Web Player',
+    changes: [
+      'Added exhaustive property tests for priority semaphore scheduling, Web stream recovery, and time-update gating',
+    ],
+  },
+  {
     version: '1.103.9',
     date: '2026-12-31',
     title: 'Property-Checker Coverage for Locks & Auth Refresh',
