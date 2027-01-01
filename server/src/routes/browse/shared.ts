@@ -9,7 +9,7 @@ import {
 } from '../../lib/audible';
 import type { AppDependencies } from '../../types';
 
-export { resolveAuthorImageFullPath, syncBookSidecars } from '../../services/sidecar-sync';
+export { resolveAuthorImageFullPath } from '../../services/sidecar-sync';
 
 export const MAX_AUTHOR_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
 

@@ -51,7 +51,7 @@ import {
   getAccessScopeEtagKey,
 } from '../lib/permissions';
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
-import { buildBookCoverUrl, serializeBookSummary, serializeProgress } from '../lib/serializers';
+import { buildBookCoverUrl, serializeBookSummary } from '../lib/serializers';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { findNextConsecutiveSeriesBook } from '../lib/series-next';
 import { queryInChunks } from '../lib/sql-chunks';
@@ -103,7 +103,7 @@ import {
   UpdateBookMetadataSchema,
 } from './schemas';
 
-export { serializeBookSummary, serializeProgress, UpdateBookMetadataSchema };
+export { serializeBookSummary, UpdateBookMetadataSchema };
 
 const listBooksRoute = createRoute({
   method: 'get',

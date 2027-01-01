@@ -310,140 +310,6 @@ export function syncLibraryEbookFilename(
   }
 }
 
-/**
- * Saves an uploaded or synced companion EPUB for a book:
- * - Folder-based books (including single-M4B books inside a book folder) write directly
- *   into the book's library folder (`storage_kind = 'library'`).
- * - Standalone single-file books or read-only library mounts fall back to
- *   `DATA_DIR/ebooks/<bookId>/` (`storage_kind = 'managed'`).
- */
-export function saveBookEbookBytes(
-  db: AppDatabase,
-  config: AppConfig,
-  book: Pick<Book, 'id' | 'title' | 'libraryId' | 'folderId' | 'relativePath' | 'isSingleFile'>,
-  bytes: Uint8Array,
-  rawFilename: string | null | undefined,
-  source: 'upload' | 'sync' = 'upload'
-): SaveUploadedEbookResult {
-  const existing = db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
-  const safeFilename = resolveCanonicalEbookFilename(db, book, rawFilename);
-  const sha256 = computeBufferSha256(bytes);
-  const nowIso = new Date().toISOString();
-
-  let storageKind: 'library' | 'managed' = 'managed';
-  let folderId: string | null = null;
-  let relativePath = '';
-  let targetAbsPath = '';
-  let fellBackToManaged = false;
-
-  // HTTP server-to-server sync (`source === 'sync'`) must never mutate host library folders;
-  // keep synced companion ebooks in DATA_DIR-managed storage so they remain portable and re-exportable.
-  if (source !== 'sync') {
-    const rootDir = resolve(getBookRootDir(db, config, book));
-    const bookDirAbs = resolveBookFolderDirForSidecar(rootDir, book.relativePath);
-    if (bookDirAbs) {
-      const candidateAbs = resolve(bookDirAbs, safeFilename);
-      if (
-        isInsideRoot(bookDirAbs, candidateAbs) &&
-        isRealPathInsideAnyRoot([rootDir], candidateAbs)
-      ) {
-        try {
-          writeFileAtomically(candidateAbs, bytes);
-          storageKind = 'library';
-          folderId = book.folderId ?? null;
-          relativePath = normalizeRelPosix(toPosixRelPath(rootDir, candidateAbs));
-          targetAbsPath = candidateAbs;
-        } catch (err) {
-          if (!isReadOnlyFsError(err)) {
-            throw err;
-          }
-          fellBackToManaged = true;
-        }
-      } else {
-        fellBackToManaged = true;
-      }
-    }
-  }
-
-  if (!targetAbsPath) {
-    const managedRel = `${book.id}/${safeFilename}`;
-    const managedAbs = resolvePathInsideRoot(config.ebooksDir, managedRel, { strict: true });
-    if (!managedAbs) {
-      throw new Error('Failed to resolve managed ebook path');
-    }
-    writeFileAtomically(managedAbs, bytes);
-    storageKind = 'managed';
-    folderId = null;
-    relativePath = managedRel;
-    targetAbsPath = managedAbs;
-  }
-
-  const st = statSync(targetAbsPath);
-  const mtimeMs = Math.trunc(st.mtimeMs);
-  const sizeBytes = bytes.byteLength;
-
-  // Clean up previous file if it was at a different path (managed, or previously uploaded library file)
-  if (existing) {
-    const prevAbs = resolveBookEbookAbsPath(db, config, book, existing);
-    if (prevAbs && prevAbs !== targetAbsPath && existsSync(prevAbs)) {
-      if (
-        existing.storageKind === 'managed' ||
-        existing.source === 'upload' ||
-        existing.source === 'sync'
-      ) {
-        try {
-          unlinkSync(prevAbs);
-          if (existing.storageKind === 'managed') {
-            const parent = dirname(prevAbs);
-            if (isInsideRoot(config.ebooksDir, parent) && isEmptyDir(parent)) {
-              rmSync(parent, { recursive: true, force: true });
-            }
-          }
-        } catch {
-          // ignore cleanup failure
-        }
-      }
-    }
-  }
-
-  const row: BookEbookRow = {
-    bookId: book.id,
-    storageKind,
-    folderId,
-    relativePath,
-    filename: safeFilename,
-    mimeType: getEbookMimeType(safeFilename),
-    sizeBytes,
-    mtimeMs,
-    sha256,
-    source,
-    createdAt: existing?.createdAt ?? nowIso,
-    updatedAt: nowIso,
-  };
-
-  if (existing) {
-    db.update(bookEbooks)
-      .set({
-        storageKind: row.storageKind,
-        folderId: row.folderId,
-        relativePath: row.relativePath,
-        filename: row.filename,
-        mimeType: row.mimeType,
-        sizeBytes: row.sizeBytes,
-        mtimeMs: row.mtimeMs,
-        sha256: row.sha256,
-        source: row.source,
-        updatedAt: row.updatedAt,
-      })
-      .where(eq(bookEbooks.bookId, book.id))
-      .run();
-  } else {
-    db.insert(bookEbooks).values(row).run();
-  }
-
-  return { ebook: row, fellBackToManaged };
-}
-
 async function writeFileAtomicallyAsync(targetAbsPath: string, bytes: Uint8Array): Promise<void> {
   const dir = dirname(targetAbsPath);
   await mkdir(dir, { recursive: true });
@@ -465,8 +331,12 @@ async function writeFileAtomicallyAsync(targetAbsPath: string, bytes: Uint8Array
 }
 
 /**
- * Non-blocking async variant of `saveBookEbookBytes` for up to 150 MiB companion ebooks
- * so uploads, inbox imports, and S2S sync never stall Bun's event loop.
+ * Saves an uploaded or synced companion EPUB for a book without blocking Bun's event loop
+ * (for up to 150 MiB companion ebooks during uploads, inbox imports, and S2S sync):
+ * - Folder-based books (including single-M4B books inside a book folder) write directly
+ *   into the book's library folder (`storage_kind = 'library'`).
+ * - Standalone single-file books or read-only library mounts fall back to
+ *   `DATA_DIR/ebooks/<bookId>/` (`storage_kind = 'managed'`).
  */
 export async function saveBookEbookBytesAsync(
   db: AppDatabase,
