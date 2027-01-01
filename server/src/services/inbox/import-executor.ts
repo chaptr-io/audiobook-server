@@ -38,7 +38,7 @@ import {
   resolveSidecarCuePath,
   resolveSidecarMetadataPath,
   SIDECAR_COVER_EXTENSIONS,
-  writeSidecarCover,
+  writeSidecarCoverAsync,
   writeSidecarMetadata,
 } from '../../lib/sidecar';
 import { isInternalTempName } from '../../lib/temp-names';
@@ -1109,7 +1109,7 @@ export async function executeInboxImportItem(
       for (const ext of SIDECAR_COVER_EXTENSIONS) {
         snapshotPreexistingFile(join(targetAbs, `cover${ext}`));
       }
-      const coverPath = writeSidecarCover(
+      const coverPath = await writeSidecarCoverAsync(
         targetRoot,
         cleanTargetRel,
         remoteCover.ext,

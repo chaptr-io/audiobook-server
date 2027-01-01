@@ -825,13 +825,16 @@ describe('Server Media HTTP Route Boundaries', () => {
       const trashedBook = booksList.items.find((b) => b.title === 'TrashedBook')!;
       const versionedBook = booksList.items.find((b) => b.title === 'VersionedBook')!;
 
-      // Recycle library book via batch/delete
-      const trashBookRes = await ctx.app.request('/api/books/batch/delete', {
+      // Recycle library book via batch/delete/start
+      const trashBookRes = await ctx.app.request('/api/books/batch/delete/start', {
         method: 'POST',
         headers: adminJsonHeaders,
         body: JSON.stringify({ bookIds: [trashedBook.id], mode: 'recycle_bin' }),
       });
-      expect(trashBookRes.status).toBe(200);
+      expect(trashBookRes.status).toBe(202);
+      const trashBookJob = (await trashBookRes.json()) as { jobId: string };
+      const trashBookDone = await ctx.deps.batchJobs.waitForJob(trashBookJob.jobId);
+      expect(trashBookDone?.status).toBe('completed');
 
       // Convert VersionedBook with originalHandling: 'recycle' to create a recycled version
       const convRes = await ctx.app.request('/api/books/batch/convert', {
@@ -1188,11 +1191,14 @@ describe('Server Media HTTP Route Boundaries', () => {
 
       // 8. DELETE /api/admin/recycle-bin (specific bookIds) & POST /api/admin/recycle-bin/delete/start
       // Trash trashedBook again so we can test both sync DELETE and async delete/start
-      await ctx.app.request('/api/books/batch/delete', {
+      const trashAgainRes = await ctx.app.request('/api/books/batch/delete/start', {
         method: 'POST',
         headers: adminJsonHeaders,
         body: JSON.stringify({ bookIds: [trashedBook.id], mode: 'recycle_bin' }),
       });
+      expect(trashAgainRes.status).toBe(202);
+      const trashAgainJob = (await trashAgainRes.json()) as { jobId: string };
+      await ctx.deps.batchJobs.waitForJob(trashAgainJob.jobId);
 
       const syncDeleteBinRes = await ctx.app.request('/api/admin/recycle-bin?source=inbox', {
         method: 'DELETE',

@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { recycledInboxItems } from '../../db/schema';
@@ -21,10 +22,10 @@ import {
   type RecycledInboxAudioFile,
 } from './types';
 
-function dirHasAudioFileRecursive(dirPath: string): boolean {
+async function dirHasAudioFileRecursive(dirPath: string): Promise<boolean> {
   let entries;
   try {
-    entries = readdirSync(dirPath, { withFileTypes: true });
+    entries = await readdir(dirPath, { withFileTypes: true });
   } catch {
     return false;
   }
@@ -43,18 +44,18 @@ function dirHasAudioFileRecursive(dirPath: string): boolean {
   }
 
   for (const subdir of subdirs) {
-    if (dirHasAudioFileRecursive(subdir)) return true;
+    if (await dirHasAudioFileRecursive(subdir)) return true;
   }
   return false;
 }
 
-export function detectRecycledInboxMediaKind(item: {
+export async function detectRecycledInboxMediaKind(item: {
   sourceKind: string;
   originalRelativePath: string;
   binRelativePath: string;
   inboxRootPath: string;
   filesMoved: boolean;
-}): RecycleBinMediaKind {
+}): Promise<RecycleBinMediaKind> {
   if (item.sourceKind === 'file') {
     return isEbookFilename(item.originalRelativePath || item.binRelativePath)
       ? 'ebook'
@@ -70,11 +71,11 @@ export function detectRecycledInboxMediaKind(item: {
   }
 
   try {
-    const st = statSync(currentAbs);
+    const st = await stat(currentAbs);
     if (!st.isDirectory()) {
       return isEbookFilename(currentAbs) ? 'ebook' : 'audiobook';
     }
-    if (dirHasAudioFileRecursive(currentAbs)) {
+    if (await dirHasAudioFileRecursive(currentAbs)) {
       return 'audiobook';
     }
     return findEbooksInBookDir(currentAbs).length > 0 ? 'ebook' : 'audiobook';

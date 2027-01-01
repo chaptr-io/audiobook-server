@@ -125,7 +125,7 @@ export async function listRecycledBooks(
         id: item.id,
         source: 'inbox',
         sourceKind: item.sourceKind === 'file' ? 'file' : 'folder',
-        mediaKind: detectRecycledInboxMediaKind(item),
+        mediaKind: await detectRecycledInboxMediaKind(item),
         hasEbook: hasRecycledInboxEbook(item),
         libraryId: null,
         libraryName: 'Inbox',

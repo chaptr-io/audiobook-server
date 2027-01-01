@@ -7,7 +7,7 @@ import { createAbortError, extractAndResizeCover } from '../../lib/ffprobe';
 import { inspectImageFile } from '../../lib/image-info';
 import { resolveCoverPath } from '../../lib/path-safety';
 import { toCoverHashToken } from '../../lib/serializers';
-import { syncCachedCoverMtime, writeSidecarCoverFromBytesOrCache } from '../../lib/sidecar';
+import { syncCachedCoverMtime, writeSidecarCoverFromBytesOrCacheAsync } from '../../lib/sidecar';
 import { findExternalCover } from './metadata-resolver';
 import type { BookGroup } from './walk-and-group';
 
@@ -147,7 +147,7 @@ export async function refreshBookCover(
           if (externalCover && coverSource === externalCover) {
             await syncExternalMtime(destPath, externalCover);
           } else if (!externalCover && allowSidecarCover) {
-            const writtenSidecar = writeSidecarCoverFromBytesOrCache({
+            const writtenSidecar = await writeSidecarCoverFromBytesOrCacheAsync({
               audiobooksDir: group.folderFullPath,
               bookRelativePath: group.bookRelPath,
               rawBytes: preExtractedBytes,
@@ -168,7 +168,7 @@ export async function refreshBookCover(
           if (externalCover && coverSource === externalCover) {
             await syncExternalMtime(destPath, externalCover);
           } else if (allowSidecarCover) {
-            const writtenSidecar = writeSidecarCoverFromBytesOrCache({
+            const writtenSidecar = await writeSidecarCoverFromBytesOrCacheAsync({
               audiobooksDir: group.folderFullPath,
               bookRelativePath: group.bookRelPath,
               rawBytes: preExtractedBytes,
@@ -188,7 +188,7 @@ export async function refreshBookCover(
       }
     }
   } else if (!externalCover && allowSidecarCover && coverFileOnDisk && cachedCoverAbsPath) {
-    const writtenSidecar = writeSidecarCoverFromBytesOrCache({
+    const writtenSidecar = await writeSidecarCoverFromBytesOrCacheAsync({
       audiobooksDir: group.folderFullPath,
       bookRelativePath: group.bookRelPath,
       cachedCoverPath: cachedCoverAbsPath,

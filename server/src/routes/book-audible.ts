@@ -12,18 +12,11 @@ import {
   getWriteSidecarCover,
 } from '../lib/app-settings';
 import {
-  AudioIdentifyError,
-  identifyAudiobookFromAudio,
-  MAX_AUDIO_TRANSCRIPT_CHARS,
-} from '../lib/audio-identify';
-import {
   formatMetadataProviderLabel,
   hasSeriesOrSequenceConfirmation,
   isCleanAudibleCandidateScore,
   runExternalProviderFallbackCascade,
 } from '../lib/auto-match-fallback';
-import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
-import { combineAbortSignals } from '../lib/spawn-utils';
 import {
   type AudibleBookMatch,
   type AudibleSearchAttemptInfo,
@@ -71,7 +64,7 @@ import {
 import { canAccessBook } from '../lib/permissions';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
-import { resolveSidecarMetadataPath, writeSidecarCover } from '../lib/sidecar';
+import { resolveSidecarMetadataPath, writeSidecarCoverAsync } from '../lib/sidecar';
 import { safeClientError } from '../lib/error-response';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
@@ -1621,7 +1614,13 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
         if (getWriteSidecarCover(deps.db)) {
           const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-          writeSidecarCover(bookRootDir, existing.relativePath, ext, bytes, cachedCoverPath);
+          await writeSidecarCoverAsync(
+            bookRootDir,
+            existing.relativePath,
+            ext,
+            bytes,
+            cachedCoverPath
+          );
         }
 
         const cachedMeta = inspectImageFile(cachedCoverPath);
@@ -1895,144 +1894,6 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     reviewsCache.set(cacheKey, { expiresAt: now + REVIEWS_CACHE_TTL_MS, data: result });
 
     return c.json({ ...result, availableProviders }, 200);
-  });
-
-  const AudioIdentifyResultSchema = z
-    .object({
-      provider: z.enum(['gemini', 'openai_compatible']),
-      model: z.string(),
-      title: z.string().nullable(),
-      subtitle: z.string().nullable(),
-      authors: z.array(z.string()),
-      narrators: z.array(z.string()),
-      series: z.string().nullable(),
-      seriesIndex: z.string().nullable(),
-      publisher: z.string().nullable(),
-      publishedYear: z.number().int().nullable(),
-      abridged: z.boolean().nullable(),
-      dramatized: z.boolean().nullable(),
-      transcript: z.string(),
-      elapsedMs: z.number().int().nonnegative(),
-    })
-    .openapi('BookAudioIdentifyResult');
-
-  const identifyBookAudioRoute = createRoute({
-    method: 'post',
-    path: '/{id}/identify-audio',
-    tags: ['Books'],
-    deprecated: true,
-    summary:
-      'Identify book metadata from audio clips synchronously (deprecated: use POST /api/books/{id}/identify-audio/start for 202 async job)',
-    security: [{ BearerAuth: [] }],
-    middleware: [requireAdmin] as const,
-    request: {
-      params: z.object({ id: z.string().uuid() }),
-    },
-    responses: {
-      200: {
-        description: 'Extracted bibliographic metadata and transcript from audio intro/outro',
-        content: { 'application/json': { schema: AudioIdentifyResultSchema } },
-      },
-      400: {
-        description: 'Audio identification not enabled or invalid book audio',
-        content: { 'application/json': { schema: ErrorSchema } },
-      },
-      404: {
-        description: 'Book not found',
-        content: { 'application/json': { schema: ErrorSchema } },
-      },
-      502: {
-        description: 'Audio identification provider failed',
-        content: { 'application/json': { schema: ErrorSchema } },
-      },
-    },
-  });
-
-  router.openapi(identifyBookAudioRoute, async (c) => {
-    const { id } = c.req.valid('param');
-    const audioSettings = getAudioIdentifyResolvedConfig(deps.db, deps.config);
-    if (!audioSettings.enabled || !audioSettings.configured) {
-      return c.json(
-        {
-          error:
-            'Audio intro identification is not enabled or configured. Configure it in Admin → Integrations.',
-        },
-        400
-      );
-    }
-
-    const book = deps.db
-      .select()
-      .from(books)
-      .where(and(eq(books.id, id), isNull(books.trashedAt)))
-      .get();
-    if (!book) {
-      return c.json({ error: 'Book not found' }, 404);
-    }
-
-    const folderRootMap = loadLibraryFolderRootMap(deps.db);
-    const bookFolderIdByBookId = new Map<string, string | null>([[book.id, book.folderId]]);
-    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
-    const bookTracks = deps.db
-      .select()
-      .from(tracks)
-      .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
-      .orderBy(asc(tracks.trackIndex), asc(tracks.discNumber), asc(tracks.trackNumber))
-      .all()
-      .filter((tr) => !tr.versionId || !nonPrimaryVersionIds.has(tr.versionId));
-
-    const safePaths: string[] = [];
-    for (const tr of bookTracks) {
-      const trackRoot = resolveTrackRootDirFromMap(
-        folderRootMap,
-        bookFolderIdByBookId,
-        deps.config,
-        tr
-      );
-      const resolved = resolvePathInsideRoot(trackRoot, tr.relativePath);
-      if (resolved && existsSync(resolved) && isRealPathInsideAnyRoot([trackRoot], resolved)) {
-        safePaths.push(resolved);
-      }
-    }
-
-    if (safePaths.length === 0) {
-      return c.json({ error: 'No readable audio tracks found for this book' }, 400);
-    }
-
-    const identifyAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
-    try {
-      const hints = loadAudioIdentifyLibraryHints(deps.db, { title: book.title });
-      const result = await identifyAudiobookFromAudio({
-        trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
-        totalDurationSec: book.durationSec > 0 ? book.durationSec : null,
-        settings: audioSettings,
-        hints,
-        fetchFn: deps.fetchFn,
-        signal: identifyAbort.signal,
-      });
-      if (result.transcript.trim().length > 0) {
-        const nowIso = new Date().toISOString();
-        deps.db
-          .update(books)
-          .set({
-            audioTranscript: result.transcript.trim().slice(0, MAX_AUDIO_TRANSCRIPT_CHARS),
-            metadataUpdatedAt: nowIso,
-            updatedAt: nowIso,
-          })
-          .where(eq(books.id, book.id))
-          .run();
-        await syncBookSidecars(deps, [book.id]);
-      }
-      return c.json(result, 200);
-    } catch (err) {
-      const msg =
-        err instanceof AudioIdentifyError
-          ? err.message
-          : safeClientError(err, 'Audio intro identification failed');
-      return c.json({ error: msg }, 502);
-    } finally {
-      identifyAbort.cleanup();
-    }
   });
 
   const startIdentifyBookAudioRoute = createRoute({

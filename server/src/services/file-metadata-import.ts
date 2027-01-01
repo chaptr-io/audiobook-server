@@ -28,7 +28,7 @@ import {
 } from '../lib/metadata-utils';
 import { isInsideRoot } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
-import { writeSidecarCoverFromBytesOrCache } from '../lib/sidecar';
+import { writeSidecarCoverFromBytesOrCacheAsync } from '../lib/sidecar';
 import { syncBookSidecars } from './sidecar-sync';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
 import { getNonPrimaryVersionIds } from './book-versions';
@@ -473,7 +473,7 @@ export async function importFileMetadataForBook(params: {
 
   if (coverUpdated) {
     if (getWriteSidecarCover(db)) {
-      writeSidecarCoverFromBytesOrCache({
+      await writeSidecarCoverFromBytesOrCacheAsync({
         audiobooksDir: bookRootDir,
         bookRelativePath: beforeBook.relativePath,
         rawBytes: coverBytesForSnapshot,

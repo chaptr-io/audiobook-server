@@ -1360,6 +1360,8 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         ? 'dramatized'
         : 'standard');
 
+    const lookupSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(12_000)]);
+
     let audibleBooks;
     try {
       audibleBooks = await searchAudibleSeriesBooks({
@@ -1369,7 +1371,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         language: preferredLanguage,
         edition: resolvedEdition,
         fetchFn: deps.fetchFn,
-        signal: c.req.raw.signal,
+        signal: lookupSignal,
       });
     } catch (err) {
       return c.json(
@@ -1448,7 +1450,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
             })),
             audibleMissingBooks: missing,
             fetchFn: deps.fetchFn,
-            signal: c.req.raw.signal,
+            signal: lookupSignal,
             nowIso: now,
           });
         }

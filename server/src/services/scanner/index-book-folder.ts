@@ -26,7 +26,7 @@ import {
   resolveSidecarMetadataPath,
   type SidecarMetadata,
   syncCachedCoverMtime,
-  writeSidecarCoverFromBytesOrCache,
+  writeSidecarCoverFromBytesOrCacheAsync,
 } from '../../lib/sidecar';
 import { restoreArchivedUserDataForBook } from '../progress-archive';
 import { resolveCanonicalBookEntities, syncBookRelations } from '../relations';
@@ -236,7 +236,7 @@ export async function indexBookFolderEntry(
       if (externalCover && coverSource === externalCover) {
         syncCachedCoverMtime(destPath, externalCover);
       } else if (getWriteSidecarCover(ctx.db)) {
-        writeSidecarCoverFromBytesOrCache({
+        await writeSidecarCoverFromBytesOrCacheAsync({
           audiobooksDir: group.folderFullPath,
           bookRelativePath: group.bookRelPath,
           cachedCoverPath: destPath,

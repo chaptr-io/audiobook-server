@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -21,7 +29,12 @@ import {
 import { assertSufficientDiskSpace } from '../src/lib/disk-space';
 import { extractEbookMetadataFromFile } from '../src/lib/ebook-metadata';
 import { verifyIdToken } from '../src/lib/oidc';
-import { writeFileAtomicAsync, writeSidecarMetadataAsync } from '../src/lib/sidecar';
+import {
+  writeFileAtomicAsync,
+  writeSidecarCoverAsync,
+  writeSidecarMetadataAsync,
+} from '../src/lib/sidecar';
+import { cleanupEmptyParentDirs, computePathSizeBytes } from '../src/services/recycle-bin/helpers';
 import { isBatchJobKindPausable, parsePauseStateJson } from '../src/services/batch/pause-state';
 import {
   dispatchRetryPayload,
@@ -543,5 +556,134 @@ describe('server audit hardening regressions', () => {
     expect(formatMetadataProviderLabel('itunes', { itunesLabel: 'Apple Books' })).toBe(
       'Apple Books'
     );
+  });
+
+  test('writeSidecarCoverAsync writes cover and removes stale alternate extensions without blocking', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sidecar-cover-async-'));
+    try {
+      const bookDir = join(dir, 'Author', 'Book');
+      mkdirSync(bookDir, { recursive: true });
+      writeFileSync(join(bookDir, 'cover.png'), new Uint8Array([1, 2, 3]));
+      writeFileSync(join(bookDir, 'cover.jpeg'), new Uint8Array([4, 5, 6]));
+
+      const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+      const written = await writeSidecarCoverAsync(dir, 'Author/Book', '.jpg', jpgBytes);
+      expect(written).toBe(join(bookDir, 'cover.jpg'));
+      expect(existsSync(join(bookDir, 'cover.jpg'))).toBe(true);
+      expect(existsSync(join(bookDir, 'cover.png'))).toBe(false);
+      expect(existsSync(join(bookDir, 'cover.jpeg'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('async recycle-bin helpers compute recursive size and prune empty parent dirs', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'recycle-helpers-async-'));
+    try {
+      const nested = join(root, 'a', 'b', 'c');
+      mkdirSync(nested, { recursive: true });
+      writeFileSync(join(nested, 'file.bin'), new Uint8Array(1234));
+      expect(await computePathSizeBytes(join(root, 'a'))).toBe(1234);
+
+      rmSync(join(nested, 'file.bin'));
+      await cleanupEmptyParentDirs(nested, root);
+      expect(existsSync(join(root, 'a'))).toBe(false);
+      expect(existsSync(root)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('removed legacy synchronous batch/inbox/audio-identify endpoints return 404', async () => {
+    const ctx = makeCtx();
+    const admin = await registerUser(ctx.app, 'syncgoneadmin', 'Password123!');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const fakeBookId = crypto.randomUUID();
+    for (const [path, body] of [
+      ['/api/books/batch/delete', { bookIds: [fakeBookId] }],
+      ['/api/inbox/split', { sourceRelativePath: 'A', trackRelativePaths: ['A/1.mp3', 'A/2.mp3'] }],
+      ['/api/inbox/identify-audio', { trackRelativePaths: ['book.m4b'] }],
+      [`/api/books/${fakeBookId}/identify-audio`, {}],
+    ] as const) {
+      const res = await ctx.app.request(path, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(404);
+    }
+  });
+
+  test('download-check and ABS library items handle 0-track ebook-only books cleanly', async () => {
+    const ctx = makeCtx();
+    const admin = await registerUser(ctx.app, 'ebookcompatadmin', 'Password123!');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const lib = ctx.deps.db.select().from(libraries).all()[0]!;
+    const now = new Date().toISOString();
+    const ebookOnlyId = crypto.randomUUID();
+
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: ebookOnlyId,
+        libraryId: lib.id,
+        relativePath: 'EbookOnly/book.epub',
+        title: 'Ebook Only Compat',
+        durationSec: 0,
+        isSingleFile: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(bookEbooks)
+      .values({
+        bookId: ebookOnlyId,
+        storageKind: 'library',
+        relativePath: 'EbookOnly/book.epub',
+        filename: 'book.epub',
+        mimeType: 'application/epub+zip',
+        sizeBytes: 512,
+        mtimeMs: Date.now(),
+        sha256: 'sha-ebook-compat',
+        source: 'scan',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const dlCheckRes = await ctx.app.request('/api/books/download-check', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ bookIds: [ebookOnlyId] }),
+    });
+    expect(dlCheckRes.status).toBe(200);
+    const dlCheckBody = (await dlCheckRes.json()) as {
+      items: Record<string, { status: string; tracks: unknown[] }>;
+    };
+    expect(dlCheckBody.items[ebookOnlyId]?.status).toBe('ok');
+    expect(dlCheckBody.items[ebookOnlyId]?.tracks).toEqual([]);
+
+    const absRes = await ctx.app.request(`/abs/api/libraries/${lib.id}/items`, {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(absRes.status).toBe(200);
+    const absBody = (await absRes.json()) as {
+      results: Array<{
+        id: string;
+        media: { numAudioFiles?: number; ebookFormat?: string | null };
+      }>;
+    };
+    const item = absBody.results.find((r) => r.id === ebookOnlyId);
+    expect(item).toBeDefined();
+    expect(item?.media.numAudioFiles).toBe(0);
+    expect(item?.media.ebookFormat).toBe('epub');
   });
 });

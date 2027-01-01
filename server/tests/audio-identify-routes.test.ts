@@ -82,7 +82,7 @@ describe('Audio Identify Admin & Match Routes', () => {
       body: JSON.stringify({ enabled: false }),
     });
 
-    const disabledRes = await ctx.app.request('/api/inbox/identify-audio', {
+    const disabledRes = await ctx.app.request('/api/inbox/identify-audio/start', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${adminToken}`,
@@ -161,16 +161,6 @@ describe('Audio Identify Admin & Match Routes', () => {
       headers: { Authorization: `Bearer ${regular.body.accessToken}` },
     });
     expect(forbiddenSettings.status).toBe(403);
-
-    const forbiddenInbox = await ctx.app.request('/api/inbox/identify-audio', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${regular.body.accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ trackRelativePaths: ['../outside.m4b'] }),
-    });
-    expect(forbiddenInbox.status).toBe(403);
 
     const forbiddenInboxStart = await ctx.app.request('/api/inbox/identify-audio/start', {
       method: 'POST',

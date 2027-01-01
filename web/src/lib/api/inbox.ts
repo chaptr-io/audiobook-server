@@ -88,19 +88,6 @@ export const inboxApi = {
       ...(options?.signal ? { signal: options.signal } : {}),
     });
   },
-  splitInboxItem: (
-    params: {
-      sourceRelativePath: string;
-      trackRelativePaths: string[];
-      region?: AudibleRegion;
-      autoQuickMatch?: boolean;
-    },
-    options?: { signal?: AbortSignal }
-  ) =>
-    typedRequest('post', '/api/inbox/split', {
-      body: params,
-      ...(options?.signal ? { signal: options.signal } : {}),
-    }),
   startInboxSplit: (params: {
     sourceRelativePath: string;
     trackRelativePaths: string[];
@@ -183,15 +170,6 @@ export const inboxApi = {
   ) =>
     typedRequest('post', '/api/inbox/delete/start', {
       body: { items, mode, ...(batchLabel ? { batchLabel } : {}) },
-    }),
-  identifyInboxAudio: (
-    payload: { trackRelativePaths: string[]; durationSec?: number | null },
-    signal?: AbortSignal
-  ) =>
-    typedRequest('post', '/api/inbox/identify-audio', {
-      body: payload,
-      ...(signal ? { signal } : {}),
-      timeoutMs: 120_000,
     }),
   startIdentifyInboxAudio: (payload: {
     trackRelativePaths: string[];

@@ -27,7 +27,7 @@ import { validateEbookBuffer } from '../lib/ebook-formats';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
 import { resolveCoverPath } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
-import { writeSidecarCover } from '../lib/sidecar';
+import { writeSidecarCoverAsync } from '../lib/sidecar';
 import { resolveAlignmentAbsPath } from './ebook-aligner';
 import type { AppDependencies } from '../types';
 import { getBookRootDir } from './libraries';
@@ -388,7 +388,7 @@ export async function writeSyncBookCoverBytes(
   const sidecarExt = imageExtFromMime(coverMime) ?? '.jpg';
   if (existing.missingAt === null && existing.trashedAt === null && getWriteSidecarCover(deps.db)) {
     const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-    const writtenSidecarCover = writeSidecarCover(
+    const writtenSidecarCover = await writeSidecarCoverAsync(
       bookRootDir,
       existing.relativePath,
       sidecarExt,

@@ -23,7 +23,7 @@ import {
   getOrCreateSeriesCollageThumbnail,
   type SeriesCollageSource,
 } from '../lib/series-cover-thumbs';
-import { writeSidecarCover } from '../lib/sidecar';
+import { writeSidecarCoverAsync } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
 import { getBookRootDir } from '../services/libraries';
@@ -682,7 +682,13 @@ async function saveAndActivateBookCover(params: {
 
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);
     const sidecarWritten = getWriteSidecarCover(deps.db)
-      ? writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null
+      ? (await writeSidecarCoverAsync(
+          bookRootDir,
+          book.relativePath,
+          ext,
+          imageBytes,
+          cachedDestPath
+        )) !== null
       : false;
 
     if (historyEnabled) {

@@ -161,15 +161,17 @@ describe('Cover Thumbnails (?size=thumb)', () => {
     expect(existsSync(thumbFilePath)).toBe(true);
 
     // 5. Deleting the book cleans up both cached full cover and cached thumbnail
-    const deleteRes = await ctx.app.request('/api/books/batch/delete', {
+    const deleteRes = await ctx.app.request('/api/books/batch/delete/start', {
       method: 'POST',
       headers: {
         ...authHeaders,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ bookIds: [bookId], deleteFiles: false }),
+      body: JSON.stringify({ bookIds: [bookId], mode: 'db_only' }),
     });
-    expect(deleteRes.status).toBe(200);
+    expect(deleteRes.status).toBe(202);
+    const deleteJob = (await deleteRes.json()) as { jobId: string };
+    await ctx.deps.batchJobs.waitForJob(deleteJob.jobId);
     expect(existsSync(thumbFilePath)).toBe(false);
   });
 

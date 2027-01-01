@@ -15,8 +15,6 @@ import {
   setInboxConfig,
 } from '../lib/app-settings';
 import { runExternalProviderFallbackCascade } from '../lib/auto-match-fallback';
-import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
-import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
 import { type AudibleBookMatch, combineTitleWithSeriesSearchPhrase } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
 import { searchAudibleAcrossRegions } from '../lib/auto-match';
@@ -36,7 +34,6 @@ import {
 } from '../lib/ebook-formats';
 import { extractEbookMetadataFromFile as extractEpubMetadataFromFile } from '../lib/ebook-metadata';
 import { probeAudioFileFast } from '../lib/fast-probe';
-import { combineAbortSignals } from '../lib/spawn-utils';
 import {
   extractEmbeddedCoverBytes,
   findExistingSidecarCoverPath,
@@ -62,7 +59,6 @@ import {
   previewInboxItems,
   saveInboxUploadStream,
   scanInbox,
-  splitInboxFolderItem,
   validateInboxPathAsync,
 } from '../services/inbox';
 import {
@@ -746,45 +742,6 @@ const previewInboxRoute = createRoute({
   },
 });
 
-const splitInboxRoute = createRoute({
-  method: 'post',
-  path: '/split',
-  tags: ['Inbox'],
-  deprecated: true,
-  summary:
-    'Split a multi-file staged inbox folder synchronously (deprecated: use POST /api/inbox/split/start for 202 async job)',
-  security: [{ BearerAuth: [] }],
-  request: {
-    body: {
-      required: true,
-      content: { 'application/json': { schema: InboxSplitRequestSchema } },
-    },
-  },
-  responses: {
-    200: {
-      description: 'Individual staged inbox items created from the split folder',
-      content: { 'application/json': { schema: InboxPreviewResponseSchema } },
-    },
-    400: {
-      description: 'Invalid split request',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: {
-      description: 'Admin privileges required',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-    404: {
-      description: 'Source audio file not found',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-    409: {
-      description: 'Another inbox operation is currently running',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-  },
-});
-
 const startInboxSplitRoute = createRoute({
   method: 'post',
   path: '/split/start',
@@ -1254,42 +1211,6 @@ export function createInboxRoutes(deps: AppDependencies) {
         return c.json({ error: err.message }, 400);
       }
       throw err;
-    }
-  });
-
-  router.openapi(splitInboxRoute, async (c) => {
-    const lock = deps.batchJobs.tryAcquireSyncMutation({ kind: 'inbox_split', inbox: true });
-    if (!lock.ok) {
-      return c.json({ error: lock.reason }, 409);
-    }
-
-    const body = c.req.valid('json');
-    const auth = c.get('auth');
-    const hardcoverToken = auth?.userId
-      ? (getUserHardcoverToken(deps.db, deps.config, auth.userId) ?? undefined)
-      : undefined;
-    try {
-      const items = await splitInboxFolderItem(
-        { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
-        {
-          sourceRelativePath: body.sourceRelativePath,
-          trackRelativePaths: body.trackRelativePaths,
-          region: body.region,
-          autoQuickMatch: body.autoQuickMatch,
-          hardcoverToken,
-          protectedDirs: protectedInboxDirs,
-          signal: c.req.raw.signal,
-        }
-      );
-      deps.batchJobs.replaceInboxScanItem(body.sourceRelativePath, items);
-      return c.json({ items }, 200);
-    } catch (err) {
-      if (err instanceof InboxValidationError) {
-        return c.json({ error: err.message }, err.statusCode === 404 ? 404 : 400);
-      }
-      throw err;
-    } finally {
-      lock.release();
     }
   });
 
@@ -2167,62 +2088,6 @@ export function createInboxRoutes(deps: AppDependencies) {
     });
   });
 
-  const InboxAudioIdentifyResultSchema = z
-    .object({
-      provider: z.enum(['gemini', 'openai_compatible']),
-      model: z.string(),
-      title: z.string().nullable(),
-      subtitle: z.string().nullable(),
-      authors: z.array(z.string()),
-      narrators: z.array(z.string()),
-      series: z.string().nullable(),
-      seriesIndex: z.string().nullable(),
-      publisher: z.string().nullable(),
-      publishedYear: z.number().int().nullable(),
-      abridged: z.boolean().nullable(),
-      dramatized: z.boolean().nullable(),
-      transcript: z.string(),
-      elapsedMs: z.number().int().nonnegative(),
-    })
-    .openapi('InboxAudioIdentifyResult');
-
-  const identifyInboxAudioRoute = createRoute({
-    method: 'post',
-    path: '/identify-audio',
-    tags: ['Inbox'],
-    deprecated: true,
-    summary:
-      'Identify a staged inbox audiobook synchronously (deprecated: use POST /api/inbox/identify-audio/start for 202 async job)',
-    security: [{ BearerAuth: [] }],
-    request: {
-      body: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: z.object({
-              trackRelativePaths: z.array(z.string().min(1)).min(1).max(200),
-              durationSec: z.number().nonnegative().nullable().optional(),
-            }),
-          },
-        },
-      },
-    },
-    responses: {
-      200: {
-        description: 'Extracted bibliographic metadata and transcript from audio intro/outro',
-        content: { 'application/json': { schema: InboxAudioIdentifyResultSchema } },
-      },
-      400: {
-        description: 'Invalid request or audio identification disabled',
-        content: { 'application/json': { schema: ErrorSchema } },
-      },
-      502: {
-        description: 'Audio identification provider failed',
-        content: { 'application/json': { schema: ErrorSchema } },
-      },
-    },
-  });
-
   const resolveFirstAndLastInboxAudioTrack = (
     inboxPath: string,
     trackRelativePaths: string[]
@@ -2263,61 +2128,6 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
     return [firstTrackPath, lastTrackPath];
   };
-
-  router.openapi(identifyInboxAudioRoute, async (c) => {
-    const audioSettings = getAudioIdentifyResolvedConfig(deps.db, deps.config);
-    if (!audioSettings.enabled || !audioSettings.configured) {
-      return c.json(
-        {
-          error:
-            'Audio intro identification is not enabled or configured. Configure it in Admin → Integrations.',
-        },
-        400
-      );
-    }
-
-    const inboxConfig = getInboxConfig(deps.db, deps.config);
-    const validation = await validateInboxPathAsync(
-      deps.db,
-      inboxConfig.inboxPath,
-      protectedInboxDirs,
-      { signal: c.req.raw.signal }
-    );
-    if (!validation.valid || !inboxConfig.inboxPath) {
-      return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
-    }
-
-    const { trackRelativePaths, durationSec } = c.req.valid('json');
-    const resolvedTracks = resolveFirstAndLastInboxAudioTrack(
-      inboxConfig.inboxPath,
-      trackRelativePaths
-    );
-    if (!resolvedTracks) {
-      return c.json({ error: 'No readable inbox audio tracks found for identification' }, 400);
-    }
-
-    const identifyAbort = combineAbortSignals(c.req.raw.signal, deps.shutdownSignal);
-    try {
-      const hints = loadAudioIdentifyLibraryHints(deps.db);
-      const result = await identifyAudiobookFromAudio({
-        trackPaths: resolvedTracks,
-        totalDurationSec: durationSec ?? null,
-        settings: audioSettings,
-        hints,
-        fetchFn: deps.fetchFn,
-        signal: identifyAbort.signal,
-      });
-      return c.json(result, 200);
-    } catch (err) {
-      const msg =
-        err instanceof AudioIdentifyError
-          ? err.message
-          : safeClientError(err, 'Audio intro identification failed');
-      return c.json({ error: msg }, 502);
-    } finally {
-      identifyAbort.cleanup();
-    }
-  });
 
   const startIdentifyInboxAudioRoute = createRoute({
     method: 'post',

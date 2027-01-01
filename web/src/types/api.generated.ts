@@ -4977,37 +4977,6 @@ export interface paths {
       };
     };
   };
-  "/api/books/{id}/identify-audio": {
-    post: {
-      parameters: {
-        path: {
-          id: string;
-        };
-      };
-      responses: {
-        "200": {
-          content: {
-            "application/json": components['schemas']['BookAudioIdentifyResult'];
-          };
-        };
-        "400": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "404": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "502": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-      };
-    };
-  };
   "/api/books/{id}/identify-audio/start": {
     post: {
       parameters: {
@@ -5943,38 +5912,6 @@ export interface paths {
         "400": {
           content: {
             "application/json": components['schemas']['Error'];
-          };
-        };
-        "401": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "403": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-      };
-    };
-  };
-  "/api/books/batch/delete": {
-    post: {
-      requestBody: {
-        content: {
-          "application/json": components['schemas']['BatchDeleteRequest'];
-        };
-      };
-      responses: {
-        "200": {
-          content: {
-            "application/json": {
-              deletedBookIds: string[];
-              deletedCount: number;
-              filesDeletedCount: number;
-              trashedCount: number;
-              warnings: string[];
-            };
           };
         };
         "401": {
@@ -7794,35 +7731,6 @@ export interface paths {
       };
     };
   };
-  "/api/inbox/identify-audio": {
-    post: {
-      requestBody: {
-        content: {
-          "application/json": {
-            durationSec?: number | null;
-            trackRelativePaths: string[];
-          };
-        };
-      };
-      responses: {
-        "200": {
-          content: {
-            "application/json": components['schemas']['InboxAudioIdentifyResult'];
-          };
-        };
-        "400": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "502": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-      };
-    };
-  };
   "/api/inbox/identify-audio/start": {
     post: {
       requestBody: {
@@ -8015,47 +7923,6 @@ export interface paths {
           };
         };
         "403": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "409": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-      };
-    };
-  };
-  "/api/inbox/split": {
-    post: {
-      requestBody: {
-        content: {
-          "application/json": components['schemas']['InboxSplitRequest'];
-        };
-      };
-      responses: {
-        "200": {
-          content: {
-            "application/json": components['schemas']['InboxPreviewResponse'];
-          };
-        };
-        "400": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "401": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "403": {
-          content: {
-            "application/json": components['schemas']['Error'];
-          };
-        };
-        "404": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -11467,12 +11334,6 @@ export interface components {
       totalChunks?: number | null;
       totalDurationSec: number;
     };
-    BatchDeleteRequest: {
-      batchLabel?: string;
-      bookIds: string[];
-      deleteFiles?: boolean;
-      mode?: "recycle_bin" | "permanent" | "delete_files" | "db_only";
-    };
     BatchEmbedRequest: {
       bookIds: string[];
       embedCover?: boolean;
@@ -11595,22 +11456,6 @@ export interface components {
     BatchRescanRequest: {
       bookIds: string[];
       rescanMetadata?: boolean;
-    };
-    BookAudioIdentifyResult: {
-      abridged: boolean | null;
-      authors: string[];
-      dramatized: boolean | null;
-      elapsedMs: number;
-      model: string;
-      narrators: string[];
-      provider: "gemini" | "openai_compatible";
-      publishedYear: number | null;
-      publisher: string | null;
-      series: string | null;
-      seriesIndex: string | null;
-      subtitle: string | null;
-      title: string | null;
-      transcript: string;
     };
     BookDetail: components['schemas']['BookSummary'] & ({
       activeVersionId?: string | null;
@@ -12291,22 +12136,6 @@ export interface components {
       confidences?: Record<string, components['schemas']['AudibleMatchConfidence']>;
       items: components['schemas']['AudibleBookMatch'][];
       searchInfo: components['schemas']['AudibleSearchInfo'];
-    };
-    InboxAudioIdentifyResult: {
-      abridged: boolean | null;
-      authors: string[];
-      dramatized: boolean | null;
-      elapsedMs: number;
-      model: string;
-      narrators: string[];
-      provider: "gemini" | "openai_compatible";
-      publishedYear: number | null;
-      publisher: string | null;
-      series: string | null;
-      seriesIndex: string | null;
-      subtitle: string | null;
-      title: string | null;
-      transcript: string;
     };
     InboxConfigResponse: {
       analyzeLoudness: boolean;

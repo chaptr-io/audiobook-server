@@ -35,7 +35,7 @@ import {
   deleteSidecarCover,
   resolveSidecarMetadataPath,
   writeSidecarChapters,
-  writeSidecarCover,
+  writeSidecarCoverAsync,
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import { listBookVersions, pickBookVersion } from '../services/book-versions';
@@ -582,13 +582,13 @@ export function registerBookHistoryRoutes(
         if (writeSidecar && getWriteSidecarCover(deps.db)) {
           const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
           coverSidecarWritten =
-            writeSidecarCover(
+            (await writeSidecarCoverAsync(
               bookRootDir,
               existing.relativePath,
               '.jpg',
               readFileSync(cachedDestPath),
               cachedDestPath
-            ) !== null;
+            )) !== null;
         }
       } else {
         const existingCoverPath = resolveCoverPath(deps.config.coversDir, existing.coverPath);

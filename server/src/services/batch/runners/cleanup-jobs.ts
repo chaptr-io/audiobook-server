@@ -265,7 +265,7 @@ export function startBatchDeleteJob(
                       rmSync(absBookPath, { recursive: true, force: true });
                     }
                   }
-                  const verCleanup = deleteBookVersionDirsOnDisk(
+                  const verCleanup = await deleteBookVersionDirsOnDisk(
                     host.db,
                     rootDir,
                     book.id,

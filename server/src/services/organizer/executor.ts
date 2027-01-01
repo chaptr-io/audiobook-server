@@ -60,7 +60,7 @@ import {
   resolveSidecarCuePath,
   resolveSidecarMetadataPath,
   SIDECAR_COVER_EXTENSIONS,
-  writeSidecarCoverFromBytesOrCache,
+  writeSidecarCoverFromBytesOrCacheAsync,
 } from '../../lib/sidecar';
 import { ORG_DIR_TMP_PREFIX, ORG_TRACK_TMP_PREFIX } from '../../lib/temp-names';
 import { recordBookDiff } from '../book-history';
@@ -1721,7 +1721,7 @@ export async function executeOrganizePlan(params: {
           ) {
             const safeCachedCoverPath = resolveCoverPath(coversDir, movedBook.coverPath);
             if (safeCachedCoverPath) {
-              writeSidecarCoverFromBytesOrCache({
+              await writeSidecarCoverFromBytesOrCacheAsync({
                 audiobooksDir: item.targetFolderFullPath,
                 bookRelativePath: movedBook.relativePath,
                 cachedCoverPath: safeCachedCoverPath,

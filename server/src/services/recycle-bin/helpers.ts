@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { cp, mkdir, rename, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { bookVersions, tracks } from '../../db/schema';
@@ -47,19 +47,29 @@ export async function movePathAsync(src: string, dest: string): Promise<void> {
   }
 }
 
-export function computePathSizeBytes(targetPath: string): number {
-  if (!existsSync(targetPath)) return 0;
-  const st = statSync(targetPath);
+export async function computePathSizeBytes(targetPath: string): Promise<number> {
+  let st;
+  try {
+    st = await stat(targetPath);
+  } catch {
+    return 0;
+  }
   if (st.isFile()) return st.size;
   if (!st.isDirectory()) return 0;
   let total = 0;
-  for (const entry of readdirSync(targetPath, { withFileTypes: true })) {
+  let entries;
+  try {
+    entries = await readdir(targetPath, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
     const child = join(targetPath, entry.name);
     if (entry.isDirectory()) {
-      total += computePathSizeBytes(child);
+      total += await computePathSizeBytes(child);
     } else if (entry.isFile()) {
       try {
-        total += statSync(child).size;
+        total += (await stat(child)).size;
       } catch {
         // ignore unreadable entries
       }
@@ -68,14 +78,14 @@ export function computePathSizeBytes(targetPath: string): number {
   return total;
 }
 
-export function cleanupEmptyParentDirs(startDir: string, stopAtDir: string): void {
+export async function cleanupEmptyParentDirs(startDir: string, stopAtDir: string): Promise<void> {
   const resolvedStop = resolve(stopAtDir);
   let current = resolve(startDir);
   while (isStrictlyInsideRoot(resolvedStop, current)) {
     try {
-      const entries = readdirSync(current);
+      const entries = await readdir(current);
       if (entries.length > 0) break;
-      rmSync(current, { recursive: true, force: true });
+      await rm(current, { recursive: true, force: true });
       current = dirname(current);
     } catch {
       break;
@@ -119,12 +129,12 @@ export function computeExpiresAt(trashedAt: string | null, retentionDays: number
  * for a book being permanently deleted or purged, returning the count of removed directories
  * and any best-effort warnings.
  */
-export function deleteBookVersionDirsOnDisk(
+export async function deleteBookVersionDirsOnDisk(
   db: AppDependencies['db'],
   rootDir: string,
   bookId: string,
   bookTitle: string
-): { deletedCount: number; warnings: string[] } {
+): Promise<{ deletedCount: number; warnings: string[] }> {
   const resolvedRoot = resolve(rootDir);
   const recycleRootDir = resolve(resolvedRoot, RECYCLE_BIN_DIR_NAME);
   const versions = db.select().from(bookVersions).where(eq(bookVersions.bookId, bookId)).all();
@@ -136,9 +146,9 @@ export function deleteBookVersionDirsOnDisk(
       const altAbsDir = resolvePathInsideRoot(resolvedRoot, v.storageSubdir, { strict: true });
       if (altAbsDir && existsSync(altAbsDir)) {
         try {
-          rmSync(altAbsDir, { recursive: true, force: true });
+          await rm(altAbsDir, { recursive: true, force: true });
           deletedCount++;
-          cleanupEmptyParentDirs(dirname(altAbsDir), resolvedRoot);
+          await cleanupEmptyParentDirs(dirname(altAbsDir), resolvedRoot);
         } catch (err) {
           warnings.push(
             `Failed to delete alternate version files for "${bookTitle}": ${err instanceof Error ? err.message : String(err)}`
@@ -154,9 +164,9 @@ export function deleteBookVersionDirsOnDisk(
         existsSync(versionBinAbsDir)
       ) {
         try {
-          rmSync(versionBinAbsDir, { recursive: true, force: true });
+          await rm(versionBinAbsDir, { recursive: true, force: true });
           deletedCount++;
-          cleanupEmptyParentDirs(recycleRootDir, resolvedRoot);
+          await cleanupEmptyParentDirs(recycleRootDir, resolvedRoot);
         } catch (err) {
           warnings.push(
             `Failed to delete recycled version files for "${bookTitle}": ${err instanceof Error ? err.message : String(err)}`

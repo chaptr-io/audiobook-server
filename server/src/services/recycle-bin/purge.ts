@@ -53,7 +53,7 @@ async function purgeBookRowsAndFiles(
       try {
         await rm(binBookAbsDir, { recursive: true, force: true });
         filesDeletedCount++;
-        cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
+        await cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
         failedBookIds.add(book.id);
         warnings.push(
@@ -66,7 +66,7 @@ async function purgeBookRowsAndFiles(
   for (const parentBook of targetBooks) {
     if (failedBookIds.has(parentBook.id)) continue;
     const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, parentBook));
-    const verCleanup = deleteBookVersionDirsOnDisk(
+    const verCleanup = await deleteBookVersionDirsOnDisk(
       deps.db,
       rootDir,
       parentBook.id,
@@ -140,7 +140,10 @@ async function purgeInboxRowsAndFiles(
       try {
         await rm(binItemAbsDir, { recursive: true, force: true });
         filesDeletedCount++;
-        cleanupEmptyParentDirs(resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME), storedInboxRoot);
+        await cleanupEmptyParentDirs(
+          resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME),
+          storedInboxRoot
+        );
       } catch (err) {
         failedItemIds.add(item.id);
         warnings.push(

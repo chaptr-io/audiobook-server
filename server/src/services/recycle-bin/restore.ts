@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmdirSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { bookEbooks, books, bookVersions, recycledInboxItems, tracks } from '../../db/schema';
@@ -285,7 +286,7 @@ export async function restoreRecycledBooks(
           // Move back any sidecar files stored alongside in binBookAbsDir (skipping .versions)
           if (existsSync(binBookAbsDir)) {
             const destDir = dirname(destAbs);
-            for (const entry of readdirSync(binBookAbsDir, { withFileTypes: true })) {
+            for (const entry of await readdir(binBookAbsDir, { withFileTypes: true })) {
               if (entry.name === '.versions') continue;
               const srcEntry = join(binBookAbsDir, entry.name);
               const targetEntry = join(destDir, entry.name);
@@ -307,7 +308,7 @@ export async function restoreRecycledBooks(
 
         // Remove .recycle-bin/<bookId> only if empty so any skipped files are never destroyed
         removeDirTreeIfEmpty(binBookAbsDir);
-        cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
+        await cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
         await rollbackMovedFiles();
         warnings.push(
@@ -523,7 +524,7 @@ export async function restoreRecycledBooks(
         movedInboxPaths.push({ from: currentAbs, to: destAbs });
         if (item.sourceKind === 'file' && existsSync(binItemAbsDir)) {
           const destDir = dirname(destAbs);
-          for (const entry of readdirSync(binItemAbsDir, { withFileTypes: true })) {
+          for (const entry of await readdir(binItemAbsDir, { withFileTypes: true })) {
             const srcEntry = join(binItemAbsDir, entry.name);
             const targetEntry = join(destDir, entry.name);
             if (!existsSync(targetEntry)) {
@@ -535,7 +536,10 @@ export async function restoreRecycledBooks(
         deps.db.delete(recycledInboxItems).where(eq(recycledInboxItems.id, item.id)).run();
         // Remove .recycle-bin/<itemId> only if empty so any skipped sidecars are preserved
         removeDirTreeIfEmpty(binItemAbsDir);
-        cleanupEmptyParentDirs(resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME), storedInboxRoot);
+        await cleanupEmptyParentDirs(
+          resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME),
+          storedInboxRoot
+        );
       } catch (err) {
         await rollbackInboxMoved();
         warnings.push(

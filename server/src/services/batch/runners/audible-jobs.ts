@@ -47,7 +47,7 @@ import {
   resolveSeriesTrackedLibraryId,
   syncHardcoverTrackedBooksForSeries,
 } from '../../../lib/series-hardcover-sync';
-import { writeSidecarCover } from '../../../lib/sidecar';
+import { writeSidecarCoverAsync } from '../../../lib/sidecar';
 import { syncBookSidecars } from '../../sidecar-sync';
 import { recordBookDiff } from '../../book-history';
 import type { BatchJobState } from '../../events';
@@ -526,7 +526,7 @@ export function startBatchQuickMatch(
               const resized = await extractAndResizeCover(tempPath, cachedDest);
               if (resized) {
                 if (getWriteSidecarCover(host.db)) {
-                  writeSidecarCover(
+                  await writeSidecarCoverAsync(
                     bookRootDir,
                     updatedBook.relativePath,
                     ext,

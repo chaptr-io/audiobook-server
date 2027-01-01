@@ -155,7 +155,7 @@ describe('Batch Operations API (Phase 1)', () => {
     ).toBe(403);
     expect(
       (
-        await ctx.app.request('/api/books/batch/delete', {
+        await ctx.app.request('/api/books/batch/delete/start', {
           method: 'POST',
           headers: userHeaders,
           body: JSON.stringify({ bookIds: ids }),
@@ -826,33 +826,29 @@ describe('Batch Operations API (Phase 1)', () => {
     const book2 = listJson.items.find((b) => b.title === 'Second Dusk')!;
 
     // Delete book 1 from DB only -> files stay on disk
-    const dbOnlyRes = await ctx.app.request('/api/books/batch/delete', {
+    const dbOnlyRes = await ctx.app.request('/api/books/batch/delete/start', {
       method: 'POST',
       headers: adminHeaders,
-      body: JSON.stringify({ bookIds: [book1.id], deleteFiles: false }),
+      body: JSON.stringify({ bookIds: [book1.id], mode: 'db_only' }),
     });
-    expect(dbOnlyRes.status).toBe(200);
-    const dbOnlyBody = (await dbOnlyRes.json()) as {
-      deletedCount: number;
-      filesDeletedCount: number;
-    };
-    expect(dbOnlyBody.deletedCount).toBe(1);
-    expect(dbOnlyBody.filesDeletedCount).toBe(0);
+    expect(dbOnlyRes.status).toBe(202);
+    const dbOnlyJob = (await dbOnlyRes.json()) as { jobId: string };
+    const dbOnlyDone = await ctx.deps.batchJobs.waitForJob(dbOnlyJob.jobId);
+    expect(dbOnlyDone?.status).toBe('completed');
+    expect(dbOnlyDone?.succeededCount).toBe(1);
     expect(existsSync(join(book1Dir, '01.mp3'))).toBe(true);
 
     // Delete book 2 WITH deleteFiles=true -> folder deleted from disk
-    const withFilesRes = await ctx.app.request('/api/books/batch/delete', {
+    const withFilesRes = await ctx.app.request('/api/books/batch/delete/start', {
       method: 'POST',
       headers: adminHeaders,
       body: JSON.stringify({ bookIds: [book2.id], deleteFiles: true }),
     });
-    expect(withFilesRes.status).toBe(200);
-    const withFilesBody = (await withFilesRes.json()) as {
-      deletedCount: number;
-      filesDeletedCount: number;
-    };
-    expect(withFilesBody.deletedCount).toBe(1);
-    expect(withFilesBody.filesDeletedCount).toBe(1);
+    expect(withFilesRes.status).toBe(202);
+    const withFilesJob = (await withFilesRes.json()) as { jobId: string };
+    const withFilesDone = await ctx.deps.batchJobs.waitForJob(withFilesJob.jobId);
+    expect(withFilesDone?.status).toBe('completed');
+    expect(withFilesDone?.succeededCount).toBe(1);
     expect(existsSync(book2Dir)).toBe(false);
 
     // Verify DB now has 0 books

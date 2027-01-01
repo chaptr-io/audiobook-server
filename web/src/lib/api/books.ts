@@ -414,12 +414,6 @@ export const booksApi = {
     }),
   deleteBookUserRating: (id: string) =>
     typedRequest('delete', '/api/books/{id}/user-rating', { params: { id } }),
-  identifyBookAudio: (id: string, signal?: AbortSignal) =>
-    typedRequest('post', '/api/books/{id}/identify-audio', {
-      params: { id },
-      ...(signal ? { signal } : {}),
-      timeoutMs: 120_000,
-    }),
   startIdentifyBookAudio: (id: string) =>
     typedRequest('post', '/api/books/{id}/identify-audio/start', {
       params: { id },

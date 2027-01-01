@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.7',
+    date: '2026-12-31',
+    title: 'Async sidecar/recycle-bin I/O & sync endpoint cleanup',
+    changes: [
+      'Migrated sidecar cover writes and remaining recycle-bin filesystem helpers to non-blocking async I/O',
+      'Removed deprecated synchronous batch delete, inbox split, and audio identify endpoints in favor of async /start jobs',
+      'Added 12-second server deadlines to single-entity Audible/Hardcover missing-book lookups',
+    ],
+  },
+  {
     version: '1.103.6',
     date: '2026-12-31',
     title: 'Simplified Inbox EPUB Attach UX',

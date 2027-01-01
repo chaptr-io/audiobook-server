@@ -28,18 +28,6 @@ export const batchApi = {
     typedRequest('post', '/api/books/batch/manual-match', {
       body: { bookIds, ...options },
     }),
-  batchDelete: (
-    bookIds: string[],
-    options?: { mode?: BatchDeleteMode; deleteFiles?: boolean; batchLabel?: string }
-  ) =>
-    typedRequest('post', '/api/books/batch/delete', {
-      body: {
-        bookIds,
-        mode: options?.mode,
-        deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
-        ...(options?.batchLabel ? { batchLabel: options.batchLabel } : {}),
-      },
-    }),
   startBatchDelete: (
     bookIds: string[],
     options?: { mode?: BatchDeleteMode; deleteFiles?: boolean; batchLabel?: string }

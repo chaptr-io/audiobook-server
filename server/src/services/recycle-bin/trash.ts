@@ -121,7 +121,7 @@ export async function moveBooksToRecycleBin(
           // Best-effort rollback of already-moved files
         }
       }
-      cleanupEmptyParentDirs(binBookAbsDir, rootDir);
+      await cleanupEmptyParentDirs(binBookAbsDir, rootDir);
     };
 
     const bookEbook = deps.db.select().from(bookEbooks).where(eq(bookEbooks.bookId, book.id)).get();
@@ -184,7 +184,7 @@ export async function moveBooksToRecycleBin(
             const destVerAbs = resolve(rootDir, destVerRel);
             if (srcVerAbs && existsSync(srcVerAbs)) {
               await moveTracked(srcVerAbs, destVerAbs);
-              cleanupEmptyParentDirs(dirname(srcVerAbs), rootDir);
+              await cleanupEmptyParentDirs(dirname(srcVerAbs), rootDir);
             }
             versionSubdirUpdates.push({ id: v.id, storageSubdir: destVerRel });
             movedAltSubdirByVersionId.set(v.id, {
@@ -316,7 +316,7 @@ export async function moveBooksToRecycleBin(
               await moveTracked(absBookPath, destFolderAbs);
               filesMoved = true;
               filesMovedCount++;
-              cleanupEmptyParentDirs(dirname(absBookPath), rootDir);
+              await cleanupEmptyParentDirs(dirname(absBookPath), rootDir);
             }
             newBookRelPath = posix.join(binBookRelDir, folderName);
             const origPrefix = `${toPosixRelative(book.relativePath).replace(/\/+$/, '')}/`;
@@ -362,7 +362,7 @@ export async function moveBooksToRecycleBin(
     }
 
     const sizeBytes = filesMoved
-      ? computePathSizeBytes(binBookAbsDir)
+      ? await computePathSizeBytes(binBookAbsDir)
       : bookTracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0) +
         (bookEbook?.storageKind === 'library' ? bookEbook.sizeBytes : 0);
 

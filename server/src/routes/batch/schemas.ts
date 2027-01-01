@@ -60,15 +60,6 @@ export const BatchMetadataBodySchema = z
   })
   .openapi('BatchMetadataRequest');
 
-export const BatchDeleteBodySchema = z
-  .object({
-    bookIds: BatchBookIdsSchema,
-    deleteFiles: z.boolean().optional().default(false),
-    mode: z.enum(['recycle_bin', 'permanent', 'delete_files', 'db_only']).optional(),
-    batchLabel: z.string().trim().min(1).max(120).optional(),
-  })
-  .openapi('BatchDeleteRequest');
-
 export const BatchEmbedBodySchema = z
   .object({
     bookIds: BatchBookIdsSchema,
@@ -238,43 +229,6 @@ export const batchMetadataRoute = createRoute({
     },
     409: {
       description: 'Conflicting background job in progress',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-  },
-});
-
-export const batchDeleteRoute = createRoute({
-  method: 'post',
-  path: '/delete',
-  tags: ['Batch Operations'],
-  deprecated: true,
-  summary:
-    'Delete multiple audiobooks synchronously (deprecated: use POST /api/books/batch/delete/start for 202 async job)',
-  security: [{ BearerAuth: [] }],
-  request: {
-    body: {
-      content: { 'application/json': { schema: BatchDeleteBodySchema } },
-      required: true,
-    },
-  },
-  responses: {
-    200: {
-      description: 'Deleted audiobooks summary',
-      content: {
-        'application/json': {
-          schema: z.object({
-            deletedCount: z.number().int().nonnegative(),
-            trashedCount: z.number().int().nonnegative(),
-            filesDeletedCount: z.number().int().nonnegative(),
-            deletedBookIds: z.array(z.string().uuid()),
-            warnings: z.array(z.string()),
-          }),
-        },
-      },
-    },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: {
-      description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },

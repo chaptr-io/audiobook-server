@@ -550,13 +550,15 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       region
     );
 
+    const lookupSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(12_000)]);
+
     const hardcoverToken = includeHardcover
       ? getUserHardcoverToken(deps.db, deps.config, auth.userId)
       : null;
     const usedHardcover = Boolean(includeHardcover && hardcoverToken);
     const hardcoverPromise = hardcoverToken
       ? new HardcoverClient({ token: hardcoverToken, fetchFn: deps.fetchFn })
-          .searchNarratorBooks(n.name, c.req.raw.signal)
+          .searchNarratorBooks(n.name, lookupSignal)
           .catch(() => [])
       : Promise.resolve([]);
 
@@ -567,7 +569,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
         region,
         language: preferredLanguage,
         fetchFn: deps.fetchFn,
-        signal: c.req.raw.signal,
+        signal: lookupSignal,
       });
     } catch (err) {
       return c.json(

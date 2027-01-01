@@ -455,6 +455,91 @@ export function writeSidecarCover(
 }
 
 /**
+ * Non-blocking async variant of `writeSidecarCover` backed by `writeFileAtomicAsync`
+ * so SMB rename retries never stall Bun's event loop with `Atomics.wait`.
+ */
+export async function writeSidecarCoverAsync(
+  audiobooksDir: string,
+  bookRelativePath: string,
+  imageExt: SidecarCoverExtension,
+  bytes: Uint8Array,
+  cachedCoverPath?: string,
+  options?: { allowCreateDir?: boolean }
+): Promise<string | null> {
+  const sidecarCoverPath = resolveSidecarCoverPath(audiobooksDir, bookRelativePath, imageExt);
+  if (!sidecarCoverPath) {
+    return null;
+  }
+
+  try {
+    await writeFileAtomicAsync(sidecarCoverPath, bytes, options);
+    // Remove stale alternate-extension covers only AFTER the new cover is atomically in place
+    for (const otherExt of SIDECAR_COVER_EXTENSIONS) {
+      if (otherExt !== imageExt) {
+        const otherPath = resolveSidecarCoverPath(audiobooksDir, bookRelativePath, otherExt);
+        if (otherPath) {
+          await rm(otherPath, { force: true });
+        }
+      }
+    }
+    if (cachedCoverPath) {
+      syncCachedCoverMtime(cachedCoverPath, sidecarCoverPath);
+    }
+    return sidecarCoverPath;
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write sidecar cover ${sidecarCoverPath}:`, err);
+    return null;
+  }
+}
+
+/**
+ * Non-blocking async variant of `writeSidecarCoverFromBytesOrCache`.
+ */
+export async function writeSidecarCoverFromBytesOrCacheAsync(params: {
+  audiobooksDir: string;
+  bookRelativePath: string;
+  rawBytes?: Uint8Array | null;
+  cachedCoverPath?: string | null;
+  allowCreateDir?: boolean;
+}): Promise<string | null> {
+  const { audiobooksDir, bookRelativePath, rawBytes, cachedCoverPath, allowCreateDir } = params;
+  const cachedPath = cachedCoverPath ?? undefined;
+
+  if (rawBytes && rawBytes.byteLength > 0) {
+    const imgMeta = inspectImageBytes(rawBytes);
+    const ext = imageExtFromMime(imgMeta.mimeType);
+    if (ext) {
+      return writeSidecarCoverAsync(audiobooksDir, bookRelativePath, ext, rawBytes, cachedPath, {
+        allowCreateDir,
+      });
+    }
+  }
+
+  if (cachedPath && existsSync(cachedPath)) {
+    try {
+      const cachedBytes = await readFile(cachedPath);
+      if (cachedBytes.byteLength > 0) {
+        const imgMeta = inspectImageBytes(cachedBytes);
+        const ext = imageExtFromMime(imgMeta.mimeType) ?? '.jpg';
+        return writeSidecarCoverAsync(
+          audiobooksDir,
+          bookRelativePath,
+          ext,
+          cachedBytes,
+          cachedPath,
+          { allowCreateDir }
+        );
+      }
+    } catch (err) {
+      console.warn(`[sidecar] Failed to read cached cover ${cachedPath}:`, err);
+      return null;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Writes a sidecar cover image alongside a book from raw cover bytes (when they are
  * a supported JPEG/PNG/WebP image), falling back to the resized cached cover file
  * on disk. Always syncs the cached cover's mtime when `cachedCoverPath` is provided.

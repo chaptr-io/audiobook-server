@@ -1699,7 +1699,14 @@ describe('Audiobook Inbox Importer', () => {
       body: JSON.stringify({ inboxPath: inboxDir, autoQuickMatch: false }),
     });
 
-    const splitRes = await ctx.app.request('/api/inbox/split', {
+    const initialScanRes = await ctx.app.request('/api/inbox/scan', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ autoQuickMatch: false }),
+    });
+    expect(initialScanRes.status).toBe(200);
+
+    const splitRes = await ctx.app.request('/api/inbox/split/start', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -1711,8 +1718,15 @@ describe('Audiobook Inbox Importer', () => {
         autoQuickMatch: false,
       }),
     });
-    expect(splitRes.status).toBe(200);
-    const splitBody = (await splitRes.json()) as {
+    expect(splitRes.status).toBe(202);
+    const splitJob = (await splitRes.json()) as { jobId: string };
+    const splitDone = await ctx.deps.batchJobs.waitForJob(splitJob.jobId);
+    expect(splitDone?.status).toBe('completed');
+    const splitResultRes = await ctx.app.request('/api/inbox/scan/result', {
+      headers,
+    });
+    expect(splitResultRes.status).toBe(200);
+    const splitBody = (await splitResultRes.json()) as {
       items: Array<{
         sourceKind: string;
         sourceRelativePath: string;
@@ -1728,7 +1742,7 @@ describe('Audiobook Inbox Importer', () => {
     expect(splitBody.items.map((it) => it.title)).toEqual(['First Quest', 'Second Quest']);
 
     // Rejects path traversal
-    const traversalRes = await ctx.app.request('/api/inbox/split', {
+    const traversalRes = await ctx.app.request('/api/inbox/split/start', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -1736,10 +1750,13 @@ describe('Audiobook Inbox Importer', () => {
         trackRelativePaths: ['../outside/a.mp3', '../outside/b.mp3'],
       }),
     });
-    expect(traversalRes.status).toBe(400);
+    expect(traversalRes.status).toBe(202);
+    const traversalJob = (await traversalRes.json()) as { jobId: string };
+    const traversalDone = await ctx.deps.batchJobs.waitForJob(traversalJob.jobId);
+    expect(traversalDone?.status).toBe('failed');
 
     // Rejects track outside the stated folder
-    const outsideTrackRes = await ctx.app.request('/api/inbox/split', {
+    const outsideTrackRes = await ctx.app.request('/api/inbox/split/start', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -1750,7 +1767,10 @@ describe('Audiobook Inbox Importer', () => {
         ],
       }),
     });
-    expect(outsideTrackRes.status).toBe(400);
+    expect(outsideTrackRes.status).toBe(202);
+    const outsideTrackJob = (await outsideTrackRes.json()) as { jobId: string };
+    const outsideTrackDone = await ctx.deps.batchJobs.waitForJob(outsideTrackJob.jobId);
+    expect(outsideTrackDone?.status).toBe('failed');
   });
 
   it('rolls back moved tracks, restores rewritten CUE snapshots, preserves deferred inbox deletions, and honors AbortSignal on executeInboxImportItem failure', async () => {
@@ -1971,7 +1991,7 @@ describe('Audiobook Inbox Importer', () => {
     expect(cacheBefore?.fingerprints['Split Author/Duology Bundle']).toBeTruthy();
 
     // < 2 tracks returns 400 (HTTP schema validation & service deduplication check)
-    const oneTrackRes = await ctx.app.request('/api/inbox/split', {
+    const oneTrackRes = await ctx.app.request('/api/inbox/split/start', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -1995,8 +2015,8 @@ describe('Audiobook Inbox Importer', () => {
       )
     ).rejects.toBeInstanceOf(InboxValidationError);
 
-    // Missing track returns 404
-    const missingTrackRes = await ctx.app.request('/api/inbox/split', {
+    // Missing track fails the split job
+    const missingTrackRes = await ctx.app.request('/api/inbox/split/start', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -2008,10 +2028,13 @@ describe('Audiobook Inbox Importer', () => {
         autoQuickMatch: false,
       }),
     });
-    expect(missingTrackRes.status).toBe(404);
+    expect(missingTrackRes.status).toBe(202);
+    const missingTrackJob = (await missingTrackRes.json()) as { jobId: string };
+    const missingTrackDone = await ctx.deps.batchJobs.waitForJob(missingTrackJob.jobId);
+    expect(missingTrackDone?.status).toBe('failed');
 
     // Split with autoQuickMatch: true using mocked fetchFn
-    const splitRes = await ctx.app.request('/api/inbox/split', {
+    const splitRes = await ctx.app.request('/api/inbox/split/start', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -2023,8 +2046,15 @@ describe('Audiobook Inbox Importer', () => {
         autoQuickMatch: true,
       }),
     });
-    expect(splitRes.status).toBe(200);
-    const splitBody = (await splitRes.json()) as { items: InboxStagedItem[] };
+    expect(splitRes.status).toBe(202);
+    const splitJob = (await splitRes.json()) as { jobId: string };
+    const splitDone = await ctx.deps.batchJobs.waitForJob(splitJob.jobId);
+    expect(splitDone?.status).toBe('completed');
+    const splitResultRes = await ctx.app.request('/api/inbox/scan/result', {
+      headers,
+    });
+    expect(splitResultRes.status).toBe(200);
+    const splitBody = (await splitResultRes.json()) as { items: InboxStagedItem[] };
     expect(splitBody.items).toHaveLength(2);
     expect(splitBody.items.every((it) => it.sourceKind === 'file')).toBe(true);
     expect(splitBody.items.map((it) => it.asin)).toEqual(['B0SPLIT001', 'B0SPLIT002']);
