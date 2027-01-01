@@ -45,7 +45,7 @@ export function registerBatchDeleteRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       if (effectiveMode === 'recycle_bin') {
         const trashedBatchId = uniqueIds.length > 0 ? randomUUID() : null;
         const trashedBatchLabel = body.batchLabel?.trim().slice(0, 120) || null;
-        const res = moveBooksToRecycleBin(deps, uniqueIds, auth.userId, auth.username, {
+        const res = await moveBooksToRecycleBin(deps, uniqueIds, auth.userId, auth.username, {
           trashedBatchId,
           trashedBatchLabel,
         });

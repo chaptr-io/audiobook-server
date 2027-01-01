@@ -4,7 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import { authors, bookAuthors, bookNarrators, narrators } from '../db/schema';
-import { resolveAuthorImageFullPath, syncBookSidecars } from '../routes/browse/shared';
+import { resolveAuthorImageFullPath, syncBookSidecars } from './sidecar-sync';
 import { recordActivity } from './activity-log';
 import { buildItemDetails, formatTruncatedList } from './batch/result-details';
 import type { BatchJobHost } from './batch/runners/host';
@@ -56,11 +56,11 @@ export interface NarratorMergeGroupResult {
   affectedBookCount: number;
 }
 
-export function mergeAuthorGroup(
+export async function mergeAuthorGroup(
   ctx: MergeEntityContext,
   input: AuthorMergeGroupInput,
   options?: { actor?: BookHistoryActor | null; recordActivityEntry?: boolean }
-): AuthorMergeGroupResult {
+): Promise<AuthorMergeGroupResult> {
   const sourceIds = Array.from(new Set(input.sourceAuthorIds));
   if (sourceIds.length === 0) {
     throw new MergeEntityError('At least one source author is required', 400);
@@ -173,7 +173,7 @@ export function mergeAuthorGroup(
   });
   tx();
 
-  syncBookSidecars(ctx, affectedBookIds);
+  await syncBookSidecars(ctx, affectedBookIds);
 
   if (options?.recordActivityEntry !== false) {
     recordActivity(ctx.db, {
@@ -212,11 +212,11 @@ export function mergeAuthorGroup(
   };
 }
 
-export function mergeNarratorGroup(
+export async function mergeNarratorGroup(
   ctx: MergeEntityContext,
   input: NarratorMergeGroupInput,
   options?: { actor?: BookHistoryActor | null; recordActivityEntry?: boolean }
-): NarratorMergeGroupResult {
+): Promise<NarratorMergeGroupResult> {
   const sourceIds = Array.from(new Set(input.sourceNarratorIds));
   if (sourceIds.length === 0) {
     throw new MergeEntityError('At least one source narrator is required', 400);
@@ -311,7 +311,7 @@ export function mergeNarratorGroup(
   });
   tx();
 
-  syncBookSidecars(ctx, affectedBookIds);
+  await syncBookSidecars(ctx, affectedBookIds);
 
   if (options?.recordActivityEntry !== false) {
     recordActivity(ctx.db, {
@@ -361,7 +361,7 @@ function startBatchMergeEntityJob(
     labelCap: 'Author' | 'Narrator';
     mergedCountDetailKey: 'mergedAuthorCount' | 'mergedNarratorCount';
     loadNames: (ids: string[]) => Array<{ id: string; name: string }>;
-    mergeOne: (group: NormalizedMergeGroup) => NormalizedMergeResult;
+    mergeOne: (group: NormalizedMergeGroup) => Promise<NormalizedMergeResult>;
   },
   groups: NormalizedMergeGroup[],
   actor?: BookHistoryActor | null
@@ -406,7 +406,7 @@ function startBatchMergeEntityJob(
           host.events.emitBatchProgress(current);
 
           try {
-            const res = spec.mergeOne(group);
+            const res = await spec.mergeOne(group);
             totalMergedSources += res.mergedIds.length;
             totalAffectedBooks += res.affectedBookCount;
 
@@ -568,8 +568,8 @@ export function startBatchMergeAuthorsJob(
           .from(authors)
           .where(inArray(authors.id, ids))
           .all(),
-      mergeOne: (group) => {
-        const res = mergeAuthorGroup(
+      mergeOne: async (group) => {
+        const res = await mergeAuthorGroup(
           { db: host.db, sqlite: host.sqlite, config: host.config },
           { targetAuthorId: group.targetId, sourceAuthorIds: group.sourceIds },
           { actor, recordActivityEntry: false }
@@ -606,8 +606,8 @@ export function startBatchMergeNarratorsJob(
           .from(narrators)
           .where(inArray(narrators.id, ids))
           .all(),
-      mergeOne: (group) => {
-        const res = mergeNarratorGroup(
+      mergeOne: async (group) => {
+        const res = await mergeNarratorGroup(
           { db: host.db, sqlite: host.sqlite, config: host.config },
           { targetNarratorId: group.targetId, sourceNarratorIds: group.sourceIds },
           { actor, recordActivityEntry: false }

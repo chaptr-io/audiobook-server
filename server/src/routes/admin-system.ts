@@ -50,12 +50,12 @@ import { formatServerLogsAsText, getServerLogBuffer } from '../services/server-l
 import { getSystemDiagnosticsTracker } from '../services/system-diagnostics';
 import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import type { AppDependencies, HonoEnv } from '../types';
-import { nullableRef } from './schemas/helpers';
 import {
   AdminSettingsSchema,
   ErrorSchema,
   FilesystemBrowseResponseSchema,
   LibraryOrganizationConfigSchema,
+  nullableRef,
   UpdateAdminSettingsSchema,
 } from './schemas';
 

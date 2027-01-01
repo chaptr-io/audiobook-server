@@ -15,6 +15,7 @@ import { getTrackRootDir } from '../libraries';
 import type { RecycleBinSource } from '../recycle-bin';
 import type { BatchDeleteJobOptions } from './runners/cleanup-jobs';
 import type { BatchConvertJobOptions } from './runners/convert-jobs';
+import type { BatchAlignEbooksOptions } from './runners/ebook-align-jobs';
 import type { AuthorMergeGroupInput, NarratorMergeGroupInput } from '../merge-entities';
 import type {
   BatchCheckFileMetadataOptions,
@@ -35,6 +36,7 @@ export type PersistedBackupOptions = Omit<CreateBackupOptions, 'signal' | 'onPro
 
 export type BatchJobRetryPayload =
   | { kind: 'embed'; bookIds: string[]; options: BatchEmbedOptions }
+  | { kind: 'align_ebook'; bookIds: string[]; options: BatchAlignEbooksOptions }
   | { kind: 'convert'; bookIds: string[]; options: BatchConvertJobOptions }
   | { kind: 'merge_authors'; merges: AuthorMergeGroupInput[]; actor?: BookHistoryActor | null }
   | { kind: 'merge_narrators'; merges: NarratorMergeGroupInput[]; actor?: BookHistoryActor | null }
@@ -102,6 +104,7 @@ export interface RetryDispatchContext {
 
 export interface RetryableJobLauncher {
   startBatchEmbed(bookIds: string[], options?: BatchEmbedOptions): BatchJobState;
+  startBatchAlignEbooks(bookIds: string[], options?: BatchAlignEbooksOptions): BatchJobState;
   startBatchConvert(bookIds: string[], options: BatchConvertJobOptions): BatchJobState;
   startBatchMergeAuthors(
     merges: AuthorMergeGroupInput[],
@@ -234,6 +237,7 @@ export function pruneSucceededFromRetryPayload(
   if (succeededIds.size === 0) return payload;
   switch (payload.kind) {
     case 'embed':
+    case 'align_ebook':
     case 'convert':
     case 'rescan':
     case 'import_file_metadata':
@@ -305,6 +309,14 @@ export function mergeRetryPayloads(
         bookIds: mergeUniqueIds(
           existing.bookIds,
           (incoming as Extract<BatchJobRetryPayload, { kind: 'embed' }>).bookIds
+        ),
+      };
+    case 'align_ebook':
+      return {
+        ...existing,
+        bookIds: mergeUniqueIds(
+          existing.bookIds,
+          (incoming as Extract<BatchJobRetryPayload, { kind: 'align_ebook' }>).bookIds
         ),
       };
     case 'rescan':
@@ -429,6 +441,11 @@ export function dispatchRetryPayload(
   switch (payload.kind) {
     case 'embed':
       return launcher.startBatchEmbed(
+        filterIdsForRetry(payload.bookIds, previousJob),
+        payload.options
+      );
+    case 'align_ebook':
+      return launcher.startBatchAlignEbooks(
         filterIdsForRetry(payload.bookIds, previousJob),
         payload.options
       );

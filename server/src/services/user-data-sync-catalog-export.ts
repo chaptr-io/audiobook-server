@@ -4,6 +4,7 @@ import {
   archivedBookBookmarks,
   archivedBookCollections,
   archivedBookProgress,
+  archivedReadingProgress,
   archivedUserBookRatings,
   archivedUserHardcoverBooks,
   authors,
@@ -192,6 +193,12 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
       .where(eq(archivedUserHardcoverBooks.userId, userId))
       .orderBy(asc(archivedUserHardcoverBooks.archivedAt))
       .all();
+    const archRpRows = deps.db
+      .select()
+      .from(archivedReadingProgress)
+      .where(eq(archivedReadingProgress.userId, userId))
+      .orderBy(asc(archivedReadingProgress.archivedAt))
+      .all();
 
     exported.archivedUserData = {
       progress: progRows.map((r) => ({
@@ -290,6 +297,22 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         lastSyncedAt: r.lastSyncedAt ?? null,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
+        archivedAt: r.archivedAt,
+      })),
+      readingProgress: archRpRows.map((r) => ({
+        asin: r.asin ?? null,
+        isbn: r.isbn ?? null,
+        ebookSha256: r.ebookSha256 ?? null,
+        titleNorm: r.titleNorm,
+        authorNorm: r.authorNorm ?? null,
+        relativePathNorm: r.relativePathNorm ?? null,
+        cfi: r.cfi ?? null,
+        fraction: r.fraction,
+        chapterIndex: r.chapterIndex ?? null,
+        chapterTitle: r.chapterTitle ?? null,
+        chapterFraction: r.chapterFraction ?? null,
+        clientUpdatedAt: r.clientUpdatedAt,
+        serverUpdatedAt: r.serverUpdatedAt,
         archivedAt: r.archivedAt,
       })),
     };

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import {
   bookEbooks,
@@ -17,15 +17,15 @@ import { computeExpiresAt, normalizeRecycleBinFilter } from './helpers';
 import { detectRecycledInboxMediaKind, hasRecycledInboxEbook } from './preview-inbox';
 import type { RecycleBinFilter, RecycledBookItem } from './types';
 
-export function listRecycledBooks(
+export async function listRecycledBooks(
   deps: Pick<AppDependencies, 'db'>,
   filter?: string | RecycleBinFilter
-): {
+): Promise<{
   total: number;
   totalSizeBytes: number;
   retentionDays: number;
   items: RecycledBookItem[];
-} {
+}> {
   const { libraryId, source } = normalizeRecycleBinFilter(filter);
   const includeLibrary = !source || source === 'library';
   const includeInbox = !libraryId && (!source || source === 'inbox');
@@ -174,14 +174,18 @@ export function listRecycledBooks(
     for (const { version, book, libraryName, folderPath, trashedByUsername } of versionRows) {
       const sizeBytes = version.totalSizeBytes ?? null;
       if (sizeBytes !== null) totalSizeBytes += sizeBytes;
-      const filesMoved = Boolean(
-        version.trashedRecycleDir &&
-        folderPath &&
-        (() => {
-          const abs = resolvePathInsideRoot(folderPath, version.trashedRecycleDir);
-          return Boolean(abs && existsSync(abs));
-        })()
-      );
+      let filesMoved = false;
+      if (version.trashedRecycleDir && folderPath) {
+        const abs = resolvePathInsideRoot(folderPath, version.trashedRecycleDir);
+        if (abs) {
+          try {
+            await access(abs);
+            filesMoved = true;
+          } catch {
+            filesMoved = false;
+          }
+        }
+      }
 
       items.push({
         id: version.id,

@@ -57,7 +57,15 @@ import {
   type SidecarMetadata,
 } from '../../lib/sidecar';
 import { normalizeFolderPath } from '../libraries';
-import { type SeriesEntryInput, splitNames } from '../relations';
+import {
+  type CanonicalEntityCache,
+  canonicalizeAuthorList,
+  canonicalizeNarratorList,
+  loadCanonicalEntityCache,
+  normalizeEntityDuplicateKey,
+  type SeriesEntryInput,
+  splitNames,
+} from '../relations';
 import { type BookGroup, groupFilesIntoBooks, walkAudioFiles } from '../scanner';
 import { getGroupEpubPaths } from '../scanner/metadata-resolver';
 import { buildPreviewLibrarySnapshot, previewInboxItems } from './preview';
@@ -73,6 +81,127 @@ import {
   type InboxStagedItem,
   InboxValidationError,
 } from './types';
+
+/**
+ * Canonicalizes author and narrator spellings across an Inbox scan batch:
+ * 1. Snaps every name to any existing library author/narrator (exact `nameLower` or fuzzy duplicate key).
+ * 2. For brand-new authors/narrators not yet in the DB, reconciles spelling variants within the batch
+ *    (e.g. Audible's "B. V. Larson" vs Hardcover's "B.V. Larson") preferring audiobook items, then
+ *    higher occurrence count, then alphabetical order.
+ */
+export function canonicalizeInboxBatchEntities(
+  db: AppDatabase,
+  items: InboxPreviewInput[],
+  cache?: CanonicalEntityCache
+): InboxPreviewInput[] {
+  if (items.length === 0) return items;
+  const entityCache = cache ?? loadCanonicalEntityCache(db);
+
+  // Pass 1: resolve against existing library authors & narrators
+  const resolvedItems = items.map((item) => ({
+    ...item,
+    authors: canonicalizeAuthorList(item.authors, entityCache),
+    narrators: canonicalizeNarratorList(item.narrators, entityCache),
+  }));
+
+  // Pass 2: reconcile brand-new entities that appear with multiple spellings in the same batch
+  type SpellingStats = { name: string; audioCount: number; totalCount: number };
+  const authorVariantsByKey = new Map<string, Map<string, SpellingStats>>();
+  const narratorVariantsByKey = new Map<string, Map<string, SpellingStats>>();
+
+  const recordVariant = (
+    map: Map<string, Map<string, SpellingStats>>,
+    fuzzyKey: string,
+    name: string,
+    isAudio: boolean
+  ) => {
+    let variants = map.get(fuzzyKey);
+    if (!variants) {
+      variants = new Map();
+      map.set(fuzzyKey, variants);
+    }
+    const existing = variants.get(name);
+    if (existing) {
+      existing.totalCount += 1;
+      if (isAudio) existing.audioCount += 1;
+    } else {
+      variants.set(name, { name, audioCount: isAudio ? 1 : 0, totalCount: 1 });
+    }
+  };
+
+  for (const item of resolvedItems) {
+    const isAudio = item.mediaKind !== 'ebook';
+    for (const author of item.authors) {
+      const fuzzyKey = normalizeEntityDuplicateKey(author);
+      if (!fuzzyKey) continue;
+      if (
+        entityCache.authors.has(author.toLowerCase()) ||
+        entityCache.authorsByFuzzyKey.has(fuzzyKey)
+      ) {
+        continue;
+      }
+      recordVariant(authorVariantsByKey, fuzzyKey, author, isAudio);
+    }
+    for (const narrator of item.narrators) {
+      const fuzzyKey = normalizeEntityDuplicateKey(narrator);
+      if (!fuzzyKey) continue;
+      if (
+        entityCache.narrators.has(narrator.toLowerCase()) ||
+        entityCache.narratorsByFuzzyKey.has(fuzzyKey)
+      ) {
+        continue;
+      }
+      recordVariant(narratorVariantsByKey, fuzzyKey, narrator, isAudio);
+    }
+  }
+
+  const pickBatchWinner = (variants: Map<string, SpellingStats>): string | null => {
+    if (variants.size < 2) return null;
+    const sorted = Array.from(variants.values()).sort(
+      (a, b) =>
+        b.audioCount - a.audioCount || b.totalCount - a.totalCount || a.name.localeCompare(b.name)
+    );
+    return sorted[0]!.name;
+  };
+
+  const batchAuthorWinners = new Map<string, string>();
+  for (const [fuzzyKey, variants] of authorVariantsByKey) {
+    const winner = pickBatchWinner(variants);
+    if (winner) batchAuthorWinners.set(fuzzyKey, winner);
+  }
+
+  const batchNarratorWinners = new Map<string, string>();
+  for (const [fuzzyKey, variants] of narratorVariantsByKey) {
+    const winner = pickBatchWinner(variants);
+    if (winner) batchNarratorWinners.set(fuzzyKey, winner);
+  }
+
+  if (batchAuthorWinners.size === 0 && batchNarratorWinners.size === 0) {
+    return resolvedItems;
+  }
+
+  const applyWinners = (names: string[], winners: Map<string, string>): string[] => {
+    if (winners.size === 0 || names.length === 0) return names;
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of names) {
+      const fuzzyKey = normalizeEntityDuplicateKey(raw);
+      const next = (fuzzyKey && winners.get(fuzzyKey)) || raw;
+      const lower = next.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        out.push(next);
+      }
+    }
+    return out;
+  };
+
+  return resolvedItems.map((item) => ({
+    ...item,
+    authors: applyWinners(item.authors, batchAuthorWinners),
+    narrators: applyWinners(item.narrators, batchNarratorWinners),
+  }));
+}
 
 /**
  * Normalizes audio-only `.mp4` inbox filenames to standard audiobook extensions on import:
@@ -1132,6 +1261,8 @@ export async function scanInbox(
   const audibleRateLimitGate = createAudibleRateLimitGate();
   const partialInputsByPath = new Map<string, InboxPreviewInput>();
   let lastPartialEmitMs = 0;
+  const canonicalEntityCache = loadCanonicalEntityCache(db);
+
   const emitPartialSnapshot = (forceEmit = false) => {
     if (!onPartialResult || partialInputsByPath.size === 0) return;
     const now = Date.now();
@@ -1140,7 +1271,8 @@ export async function scanInbox(
     const sorted = Array.from(partialInputsByPath.values()).sort((a, b) =>
       naturalCompare(a.sourceRelativePath, b.sourceRelativePath)
     );
-    const previewedPartial = previewInboxItems(deps, sorted, {
+    const canonicalizedPartial = canonicalizeInboxBatchEntities(db, sorted, canonicalEntityCache);
+    const previewedPartial = previewInboxItems(deps, canonicalizedPartial, {
       snapshot: previewSnapshot,
       skipDiskConflictCheck: true,
     });
@@ -1876,7 +2008,12 @@ export async function scanInbox(
     });
   }
 
-  const previewed = previewInboxItems(deps, stagedInputs, { snapshot: previewSnapshot });
+  const canonicalizedInputs = canonicalizeInboxBatchEntities(
+    db,
+    stagedInputs,
+    canonicalEntityCache
+  );
+  const previewed = previewInboxItems(deps, canonicalizedInputs, { snapshot: previewSnapshot });
   const scannedAt = new Date().toISOString();
 
   savePersistedInboxScanCache(db, {

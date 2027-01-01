@@ -161,7 +161,7 @@ export function startBatchDeleteJob(
           let itemResult: BatchJobItemResult;
           try {
             if (mode === 'recycle_bin') {
-              const res = moveBooksToRecycleBin(
+              const res = await moveBooksToRecycleBin(
                 {
                   db: host.db,
                   sqlite: host.sqlite,
@@ -414,7 +414,7 @@ export function startRecycleRestoreJob(
     uniqueIds.length,
     async (jobId, signal) => {
       try {
-        const listed = listRecycledBooks({ db: host.db });
+        const listed = await listRecycledBooks({ db: host.db });
         const itemById = new Map(listed.items.map((item) => [item.id, item]));
         let cancelled = false;
 
@@ -587,7 +587,7 @@ export function startRecycleDeleteJob(
     initialCount,
     async (jobId, signal) => {
       try {
-        const listed = listRecycledBooks(
+        const listed = await listRecycledBooks(
           { db: host.db },
           { libraryId: options.libraryId, source: options.source }
         );
@@ -607,7 +607,7 @@ export function startRecycleDeleteJob(
         host.events.emitBatchProgress(jobRef);
 
         if (targetIds.length === 0) {
-          emptyRecycleBin(
+          await emptyRecycleBin(
             { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
             { libraryId: options.libraryId, source: options.source }
           );
@@ -637,7 +637,7 @@ export function startRecycleDeleteJob(
 
           let itemResult: BatchJobItemResult;
           try {
-            const res = permanentlyDeleteRecycledBooks(
+            const res = await permanentlyDeleteRecycledBooks(
               { db: host.db, sqlite: host.sqlite, config: host.config, events: host.events },
               [id],
               { skipEmitEvent: true, skipOrphanCleanup: true, folderRootMap: purgeFolderRootMap }

@@ -27,6 +27,7 @@ import {
   extractLibraryIdFromPath,
   extractLibrarySection,
   libraryPaths,
+  readStoredLibraryAllLibraries,
 } from '../lib/library-routes';
 import { isNativeAndroid, nativeNotifyBookMetadataUpdated } from '../lib/native-bridge';
 import {
@@ -230,6 +231,10 @@ export function useLibraryWorkspaceData({
   const isHomeRoute = extractLibrarySection(pathname) === 'home';
   const isHomeRouteRef = useRef(isHomeRoute);
   isHomeRouteRef.current = isHomeRoute;
+  const librariesRef = useRef(libraries);
+  librariesRef.current = libraries;
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   liveConnectedRef.current = liveConnected;
 
   const bumpRefreshKey = useCallback(() => {
@@ -533,32 +538,54 @@ export function useLibraryWorkspaceData({
     if (prioritizeAuthors) startAuthorsFetch();
     if (prioritizeNarrators) startNarratorsFetch();
 
+    const reuseAllLibrariesBooks =
+      extractLibrarySection(pathnameRef.current) === 'books' &&
+      librariesRef.current.length > 1 &&
+      readStoredLibraryAllLibraries();
+    const allLibrariesBooksStaleTime = hasFullLibraryDataRef.current
+      ? catalogStaleTime
+      : DEFAULT_QUERY_STALE_TIME_MS;
+
     try {
       const [booksRes, seriesRes] = await Promise.all([
-        queryClient.fetchQuery({
-          queryKey: queryKeys.books.list(targetLibraryId, !isAdmin),
-          queryFn: ({ signal }) =>
-            booksApi.listAllBooks(
-              {
-                libraryId: targetLibraryId,
-                ...(isAdmin ? { includeOrgStatus: false } : {}),
-              },
-              signal,
-              (firstPage) => {
-                if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
-                  return;
-                }
-                setCatalogBooks((prev) =>
-                  loadedLibraryIdRef.current === targetLibraryId
-                    ? preserveBookOrgStatus(prev, firstPage.items)
-                    : firstPage.items
-                );
-                setLoading(false);
-                setStartupReady(true);
-              }
-            ),
-          staleTime: catalogStaleTime,
-        }),
+        reuseAllLibrariesBooks
+          ? queryClient
+              .fetchQuery({
+                queryKey: queryKeys.books.list(null, !isAdmin),
+                queryFn: ({ signal }) =>
+                  booksApi.listAllBooks(isAdmin ? { includeOrgStatus: false } : undefined, signal),
+                staleTime: allLibrariesBooksStaleTime,
+              })
+              .then((allBooksRes) => {
+                const items = allBooksRes.items.filter((b) => b.libraryId === targetLibraryId);
+                const scoped = { total: items.length, items };
+                queryClient.setQueryData(queryKeys.books.list(targetLibraryId, !isAdmin), scoped);
+                return scoped;
+              })
+          : queryClient.fetchQuery({
+              queryKey: queryKeys.books.list(targetLibraryId, !isAdmin),
+              queryFn: ({ signal }) =>
+                booksApi.listAllBooks(
+                  {
+                    libraryId: targetLibraryId,
+                    ...(isAdmin ? { includeOrgStatus: false } : {}),
+                  },
+                  signal,
+                  (firstPage) => {
+                    if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
+                      return;
+                    }
+                    setCatalogBooks((prev) =>
+                      loadedLibraryIdRef.current === targetLibraryId
+                        ? preserveBookOrgStatus(prev, firstPage.items)
+                        : firstPage.items
+                    );
+                    setLoading(false);
+                    setStartupReady(true);
+                  }
+                ),
+              staleTime: catalogStaleTime,
+            }),
         queryClient.fetchQuery({
           queryKey: queryKeys.series.list(targetLibraryId),
           queryFn: ({ signal }) => browseApi.listSeries(undefined, targetLibraryId, signal),
@@ -708,10 +735,18 @@ export function useLibraryWorkspaceData({
     const controller = new AbortController();
     const targetLibId = activeLibraryId;
     const orgStatusStaleTime = orgStatusForceRefreshRef.current ? 0 : DEFAULT_QUERY_STALE_TIME_MS;
+    const reuseAllLibrariesOrgStatus =
+      extractLibrarySection(pathname) === 'books' &&
+      librariesRef.current.length > 1 &&
+      readStoredLibraryAllLibraries();
     queryClient
       .fetchQuery({
-        queryKey: queryKeys.books.orgStatus(targetLibId),
-        queryFn: ({ signal }) => booksApi.getBooksOrgStatus({ libraryId: targetLibId }, signal),
+        queryKey: queryKeys.books.orgStatus(reuseAllLibrariesOrgStatus ? null : targetLibId),
+        queryFn: ({ signal }) =>
+          booksApi.getBooksOrgStatus(
+            reuseAllLibrariesOrgStatus ? undefined : { libraryId: targetLibId },
+            signal
+          ),
         staleTime: orgStatusStaleTime,
       })
       .then(({ statuses }) => {
@@ -739,6 +774,7 @@ export function useLibraryWorkspaceData({
     isAdmin,
     isHomeRoute,
     loadedLibraryId,
+    pathname,
     queryClient,
     startupReady,
   ]);

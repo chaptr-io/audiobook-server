@@ -16,7 +16,7 @@ import type { AppConfig } from '../config';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import { setInboxConfig } from '../lib/app-settings';
 import { copyPathRecursiveWithProgress } from '../lib/file-transfer';
-import { deleteInboxItems } from './inbox/delete';
+import { deleteInboxItemsAsync } from './inbox/delete';
 import { resolveInboxUploadTarget } from './inbox/upload';
 
 describe('media pipeline — inbox and copy path & symlink safety', () => {
@@ -49,7 +49,7 @@ describe('media pipeline — inbox and copy path & symlink safety', () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  test('deleteInboxItems blocks symlink escapes and .recycle-bin targeting', () => {
+  test('deleteInboxItemsAsync blocks symlink escapes and .recycle-bin targeting', async () => {
     writeFileSync(join(outsideDir, 'secret.mp3'), 'OUTSIDE-DATA');
     symlinkSync(outsideDir, join(inboxDir, 'escape-link'));
     mkdirSync(join(inboxDir, '.recycle-bin/item-1'), { recursive: true });
@@ -57,25 +57,25 @@ describe('media pipeline — inbox and copy path & symlink safety', () => {
 
     const deps = { db: conn.db, config };
 
-    expect(() =>
-      deleteInboxItems(deps, [{ sourceRelativePath: 'escape-link', sourceKind: 'folder' }], {
+    await expect(
+      deleteInboxItemsAsync(deps, [{ sourceRelativePath: 'escape-link', sourceKind: 'folder' }], {
         mode: 'permanent',
       })
-    ).toThrow(/escapes inbox root|symlink/i);
+    ).rejects.toThrow(/escapes inbox root|symlink/i);
 
-    expect(() =>
-      deleteInboxItems(
+    await expect(
+      deleteInboxItemsAsync(
         deps,
         [{ sourceRelativePath: 'escape-link/secret.mp3', sourceKind: 'file' }],
         { mode: 'permanent' }
       )
-    ).toThrow(/escapes inbox root/i);
+    ).rejects.toThrow(/escapes inbox root/i);
 
-    expect(() =>
-      deleteInboxItems(deps, [{ sourceRelativePath: '.recycle-bin', sourceKind: 'folder' }], {
+    await expect(
+      deleteInboxItemsAsync(deps, [{ sourceRelativePath: '.recycle-bin', sourceKind: 'folder' }], {
         mode: 'permanent',
       })
-    ).toThrow(/recycle bin/i);
+    ).rejects.toThrow(/recycle bin/i);
 
     // Neither outside file nor .recycle-bin contents were touched
     expect(readFileSync(join(outsideDir, 'secret.mp3'), 'utf8')).toBe('OUTSIDE-DATA');

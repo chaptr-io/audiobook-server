@@ -1,14 +1,16 @@
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import type { Library, LibraryFolder } from '../../db/schema';
+import { AUDIO_EXTENSIONS } from '../../lib/audio-formats';
 import type { FetchLike } from '../../lib/audible';
 import type { MatchMethod } from '../../lib/match-status';
 import type { InboxFolderAnomaly } from '../../lib/multi-book-detector';
+import { SIDECAR_COVER_EXTENSIONS } from '../../lib/sidecar';
 
+export { AUDIO_EXTENSIONS };
 export type { InboxFolderAnomaly };
 
-export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.ogg', '.opus']);
-export const COVER_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+export const COVER_EXTENSIONS = new Set<string>(SIDECAR_COVER_EXTENSIONS);
 export const ALLOWED_INBOX_UPLOAD_EXTENSIONS = new Set([
   '.mp3',
   '.m4b',

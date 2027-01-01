@@ -21,7 +21,7 @@ import {
 import { setInboxConfig, setRecycleBinRetentionDays } from '../lib/app-settings';
 import { ensurePrimaryVersionForBook, listBookVersions, trashBookVersion } from './book-versions';
 import { EventBus } from './events';
-import { deleteInboxItems } from './inbox';
+import { deleteInboxItemsAsync } from './inbox';
 import {
   emptyRecycleBin,
   getRecycledInboxPlaybackDetail,
@@ -187,7 +187,7 @@ describe('recycle-bin service', () => {
     const deps = makeDeps();
     const { bookId } = seedFolderBook('Dune', 'Frank Herbert/Dune');
 
-    const moveRes = moveBooksToRecycleBin(deps, [bookId], userId);
+    const moveRes = await moveBooksToRecycleBin(deps, [bookId], userId);
     expect(moveRes.trashedCount).toBe(1);
     expect(moveRes.filesMovedCount).toBe(1);
     expect(existsSync(join(audioDir, 'Frank Herbert/Dune'))).toBe(false);
@@ -198,7 +198,7 @@ describe('recycle-bin service', () => {
     expect(activeBooks.length).toBe(0);
 
     // Recycle Bin lists it with metadata and size
-    const listed = listRecycledBooks(deps);
+    const listed = await listRecycledBooks(deps);
     expect(listed.total).toBe(1);
     expect(listed.items[0]?.id).toBe(bookId);
     expect(listed.items[0]?.originalRelativePath).toBe('Frank Herbert/Dune');
@@ -225,7 +225,7 @@ describe('recycle-bin service', () => {
   test('detects destination conflict on restore when original path is occupied', async () => {
     const deps = makeDeps();
     const { bookId } = seedFolderBook('Dune', 'Frank Herbert/Dune');
-    moveBooksToRecycleBin(deps, [bookId], userId);
+    await moveBooksToRecycleBin(deps, [bookId], userId);
 
     // Recreate a new file at the original path
     mkdirSync(join(audioDir, 'Frank Herbert/Dune'), { recursive: true });
@@ -237,28 +237,28 @@ describe('recycle-bin service', () => {
     expect(restoreRes.conflicts[0]?.bookId).toBe(bookId);
   });
 
-  test('permanently deletes individual recycled books and empties bin', () => {
+  test('permanently deletes individual recycled books and empties bin', async () => {
     const deps = makeDeps();
     const b1 = seedFolderBook('Book One', 'Author/Book One');
     const b2 = seedFolderBook('Book Two', 'Author/Book Two');
-    moveBooksToRecycleBin(deps, [b1.bookId, b2.bookId], userId);
+    await moveBooksToRecycleBin(deps, [b1.bookId, b2.bookId], userId);
 
-    const delOne = permanentlyDeleteRecycledBooks(deps, [b1.bookId]);
+    const delOne = await permanentlyDeleteRecycledBooks(deps, [b1.bookId]);
     expect(delOne.deletedCount).toBe(1);
     expect(existsSync(join(audioDir, RECYCLE_BIN_DIR_NAME, b1.bookId))).toBe(false);
-    expect(listRecycledBooks(deps).total).toBe(1);
+    expect((await listRecycledBooks(deps)).total).toBe(1);
 
-    const emptyRes = emptyRecycleBin(deps);
+    const emptyRes = await emptyRecycleBin(deps);
     expect(emptyRes.deletedCount).toBe(1);
-    expect(listRecycledBooks(deps).total).toBe(0);
+    expect((await listRecycledBooks(deps)).total).toBe(0);
     expect(existsSync(join(audioDir, RECYCLE_BIN_DIR_NAME, b2.bookId))).toBe(false);
   });
 
-  test('auto-purge removes expired books and respects disabled (0 days) setting', () => {
+  test('auto-purge removes expired books and respects disabled (0 days) setting', async () => {
     const deps = makeDeps();
     const oldBook = seedFolderBook('Old Book', 'Author/Old Book');
     const newBook = seedFolderBook('New Book', 'Author/New Book');
-    moveBooksToRecycleBin(deps, [oldBook.bookId, newBook.bookId], userId);
+    await moveBooksToRecycleBin(deps, [oldBook.bookId, newBook.bookId], userId);
 
     // Backdate oldBook to 40 days ago
     const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
@@ -270,14 +270,14 @@ describe('recycle-bin service', () => {
 
     // When retention is 0 (disabled), nothing is purged
     setRecycleBinRetentionDays(conn.db, 0);
-    expect(purgeExpiredRecycledBooks(deps).deletedCount).toBe(0);
+    expect((await purgeExpiredRecycledBooks(deps)).deletedCount).toBe(0);
 
     // When retention is 30 days, only oldBook is purged
     setRecycleBinRetentionDays(conn.db, 30);
-    const purged = purgeExpiredRecycledBooks(deps);
+    const purged = await purgeExpiredRecycledBooks(deps);
     expect(purged.deletedCount).toBe(1);
     expect(purged.deletedBookIds).toEqual([oldBook.bookId]);
-    expect(listRecycledBooks(deps).total).toBe(1);
+    expect((await listRecycledBooks(deps)).total).toBe(1);
   });
 
   test('lists, previews, restores, and purges recycled inbox folder and file items', async () => {
@@ -297,7 +297,7 @@ describe('recycle-bin service', () => {
     writeFileSync(filePath, Buffer.alloc(512));
     writeFileSync(sidecarMetaPath, '{"title":"Inbox Standalone"}');
 
-    const delRes = deleteInboxItems(
+    const delRes = await deleteInboxItemsAsync(
       { db: conn.db, config: deps.config },
       [
         {
@@ -323,18 +323,18 @@ describe('recycle-bin service', () => {
 
     // Seed a library book into Recycle Bin as well to test unified listing & filtering
     const libBook = seedFolderBook('Library Book', 'Lib Author/Library Book');
-    moveBooksToRecycleBin(deps, [libBook.bookId], userId);
+    await moveBooksToRecycleBin(deps, [libBook.bookId], userId);
 
-    const allListed = listRecycledBooks(deps);
+    const allListed = await listRecycledBooks(deps);
     expect(allListed.total).toBe(3);
 
-    const inboxOnly = listRecycledBooks(deps, { source: 'inbox' });
+    const inboxOnly = await listRecycledBooks(deps, { source: 'inbox' });
     expect(inboxOnly.total).toBe(2);
     expect(inboxOnly.items.every((i) => i.source === 'inbox' && i.libraryName === 'Inbox')).toBe(
       true
     );
 
-    const libraryOnly = listRecycledBooks(deps, { libraryId: libId });
+    const libraryOnly = await listRecycledBooks(deps, { libraryId: libId });
     expect(libraryOnly.total).toBe(1);
     expect(libraryOnly.items[0]?.id).toBe(libBook.bookId);
 
@@ -390,10 +390,10 @@ describe('recycle-bin service', () => {
     expect(restoreFolder.restoredCount).toBe(1);
     expect(existsSync(join(folderPath, '01.mp3'))).toBe(true);
     expect(existsSync(join(folderPath, '02.mp3'))).toBe(true);
-    expect(listRecycledBooks(deps, { source: 'inbox' }).total).toBe(0);
+    expect((await listRecycledBooks(deps, { source: 'inbox' })).total).toBe(0);
 
-    // Delete again and test emptyRecycleBin({ source: 'inbox' }) without touching library bin
-    const reTrash = deleteInboxItems(
+    // Delete again and test await emptyRecycleBin({ source: 'inbox' }) without touching library bin
+    const reTrash = await deleteInboxItemsAsync(
       { db: conn.db, config: deps.config },
       [
         {
@@ -406,13 +406,13 @@ describe('recycle-bin service', () => {
     );
     expect(reTrash.recycledIds.length).toBe(1);
 
-    const emptyInbox = emptyRecycleBin(deps, { source: 'inbox' });
+    const emptyInbox = await emptyRecycleBin(deps, { source: 'inbox' });
     expect(emptyInbox.deletedCount).toBe(1);
-    expect(listRecycledBooks(deps, { source: 'inbox' }).total).toBe(0);
-    expect(listRecycledBooks(deps).total).toBe(1);
+    expect((await listRecycledBooks(deps, { source: 'inbox' })).total).toBe(0);
+    expect((await listRecycledBooks(deps)).total).toBe(1);
 
     // Test auto-purge of expired inbox item
-    const reTrash2 = deleteInboxItems(
+    const reTrash2 = await deleteInboxItemsAsync(
       { db: conn.db, config: deps.config },
       [
         {
@@ -432,7 +432,7 @@ describe('recycle-bin service', () => {
       .run();
 
     setRecycleBinRetentionDays(conn.db, 30);
-    const purged = purgeExpiredRecycledBooks(deps);
+    const purged = await purgeExpiredRecycledBooks(deps);
     expect(purged.deletedBookIds).toContain(expiredId);
     expect(existsSync(join(inboxDir, RECYCLE_BIN_DIR_NAME, expiredId))).toBe(false);
   });
@@ -454,7 +454,7 @@ describe('recycle-bin service', () => {
     writeFileSync(filePath, Buffer.alloc(64));
     writeFileSync(coverPath, pngBytes);
 
-    const delRes = deleteInboxItems(
+    const delRes = await deleteInboxItemsAsync(
       { db: conn.db, config: deps.config },
       [{ sourceRelativePath: 'WithCover.m4b', sourceKind: 'file', title: 'With Cover' }],
       { mode: 'recycle_bin', actorUserId: userId }
@@ -513,7 +513,7 @@ describe('recycle-bin service', () => {
     // 3. Single-file inbox audiobook
     writeFileSync(join(inboxDir, 'AudioBook.m4b'), Buffer.alloc(64));
 
-    const delRes = deleteInboxItems(
+    const delRes = await deleteInboxItemsAsync(
       { db: conn.db, config: deps.config },
       [
         { sourceRelativePath: 'Blood World.epub', sourceKind: 'file', title: 'Blood World' },
@@ -560,7 +560,7 @@ describe('recycle-bin service', () => {
         updatedAt: now,
       })
       .run();
-    moveBooksToRecycleBin(deps, [libEbookId], userId, 'admin');
+    await moveBooksToRecycleBin(deps, [libEbookId], userId, 'admin');
 
     // Cover extraction works for both single-file and folder inbox EPUBs
     const singleCover = await resolveRecycledInboxCover(deps, singleEpubId!);
@@ -574,7 +574,7 @@ describe('recycle-bin service', () => {
     expect(folderCover?.bytes.byteLength).toBe(pngBytes.byteLength);
 
     // listRecycledBooks reports mediaKind accurately for all 4 items
-    const listed = listRecycledBooks(deps);
+    const listed = await listRecycledBooks(deps);
     const byId = new Map(listed.items.map((i) => [i.id, i]));
     expect(byId.get(singleEpubId!)?.mediaKind).toBe('ebook');
     expect(byId.get(folderEpubId!)?.mediaKind).toBe('ebook');
@@ -667,7 +667,7 @@ describe('recycle-bin service', () => {
     expect(trashedRow?.expiresAt).not.toBeNull();
 
     // listRecycledBooks surfaces recycled version with source='version' and filters cleanly
-    const allBin = listRecycledBooks(deps);
+    const allBin = await listRecycledBooks(deps);
     expect(allBin.total).toBe(1);
     expect(allBin.totalSizeBytes).toBe(2048);
     expect(allBin.items[0]).toMatchObject({
@@ -685,10 +685,10 @@ describe('recycle-bin service', () => {
     });
     expect(allBin.items[0]?.expiresAt).not.toBeNull();
 
-    expect(listRecycledBooks(deps, { source: 'version' }).total).toBe(1);
-    expect(listRecycledBooks(deps, { libraryId: libId }).total).toBe(1);
-    expect(listRecycledBooks(deps, { source: 'library' }).total).toBe(0);
-    expect(listRecycledBooks(deps, { source: 'inbox' }).total).toBe(0);
+    expect((await listRecycledBooks(deps, { source: 'version' })).total).toBe(1);
+    expect((await listRecycledBooks(deps, { libraryId: libId })).total).toBe(1);
+    expect((await listRecycledBooks(deps, { source: 'library' })).total).toBe(0);
+    expect((await listRecycledBooks(deps, { source: 'inbox' })).total).toBe(0);
 
     // Restore through unified restoreRecycledBooks
     const restored = await restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
@@ -698,25 +698,25 @@ describe('recycle-bin service', () => {
     expect(
       existsSync(join(audioDir, 'Author V/Book With Version/.versions', versionId, 'original.mp3'))
     ).toBe(true);
-    expect(listRecycledBooks(deps).total).toBe(0);
+    expect((await listRecycledBooks(deps)).total).toBe(0);
 
-    // Trash again, then emptyRecycleBin({ source: 'version' }) purges only versions
+    // Trash again, then await emptyRecycleBin({ source: 'version' }) purges only versions
     const { bookId: otherBookId } = seedFolderBook('Other Deleted Book', 'Author O/Other Book');
-    moveBooksToRecycleBin(deps, [otherBookId], userId, 'admin');
+    await moveBooksToRecycleBin(deps, [otherBookId], userId, 'admin');
     const trashedAgain = await trashBookVersion(conn.db, bookId, versionId, {
       userId,
       username: 'admin',
     });
     const recycleDirAgain = join(audioDir, trashedAgain.trashedRecycleDir!);
     expect(existsSync(recycleDirAgain)).toBe(true);
-    expect(listRecycledBooks(deps).total).toBe(2);
+    expect((await listRecycledBooks(deps)).total).toBe(2);
 
-    const emptiedVersions = emptyRecycleBin(deps, { source: 'version' });
+    const emptiedVersions = await emptyRecycleBin(deps, { source: 'version' });
     expect(emptiedVersions.deletedCount).toBe(1);
     expect(emptiedVersions.deletedBookIds).toEqual([versionId]);
     expect(existsSync(recycleDirAgain)).toBe(false);
-    expect(listRecycledBooks(deps).total).toBe(1);
-    expect(listRecycledBooks(deps, { source: 'library' }).total).toBe(1);
+    expect((await listRecycledBooks(deps)).total).toBe(1);
+    expect((await listRecycledBooks(deps, { source: 'library' })).total).toBe(1);
   });
 
   test('guards restoring version while parent book is trashed, cleans up files on parent purge, and expires versions', async () => {
@@ -728,7 +728,7 @@ describe('recycle-bin service', () => {
       'Author P/Parent Book',
       'Parent Book'
     );
-    moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    await moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
 
     const blockedRestore = await restoreRecycledBooks(deps, [versionId], {
       userId,
@@ -745,7 +745,7 @@ describe('recycle-bin service', () => {
     });
     expect(jointRestore.restoredCount).toBe(2);
     expect(jointRestore.conflicts).toHaveLength(0);
-    expect(listRecycledBooks(deps).total).toBe(0);
+    expect((await listRecycledBooks(deps)).total).toBe(0);
 
     // 2. Permanently deleting a trashed parent book also removes its trashed version files on disk
     const reTrashedVersion = await trashBookVersion(conn.db, bookId, versionId, {
@@ -754,12 +754,12 @@ describe('recycle-bin service', () => {
     });
     const versionBinDir = join(audioDir, reTrashedVersion.trashedRecycleDir!);
     expect(existsSync(versionBinDir)).toBe(true);
-    moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    await moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
 
-    const purgedParent = permanentlyDeleteRecycledBooks(deps, [bookId]);
+    const purgedParent = await permanentlyDeleteRecycledBooks(deps, [bookId]);
     expect(purgedParent.deletedCount).toBe(1);
     expect(existsSync(versionBinDir)).toBe(false);
-    expect(listRecycledBooks(deps).total).toBe(0);
+    expect((await listRecycledBooks(deps)).total).toBe(0);
 
     // 3. Auto-purge deletes expired recycled versions
     const { versionId: expVersionId, trashed: expTrashed } = await seedBookWithTrashedVersion(
@@ -776,11 +776,11 @@ describe('recycle-bin service', () => {
       .where(eq(bookVersions.id, expVersionId))
       .run();
 
-    const expiredRes = purgeExpiredRecycledBooks(deps);
+    const expiredRes = await purgeExpiredRecycledBooks(deps);
     expect(expiredRes.deletedCount).toBe(1);
     expect(expiredRes.deletedBookIds).toContain(expVersionId);
     expect(existsSync(expBinDir)).toBe(false);
-    expect(listRecycledBooks(deps).total).toBe(0);
+    expect((await listRecycledBooks(deps)).total).toBe(0);
   });
 
   test('resolves preview stream file and ephemeral playback detail for recycled audio versions', async () => {
@@ -843,7 +843,7 @@ describe('recycle-bin service', () => {
     expect(getRecycledVersionPlaybackDetail(deps, versionId)).toBeNull();
   });
 
-  test('rolls back already-moved tracks when a later track fails during shared-folder trash', () => {
+  test('rolls back already-moved tracks when a later track fails during shared-folder trash', async () => {
     const deps = makeDeps();
     const sharedDir = join(audioDir, 'SharedAuthor');
     mkdirSync(join(sharedDir, 'OtherBook'), { recursive: true });
@@ -915,7 +915,7 @@ describe('recycle-bin service', () => {
       ])
       .run();
 
-    const res = moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    const res = await moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
     expect(res.trashedCount).toBe(0);
     expect(res.filesMovedCount).toBe(0);
     expect(res.warnings.some((w) => w.includes('Failed to move files'))).toBe(true);
@@ -1024,7 +1024,7 @@ describe('recycle-bin service', () => {
       .run();
 
     // 1. Trash succeeds without UNIQUE constraint collision on matching basenames
-    const trashRes = moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    const trashRes = await moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
     expect(trashRes.trashedCount).toBe(1);
     expect(trashRes.warnings).toHaveLength(0);
     expect(existsSync(primaryFile)).toBe(false);
@@ -1050,8 +1050,8 @@ describe('recycle-bin service', () => {
     expect(restoredAltVer?.storageSubdir).toBe(`.versions/${bookId}/${altVerId}`);
 
     // 3. Re-trash and purge removes both recycled primary and alternate version files cleanly
-    moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
-    const purgeRes = permanentlyDeleteRecycledBooks(deps, [bookId]);
+    await moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    const purgeRes = await permanentlyDeleteRecycledBooks(deps, [bookId]);
     expect(purgeRes.deletedCount).toBe(1);
     expect(existsSync(join(audioDir, '.recycle-bin', bookId))).toBe(false);
     expect(existsSync(altFile)).toBe(false);
@@ -1106,13 +1106,13 @@ describe('recycle-bin service', () => {
         .run();
     }
 
-    const trashRes = moveBooksToRecycleBin(deps, [b1Id, b2Id], userId, 'admin', {
+    const trashRes = await moveBooksToRecycleBin(deps, [b1Id, b2Id], userId, 'admin', {
       trashedBatchId: bookBatchId,
       trashedBatchLabel: 'Author: Brandon Sanderson',
     });
     expect(trashRes.trashedCount).toBe(2);
 
-    const listedBooks = listRecycledBooks(deps, { source: 'library' });
+    const listedBooks = await listRecycledBooks(deps, { source: 'library' });
     expect(listedBooks.items).toHaveLength(2);
     expect(listedBooks.items.every((i) => i.trashedBatchId === bookBatchId)).toBe(true);
     expect(
@@ -1137,7 +1137,7 @@ describe('recycle-bin service', () => {
     setInboxConfig(deps.db, deps.config, { inboxPath: inboxDir });
 
     const inboxBatchId = crypto.randomUUID();
-    const inboxDel = deleteInboxItems(
+    const inboxDel = await deleteInboxItemsAsync(
       { config: deps.config, db: deps.db },
       [
         { sourceRelativePath: 'Inbox Book A', sourceKind: 'folder', title: 'Inbox Book A' },
@@ -1151,7 +1151,7 @@ describe('recycle-bin service', () => {
       }
     );
     expect(inboxDel.recycledIds).toHaveLength(2);
-    const listedInbox = listRecycledBooks(deps, { source: 'inbox' });
+    const listedInbox = await listRecycledBooks(deps, { source: 'inbox' });
     expect(listedInbox.items).toHaveLength(2);
     expect(listedInbox.items.every((i) => i.trashedBatchId === inboxBatchId)).toBe(true);
     expect(listedInbox.items.every((i) => i.trashedBatchLabel === 'Inbox batch')).toBe(true);
@@ -1160,7 +1160,7 @@ describe('recycle-bin service', () => {
     );
   });
 
-  test('resolves recycled inbox EPUB files and reports hasEbook for library and inbox items', () => {
+  test('resolves recycled inbox EPUB files and reports hasEbook for library and inbox items', async () => {
     const deps = makeDeps();
     const now = new Date().toISOString();
 
@@ -1202,10 +1202,10 @@ describe('recycle-bin service', () => {
       })
       .run();
 
-    const trashRes = moveBooksToRecycleBin(deps, [libBookId], userId, 'admin');
+    const trashRes = await moveBooksToRecycleBin(deps, [libBookId], userId, 'admin');
     expect(trashRes.trashedCount).toBe(1);
 
-    const listedLibrary = listRecycledBooks(deps, { source: 'library' });
+    const listedLibrary = await listRecycledBooks(deps, { source: 'library' });
     const libItem = listedLibrary.items.find((i) => i.id === libBookId);
     expect(libItem?.mediaKind).toBe('ebook');
     expect(libItem?.hasEbook).toBe(true);
@@ -1217,7 +1217,7 @@ describe('recycle-bin service', () => {
     writeFileSync(join(inboxDir, 'audio.mp3'), Buffer.from('fake-mp3'));
     setInboxConfig(deps.db, deps.config, { inboxPath: inboxDir });
 
-    const inboxDel = deleteInboxItems(
+    const inboxDel = await deleteInboxItemsAsync(
       { config: deps.config, db: deps.db },
       [
         { sourceRelativePath: 'sample.epub', sourceKind: 'file', title: 'Sample EPUB' },
@@ -1227,7 +1227,7 @@ describe('recycle-bin service', () => {
     );
     expect(inboxDel.recycledIds).toHaveLength(2);
 
-    const listedInbox = listRecycledBooks(deps, { source: 'inbox' });
+    const listedInbox = await listRecycledBooks(deps, { source: 'inbox' });
     const epubInboxItem = listedInbox.items.find((i) => i.title === 'Sample EPUB');
     const audioInboxItem = listedInbox.items.find((i) => i.title === 'Audio Only');
     expect(epubInboxItem?.mediaKind).toBe('ebook');
@@ -1239,5 +1239,64 @@ describe('recycle-bin service', () => {
     expect(resolvedEpub).not.toBeNull();
     expect(resolvedEpub?.filename).toBe('sample.epub');
     expect(resolveRecycledInboxEbookFile(deps, audioInboxItem!.id)).toBeNull();
+  });
+
+  test('moves and restores standalone single-file book .jpeg sidecar cover without leaving orphans', async () => {
+    const deps = makeDeps();
+    const now = new Date().toISOString();
+    const authorDir = join(audioDir, 'JpegAuthor');
+    mkdirSync(authorDir, { recursive: true });
+    const audioPath = join(authorDir, 'SoloBook.m4b');
+    const jpegCoverPath = join(authorDir, 'SoloBook.jpeg');
+    writeFileSync(audioPath, 'fake-m4b-data');
+    writeFileSync(jpegCoverPath, 'fake-jpeg-cover');
+
+    const bookId = crypto.randomUUID();
+    deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: libId,
+        folderId,
+        relativePath: 'JpegAuthor/SoloBook.m4b',
+        title: 'Solo Book',
+        author: 'JpegAuthor',
+        durationSec: 600,
+        isSingleFile: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    deps.db
+      .insert(tracks)
+      .values({
+        id: crypto.randomUUID(),
+        bookId,
+        folderId,
+        trackIndex: 0,
+        filename: 'SoloBook.m4b',
+        relativePath: 'JpegAuthor/SoloBook.m4b',
+        mimeType: 'audio/mp4',
+        sizeBytes: 13,
+        durationSec: 600,
+        mtimeMs: Date.now(),
+        fingerprint: 'fp-jpeg-solo',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const trashRes = await moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+    expect(trashRes.trashedCount).toBe(1);
+    expect(existsSync(audioPath)).toBe(false);
+    expect(existsSync(jpegCoverPath)).toBe(false);
+    expect(existsSync(join(audioDir, '.recycle-bin', bookId, 'SoloBook.m4b'))).toBe(true);
+    expect(existsSync(join(audioDir, '.recycle-bin', bookId, 'SoloBook.jpeg'))).toBe(true);
+
+    const restoreRes = await restoreRecycledBooks(deps, [bookId], { userId, username: 'admin' });
+    expect(restoreRes.restoredCount).toBe(1);
+    expect(existsSync(audioPath)).toBe(true);
+    expect(existsSync(jpegCoverPath)).toBe(true);
+    expect(existsSync(join(audioDir, '.recycle-bin', bookId))).toBe(false);
   });
 });

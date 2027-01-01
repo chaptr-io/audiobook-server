@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -34,6 +35,8 @@ import {
   resolveBookEbookAbsPath,
   resolveBookFolderDirForSidecar,
 } from '../lib/ebook-files';
+import { MAX_EBOOK_BYTES } from '../lib/ebook-formats';
+import { killSubprocessWithEscalation } from '../lib/spawn-utils';
 import { extractEpubSentences } from '../lib/epub-text-extract';
 import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { pickBookVersion, listBookVersions } from './book-versions';
@@ -207,13 +210,22 @@ async function sliceAudioChunk(
     }
   );
 
-  const onAbort = () => {
-    try {
-      proc.kill();
-    } catch {
-      // ignore
+  const SLICE_TIMEOUT_MS = 120_000;
+  let clearKillEscalation: () => void = () => {};
+  let terminated = false;
+  let timedOut = false;
+  const terminate = () => {
+    if (!terminated) {
+      terminated = true;
+      clearKillEscalation = killSubprocessWithEscalation(proc);
     }
   };
+  const onAbort = () => terminate();
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    terminate();
+  }, SLICE_TIMEOUT_MS);
+  timeout.unref?.();
   signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
@@ -225,11 +237,16 @@ async function sliceAudioChunk(
     if (signal?.aborted) {
       throw new DOMException('Alignment cancelled', 'AbortError');
     }
+    if (timedOut) {
+      throw new Error(`ffmpeg slice timed out after ${SLICE_TIMEOUT_MS}ms`);
+    }
     if (exitCode !== 0) {
       throw new Error(`ffmpeg slice failed (code ${exitCode}): ${stderrText.trim().slice(0, 200)}`);
     }
     return new Uint8Array(stdoutBuf);
   } finally {
+    clearTimeout(timeout);
+    clearKillEscalation();
     signal?.removeEventListener('abort', onAbort);
   }
 }
@@ -417,14 +434,21 @@ export async function alignBookEbook(params: {
     throw new Error('Book has no active audio tracks to align');
   }
 
-  // Stage 1: Extract EPUB sentences
+  // Stage 1: Extract EPUB sentences (bound file size & release raw buffer before Whisper loop)
   onProgress?.({
     percent: 2,
     stage: 'Extracting EPUB text & chapters…',
     currentFile: ebook.filename,
   });
-  const epubBytes = new Uint8Array(readFileSync(epubAbsPath));
+  const epubStat = statSync(epubAbsPath);
+  if (epubStat.size > MAX_EBOOK_BYTES) {
+    throw new Error(
+      `EPUB file exceeds maximum supported size (${Math.round(MAX_EBOOK_BYTES / (1024 * 1024))} MiB)`
+    );
+  }
+  let epubBytes: Uint8Array | null = new Uint8Array(readFileSync(epubAbsPath));
   const extracted = extractEpubSentences(epubBytes);
+  epubBytes = null;
   if (extracted.sentences.length === 0) {
     throw new Error('Could not extract readable text sentences from the EPUB');
   }

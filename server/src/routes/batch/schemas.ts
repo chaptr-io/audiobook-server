@@ -199,6 +199,10 @@ export const batchManualMatchRoute = createRoute({
       description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Conflicting background job in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -232,6 +236,10 @@ export const batchMetadataRoute = createRoute({
       description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Conflicting background job in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -239,7 +247,9 @@ export const batchDeleteRoute = createRoute({
   method: 'post',
   path: '/delete',
   tags: ['Batch Operations'],
-  summary: 'Delete multiple audiobooks from the database and optionally from disk (admin only)',
+  deprecated: true,
+  summary:
+    'Delete multiple audiobooks synchronously (deprecated: use POST /api/books/batch/delete/start for 202 async job)',
   security: [{ BearerAuth: [] }],
   request: {
     body: {

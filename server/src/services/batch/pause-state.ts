@@ -2,6 +2,7 @@ import type { AudibleRegion } from '../../lib/audible';
 import type { BatchJobKind } from '../events';
 import { stripQuickMatchSecrets, stripRefreshRatingsSecrets } from './retry-payload';
 import type { BatchConvertJobOptions } from './runners/convert-jobs';
+import type { BatchAlignEbooksOptions } from './runners/ebook-align-jobs';
 import type { BatchQueueItem } from './runners/host';
 import type {
   BatchCheckFileMetadataOptions,
@@ -15,6 +16,7 @@ import type {
 
 export const PAUSABLE_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set<BatchJobKind>([
   'embed',
+  'align_ebook',
   'rescan',
   'import_file_metadata',
   'quick_match',
@@ -33,6 +35,7 @@ export function isBatchJobKindPausable(kind: BatchJobKind): boolean {
 
 export type BatchJobPauseState =
   | { kind: 'embed'; queue: BatchQueueItem<BatchEmbedOptions>[] }
+  | { kind: 'align_ebook'; queue: BatchQueueItem<BatchAlignEbooksOptions>[] }
   | { kind: 'rescan'; queue: BatchQueueItem<BatchRescanOptions>[] }
   | { kind: 'import_file_metadata'; queue: BatchQueueItem<BatchImportFileMetadataOptions>[] }
   | {

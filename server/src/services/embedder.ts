@@ -1,6 +1,14 @@
 import * as childProcess from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -20,6 +28,7 @@ import {
 import { generateFfmetadataChapters } from '../lib/chapters';
 import { createConcurrencyLimiter } from '../lib/concurrency';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
+import { assertSufficientDiskSpace } from '../lib/disk-space';
 import { resolveBookEbookAbsPath } from '../lib/ebook-files';
 import { isEpubFormat } from '../lib/ebook-formats';
 import { embedEpubMetadataFile } from '../lib/epub-embed';
@@ -1173,6 +1182,9 @@ export class MetadataEmbedder {
           throw createAbortError('Embed cancelled');
         }
 
+        // Guard /tmp staging space (peak ~2x track size when remuxing/updating chapters)
+        await assertSufficientDiskSpace(tmpdir(), origStat.size * 2, 'temporary staging (/tmp)');
+
         // Step 1 (0% -> 40%): Double-buffered 8 MB copy from library -> local /tmp
         this.updateJob(book.id, {
           stage: 'preparing',
@@ -1728,7 +1740,13 @@ export class MetadataEmbedder {
           cover: epubCoverInput,
         });
 
-        const nextSha256 = createHash('sha256').update(readFileSync(absEpubPath)).digest('hex');
+        const nextSha256 = await new Promise<string>((resolveHash, rejectHash) => {
+          const hash = createHash('sha256');
+          const stream = createReadStream(absEpubPath);
+          stream.on('data', (chunk) => hash.update(chunk));
+          stream.on('error', rejectHash);
+          stream.on('end', () => resolveHash(hash.digest('hex')));
+        });
         const nowIso = new Date().toISOString();
         this.db.transaction((tx) => {
           tx.update(bookEbooks)

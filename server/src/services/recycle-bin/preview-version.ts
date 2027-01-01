@@ -2,7 +2,11 @@ import { existsSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { books, bookVersions, chapters, libraryFolders, tracks } from '../../db/schema';
-import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../../lib/path-safety';
+import {
+  isRealPathInsideAnyRoot,
+  isStrictlyInsideRoot,
+  resolvePathInsideRoot,
+} from '../../lib/path-safety';
 import type { AppDependencies } from '../../types';
 import { getBookRootDir } from '../libraries';
 import { RECYCLED_INBOX_AUDIO_MIME_TYPES } from './types';
@@ -27,7 +31,11 @@ function resolveRecycledVersionContext(
 
   const rootDir = resolve(row.folderPath ?? getBookRootDir(deps.db, deps.config, row.book));
   const recycleAbsDir = resolvePathInsideRoot(rootDir, row.version.trashedRecycleDir);
-  if (!recycleAbsDir || !isStrictlyInsideRoot(rootDir, recycleAbsDir)) {
+  if (
+    !recycleAbsDir ||
+    !isStrictlyInsideRoot(rootDir, recycleAbsDir) ||
+    !isRealPathInsideAnyRoot([rootDir], recycleAbsDir)
+  ) {
     return null;
   }
 
@@ -59,7 +67,12 @@ export function resolveRecycledVersionPreviewFile(
   if (!target) return null;
 
   const filePath = resolvePathInsideRoot(ctx.rootDir, target.relativePath);
-  if (!filePath || !isStrictlyInsideRoot(ctx.recycleAbsDir, filePath) || !existsSync(filePath)) {
+  if (
+    !filePath ||
+    !isStrictlyInsideRoot(ctx.recycleAbsDir, filePath) ||
+    !existsSync(filePath) ||
+    !isRealPathInsideAnyRoot([ctx.recycleAbsDir], filePath)
+  ) {
     return null;
   }
 
@@ -93,7 +106,12 @@ export function getRecycledVersionPlaybackDetail(
   for (let i = 0; i < versionTracks.length; i++) {
     const t = versionTracks[i]!;
     const filePath = resolvePathInsideRoot(rootDir, t.relativePath);
-    if (filePath && isStrictlyInsideRoot(recycleAbsDir, filePath) && existsSync(filePath)) {
+    if (
+      filePath &&
+      isStrictlyInsideRoot(recycleAbsDir, filePath) &&
+      existsSync(filePath) &&
+      isRealPathInsideAnyRoot([recycleAbsDir], filePath)
+    ) {
       existingEntries.push({ track: t, origIdx: i, filePath });
     }
   }

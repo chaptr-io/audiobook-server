@@ -18,6 +18,8 @@ import {
 } from '../db/schema';
 import { getMimeTypeForExt } from '../lib/audio-formats';
 import { createConcurrencyLimiter } from '../lib/concurrency';
+import { assertSufficientDiskSpace } from '../lib/disk-space';
+import { MEDIA_PRIORITY_INTERACTIVE, mediaSubprocessLimiter } from '../lib/media-concurrency';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
 import { createAbortError, isAbortError, probeAudioFile } from '../lib/ffprobe';
 import {
@@ -1211,7 +1213,15 @@ export async function generateConvertPreview(
       outPath,
     ];
 
-    await previewFfmpegLimiter.run(() => runFfmpeg(args, { signal: opts.signal }), opts.signal);
+    await previewFfmpegLimiter.run(
+      () =>
+        mediaSubprocessLimiter.run(
+          () => runFfmpeg(args, { signal: opts.signal }),
+          opts.signal,
+          MEDIA_PRIORITY_INTERACTIVE
+        ),
+      opts.signal
+    );
     const audioBuffer = Buffer.from(await Bun.file(outPath).arrayBuffer());
     const previewBytes = audioBuffer.byteLength;
     const isStreamCopy = opts.bitrate === 'auto' && allowCopy;
@@ -1401,6 +1411,12 @@ export async function prepareAndEncodeBookAudio(
       cursor += dur;
     }
   }
+
+  const estimatedWorkBytes = Math.max(
+    128 * 1024 * 1024,
+    bookTracks.reduce((sum, t) => sum + Math.max(0, t.sizeBytes ?? 0), 0)
+  );
+  await assertSufficientDiskSpace(tmpdir(), estimatedWorkBytes, 'temporary staging (/tmp)');
 
   const workDir = join(tmpdir(), `audiobook-convert-${generateId()}`);
   mkdirSync(workDir, { recursive: true });

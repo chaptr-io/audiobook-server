@@ -22,10 +22,18 @@ export function getMimeTypeForExt(ext: string): string {
     case '.m4a':
     case '.mp4':
       return 'audio/mp4';
+    case '.flac':
+      return 'audio/flac';
     case '.ogg':
       return 'audio/ogg';
     case '.opus':
       return 'audio/opus';
+    case '.aac':
+      return 'audio/aac';
+    case '.wav':
+      return 'audio/wav';
+    case '.wma':
+      return 'audio/x-ms-wma';
     default:
       return 'application/octet-stream';
   }

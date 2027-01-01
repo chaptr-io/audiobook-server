@@ -8,7 +8,7 @@ import {
   fetchAudibleProductByAsin,
 } from '../../../lib/audible';
 import { searchExternalMetadataProvider } from '../../../lib/metadata-providers';
-import { syncBookSidecars } from '../../../routes/browse/shared';
+import { syncBookSidecars } from '../../sidecar-sync';
 import type { BatchJobState } from '../../events';
 import { buildItemDetails } from '../result-details';
 import { type BatchRefreshRatingsOptions, sleepAbortable } from '../types';
@@ -190,7 +190,7 @@ export function startBatchRefreshRatings(
             .where(eq(books.id, bookId))
             .run();
 
-          syncBookSidecars(host, [bookId]);
+          await syncBookSidecars(host, [bookId]);
 
           const countSuffix =
             resolved.ratingCount != null ? ` (${resolved.ratingCount.toLocaleString()})` : '';

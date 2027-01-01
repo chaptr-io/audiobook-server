@@ -29,7 +29,7 @@ import {
 import { isInsideRoot } from '../lib/path-safety';
 import { toCoverHashToken } from '../lib/serializers';
 import { writeSidecarCoverFromBytesOrCache } from '../lib/sidecar';
-import { syncBookSidecars } from '../routes/browse/shared';
+import { syncBookSidecars } from './sidecar-sync';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
 import { getNonPrimaryVersionIds } from './book-versions';
 import { getBookRootDir, getTrackRootDir } from './libraries';
@@ -484,7 +484,7 @@ export async function importFileMetadataForBook(params: {
   }
 
   if (siblingBookIds.length > 0 && writeSidecar) {
-    syncBookSidecars({ db, config }, siblingBookIds);
+    await syncBookSidecars({ db, config }, siblingBookIds);
   }
 
   const afterImportBook = db.select().from(books).where(eq(books.id, beforeBook.id)).get();
@@ -500,7 +500,7 @@ export async function importFileMetadataForBook(params: {
 
   let sidecarWritten = false;
   if (writeSidecar && afterImportBook) {
-    sidecarWritten = syncBookSidecars({ db, config }, [afterImportBook.id]) > 0;
+    sidecarWritten = (await syncBookSidecars({ db, config }, [afterImportBook.id])) > 0;
   }
 
   return {

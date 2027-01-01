@@ -143,7 +143,7 @@ describe('Authenticated HTTP Range Streaming & Resumable Downloads', () => {
     ).json()) as { items: Array<{ id: string; title: string }> };
     const book = booksJson.items[0]!;
 
-    const moveRes = moveBooksToRecycleBin(ctx.deps, [book.id], admin.body.user.id);
+    const moveRes = await moveBooksToRecycleBin(ctx.deps, [book.id], admin.body.user.id);
     expect(moveRes.trashedCount).toBe(1);
     expect(moveRes.filesMovedCount).toBe(1);
 

@@ -25,7 +25,7 @@ import {
   cleanupEmptyParentDirs,
   computePathSizeBytes,
   getActiveVersionTracksForBook,
-  movePath,
+  movePathAsync,
   toPosixRelative,
 } from './helpers';
 import { RECYCLE_BIN_DIR_NAME, type RecycleMoveResult, SIDECAR_COVER_EXTS } from './types';
@@ -38,13 +38,13 @@ export interface MoveBooksToRecycleBinPreloaded {
   trashedBatchLabel?: string | null;
 }
 
-export function moveBooksToRecycleBin(
+export async function moveBooksToRecycleBin(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   bookIds: string[],
   actorUserId: string | null,
   actorUsername: string | null = null,
   preloaded?: MoveBooksToRecycleBinPreloaded
-): RecycleMoveResult {
+): Promise<RecycleMoveResult> {
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) {
     return { trashedCount: 0, filesMovedCount: 0, trashedBookIds: [], warnings: [] };
@@ -106,7 +106,7 @@ export function moveBooksToRecycleBin(
     const trackPathUpdates: Array<{ id: string; relativePath: string }> = [];
     const versionSubdirUpdates: Array<{ id: string; storageSubdir: string }> = [];
     const movedPaths: Array<{ from: string; to: string }> = [];
-    const rollbackMovedFiles = () => {
+    const rollbackMovedFiles = async () => {
       if (filesMoved) {
         filesMoved = false;
         filesMovedCount = Math.max(0, filesMovedCount - 1);
@@ -115,7 +115,7 @@ export function moveBooksToRecycleBin(
         const moved = movedPaths[i]!;
         try {
           if (existsSync(moved.to) && !existsSync(moved.from)) {
-            movePath(moved.to, moved.from);
+            await movePathAsync(moved.to, moved.from);
           }
         } catch {
           // Best-effort rollback of already-moved files
@@ -146,8 +146,8 @@ export function moveBooksToRecycleBin(
               : bookTracks.map((t) => t.relativePath),
           absBookPath,
         });
-      const moveTracked = (src: string, dest: string) => {
-        movePath(src, dest);
+      const moveTracked = async (src: string, dest: string) => {
+        await movePathAsync(src, dest);
         movedPaths.push({ from: src, to: dest });
       };
       try {
@@ -155,22 +155,22 @@ export function moveBooksToRecycleBin(
           const fileName = basename(book.relativePath);
           const destFileAbs = join(binBookAbsDir, fileName);
           if (existsSync(absBookPath)) {
-            moveTracked(absBookPath, destFileAbs);
+            await moveTracked(absBookPath, destFileAbs);
             filesMoved = true;
             filesMovedCount++;
           }
           const sidecarMeta = resolveSidecarMetadataPath(rootDir, book.relativePath);
           if (sidecarMeta && existsSync(sidecarMeta)) {
-            moveTracked(sidecarMeta, join(binBookAbsDir, basename(sidecarMeta)));
+            await moveTracked(sidecarMeta, join(binBookAbsDir, basename(sidecarMeta)));
           }
           const sidecarCue = resolveSidecarCuePath(rootDir, book.relativePath);
           if (sidecarCue && existsSync(sidecarCue)) {
-            moveTracked(sidecarCue, join(binBookAbsDir, basename(sidecarCue)));
+            await moveTracked(sidecarCue, join(binBookAbsDir, basename(sidecarCue)));
           }
           for (const ext of SIDECAR_COVER_EXTS) {
             const sidecarCover = resolveSidecarCoverPath(rootDir, book.relativePath, ext);
             if (sidecarCover && existsSync(sidecarCover)) {
-              moveTracked(sidecarCover, join(binBookAbsDir, basename(sidecarCover)));
+              await moveTracked(sidecarCover, join(binBookAbsDir, basename(sidecarCover)));
             }
           }
           const movedAltSubdirByVersionId = new Map<
@@ -183,7 +183,7 @@ export function moveBooksToRecycleBin(
             const destVerRel = posix.join(binBookRelDir, '.versions', v.id);
             const destVerAbs = resolve(rootDir, destVerRel);
             if (srcVerAbs && existsSync(srcVerAbs)) {
-              moveTracked(srcVerAbs, destVerAbs);
+              await moveTracked(srcVerAbs, destVerAbs);
               cleanupEmptyParentDirs(dirname(srcVerAbs), rootDir);
             }
             versionSubdirUpdates.push({ id: v.id, storageSubdir: destVerRel });
@@ -204,7 +204,7 @@ export function moveBooksToRecycleBin(
                 strict: true,
               });
               if (epubAbs && existsSync(epubAbs)) {
-                moveTracked(epubAbs, join(binBookAbsDir, basename(bookEbook.relativePath)));
+                await moveTracked(epubAbs, join(binBookAbsDir, basename(bookEbook.relativePath)));
               }
               newEbookRelPath = posix.join(binBookRelDir, basename(bookEbook.relativePath));
             }
@@ -261,7 +261,7 @@ export function moveBooksToRecycleBin(
                 existsSync(trackAbs) &&
                 statSync(trackAbs).isFile()
               ) {
-                moveTracked(trackAbs, destTrackAbs);
+                await moveTracked(trackAbs, destTrackAbs);
                 movedAny = true;
               }
               trackPathUpdates.push({
@@ -286,7 +286,7 @@ export function moveBooksToRecycleBin(
                 existsSync(srcEpubAbs) &&
                 statSync(srcEpubAbs).isFile()
               ) {
-                moveTracked(srcEpubAbs, destEpubAbs);
+                await moveTracked(srcEpubAbs, destEpubAbs);
                 movedAny = true;
               }
               newEbookRelPath = posix.join(binBookRelDir, safeSubRel);
@@ -313,7 +313,7 @@ export function moveBooksToRecycleBin(
             const folderName = basename(book.relativePath);
             const destFolderAbs = join(binBookAbsDir, folderName);
             if (existsSync(absBookPath)) {
-              moveTracked(absBookPath, destFolderAbs);
+              await moveTracked(absBookPath, destFolderAbs);
               filesMoved = true;
               filesMovedCount++;
               cleanupEmptyParentDirs(dirname(absBookPath), rootDir);
@@ -350,7 +350,7 @@ export function moveBooksToRecycleBin(
         }
       } catch (err) {
         moveFailed = true;
-        rollbackMovedFiles();
+        await rollbackMovedFiles();
         warnings.push(
           `Failed to move files for "${book.title}" to Recycle Bin: ${err instanceof Error ? err.message : String(err)}`
         );
@@ -420,7 +420,7 @@ export function moveBooksToRecycleBin(
     try {
       tx();
     } catch (dbErr) {
-      rollbackMovedFiles();
+      await rollbackMovedFiles();
       warnings.push(
         `Failed to update database while moving "${book.title}" to Recycle Bin: ${dbErr instanceof Error ? dbErr.message : String(dbErr)}`
       );

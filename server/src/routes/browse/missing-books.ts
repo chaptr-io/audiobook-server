@@ -28,7 +28,7 @@ import {
 } from '../../lib/permissions';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { AudibleRegionSchema, ErrorSchema, MissingBookDetailResponseSchema } from '../schemas';
-import { loadUnmonitoredMissingKeySet } from './narrators';
+import { loadUnmonitoredMissingKeySet } from './shared';
 
 interface RawAudibleMissingItem {
   asin?: string;

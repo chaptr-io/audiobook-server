@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { cp, mkdir, rename, rm } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
@@ -13,48 +13,8 @@ export function toPosixRelative(rel: string): string {
   return rel.split(sep).join('/');
 }
 
-export function movePath(src: string, dest: string): void {
-  mkdirSync(dirname(dest), { recursive: true });
-  try {
-    renameSync(src, dest);
-  } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    // Never fall back to a full multi-GB copy on EACCES (permission denied) — fail fast so
-    // unreadable/unremovable source dirs cannot leave untracked duplicate copies in .recycle-bin.
-    if (code === 'EXDEV' || code === 'EBUSY') {
-      const destExistedBefore = existsSync(dest);
-      const tmpDest = join(dirname(dest), `${MOVE_TMP_PREFIX}${generateId()}`);
-      try {
-        cpSync(src, tmpDest, { recursive: true, force: true });
-        renameSync(tmpDest, dest);
-      } catch (copyErr) {
-        try {
-          rmSync(tmpDest, { recursive: true, force: true });
-        } catch {
-          // best-effort cleanup of partial destination
-        }
-        throw copyErr;
-      }
-      try {
-        rmSync(src, { recursive: true, force: true });
-      } catch (rmErr) {
-        if (!destExistedBefore) {
-          try {
-            rmSync(dest, { recursive: true, force: true });
-          } catch {
-            // best-effort rollback of orphan destination copy
-          }
-        }
-        throw rmErr;
-      }
-    } else {
-      throw err;
-    }
-  }
-}
-
 /**
- * Non-blocking async move used by async recycle-bin restore/cleanup paths so multi-GB
+ * Non-blocking async move used by async recycle-bin trash/restore/cleanup paths so multi-GB
  * cross-device moves never stall Bun's single-threaded event loop or Docker healthchecks.
  */
 export async function movePathAsync(src: string, dest: string): Promise<void> {

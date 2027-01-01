@@ -251,7 +251,7 @@ describe('book-history tracking', () => {
       } as never,
     };
 
-    const trashRes = moveBooksToRecycleBin(deps, [book.id], 'u-1', 'admin');
+    const trashRes = await moveBooksToRecycleBin(deps, [book.id], 'u-1', 'admin');
     expect(trashRes.trashedCount).toBe(1);
 
     const restoreRes = await restoreRecycledBooks(deps, [book.id], {

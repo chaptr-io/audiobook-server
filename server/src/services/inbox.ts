@@ -1,4 +1,4 @@
-export { deleteInboxItems, deleteInboxItemsAsync } from './inbox/delete';
+export { deleteInboxItemsAsync } from './inbox/delete';
 export { executeInboxImportItem } from './inbox/import-executor';
 export { previewInboxItems } from './inbox/preview';
 export {

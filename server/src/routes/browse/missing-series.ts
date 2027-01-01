@@ -21,7 +21,7 @@ import {
 } from '../../lib/series-discovery';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { AudibleRegionSchema, ErrorSchema, MissingSeriesDetailResponseSchema } from '../schemas';
-import { loadUnmonitoredMissingKeySet } from './narrators';
+import { loadUnmonitoredMissingKeySet } from './shared';
 
 interface RawAuthorAudibleMissingItem {
   asin?: string;

@@ -4,9 +4,11 @@ import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import { authors, books, chapters, libraries, narrators, series, tracks } from '../db/schema';
 import type { AudibleSeriesBookItem } from '../lib/audible';
 import {
+  canonicalizeAuthorList,
   cleanupOrphanedEntities,
   loadBookRelationsMap,
   loadCanonicalEntityCache,
+  normalizeEntityDuplicateKey,
   reconcileBookSeriesAudibleMissing,
   resolveCanonicalBookEntities,
   syncBookRelations,
@@ -458,5 +460,126 @@ describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
     expect(resolved.authors).toEqual(['Brandon Sanderson', 'New Author']);
     expect(resolved.narrators).toEqual(['Michael Kramer']);
     expect(resolved.series).toEqual([{ name: 'The Stormlight Archive', sequence: '2' }]);
+  });
+
+  test('normalizeEntityDuplicateKey collapses initials spacing, diacritics, and Last, First', () => {
+    expect(normalizeEntityDuplicateKey('B. V. Larson')).toBe('bvlarson');
+    expect(normalizeEntityDuplicateKey('B.V. Larson')).toBe('bvlarson');
+    expect(normalizeEntityDuplicateKey('Larson, B.V.')).toBe('bvlarson');
+    expect(normalizeEntityDuplicateKey('R. C. Bray')).toBe('rcbray');
+    expect(normalizeEntityDuplicateKey('R.C. Bray')).toBe('rcbray');
+    expect(normalizeEntityDuplicateKey('José García')).toBe('josegarcia');
+    // Suffixes after comma are NOT flipped as "Last, First"
+    expect(normalizeEntityDuplicateKey('L. E. Modesitt, Jr.')).toBe('lemodesittjr');
+    expect(normalizeEntityDuplicateKey('L.E. Modesitt Jr.')).toBe('lemodesittjr');
+    // Role suffix stays distinct from plain author name
+    expect(normalizeEntityDuplicateKey('Jane Doe - translator')).not.toBe(
+      normalizeEntityDuplicateKey('Jane Doe')
+    );
+  });
+
+  test('syncBookRelations and resolveCanonicalBookEntities snap fuzzy author and narrator variants to existing library spelling', () => {
+    insertBook({ id: 'book-existing', title: 'Blood World' });
+    syncBookRelations(conn.db, 'book-existing', {
+      authors: ['B. V. Larson'],
+      narrators: ['R. C. Bray'],
+      series: [],
+    });
+
+    // Importing a Hardcover/ebook match with "B.V. Larson" & "R.C. Bray" reuses existing rows
+    insertBook({ id: 'book-hardcover', title: 'Steel World' });
+    const synced = syncBookRelations(
+      conn.db,
+      'book-hardcover',
+      {
+        authors: ['B.V. Larson'],
+        narrators: ['R.C. Bray'],
+        series: [],
+      },
+      now,
+      { updateEntityCasing: true }
+    );
+
+    expect(synced.authorSummary).toBe('B. V. Larson');
+    expect(synced.narratorSummary).toBe('R. C. Bray');
+    expect(synced.siblingBookIds).toEqual([]);
+
+    // No duplicate rows created and existing canonical spelling was NOT overwritten
+    const allAuthors = conn.db.select().from(authors).all();
+    expect(allAuthors.map((a) => a.name)).toEqual(['B. V. Larson']);
+    const allNarrators = conn.db.select().from(narrators).all();
+    expect(allNarrators.map((n) => n.name)).toEqual(['R. C. Bray']);
+
+    // resolveCanonicalBookEntities works both with and without a preloaded cache
+    const cache = loadCanonicalEntityCache(conn.db);
+    const resolvedCached = resolveCanonicalBookEntities(
+      conn.db,
+      { authors: ['B.V. Larson', 'BV Larson'], narrators: ['R.C. Bray'], series: [] },
+      cache
+    );
+    expect(resolvedCached.authors).toEqual(['B. V. Larson']);
+    expect(resolvedCached.narrators).toEqual(['R. C. Bray']);
+
+    // Direct array canonicalization also resolves "Last, First" forms
+    expect(canonicalizeAuthorList(['Larson, B. V.'], cache)).toEqual(['B. V. Larson']);
+
+    const resolvedUncached = resolveCanonicalBookEntities(conn.db, {
+      authors: ['B.V. Larson'],
+      narrators: ['R.C. Bray'],
+      series: [],
+    });
+    expect(resolvedUncached.authors).toEqual(['B. V. Larson']);
+    expect(resolvedUncached.narrators).toEqual(['R. C. Bray']);
+  });
+
+  test('syncBookRelations deduplicates variant spellings on the same book and picks canonical winner among legacy duplicates', () => {
+    // Seed two legacy duplicate authors: one with 2 books + image, one with 0 books
+    conn.db
+      .insert(authors)
+      .values([
+        {
+          id: 'auth-legacy-small',
+          name: 'J.K. Rowling',
+          nameLower: 'j.k. rowling',
+          bio: null,
+          imagePath: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'auth-legacy-main',
+          name: 'J. K. Rowling',
+          nameLower: 'j. k. rowling',
+          bio: 'Author bio',
+          imagePath: '/img.jpg',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+    insertBook({ id: 'book-hp-1', title: 'HP 1' });
+    insertBook({ id: 'book-hp-2', title: 'HP 2' });
+    syncBookRelations(conn.db, 'book-hp-1', {
+      authors: ['J. K. Rowling'],
+      narrators: [],
+      series: [],
+    });
+    syncBookRelations(conn.db, 'book-hp-2', {
+      authors: ['J. K. Rowling'],
+      narrators: [],
+      series: [],
+    });
+
+    // A third variant ("JK Rowling") should pick the canonical winner ("J. K. Rowling")
+    // and passing two fuzzy-matching variants on the same book should not hit a unique constraint error
+    insertBook({ id: 'book-hp-3', title: 'HP 3' });
+    const synced = syncBookRelations(conn.db, 'book-hp-3', {
+      authors: ['JK Rowling', 'J.K.  Rowling'],
+      narrators: ['R. C. Bray', 'R.C. Bray'],
+      series: [],
+    });
+
+    expect(synced.authorSummary).toBe('J. K. Rowling');
+    expect(synced.narratorSummary).toBe('R. C. Bray');
   });
 });

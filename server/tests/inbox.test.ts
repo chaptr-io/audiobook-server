@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { books, scanRuns, tracks } from '../src/db/schema';
+import { authors, books, narrators, scanRuns, tracks } from '../src/db/schema';
 import {
   executeInboxImportItem,
+  type InboxPreviewInput,
   type InboxStagedItem,
   InboxValidationError,
   invalidateInboxListingCache,
@@ -13,6 +14,7 @@ import {
   scanInbox,
   splitInboxFolderItem,
 } from '../src/services/inbox';
+import { canonicalizeInboxBatchEntities } from '../src/services/inbox/scan';
 import {
   createCoverImage,
   createM4bWithChaptersAndCover,
@@ -2329,5 +2331,169 @@ describe('Audiobook Inbox Importer', () => {
       { headers: adminHeaders }
     );
     expect(missingRes.status).toBe(404);
+  });
+
+  it('canonicalizes Inbox batch authors and narrators against existing library entities and within the same batch', async () => {
+    ctx = createTestContext();
+    const now = new Date().toISOString();
+
+    // Seed existing canonical author and narrator in the library
+    ctx.deps.db
+      .insert(authors)
+      .values({
+        id: 'author-bv-larson',
+        name: 'B. V. Larson',
+        nameLower: 'b. v. larson',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(narrators)
+      .values({
+        id: 'narrator-rc-bray',
+        name: 'R. C. Bray',
+        nameLower: 'r. c. bray',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const makeInput = (overrides: Partial<InboxPreviewInput>): InboxPreviewInput => ({
+      id: 'item-1',
+      sourceRelativePath: 'Steel World.m4b',
+      sourceKind: 'file',
+      mediaKind: 'audiobook',
+      title: 'Steel World',
+      subtitle: null,
+      authors: ['B. V. Larson'],
+      narrators: ['R. C. Bray'],
+      series: 'Undying Mercenaries',
+      seriesIndex: '1',
+      publishedYear: 2013,
+      publishedDate: '2013-09-01',
+      publisher: null,
+      description: null,
+      genres: [],
+      tags: [],
+      language: 'English',
+      asin: null,
+      isbn: null,
+      explicit: false,
+      abridged: false,
+      dramatized: false,
+      coverUrl: null,
+      hasLocalCover: false,
+      matchedSource: null,
+      matchedSourceUrl: null,
+      matchedMethod: null,
+      matchedAt: null,
+      matchStatus: 'matched',
+      matchConfidence: 100,
+      matchBreakdown: null,
+      audioTranscript: null,
+      targetLibraryId: 'lib-1',
+      suggestedLibraryId: 'lib-1',
+      tracks: [],
+      ebook: null,
+      durationSec: 3600,
+      sizeBytes: 1024,
+      ...overrides,
+    });
+
+    const inputs: InboxPreviewInput[] = [
+      // Existing library author/narrator spelled differently from Hardcover
+      makeInput({
+        id: 'hc-ebook',
+        sourceRelativePath: 'Steel World.epub',
+        mediaKind: 'ebook',
+        authors: ['B.V. Larson'],
+        narrators: ['R.C. Bray'],
+      }),
+      // Brand-new author/narrator in audiobook + ebook with conflicting initials spacing
+      makeInput({
+        id: 'new-audio',
+        sourceRelativePath: 'New Audio.m4b',
+        mediaKind: 'audiobook',
+        authors: ['J. N. Chaney'],
+        narrators: ['P. J. Ochlan'],
+      }),
+      makeInput({
+        id: 'new-ebook',
+        sourceRelativePath: 'New Ebook.epub',
+        mediaKind: 'ebook',
+        authors: ['J.N. Chaney'],
+        narrators: ['P.J. Ochlan'],
+      }),
+    ];
+
+    const canonicalized = canonicalizeInboxBatchEntities(ctx.deps.db, inputs);
+    // Existing library spelling wins
+    expect(canonicalized[0]!.authors).toEqual(['B. V. Larson']);
+    expect(canonicalized[0]!.narrators).toEqual(['R. C. Bray']);
+    // Brand-new batch spelling reconciles to the audiobook spelling
+    expect(canonicalized[1]!.authors).toEqual(['J. N. Chaney']);
+    expect(canonicalized[2]!.authors).toEqual(['J. N. Chaney']);
+    expect(canonicalized[1]!.narrators).toEqual(['P. J. Ochlan']);
+    expect(canonicalized[2]!.narrators).toEqual(['P. J. Ochlan']);
+  });
+
+  it('canonicalizes manual Inbox search candidates against existing library authors and narrators', async () => {
+    const mockFetch = async (): Promise<Response> =>
+      new Response(
+        JSON.stringify({
+          products: [
+            {
+              asin: 'B00STEEL01',
+              title: 'Steel World',
+              authors: [{ name: 'B.V. Larson' }],
+              narrators: [{ name: 'R.C. Bray' }],
+              series: [{ title: 'Undying Mercenaries', sequence: '1' }],
+              language: 'english',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = mockFetch;
+    const admin = await registerUser(ctx.app, 'admin');
+    const now = new Date().toISOString();
+
+    ctx.deps.db
+      .insert(authors)
+      .values({
+        id: 'author-bv-larson',
+        name: 'B. V. Larson',
+        nameLower: 'b. v. larson',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(narrators)
+      .values({
+        id: 'narrator-rc-bray',
+        name: 'R. C. Bray',
+        nameLower: 'r. c. bray',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const res = await ctx.app.request(
+      `/api/inbox/audible-search?title=${encodeURIComponent('Steel World')}&provider=audible&region=us`,
+      {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      items: Array<{ authors: string[]; narrators: string[] }>;
+    };
+    expect(body.items.length).toBeGreaterThan(0);
+    expect(body.items[0]!.authors).toEqual(['B. V. Larson']);
+    expect(body.items[0]!.narrators).toEqual(['R. C. Bray']);
   });
 });

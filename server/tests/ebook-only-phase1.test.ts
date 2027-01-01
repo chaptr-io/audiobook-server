@@ -192,7 +192,7 @@ describe('Phase 1: Ebook-only books (scanner, lifecycle, recycle bin, API)', () 
     expect(indexed.ok).toBe(true);
     const bookId = indexed.bookId!;
 
-    const trashRes = moveBooksToRecycleBin(
+    const trashRes = await moveBooksToRecycleBin(
       {
         db: ctx.deps.db,
         sqlite: ctx.deps.sqlite,

@@ -31,10 +31,10 @@ import {
   HOME_ALL_LIBRARIES_SECTION_IDS,
   serializePreferences,
   type UpdatePreferencesBody,
-} from '../routes/preferences';
+} from '../lib/preferences-normalizers';
 import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
-import { loadBookSidecarChapters, syncBookSidecars } from '../routes/browse/shared';
+import { loadBookSidecarChapters, syncBookSidecars } from './sidecar-sync';
 import { getWriteSidecarMetadata } from '../lib/app-settings';
 import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
 import { getBookRootDir } from './libraries';
@@ -2693,7 +2693,7 @@ export async function importUserData(
       ...sidecarSyncTargets.loudnessBookIds,
     ]);
     if (allSidecarIds.size > 0) {
-      syncBookSidecars(deps, Array.from(allSidecarIds), {
+      await syncBookSidecars(deps, Array.from(allSidecarIds), {
         includeLoudness: sidecarSyncTargets.loudnessBookIds.size > 0,
       });
     }

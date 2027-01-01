@@ -25,7 +25,7 @@ import {
 } from '../lib/sidecar';
 import { recordActivity } from './activity-log';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
-import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
+import { RECYCLE_BIN_DIR_NAME } from './recycle-bin/types';
 
 function isSafeAlternateVersionDir(libraryRoot: string, dirAbs: string): boolean {
   if (!isStrictlyInsideRoot(libraryRoot, dirAbs)) return false;

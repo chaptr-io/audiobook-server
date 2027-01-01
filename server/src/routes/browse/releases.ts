@@ -16,7 +16,7 @@ import {
   AudibleSeriesMissingBookSchema,
   BookSummarySchema,
   TrackedBookSummarySchema,
-} from '../schemas/library-and-books';
+} from '../schemas';
 import {
   getUserProgressMap,
   type NormalizedCachedAudibleMissingBook,

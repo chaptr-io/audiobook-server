@@ -1,16 +1,62 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import { userPreferences } from '../db/schema';
 import {
   buildPreferencesRow,
-  getPreferencesRoute,
-  patchPreferencesRoute,
   serializePreferences,
+  UpdatePreferencesBodySchema,
 } from '../lib/preferences-normalizers';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
+import { ErrorSchema, PlayerPreferencesSchema } from './schemas';
 
 export * from '../lib/preferences-normalizers';
+
+export const getPreferencesRoute = createRoute({
+  method: 'get',
+  path: '/',
+  tags: ['Preferences'],
+  summary: 'Get per-user player preferences',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Player preferences',
+      content: { 'application/json': { schema: PlayerPreferencesSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const patchPreferencesRoute = createRoute({
+  method: 'patch',
+  path: '/',
+  tags: ['Preferences'],
+  summary: 'Update per-user player preferences (synced across devices)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: UpdatePreferencesBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated player preferences',
+      content: { 'application/json': { schema: PlayerPreferencesSchema } },
+    },
+    400: {
+      description: 'Validation error',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
 
 export function createPreferenceRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();

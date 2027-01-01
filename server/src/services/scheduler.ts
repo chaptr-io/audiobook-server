@@ -1195,7 +1195,7 @@ export class TaskScheduler {
           };
         }
         try {
-          const res = purgeExpiredRecycledBooks(this.deps);
+          const res = await purgeExpiredRecycledBooks(this.deps);
           if (res.deletedCount === 0 && res.warnings.length > 0) {
             const warnMsg = res.warnings.slice(0, 3).join('; ');
             return {

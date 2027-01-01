@@ -1,6 +1,4 @@
 import { z } from '@hono/zod-openapi';
-import { BookEbookSummarySchema } from '../book-ebooks';
-import { ReadingProgressSchema } from '../reading-progress';
 import { nullableRef } from './helpers';
 import { BookHistoryChangeSchema } from './history-and-admin';
 import {
@@ -11,6 +9,52 @@ import {
   ProgressSchema,
   TrackSchema,
 } from './player-and-preferences';
+
+export const BookEbookAlignmentSummarySchema = z.object({
+  versionId: z.string(),
+  ebookSha256: z.string(),
+  status: z.enum(['ready', 'failed']),
+  cueCount: z.number().int().min(0),
+  matchedRatio: z.number().min(0).max(1),
+  whisperModel: z.string().nullable(),
+  durationMs: z.number().int().nullable(),
+  updatedAt: z.string(),
+});
+
+export type SerializedBookEbookAlignmentSummary = z.infer<typeof BookEbookAlignmentSummarySchema>;
+
+export const BookEbookFormatSchema = z.enum(['epub', 'azw3', 'mobi', 'fb2', 'cbz', 'pdf']);
+
+export const BookEbookSummarySchema = z.object({
+  bookId: z.string(),
+  filename: z.string(),
+  mimeType: z.string(),
+  format: BookEbookFormatSchema.optional(),
+  sizeBytes: z.number().int().min(0),
+  sha256: z.string(),
+  storageKind: z.enum(['library', 'managed']),
+  source: z.enum(['scan', 'upload', 'sync']),
+  downloadUrl: z.string(),
+  alignment: BookEbookAlignmentSummarySchema.nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type SerializedBookEbook = z.infer<typeof BookEbookSummarySchema>;
+
+export const ReadingProgressSchema = z.object({
+  bookId: z.string(),
+  cfi: z.string().nullable(),
+  fraction: z.number().min(0).max(1),
+  chapterIndex: z.number().int().min(0).nullable(),
+  chapterTitle: z.string().nullable(),
+  chapterFraction: z.number().min(0).max(1).nullable(),
+  ebookSha256: z.string().nullable(),
+  clientUpdatedAt: z.string(),
+  serverUpdatedAt: z.string(),
+});
+
+export type SerializedReadingProgress = z.infer<typeof ReadingProgressSchema>;
 
 export const BOOK_VERSION_ID_REGEX =
   /^(?:ver-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

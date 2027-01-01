@@ -1,4 +1,5 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { and, eq, inArray, isNotNull, lte } from 'drizzle-orm';
 import {
@@ -31,11 +32,11 @@ export interface PurgeRecycledBooksOptions {
   folderRootMap?: ReadonlyMap<string, string>;
 }
 
-function purgeBookRowsAndFiles(
+async function purgeBookRowsAndFiles(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   targetBooks: Book[],
   options?: PurgeRecycledBooksOptions
-): RecyclePurgeResult {
+): Promise<RecyclePurgeResult> {
   if (targetBooks.length === 0) {
     return { deletedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] };
   }
@@ -50,7 +51,7 @@ function purgeBookRowsAndFiles(
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
     if (isStrictlyInsideRoot(rootDir, binBookAbsDir) && existsSync(binBookAbsDir)) {
       try {
-        rmSync(binBookAbsDir, { recursive: true, force: true });
+        await rm(binBookAbsDir, { recursive: true, force: true });
         filesDeletedCount++;
         cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
       } catch (err) {
@@ -99,7 +100,7 @@ function purgeBookRowsAndFiles(
     const coverAbs = resolveCoverPath(deps.config.coversDir, b.coverPath);
     if (coverAbs) {
       try {
-        rmSync(coverAbs, { force: true });
+        await rm(coverAbs, { force: true });
       } catch {
         // ignore
       }
@@ -120,10 +121,10 @@ function purgeBookRowsAndFiles(
   };
 }
 
-function purgeInboxRowsAndFiles(
+async function purgeInboxRowsAndFiles(
   deps: Pick<AppDependencies, 'db'>,
   targetItems: RecycledInboxItemRow[]
-): RecyclePurgeResult {
+): Promise<RecyclePurgeResult> {
   if (targetItems.length === 0) {
     return { deletedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] };
   }
@@ -137,7 +138,7 @@ function purgeInboxRowsAndFiles(
     const binItemAbsDir = resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME, item.id);
     if (isStrictlyInsideRoot(storedInboxRoot, binItemAbsDir) && existsSync(binItemAbsDir)) {
       try {
-        rmSync(binItemAbsDir, { recursive: true, force: true });
+        await rm(binItemAbsDir, { recursive: true, force: true });
         filesDeletedCount++;
         cleanupEmptyParentDirs(resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME), storedInboxRoot);
       } catch (err) {
@@ -213,11 +214,11 @@ function mergePurgeResults(...results: RecyclePurgeResult[]): RecyclePurgeResult
   );
 }
 
-export function permanentlyDeleteRecycledBooks(
+export async function permanentlyDeleteRecycledBooks(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   bookIds: string[],
   options?: PurgeRecycledBooksOptions
-): RecyclePurgeResult {
+): Promise<RecyclePurgeResult> {
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) {
     return { deletedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] };
@@ -243,8 +244,8 @@ export function permanentlyDeleteRecycledBooks(
     .all()
     .filter((v) => !targetBookIdSet.has(v.bookId));
 
-  const bookRes = purgeBookRowsAndFiles(deps, targetBooks, options);
-  const inboxRes = purgeInboxRowsAndFiles(deps, targetInboxItems);
+  const bookRes = await purgeBookRowsAndFiles(deps, targetBooks, options);
+  const inboxRes = await purgeInboxRowsAndFiles(deps, targetInboxItems);
   const versionRes = purgeVersionIds(
     deps,
     targetVersionRows.map((v) => v.id),
@@ -253,10 +254,10 @@ export function permanentlyDeleteRecycledBooks(
   return mergePurgeResults(bookRes, inboxRes, versionRes);
 }
 
-export function emptyRecycleBin(
+export async function emptyRecycleBin(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   filter?: string | RecycleBinFilter
-): RecyclePurgeResult {
+): Promise<RecyclePurgeResult> {
   const { libraryId, source } = normalizeRecycleBinFilter(filter);
   const includeLibrary = !source || source === 'library';
   const includeInbox = !libraryId && (!source || source === 'inbox');
@@ -273,7 +274,7 @@ export function emptyRecycleBin(
       ? and(isNotNull(books.trashedAt), eq(books.libraryId, libraryId))
       : isNotNull(books.trashedAt);
     const targetBooks = deps.db.select().from(books).where(condition).all();
-    bookRes = purgeBookRowsAndFiles(deps, targetBooks);
+    bookRes = await purgeBookRowsAndFiles(deps, targetBooks);
   }
 
   let inboxRes: RecyclePurgeResult = {
@@ -284,7 +285,7 @@ export function emptyRecycleBin(
   };
   if (includeInbox) {
     const targetInboxItems = deps.db.select().from(recycledInboxItems).all();
-    inboxRes = purgeInboxRowsAndFiles(deps, targetInboxItems);
+    inboxRes = await purgeInboxRowsAndFiles(deps, targetInboxItems);
   }
 
   let versionRes: RecyclePurgeResult = {
@@ -312,10 +313,10 @@ export function emptyRecycleBin(
   return mergePurgeResults(bookRes, inboxRes, versionRes);
 }
 
-export function purgeExpiredRecycledBooks(
+export async function purgeExpiredRecycledBooks(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   nowMs = Date.now()
-): RecyclePurgeResult {
+): Promise<RecyclePurgeResult> {
   const retentionDays = getRecycleBinRetentionDays(deps.db);
   if (retentionDays <= 0) {
     return { deletedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] };
@@ -334,8 +335,8 @@ export function purgeExpiredRecycledBooks(
     .where(lte(recycledInboxItems.trashedAt, cutoffIso))
     .all();
 
-  const bookRes = purgeBookRowsAndFiles(deps, expiredBooks);
-  const inboxRes = purgeInboxRowsAndFiles(deps, expiredInboxItems);
+  const bookRes = await purgeBookRowsAndFiles(deps, expiredBooks);
+  const inboxRes = await purgeInboxRowsAndFiles(deps, expiredInboxItems);
 
   const expiredVersions = deps.db
     .select({ id: bookVersions.id })

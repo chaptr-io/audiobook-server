@@ -14,13 +14,13 @@ import {
   INBOX_ROUTING_RULE_FIELDS,
   setInboxConfig,
 } from '../lib/app-settings';
+import { runExternalProviderFallbackCascade } from '../lib/auto-match-fallback';
 import { AudioIdentifyError, identifyAudiobookFromAudio } from '../lib/audio-identify';
 import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
 import { type AudibleBookMatch, combineTitleWithSeriesSearchPhrase } from '../lib/audible';
 import { scoreAudibleCandidate, toConfidenceDTO } from '../lib/audible-match';
 import { searchAudibleAcrossRegions } from '../lib/auto-match';
 import {
-  type ExternalMetadataProvider,
   getMatchKey,
   type ProviderSearchRequestTrace,
   resolveAutoMatchProvidersForMedia,
@@ -70,6 +70,11 @@ import {
   getInboxHistoryPage,
   recordInboxHistory,
 } from '../services/inbox-history';
+import {
+  canonicalizeAuthorList,
+  canonicalizeNarratorList,
+  loadCanonicalEntityCache,
+} from '../services/relations';
 import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
@@ -745,8 +750,9 @@ const splitInboxRoute = createRoute({
   method: 'post',
   path: '/split',
   tags: ['Inbox'],
+  deprecated: true,
   summary:
-    'Split a multi-file staged inbox folder into individual staged file items without modifying disk (admin only)',
+    'Split a multi-file staged inbox folder synchronously (deprecated: use POST /api/inbox/split/start for 202 async job)',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -1388,11 +1394,16 @@ export function createInboxRoutes(deps: AppDependencies) {
     };
 
     const formatSearchPayload = (rankedItems: AudibleBookMatch[]) => {
+      const entityCache = loadCanonicalEntityCache(deps.db);
       const items: AudibleBookMatch[] = [];
       const confidences: Record<string, ReturnType<typeof toConfidenceDTO>> = {};
       for (const item of rankedItems) {
         const dto = toConfidenceDTO(getScored(item));
-        items.push(item);
+        items.push({
+          ...item,
+          authors: canonicalizeAuthorList(item.authors, entityCache),
+          narrators: canonicalizeNarratorList(item.narrators, entityCache),
+        });
         confidences[`${item.source}:${getMatchKey(item)}`] = dto;
       }
       return { items, confidences };
@@ -1494,41 +1505,27 @@ export function createInboxRoutes(deps: AppDependencies) {
         getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
       const googleBooksApiKey = getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined;
       const autoSettings = getAutoMatchSettings(deps.db);
-      const fallbackOrder = resolveAutoMatchProvidersForMedia(
+      const cascade = await runExternalProviderFallbackCascade({
         autoSettings,
-        Boolean(hardcoverToken),
-        isEbookOnly ? 'ebook' : 'audiobook'
-      ).filter((p): p is ExternalMetadataProvider => p !== 'audible');
-      const pooled: AudibleBookMatch[] = [...initialItems];
-      let attempts = baseAttempts;
-      for (const extProvider of fallbackOrder) {
-        attempts += 1;
-        try {
-          const extItems = await searchExternalMetadataProvider(extProvider, {
-            title: externalQueryTitle,
-            author: cleanAuthor,
-            isbn: cleanIsbn,
-            asin: cleanAsin,
-            region,
-            limit: 12,
-            fetchFn,
-            signal: requestSignal,
-            googleBooksApiKey,
-            hardcoverToken,
-            preferEbookEdition: isEbookOnly,
-            onRequest: (trace) => initialRequests.push(trace),
-          });
-          if (extItems.length > 0) {
-            pooled.push(...extItems);
-            if (isConfidentMatch(scoreItems(extItems), autoSettings.confidentMatchThreshold)) {
-              break;
-            }
-          }
-        } catch {
-          // Continue to next fallback provider
-        }
-      }
-      if (pooled.length === initialItems.length) return null;
+        isEbookOnly,
+        title: externalQueryTitle,
+        author: cleanAuthor,
+        isbn: cleanIsbn,
+        asin: cleanAsin,
+        region,
+        limit: 12,
+        fetchFn,
+        signal: requestSignal,
+        googleBooksApiKey,
+        hardcoverToken,
+        baseAttempts,
+        initialItems,
+        requests: initialRequests,
+        isConfident: (extItems) =>
+          isConfidentMatch(scoreItems(extItems), autoSettings.confidentMatchThreshold),
+      });
+      if (!cascade) return null;
+      const { pooled, attempts } = cascade;
       const rankedPooled = scoreItems(pooled);
       const formatted = formatSearchPayload(rankedPooled);
       return {
@@ -2193,7 +2190,9 @@ export function createInboxRoutes(deps: AppDependencies) {
     method: 'post',
     path: '/identify-audio',
     tags: ['Inbox'],
-    summary: 'Identify a staged inbox audiobook by analyzing intro/outro audio clips (admin only)',
+    deprecated: true,
+    summary:
+      'Identify a staged inbox audiobook synchronously (deprecated: use POST /api/inbox/identify-audio/start for 202 async job)',
     security: [{ BearerAuth: [] }],
     request: {
       body: {

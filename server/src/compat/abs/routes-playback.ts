@@ -4,7 +4,11 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { books, bookVersions, progress, tracks } from '../../db/schema';
 import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
-import { resolveCoverPath, resolvePathInsideRoot } from '../../lib/path-safety';
+import {
+  isRealPathInsideAnyRoot,
+  resolveCoverPath,
+  resolvePathInsideRoot,
+} from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
 import { serveAudioFile } from '../../lib/range';
 import { getNonPrimaryVersionIds } from '../../services/book-versions';
@@ -217,7 +221,11 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
     const trackRootDir = getTrackRootDir(deps.db, deps.config, row.track);
     const filePath = resolvePathInsideRoot(trackRootDir, row.track.relativePath);
-    if (!filePath || !(await Bun.file(filePath).exists())) {
+    if (
+      !filePath ||
+      !isRealPathInsideAnyRoot([trackRootDir], filePath) ||
+      !(await Bun.file(filePath).exists())
+    ) {
       return c.json({ error: 'Audio file not found on disk' }, 404);
     }
 
@@ -273,7 +281,11 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
 
     const trackRootDir = getTrackRootDir(deps.db, deps.config, track);
     const filePath = resolvePathInsideRoot(trackRootDir, track.relativePath);
-    if (!filePath || !(await Bun.file(filePath).exists())) {
+    if (
+      !filePath ||
+      !isRealPathInsideAnyRoot([trackRootDir], filePath) ||
+      !(await Bun.file(filePath).exists())
+    ) {
       return c.json({ error: 'Audio file not found on disk' }, 404);
     }
 

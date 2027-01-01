@@ -1935,3 +1935,158 @@ describe('InboxStagedItemCard destination conflict links', () => {
     expect(unlinkedView.getByText('Unowned Series #1')).toBeTruthy();
   });
 });
+
+describe('InboxStagedItemCard attach_ebook banner and library switching', () => {
+  const twoLibraries: LibrarySummary[] = [
+    makeLibrarySummary('lib-scifi', 'Sci-Fi', 'folder-scifi', '/audiobooks/scifi', 0),
+    makeLibrarySummary('lib-ebooks', 'Ebooks', 'folder-ebooks', '/ebooks', 1),
+  ];
+  const twoLibraryById = new Map(twoLibraries.map((lib) => [lib.id, lib]));
+
+  it('shows Add EPUB to existing book without Create as new instead and detaches when switching to another library', () => {
+    const item = makeStagedItem({
+      id: 'ebook-attach-1',
+      mediaKind: 'ebook',
+      tracks: [],
+      trackCount: 0,
+      targetLibraryId: 'lib-scifi',
+      targetFolderId: 'folder-scifi',
+      ebook: {
+        sourceRelativePath: 'Green World.epub',
+        filename: 'Green World.epub',
+        targetFilename: 'Green World.epub',
+        sizeBytes: 453_000,
+      },
+      importAction: 'attach_ebook',
+      forceCreateNew: false,
+      targetBookId: 'book-green-world',
+      targetBookSummary: {
+        id: 'book-green-world',
+        libraryId: 'lib-scifi',
+        libraryName: 'Sci-Fi',
+        title: 'Green World',
+        author: 'B. V. Larson',
+        relativePath: 'B. V. Larson/Undying Mercenaries/Undying Mercenaries 15 - Green World',
+        hasAudio: true,
+        hasEbook: false,
+      },
+    });
+
+    let updated: InboxStagedItem | null = null;
+    const { getByLabelText, getByRole, getByText, queryByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={twoLibraries}
+          libraryById={twoLibraryById}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={(_id, updater) => {
+            updated = updater(item);
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByText(/Add EPUB to existing book:/)).toBeTruthy();
+    expect(queryByRole('button', { name: 'Create as new instead' })).toBeNull();
+
+    // Switching library to Ebooks (lib-ebooks) detaches into a standalone create in lib-ebooks
+    fireEvent.click(getByLabelText('Target Library'));
+    fireEvent.click(getByRole('option', { name: 'Ebooks' }));
+    expect(updated).not.toBeNull();
+    expect(updated!.targetLibraryId).toBe('lib-ebooks');
+    expect(updated!.importAction).toBe('create');
+    expect(updated!.forceCreateNew).toBe(true);
+    expect(updated!.targetBookId).toBeNull();
+  });
+
+  it('reattaches automatically when switching library back to the matched duplicate library', () => {
+    const item = makeStagedItem({
+      id: 'ebook-reattach-lib-1',
+      mediaKind: 'ebook',
+      tracks: [],
+      trackCount: 0,
+      targetLibraryId: 'lib-ebooks',
+      targetFolderId: 'folder-ebooks',
+      ebook: {
+        sourceRelativePath: 'Green World.epub',
+        filename: 'Green World.epub',
+        targetFilename: 'Green World.epub',
+        sizeBytes: 453_000,
+      },
+      importAction: 'create',
+      forceCreateNew: true,
+      targetBookId: null,
+      targetBookSummary: null,
+      duplicate: {
+        bookId: 'book-green-world',
+        libraryId: 'lib-scifi',
+        libraryName: 'Sci-Fi',
+        title: 'Green World',
+        author: 'B. V. Larson',
+        reason: 'Matching title & author already exist in library',
+      },
+    });
+
+    let updated: InboxStagedItem | null = null;
+    const { getByLabelText, getByRole } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={twoLibraries}
+          libraryById={twoLibraryById}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={(_id, updater) => {
+            updated = updater(item);
+          }}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(getByLabelText('Target Library'));
+    fireEvent.click(getByRole('option', { name: 'Sci-Fi' }));
+    expect(updated).not.toBeNull();
+    expect(updated!.targetLibraryId).toBe('lib-scifi');
+    expect(updated!.forceCreateNew).toBe(false);
+    expect(updated!.importAction).toBeUndefined();
+    expect(updated!.targetBookId).toBe('book-green-world');
+  });
+});

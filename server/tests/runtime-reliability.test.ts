@@ -99,11 +99,13 @@ describe('runtime reliability — event bus, batch cache, and stale scan recover
 
       const manager = ctx.deps.batchJobs as unknown as {
         jobs: Map<string, BatchJobState>;
-        inboxScanResults: Map<string, unknown>;
-        silenceDetectResults: Map<string, unknown>;
-        backupResults: Map<string, unknown>;
-        backupRestoreResults: Map<string, unknown>;
-        latestInboxScanJobId: string | null;
+        caches: {
+          inboxScanResults: Map<string, unknown>;
+          silenceDetectResults: Map<string, unknown>;
+          backupResults: Map<string, unknown>;
+          backupRestoreResults: Map<string, unknown>;
+          latestInboxScanJobId: string | null;
+        };
         trimOldJobs: () => void;
       };
 
@@ -114,26 +116,26 @@ describe('runtime reliability — event bus, batch cache, and stale scan recover
         manager.jobs.set(jobId, makeBatchJobState(jobId, 'completed', [], startedAt));
       }
 
-      manager.inboxScanResults.set('job-00', { items: [] });
-      manager.silenceDetectResults.set('job-00', { bookId: 'b1', result: {} });
-      manager.backupResults.set('job-00', { filename: 'b.tar.gz' });
-      manager.backupRestoreResults.set('job-00', { staged: true });
-      manager.latestInboxScanJobId = 'job-00';
+      manager.caches.inboxScanResults.set('job-00', { items: [] });
+      manager.caches.silenceDetectResults.set('job-00', { bookId: 'b1', result: {} });
+      manager.caches.backupResults.set('job-00', { filename: 'b.tar.gz' });
+      manager.caches.backupRestoreResults.set('job-00', { staged: true });
+      manager.caches.latestInboxScanJobId = 'job-00';
 
       // Keep one entry on a retained job to ensure we only evict trimmed jobs.
-      manager.backupResults.set('job-21', { filename: 'latest.tar.gz' });
+      manager.caches.backupResults.set('job-21', { filename: 'latest.tar.gz' });
 
       manager.trimOldJobs();
 
       expect(manager.jobs.size).toBe(20);
       expect(manager.jobs.has('job-00')).toBe(false);
       expect(manager.jobs.has('job-01')).toBe(false);
-      expect(manager.inboxScanResults.has('job-00')).toBe(false);
-      expect(manager.silenceDetectResults.has('job-00')).toBe(false);
-      expect(manager.backupResults.has('job-00')).toBe(false);
-      expect(manager.backupRestoreResults.has('job-00')).toBe(false);
-      expect(manager.latestInboxScanJobId).toBeNull();
-      expect(manager.backupResults.has('job-21')).toBe(true);
+      expect(manager.caches.inboxScanResults.has('job-00')).toBe(false);
+      expect(manager.caches.silenceDetectResults.has('job-00')).toBe(false);
+      expect(manager.caches.backupResults.has('job-00')).toBe(false);
+      expect(manager.caches.backupRestoreResults.has('job-00')).toBe(false);
+      expect(manager.caches.latestInboxScanJobId).toBeNull();
+      expect(manager.caches.backupResults.has('job-21')).toBe(true);
     });
   });
 

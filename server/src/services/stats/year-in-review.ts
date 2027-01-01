@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDatabase } from '../../db';
 import {
@@ -43,8 +43,59 @@ export function buildPersonalYearInReview(
   const scope = buildAccessibleBooksConditions(auth, libraryId);
   const restricted = isContentRestricted(auth);
 
-  // All sessions for user (we need all-time per-book logged sec to prevent double-crediting finished books)
-  const allUserSessions = scope.impossible
+  // All-time per-book logged seconds aggregated in SQLite (prevents double-crediting finished books)
+  const loggedAllTimeByBook = new Map<string, number>();
+  if (!scope.impossible) {
+    const loggedRows = db
+      .select({
+        bookId: listeningSessions.bookId,
+        bookIdJoined: books.id,
+        bookLibraryId: books.libraryId,
+        bookExplicit: books.explicit,
+        sessionLibraryId: listeningSessions.libraryId,
+        totalSec: sql<number>`coalesce(sum(max(0, ${listeningSessions.timeListeningSec})), 0)`,
+      })
+      .from(listeningSessions)
+      .leftJoin(books, eq(listeningSessions.bookId, books.id))
+      .where(
+        and(
+          eq(listeningSessions.userId, auth.userId),
+          isNotNull(listeningSessions.bookId),
+          ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : [])
+        )
+      )
+      .groupBy(
+        listeningSessions.bookId,
+        books.id,
+        books.libraryId,
+        books.explicit,
+        listeningSessions.libraryId
+      )
+      .all();
+
+    for (const r of loggedRows) {
+      if (!r.bookId) continue;
+      if (restricted) {
+        const allowed = r.bookIdJoined
+          ? canAccessBook(auth, {
+              libraryId: r.bookLibraryId,
+              explicit: Boolean(r.bookExplicit),
+              missingAt: null,
+            })
+          : canAccessLibrary(auth, r.sessionLibraryId);
+        if (!allowed) continue;
+      }
+      loggedAllTimeByBook.set(
+        r.bookId,
+        (loggedAllTimeByBook.get(r.bookId) ?? 0) + (r.totalSec ?? 0)
+      );
+    }
+  }
+
+  // Year-bounded session query (with ±1 day UTC padding for timezone-local year boundaries)
+  const yearStartUtc = !isAllTime ? `${year - 1}-12-31T00:00:00.000Z` : null;
+  const yearEndUtc = !isAllTime ? `${year + 1}-01-02T00:00:00.000Z` : null;
+  const candidateSessions = scope.impossible
     ? []
     : db
         .select({
@@ -58,7 +109,9 @@ export function buildPersonalYearInReview(
         .where(
           and(
             eq(listeningSessions.userId, auth.userId),
-            ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : [])
+            ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : []),
+            ...(yearStartUtc ? [gte(listeningSessions.startedAt, yearStartUtc)] : []),
+            ...(yearEndUtc ? [lt(listeningSessions.startedAt, yearEndUtc)] : [])
           )
         )
         .all()
@@ -75,18 +128,9 @@ export function buildPersonalYearInReview(
         })
         .map((r) => r.session);
 
-  const loggedAllTimeByBook = new Map<string, number>();
-  const yearSessions: ListeningSession[] = [];
-  for (const s of allUserSessions) {
-    const sec = Math.max(0, s.timeListeningSec);
-    if (s.bookId) {
-      loggedAllTimeByBook.set(s.bookId, (loggedAllTimeByBook.get(s.bookId) ?? 0) + sec);
-    }
-    const dateKey = toDateKey(new Date(s.startedAt));
-    if (isAllTime || parseDateKey(dateKey).year === year) {
-      yearSessions.push(s);
-    }
-  }
+  const yearSessions: ListeningSession[] = isAllTime
+    ? candidateSessions
+    : candidateSessions.filter((s) => parseDateKey(toDateKey(new Date(s.startedAt))).year === year);
 
   const allFinished = scope.impossible
     ? []
@@ -539,28 +583,90 @@ export function buildServerYearInReview(
     .slice(0, 5)
     .map((a) => ({ id: a.id, name: a.name, bookCount: a.count }));
 
-  const allSessions = db
-    .select()
-    .from(listeningSessions)
-    .where(libraryId ? eq(listeningSessions.libraryId, libraryId) : undefined)
-    .all();
-
   let sessionsCount = 0;
   let totalListeningSec = 0;
   const activeUserIds = new Set<string>();
   const loggedByUserBook = new Map<string, number>();
 
-  for (const s of allSessions) {
-    const sec = Math.max(0, s.timeListeningSec);
-    if (s.bookId) {
-      const k = `${s.userId}:${s.bookId}`;
-      loggedByUserBook.set(k, (loggedByUserBook.get(k) ?? 0) + sec);
+  const loggedUserBookRows = db
+    .select({
+      userId: listeningSessions.userId,
+      bookId: listeningSessions.bookId,
+      totalSec: sql<number>`coalesce(sum(max(0, ${listeningSessions.timeListeningSec})), 0)`,
+    })
+    .from(listeningSessions)
+    .where(
+      and(
+        isNotNull(listeningSessions.bookId),
+        ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : [])
+      )
+    )
+    .groupBy(listeningSessions.userId, listeningSessions.bookId)
+    .all();
+
+  for (const r of loggedUserBookRows) {
+    if (r.bookId) {
+      loggedByUserBook.set(`${r.userId}:${r.bookId}`, r.totalSec ?? 0);
     }
-    const sYear = parseDateKey(toDateKey(new Date(s.startedAt))).year;
-    if ((isAllTime || sYear === year) && sec >= 1) {
-      sessionsCount++;
-      totalListeningSec += sec;
-      activeUserIds.add(s.userId);
+  }
+
+  if (isAllTime) {
+    const aggRow = db
+      .select({
+        sessionsCount: sql<number>`count(*)`,
+        totalListeningSec: sql<number>`coalesce(sum(${listeningSessions.timeListeningSec}), 0)`,
+      })
+      .from(listeningSessions)
+      .where(
+        and(
+          gte(listeningSessions.timeListeningSec, 1),
+          ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : [])
+        )
+      )
+      .get();
+    sessionsCount = aggRow?.sessionsCount ?? 0;
+    totalListeningSec = aggRow?.totalListeningSec ?? 0;
+
+    const activeUserRows = db
+      .selectDistinct({ userId: listeningSessions.userId })
+      .from(listeningSessions)
+      .where(
+        and(
+          gte(listeningSessions.timeListeningSec, 1),
+          ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : [])
+        )
+      )
+      .all();
+    for (const u of activeUserRows) {
+      activeUserIds.add(u.userId);
+    }
+  } else {
+    const serverYearStartUtc = `${year - 1}-12-31T00:00:00.000Z`;
+    const serverYearEndUtc = `${year + 1}-01-02T00:00:00.000Z`;
+    const boundedSessions = db
+      .select({
+        userId: listeningSessions.userId,
+        startedAt: listeningSessions.startedAt,
+        timeListeningSec: listeningSessions.timeListeningSec,
+      })
+      .from(listeningSessions)
+      .where(
+        and(
+          gte(listeningSessions.timeListeningSec, 1),
+          gte(listeningSessions.startedAt, serverYearStartUtc),
+          lt(listeningSessions.startedAt, serverYearEndUtc),
+          ...(libraryId ? [eq(listeningSessions.libraryId, libraryId)] : [])
+        )
+      )
+      .all();
+
+    for (const s of boundedSessions) {
+      const sYear = parseDateKey(toDateKey(new Date(s.startedAt))).year;
+      if (sYear === year) {
+        sessionsCount++;
+        totalListeningSec += Math.max(0, s.timeListeningSec);
+        activeUserIds.add(s.userId);
+      }
     }
   }
 

@@ -15,7 +15,7 @@ import {
 } from '../src/db/schema';
 import type { FetchLike } from '../src/lib/audible';
 import { clearMissingBookEnrichmentCache } from '../src/routes/browse/missing-books';
-import { BatchJobSchema } from '../src/routes/schemas/library-and-books';
+import { BatchJobSchema } from '../src/lib/schemas/library-and-books';
 import { exportUserData, importUserData } from '../src/services/user-data-sync';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 

@@ -32,7 +32,7 @@ import { serializeBookSummary } from '../books';
 import { AuthorDetailSchema, AuthorSummarySchema, BatchJobSchema, ErrorSchema } from '../schemas';
 import { registerAuthorAudibleRoutes } from './author-audible';
 import { registerAuthorImageRoutes } from './author-images';
-import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
+import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './shared';
 import {
   getUserProgressMap,
   idParam,
@@ -585,11 +585,11 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
   // Register static Audible/Audnexus routes before parameterized /{id} routes
   registerAuthorAudibleRoutes(router, deps);
 
-  router.openapi(mergeAuthorsRoute, (c) => {
+  router.openapi(mergeAuthorsRoute, async (c) => {
     const body = c.req.valid('json');
     const auth = c.get('auth');
     try {
-      const result = mergeAuthorGroup(
+      const result = await mergeAuthorGroup(
         { db: deps.db, sqlite: deps.sqlite, config: deps.config },
         body,
         { actor: auth ? { userId: auth.userId, username: auth.username } : null }
@@ -904,7 +904,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     tx();
 
     const affectedBookIds = Array.from(affectedBookSet);
-    syncBookSidecars(deps, affectedBookIds);
+    await syncBookSidecars(deps, affectedBookIds);
 
     for (const imgPath of unusedImagePaths) {
       const fullImgPath = resolveAuthorImageFullPath(deps.config.coversDir, imgPath);
@@ -1085,7 +1085,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     );
   });
 
-  router.openapi(updateAuthorRoute, (c) => {
+  router.openapi(updateAuthorRoute, async (c) => {
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
     const existing = deps.db.select().from(authors).where(eq(authors.id, id)).get();
@@ -1132,7 +1132,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     });
     tx();
 
-    syncBookSidecars(deps, affectedBookIds);
+    await syncBookSidecars(deps, affectedBookIds);
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json(

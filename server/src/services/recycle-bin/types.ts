@@ -1,19 +1,18 @@
+import { AUDIO_EXTENSIONS, getMimeTypeForExt } from '../../lib/audio-formats';
+import { SIDECAR_COVER_EXTENSIONS } from '../../lib/sidecar';
+
 export const RECYCLE_BIN_DIR_NAME = '.recycle-bin';
 
-export const SIDECAR_COVER_EXTS = ['.jpg', '.png', '.webp'] as const;
+export const SIDECAR_COVER_EXTS = SIDECAR_COVER_EXTENSIONS;
 
-export const RECYCLED_INBOX_AUDIO_MIME_TYPES: Record<string, string> = {
-  '.mp3': 'audio/mpeg',
-  '.m4b': 'audio/mp4',
-  '.m4a': 'audio/mp4',
-  '.mp4': 'audio/mp4',
-  '.flac': 'audio/flac',
-  '.ogg': 'audio/ogg',
-  '.opus': 'audio/opus',
-  '.aac': 'audio/aac',
-  '.wav': 'audio/wav',
-  '.wma': 'audio/x-ms-wma',
-};
+const EXTRA_RECYCLED_INBOX_AUDIO_EXTS = ['.flac', '.aac', '.wav', '.wma'] as const;
+
+export const RECYCLED_INBOX_AUDIO_MIME_TYPES: Record<string, string> = Object.fromEntries(
+  [...AUDIO_EXTENSIONS, ...EXTRA_RECYCLED_INBOX_AUDIO_EXTS].map((ext) => [
+    ext,
+    getMimeTypeForExt(ext),
+  ])
+);
 
 export type RecycleBinSource = 'library' | 'inbox' | 'version';
 

@@ -118,6 +118,33 @@ interface InboxStagedItemCardProps {
   onCustomSearchLinksChange: (links: CustomSearchLink[]) => void;
 }
 
+function resolveLibraryChangeAttachState(
+  cur: InboxStagedItem,
+  nextLibId: string
+): Partial<InboxStagedItem> {
+  if (
+    (cur.importAction === 'attach_ebook' || cur.importAction === 'merge_audio') &&
+    cur.targetBookSummary?.libraryId &&
+    nextLibId !== cur.targetBookSummary.libraryId
+  ) {
+    return {
+      importAction: 'create',
+      forceCreateNew: true,
+      targetBookId: null,
+      replaceExistingEbook: false,
+    };
+  }
+  if (cur.forceCreateNew && cur.duplicate?.libraryId === nextLibId) {
+    return {
+      importAction: undefined,
+      forceCreateNew: false,
+      targetBookId: cur.duplicate.bookId ?? null,
+      replaceExistingEbook: false,
+    };
+  }
+  return {};
+}
+
 export const InboxStagedItemCard = memo(function InboxStagedItemCard({
   item,
   allItems,
@@ -327,7 +354,9 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                     targetBookId: null,
                     replaceExistingEbook: false,
                   }
-                : {}),
+                : draftTargetLibraryId !== cur.targetLibraryId
+                  ? resolveLibraryChangeAttachState(cur, draftTargetLibraryId)
+                  : {}),
             }
           : cur
       );
@@ -692,7 +721,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
               <div className="min-w-0">
                 <span className="font-semibold">
                   {item.importAction === 'attach_ebook'
-                    ? 'Attach EPUB to existing book: '
+                    ? 'Add EPUB to existing book: '
                     : 'Merge audio into existing ebook: '}
                 </span>
                 <span className="text-sky-100">{item.targetBookSummary.title}</span>
@@ -700,50 +729,27 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                   <span className="text-sky-300/80"> ({item.targetBookSummary.libraryName})</span>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {item.importAction === 'attach_ebook' && item.targetBookSummary.hasEbook && (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-200">
-                    <input
-                      id={`inbox-replace-epub-${item.id}`}
-                      name={`replaceExistingEbook-${item.id}`}
-                      type="checkbox"
-                      checked={Boolean(item.replaceExistingEbook)}
-                      disabled={locked}
-                      onChange={(e) => {
-                        if (locked) return;
-                        onUpdateItemAndPreview(
-                          item.id,
-                          (cur) => ({ ...cur, replaceExistingEbook: e.target.checked }),
-                          0
-                        );
-                      }}
-                      className="h-3.5 w-3.5 rounded border-amber-500/50 bg-stone-900 accent-amber-500"
-                    />
-                    Replace existing EPUB
-                  </label>
-                )}
-                <button
-                  type="button"
-                  disabled={locked}
-                  onClick={() => {
-                    if (locked) return;
-                    onUpdateItemAndPreview(
-                      item.id,
-                      (cur) => ({
-                        ...cur,
-                        importAction: 'create',
-                        forceCreateNew: true,
-                        targetBookId: null,
-                        replaceExistingEbook: false,
-                      }),
-                      0
-                    );
-                  }}
-                  className="rounded-lg border border-sky-400/30 bg-sky-900/40 px-2 py-0.5 text-[11px] font-medium text-sky-100 transition hover:bg-sky-800/50 disabled:opacity-50"
-                >
-                  Create as new instead
-                </button>
-              </div>
+              {item.importAction === 'attach_ebook' && item.targetBookSummary.hasEbook && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-200">
+                  <input
+                    id={`inbox-replace-epub-${item.id}`}
+                    name={`replaceExistingEbook-${item.id}`}
+                    type="checkbox"
+                    checked={Boolean(item.replaceExistingEbook)}
+                    disabled={locked}
+                    onChange={(e) => {
+                      if (locked) return;
+                      onUpdateItemAndPreview(
+                        item.id,
+                        (cur) => ({ ...cur, replaceExistingEbook: e.target.checked }),
+                        0
+                      );
+                    }}
+                    className="h-3.5 w-3.5 rounded border-amber-500/50 bg-stone-900 accent-amber-500"
+                  />
+                  Replace existing EPUB
+                </label>
+              )}
             </div>
           )}
 
@@ -769,6 +775,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                     ...cur,
                     targetLibraryId: nextLibId,
                     targetFolderId: nextFolderId,
+                    ...resolveLibraryChangeAttachState(cur, nextLibId),
                   }));
                 }}
                 triggerClassName="py-1 font-medium"

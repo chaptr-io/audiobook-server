@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDatabase } from '../../db';
@@ -54,11 +54,64 @@ export function buildStatsInsights(
     sessionConditions.push(eq(listeningSessions.libraryId, libraryId));
   }
 
+  // Aggregate all-time per-book logged seconds and first session timestamp in SQLite
+  const allLoggedByBook = new Map<string, number>();
+  const firstSessionByBook = new Map<string, string>();
+  if (!scope.impossible) {
+    const perBookRows = db
+      .select({
+        bookId: listeningSessions.bookId,
+        bookIdJoined: books.id,
+        bookLibraryId: books.libraryId,
+        bookExplicit: books.explicit,
+        sessionLibraryId: listeningSessions.libraryId,
+        totalSec: sql<number>`coalesce(sum(max(0, ${listeningSessions.timeListeningSec})), 0)`,
+        firstStartedAt: sql<string>`min(${listeningSessions.startedAt})`,
+      })
+      .from(listeningSessions)
+      .leftJoin(books, eq(listeningSessions.bookId, books.id))
+      .where(and(...sessionConditions, isNotNull(listeningSessions.bookId)))
+      .groupBy(
+        listeningSessions.bookId,
+        books.id,
+        books.libraryId,
+        books.explicit,
+        listeningSessions.libraryId
+      )
+      .all();
+
+    for (const r of perBookRows) {
+      if (!r.bookId) continue;
+      if (restricted) {
+        const allowed = r.bookIdJoined
+          ? canAccessBook(auth, {
+              libraryId: r.bookLibraryId,
+              explicit: Boolean(r.bookExplicit),
+              missingAt: null,
+            })
+          : canAccessLibrary(auth, r.sessionLibraryId);
+        if (!allowed) continue;
+      }
+      allLoggedByBook.set(r.bookId, (allLoggedByBook.get(r.bookId) ?? 0) + (r.totalSec ?? 0));
+      const prevFirst = firstSessionByBook.get(r.bookId);
+      if (r.firstStartedAt && (!prevFirst || r.firstStartedAt < prevFirst)) {
+        firstSessionByBook.set(r.bookId, r.firstStartedAt);
+      }
+    }
+  }
+
+  // Only load non-trivial sessions (>= 1s) with projected columns for TZ-local daily/hourly bucketing
   const allSessions = scope.impossible
     ? []
     : db
         .select({
-          session: listeningSessions,
+          session: {
+            bookId: listeningSessions.bookId,
+            libraryId: listeningSessions.libraryId,
+            startedAt: listeningSessions.startedAt,
+            timeListeningSec: listeningSessions.timeListeningSec,
+            playbackRate: listeningSessions.playbackRate,
+          },
           bookIdJoined: books.id,
           bookLibraryId: books.libraryId,
           bookExplicit: books.explicit,
@@ -66,7 +119,7 @@ export function buildStatsInsights(
         })
         .from(listeningSessions)
         .leftJoin(books, eq(listeningSessions.bookId, books.id))
-        .where(and(...sessionConditions))
+        .where(and(...sessionConditions, gte(listeningSessions.timeListeningSec, 1)))
         .all()
         .filter((r) => {
           if (!restricted) return true;
@@ -104,19 +157,10 @@ export function buildStatsInsights(
   );
 
   const allDailySeconds = new Map<string, number>();
-  const allLoggedByBook = new Map<string, number>();
-  const firstSessionByBook = new Map<string, string>();
   const rangeSessions: typeof allSessions = [];
 
   for (const row of allSessions) {
     const sec = Math.max(0, row.session.timeListeningSec);
-    if (row.session.bookId) {
-      allLoggedByBook.set(row.session.bookId, (allLoggedByBook.get(row.session.bookId) ?? 0) + sec);
-      const prevFirst = firstSessionByBook.get(row.session.bookId);
-      if (!prevFirst || row.session.startedAt < prevFirst) {
-        firstSessionByBook.set(row.session.bookId, row.session.startedAt);
-      }
-    }
     if (sec >= 1) {
       const key = toDateKey(new Date(row.session.startedAt));
       allDailySeconds.set(key, (allDailySeconds.get(key) ?? 0) + sec);

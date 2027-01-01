@@ -1234,9 +1234,9 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       artist: 'J.K. Rowling',
       album: 'Book One',
     });
-    await createMp3Fixture(join(ctx.audiobooksDir, 'J K Rowling', 'Book Two', '01.mp3'), {
+    await createMp3Fixture(join(ctx.audiobooksDir, 'Joanne Rowling', 'Book Two', '01.mp3'), {
       title: 'Book Two',
-      artist: 'J. K. Rowling',
+      artist: 'Joanne Rowling',
       album: 'Book Two',
     });
 
@@ -1251,7 +1251,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       items: Array<{ id: string; name: string; bookCount: number }>;
     };
     const target = listBody.items.find((a) => a.name === 'J.K. Rowling')!;
-    const source = listBody.items.find((a) => a.name === 'J. K. Rowling')!;
+    const source = listBody.items.find((a) => a.name === 'Joanne Rowling')!;
     expect(target).toBeDefined();
     expect(source).toBeDefined();
 
@@ -1363,7 +1363,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     await ctx.app.request(`/api/books/${bookTwo.id}`, {
       method: 'PATCH',
       headers: adminHeaders,
-      body: JSON.stringify({ narrators: ['R. C. Bray'] }),
+      body: JSON.stringify({ narrators: ['Robert C. Bray'] }),
     });
 
     const listRes = await ctx.app.request('/api/narrators', { headers: adminHeaders });
@@ -1371,7 +1371,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       items: Array<{ id: string; name: string; bookCount: number }>;
     };
     const target = listBody.items.find((n) => n.name === 'R.C. Bray')!;
-    const source = listBody.items.find((n) => n.name === 'R. C. Bray')!;
+    const source = listBody.items.find((n) => n.name === 'Robert C. Bray')!;
     expect(target).toBeDefined();
     expect(source).toBeDefined();
 
@@ -1494,7 +1494,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     };
 
     const bookOneDir = join(ctx.audiobooksDir, 'J.R.R. Tolkien', 'The Hobbit');
-    const bookTwoDir = join(ctx.audiobooksDir, 'J. R. R. Tolkien', 'The Silmarillion');
+    const bookTwoDir = join(ctx.audiobooksDir, 'John R.R. Tolkien', 'The Silmarillion');
     await createMp3Fixture(join(bookOneDir, '01.mp3'), {
       title: 'The Hobbit',
       artist: 'J.R.R. Tolkien',
@@ -1502,7 +1502,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     });
     await createMp3Fixture(join(bookTwoDir, '01.mp3'), {
       title: 'The Silmarillion',
-      artist: 'J. R. R. Tolkien',
+      artist: 'John R.R. Tolkien',
       album: 'The Silmarillion',
     });
 
@@ -1516,8 +1516,8 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       join(bookTwoDir, 'metadata.json'),
       JSON.stringify({
         title: 'The Silmarillion',
-        author: 'J. R. R. Tolkien',
-        narrator: 'R. C. Bray',
+        author: 'John R.R. Tolkien',
+        narrator: 'Robert C. Bray',
       }),
       'utf8'
     );
@@ -1534,7 +1534,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       items: Array<{ id: string; name: string }>;
     };
     const targetAuthor = authorsBody.items.find((a) => a.name === 'J.R.R. Tolkien')!;
-    const sourceAuthor = authorsBody.items.find((a) => a.name === 'J. R. R. Tolkien')!;
+    const sourceAuthor = authorsBody.items.find((a) => a.name === 'John R.R. Tolkien')!;
 
     const mergeAuthorRes = await ctx.app.request('/api/authors/merge', {
       method: 'POST',
@@ -1573,7 +1573,7 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       items: Array<{ id: string; name: string }>;
     };
     const targetNarrator = narratorsBody.items.find((n) => n.name === 'R.C. Bray')!;
-    const sourceNarrator = narratorsBody.items.find((n) => n.name === 'R. C. Bray')!;
+    const sourceNarrator = narratorsBody.items.find((n) => n.name === 'Robert C. Bray')!;
 
     const mergeNarratorRes = await ctx.app.request('/api/narrators/merge', {
       method: 'POST',

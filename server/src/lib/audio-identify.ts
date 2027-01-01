@@ -14,6 +14,7 @@ import type { AudioIdentifyProvider, AudioIdentifyResolvedConfig } from './app-s
 import type { FetchLike } from './audible';
 import { type AudioIdentifyLibraryHints, canonicalizePersonNames } from './audio-identify-hints';
 import { createConcurrencyLimiter } from './concurrency';
+import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import { normalizeStringList } from './metadata-utils';
 import { readStreamWithLimit } from './read-body';
 import { FFMPEG_SINGLE_THREAD_ARGS } from './spawn-utils';
@@ -510,87 +511,92 @@ function runFfmpegSlice(
   timeoutMs = FFMPEG_TIMEOUT_MS,
   onOutTimeSec?: (sec: number) => void
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error('Audio extraction cancelled'));
-      return;
-    }
-
-    const ffmpegArgs = onOutTimeSec ? ['-progress', 'pipe:1', '-nostats', ...args] : args;
-    const child = spawn('ffmpeg', ffmpegArgs, {
-      stdio: ['ignore', onOutTimeSec ? 'pipe' : 'ignore', 'pipe'],
-    });
-
-    if (onOutTimeSec && child.stdout) {
-      let stdoutBuf = '';
-      child.stdout.on('data', (chunk: Buffer) => {
-        stdoutBuf += chunk.toString('utf8');
-        const lines = stdoutBuf.split('\n');
-        stdoutBuf = lines.pop() ?? '';
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (line.startsWith('out_time_us=')) {
-            const us = Number.parseInt(line.slice('out_time_us='.length), 10);
-            if (Number.isFinite(us) && us >= 0) {
-              onOutTimeSec(us / 1_000_000);
-            }
-          } else if (line.startsWith('out_time_ms=')) {
-            const us = Number.parseInt(line.slice('out_time_ms='.length), 10);
-            if (Number.isFinite(us) && us >= 0) {
-              onOutTimeSec(us / 1_000_000);
-            }
-          }
+  return mediaSubprocessLimiter.run(
+    () =>
+      new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new Error('Audio extraction cancelled'));
+          return;
         }
-      });
-    }
 
-    let stderr = '';
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderr.length < 2048) {
-        stderr += chunk.toString('utf8');
-      }
-    });
+        const ffmpegArgs = onOutTimeSec ? ['-progress', 'pipe:1', '-nostats', ...args] : args;
+        const child = spawn('ffmpeg', ffmpegArgs, {
+          stdio: ['ignore', onOutTimeSec ? 'pipe' : 'ignore', 'pipe'],
+        });
 
-    let settled = false;
-    const finish = (err?: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      if (err) reject(err);
-      else resolve();
-    };
+        if (onOutTimeSec && child.stdout) {
+          let stdoutBuf = '';
+          child.stdout.on('data', (chunk: Buffer) => {
+            stdoutBuf += chunk.toString('utf8');
+            const lines = stdoutBuf.split('\n');
+            stdoutBuf = lines.pop() ?? '';
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (line.startsWith('out_time_us=')) {
+                const us = Number.parseInt(line.slice('out_time_us='.length), 10);
+                if (Number.isFinite(us) && us >= 0) {
+                  onOutTimeSec(us / 1_000_000);
+                }
+              } else if (line.startsWith('out_time_ms=')) {
+                const us = Number.parseInt(line.slice('out_time_ms='.length), 10);
+                if (Number.isFinite(us) && us >= 0) {
+                  onOutTimeSec(us / 1_000_000);
+                }
+              }
+            }
+          });
+        }
 
-    const onAbort = () => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-      finish(new Error('Audio extraction cancelled'));
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
+        let stderr = '';
+        child.stderr?.on('data', (chunk: Buffer) => {
+          if (stderr.length < 2048) {
+            stderr += chunk.toString('utf8');
+          }
+        });
 
-    const timer = setTimeout(() => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-      finish(new Error('ffmpeg timed out while extracting audio sample'));
-    }, timeoutMs);
+        let settled = false;
+        const finish = (err?: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+          if (err) reject(err);
+          else resolve();
+        };
 
-    child.on('error', (err) => {
-      finish(new Error(`ffmpeg failed to start: ${err.message}`));
-    });
-    child.on('close', (code) => {
-      if (code === 0) {
-        finish();
-      } else {
-        finish(new Error(`ffmpeg exited with code ${code}: ${stderr.trim().slice(-300)}`));
-      }
-    });
-  });
+        const onAbort = () => {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+          finish(new Error('Audio extraction cancelled'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        const timer = setTimeout(() => {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+          finish(new Error('ffmpeg timed out while extracting audio sample'));
+        }, timeoutMs);
+
+        child.on('error', (err) => {
+          finish(new Error(`ffmpeg failed to start: ${err.message}`));
+        });
+        child.on('close', (code) => {
+          if (code === 0) {
+            finish();
+          } else {
+            finish(new Error(`ffmpeg exited with code ${code}: ${stderr.trim().slice(-300)}`));
+          }
+        });
+      }),
+    signal,
+    MEDIA_PRIORITY_BACKGROUND
+  );
 }
 
 /**

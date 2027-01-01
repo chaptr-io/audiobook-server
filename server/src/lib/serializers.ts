@@ -1,5 +1,5 @@
 import type { Book, Progress } from '../db/schema';
-import { EqBandsSchema, EqPresetSchema } from '../routes/schemas/player-and-preferences';
+import { EqBandsSchema, EqPresetSchema } from './schemas/player-and-preferences';
 import type { BookRelationsDTO } from '../services/relations';
 import { parseCoverPaletteJson } from './cover-palette';
 import { evaluateBookFileMetadataStatus, type FileMetadataSyncStatus } from './file-metadata-sync';

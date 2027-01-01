@@ -5,7 +5,7 @@ import {
   parseAudibleProduct,
   type RawAudibleProduct,
   REGION_TLD,
-} from '../audible';
+} from './core';
 import { createAbortError } from '../ffprobe';
 
 export const REGION_DEFAULT_LANGUAGE: Record<AudibleRegion, string> = {

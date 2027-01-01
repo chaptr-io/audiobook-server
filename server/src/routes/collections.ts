@@ -10,6 +10,7 @@ import {
   tracks,
   users,
 } from '../db/schema';
+import { compareSemver, extractAndroidAppVersion } from '../lib/android-client-version';
 import { type CoverAmbientPalette, parseCoverPaletteJson } from '../lib/cover-palette';
 import { generateId } from '../lib/crypto';
 import { canAccessBook } from '../lib/permissions';
@@ -620,7 +621,18 @@ export function createCollectionRoutes(deps: AppDependencies) {
           .orderBy(asc(collectionBooks.sortOrder), asc(collectionBooks.addedAt))
           .all();
 
-    const serializedBooks = serializeShelfBooks(deps, auth, entries);
+    // COMPAT(android < 1.22.0): Older Android APKs expect playable audio tracks on
+    // collection shelf items; omit 0-track ebook-only books for those clients.
+    const androidVersion = extractAndroidAppVersion(
+      c.req.header('user-agent'),
+      c.req.header('x-app-version')
+    );
+    const legacyAndroidAudioOnly =
+      androidVersion !== null && compareSemver(androidVersion, '1.22.0') < 0;
+    const allSerializedBooks = serializeShelfBooks(deps, auth, entries);
+    const serializedBooks = legacyAndroidAudioOnly
+      ? allSerializedBooks.filter((b) => b.trackCount > 0)
+      : allSerializedBooks;
 
     return c.json(
       {

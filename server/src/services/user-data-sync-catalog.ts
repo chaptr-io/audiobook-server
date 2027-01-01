@@ -7,6 +7,7 @@ import {
   archivedBookBookmarks,
   archivedBookCollections,
   archivedBookProgress,
+  archivedReadingProgress,
   archivedUserBookRatings,
   archivedUserHardcoverBooks,
   authors,
@@ -536,6 +537,109 @@ export function importExtendedCategories(ctx: ImportExtendedContext): void {
                 archivedAt: entry.archivedAt,
               })
               .where(eq(archivedUserHardcoverBooks.id, existing.id))
+              .run();
+          }
+        } else {
+          stats.archivedUserData.skipped++;
+        }
+      }
+    }
+
+    const srcArchRp = snapshot.archivedUserData.readingProgress ?? [];
+    if (srcArchRp.length > 0) {
+      const archivedReadingKey = (entry: {
+        ebookSha256?: string | null;
+        asin?: string | null;
+        isbn?: string | null;
+        relativePathNorm?: string | null;
+        titleNorm: string;
+        authorNorm?: string | null;
+      }): string => {
+        if (entry.ebookSha256) return `sha256:${entry.ebookSha256.trim().toLowerCase()}`;
+        if (entry.asin) return `asin:${entry.asin.trim().toUpperCase()}`;
+        if (entry.isbn) return `isbn:${entry.isbn.trim().toUpperCase()}`;
+        if (entry.relativePathNorm) return `path:${entry.relativePathNorm.trim().toLowerCase()}`;
+        return `ta:${entry.titleNorm.trim().toLowerCase()}::${(entry.authorNorm ?? '').trim().toLowerCase()}`;
+      };
+
+      const existingRpRows = deps.db
+        .select()
+        .from(archivedReadingProgress)
+        .where(eq(archivedReadingProgress.userId, userId))
+        .all();
+      const existingRpByKey = new Map<string, typeof archivedReadingProgress.$inferSelect>();
+      for (const row of existingRpRows) {
+        const key = archivedReadingKey(row);
+        const prev = existingRpByKey.get(key);
+        if (!prev || parseIsoMs(row.serverUpdatedAt) > parseIsoMs(prev.serverUpdatedAt)) {
+          existingRpByKey.set(key, row);
+        }
+      }
+
+      for (const entry of srcArchRp) {
+        const key = archivedReadingKey(entry);
+        const existing = existingRpByKey.get(key);
+        if (!existing) {
+          stats.archivedUserData.created++;
+          pushChange({
+            category: 'archivedUserData',
+            action: 'created',
+            label: entry.titleNorm,
+            detail: 'Imported archived reading progress',
+          });
+          if (!dryRun) {
+            const inserted = {
+              id: generateId(),
+              userId,
+              asin: entry.asin ?? null,
+              isbn: entry.isbn ?? null,
+              ebookSha256: entry.ebookSha256 ?? null,
+              titleNorm: entry.titleNorm,
+              authorNorm: entry.authorNorm ?? null,
+              relativePathNorm: entry.relativePathNorm ?? null,
+              cfi: entry.cfi ?? null,
+              fraction: entry.fraction,
+              chapterIndex: entry.chapterIndex ?? null,
+              chapterTitle: entry.chapterTitle ?? null,
+              chapterFraction: entry.chapterFraction ?? null,
+              clientUpdatedAt: entry.clientUpdatedAt,
+              serverUpdatedAt: entry.serverUpdatedAt,
+              archivedAt: entry.archivedAt,
+            };
+            deps.db.insert(archivedReadingProgress).values(inserted).run();
+            existingRpByKey.set(key, inserted);
+          }
+        } else if (
+          mode === 'overwrite' ||
+          parseIsoMs(entry.serverUpdatedAt) > parseIsoMs(existing.serverUpdatedAt)
+        ) {
+          stats.archivedUserData.updated++;
+          pushChange({
+            category: 'archivedUserData',
+            action: 'updated',
+            label: entry.titleNorm,
+            detail: 'Updated archived reading progress',
+          });
+          if (!dryRun) {
+            deps.db
+              .update(archivedReadingProgress)
+              .set({
+                asin: entry.asin ?? null,
+                isbn: entry.isbn ?? null,
+                ebookSha256: entry.ebookSha256 ?? null,
+                titleNorm: entry.titleNorm,
+                authorNorm: entry.authorNorm ?? null,
+                relativePathNorm: entry.relativePathNorm ?? null,
+                cfi: entry.cfi ?? null,
+                fraction: entry.fraction,
+                chapterIndex: entry.chapterIndex ?? null,
+                chapterTitle: entry.chapterTitle ?? null,
+                chapterFraction: entry.chapterFraction ?? null,
+                clientUpdatedAt: entry.clientUpdatedAt,
+                serverUpdatedAt: entry.serverUpdatedAt,
+                archivedAt: entry.archivedAt,
+              })
+              .where(eq(archivedReadingProgress.id, existing.id))
               .run();
           }
         } else {

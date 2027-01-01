@@ -745,7 +745,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     });
   });
 
-  router.openapi(updateNarratorRoute, (c) => {
+  router.openapi(updateNarratorRoute, async (c) => {
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
     const existing = deps.db.select().from(narrators).where(eq(narrators.id, id)).get();
@@ -788,17 +788,17 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     });
     tx();
 
-    syncBookSidecars(deps, affectedBookIds);
+    await syncBookSidecars(deps, affectedBookIds);
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json({ id, name: body.name }, 200);
   });
 
-  router.openapi(mergeNarratorsRoute, (c) => {
+  router.openapi(mergeNarratorsRoute, async (c) => {
     const body = c.req.valid('json');
     const auth = c.get('auth');
     try {
-      const result = mergeNarratorGroup(
+      const result = await mergeNarratorGroup(
         { db: deps.db, sqlite: deps.sqlite, config: deps.config },
         body,
         { actor: auth ? { userId: auth.userId, username: auth.username } : null }
@@ -955,19 +955,4 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
   });
 
   return router;
-}
-
-export function loadUnmonitoredMissingKeySet(db: AppDependencies['db']): Set<string> {
-  const rows = db.select({ key: unmonitoredMissingBooks.key }).from(unmonitoredMissingBooks).all();
-  return new Set(rows.map((r) => r.key));
-}
-
-export function countMonitoredReleasedMissingBooks(
-  items: ReadonlyArray<{ asin?: string | null; publishedDate: string | null }>,
-  unmonitoredKeys: ReadonlySet<string>
-): number {
-  if (unmonitoredKeys.size === 0) return countReleasedMissingBooks(items);
-  return countReleasedMissingBooks(
-    items.filter((item) => !item.asin || !unmonitoredKeys.has(`asin:${item.asin}`))
-  );
 }

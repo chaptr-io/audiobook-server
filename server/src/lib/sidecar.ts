@@ -12,7 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { AUDIO_EXTENSIONS } from './audio-formats';
 import { stripBookFileExtension } from './ebook-formats';
@@ -298,6 +298,104 @@ function writeFileAtomicSync(
     }
     throw err;
   }
+}
+
+/**
+ * Non-blocking async variant of `writeFileAtomicSync` using `fs/promises` + `setTimeout`
+ * backoff so transient SMB rename retries never block Bun's event loop with `Atomics.wait`.
+ */
+export async function writeFileAtomicAsync(
+  targetPath: string,
+  data: string | Uint8Array,
+  options?: { allowCreateDir?: boolean }
+): Promise<void> {
+  const dir = dirname(targetPath);
+  let dirExists = true;
+  try {
+    await access(dir);
+  } catch {
+    dirExists = false;
+  }
+  if (!dirExists) {
+    if (!options?.allowCreateDir) {
+      throw new Error(`Parent directory does not exist: ${dir}`);
+    }
+    await mkdir(dir, { recursive: true });
+  }
+  const tmpPath = join(
+    dir,
+    `${SIDECAR_TMP_PREFIX}${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${basename(targetPath)}`
+  );
+  try {
+    const fh = await open(tmpPath, 'w');
+    try {
+      if (typeof data === 'string') {
+        await fh.writeFile(data, 'utf8');
+      } else {
+        await fh.writeFile(data);
+      }
+      try {
+        await fh.datasync();
+      } catch {
+        // Ignore datasync errors on filesystems that do not support it
+      }
+    } finally {
+      await fh.close();
+    }
+
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await rename(tmpPath, targetPath);
+        return;
+      } catch (err) {
+        lastErr = err;
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (!code || !TRANSIENT_RENAME_CODES.has(code) || attempt === 3) {
+          throw err;
+        }
+        await new Promise<void>((r) => setTimeout(r, 25 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
+  } catch (err) {
+    try {
+      await rm(tmpPath, { force: true });
+    } catch {
+      // ignore temp cleanup failure
+    }
+    throw err;
+  }
+}
+
+async function readExistingSidecarObjectForMergeAsync(
+  sidecarPath: string
+): Promise<Record<string, unknown>> {
+  let raw: string;
+  try {
+    raw = await readFile(sidecarPath, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return {};
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch (err) {
+    const backupPath = `${sidecarPath}.corrupt-${Date.now()}`;
+    try {
+      await copyFile(sidecarPath, backupPath);
+      console.warn(
+        `[sidecar] Malformed JSON in ${sidecarPath}; backed up to ${backupPath} before rewriting:`,
+        err
+      );
+    } catch {
+      console.warn(`[sidecar] Malformed JSON in ${sidecarPath}; overwriting:`, err);
+    }
+  }
+  return {};
 }
 
 function readExistingSidecarObjectForMerge(sidecarPath: string): Record<string, unknown> {
@@ -796,193 +894,218 @@ export async function readSidecarMetadataAsync(
  * for Audiobookshelf compatibility, plus lossless `authors`/`narrators`/`seriesEntries`
  * when needed to preserve commas in names or spaces in sequences.
  */
+export interface WriteSidecarMetadataInput {
+  title: string;
+  subtitle: string | null;
+  author: string | null;
+  authors?: string[];
+  narrator: string | null;
+  narrators?: string[];
+  series: string | null;
+  seriesIndex: string | null;
+  seriesList?: SidecarSeriesEntry[];
+  publisher: string | null;
+  description: string | null;
+  publishedYear: number | null;
+  publishedDate: string | null;
+  genres: string[];
+  tags: string[];
+  language: string | null;
+  asin: string | null;
+  isbn: string | null;
+  explicit: boolean;
+  abridged: boolean;
+  dramatized?: boolean;
+  matchedSource?: string | null;
+  matchedSourceUrl?: string | null;
+  matchedMethod?: string | null;
+  matchedAt?: string | null;
+  audioTranscript?: string | null;
+  rating?: SidecarRating | null;
+  loudness?: SidecarLoudness | null;
+  chapters?: SidecarChapterEntry[];
+}
+
+function buildSidecarMetadataPayload(
+  existing: Record<string, unknown>,
+  data: WriteSidecarMetadataInput
+): Record<string, unknown> {
+  const seriesEntries =
+    data.seriesList !== undefined
+      ? data.seriesList
+      : data.series
+        ? [{ name: data.series, sequence: data.seriesIndex }]
+        : [];
+
+  const authorsList =
+    data.authors !== undefined
+      ? data.authors.map((s) => s.trim()).filter(Boolean)
+      : (parseNameList(data.author) ?? []);
+  const narratorsList =
+    data.narrators !== undefined
+      ? data.narrators.map((s) => s.trim()).filter(Boolean)
+      : (parseNameList(data.narrator) ?? []);
+
+  const needsLosslessAuthors = authorsList.some((a) => a.includes(','));
+  const needsLosslessNarrators = narratorsList.some((n) => n.includes(','));
+  const needsLosslessSeries = seriesEntries.some((s) =>
+    Boolean(s.sequence && /\s/.test(s.sequence))
+  );
+
+  const payload: Record<string, unknown> = {
+    ...existing,
+    title: data.title,
+    subtitle: data.subtitle,
+    author: data.author,
+    narrator: data.narrator,
+    series: seriesEntries.map((s) => (s.sequence ? `${s.name} #${s.sequence}` : s.name)),
+    publisher: data.publisher,
+    description: data.description,
+    publishedYear: data.publishedYear,
+    publishedDate: data.publishedDate,
+    genres: data.genres,
+    tags: data.tags,
+    language: data.language,
+    asin: data.asin,
+    isbn: data.isbn,
+    explicit: data.explicit,
+    abridged: data.abridged,
+    dramatized: Boolean(data.dramatized),
+  };
+
+  if (needsLosslessAuthors) payload['authors'] = authorsList;
+  else delete payload['authors'];
+
+  if (needsLosslessNarrators) payload['narrators'] = narratorsList;
+  else delete payload['narrators'];
+
+  if (needsLosslessSeries) {
+    payload['seriesEntries'] = seriesEntries.map((s) => ({
+      name: s.name,
+      sequence: s.sequence ?? null,
+    }));
+  } else {
+    delete payload['seriesEntries'];
+  }
+
+  delete payload['seriesList'];
+  delete payload['seriesIndex'];
+  delete payload['seriesSequence'];
+  delete payload['sequence'];
+  delete payload['genre'];
+
+  if (data.audioTranscript !== undefined) {
+    delete payload['audio_transcript'];
+    const cleanedTranscript = cleanString(data.audioTranscript);
+    payload['audioTranscript'] = cleanedTranscript ?? null;
+  }
+
+  if (data.rating !== undefined) {
+    delete payload['rating_count'];
+    delete payload['rating_source'];
+    delete payload['rating_checked_at'];
+    if (data.rating && (data.rating.rating !== null || data.rating.ratingCheckedAt !== null)) {
+      payload['rating'] = data.rating.rating;
+      payload['ratingCount'] = data.rating.ratingCount;
+      payload['ratingSource'] = data.rating.ratingSource;
+      payload['ratingCheckedAt'] = normalizeMatchTimestamp(data.rating.ratingCheckedAt);
+    } else {
+      delete payload['rating'];
+      delete payload['ratingCount'];
+      delete payload['ratingSource'];
+      delete payload['ratingCheckedAt'];
+    }
+  }
+
+  const hasExplicitMatchArgs =
+    data.matchedSource !== undefined ||
+    data.matchedSourceUrl !== undefined ||
+    data.matchedMethod !== undefined ||
+    data.matchedAt !== undefined;
+  if (hasExplicitMatchArgs) {
+    delete payload['matched_source'];
+    delete payload['matched_source_url'];
+    delete payload['matched_method'];
+    delete payload['matched_at'];
+
+    const nextMatchedSource = normalizeMatchSource(data.matchedSource);
+    const nextMatchedSourceUrl = normalizeMatchSourceUrl(data.matchedSourceUrl);
+    const nextMatchedMethod = normalizeMatchMethod(data.matchedMethod);
+    const nextMatchedAt = normalizeMatchTimestamp(data.matchedAt);
+
+    if (nextMatchedSource || nextMatchedAt) {
+      if (nextMatchedSource) payload['matchedSource'] = nextMatchedSource;
+      else delete payload['matchedSource'];
+      if (nextMatchedSourceUrl) payload['matchedSourceUrl'] = nextMatchedSourceUrl;
+      else delete payload['matchedSourceUrl'];
+      if (nextMatchedMethod) payload['matchedMethod'] = nextMatchedMethod;
+      else delete payload['matchedMethod'];
+      if (nextMatchedAt) payload['matchedAt'] = nextMatchedAt;
+      else delete payload['matchedAt'];
+    } else {
+      delete payload['matchedSource'];
+      delete payload['matchedSourceUrl'];
+      delete payload['matchedMethod'];
+      delete payload['matchedAt'];
+    }
+  }
+
+  if (data.loudness !== undefined) {
+    if (
+      data.loudness !== null &&
+      Number.isFinite(data.loudness.integratedLufs) &&
+      Number.isFinite(data.loudness.truePeakDb)
+    ) {
+      payload['loudness'] = {
+        integratedLufs: Math.round(data.loudness.integratedLufs * 100) / 100,
+        truePeakDb: Math.round(data.loudness.truePeakDb * 100) / 100,
+        lra:
+          typeof data.loudness.lra === 'number' && Number.isFinite(data.loudness.lra)
+            ? Math.round(data.loudness.lra * 100) / 100
+            : null,
+        analyzedAt: normalizeMatchTimestamp(data.loudness.analyzedAt),
+      };
+    } else {
+      delete payload['loudness'];
+    }
+  }
+
+  if (data.chapters !== undefined) {
+    payload['chapters'] = data.chapters.map((ch) => ({
+      title: ch.title,
+      startSec: Math.round(ch.startSec * 1000) / 1000,
+      endSec: Math.round(ch.endSec * 1000) / 1000,
+    }));
+  }
+
+  return payload;
+}
+
 export function writeSidecarMetadata(
   sidecarPath: string,
-  data: {
-    title: string;
-    subtitle: string | null;
-    author: string | null;
-    authors?: string[];
-    narrator: string | null;
-    narrators?: string[];
-    series: string | null;
-    seriesIndex: string | null;
-    seriesList?: SidecarSeriesEntry[];
-    publisher: string | null;
-    description: string | null;
-    publishedYear: number | null;
-    publishedDate: string | null;
-    genres: string[];
-    tags: string[];
-    language: string | null;
-    asin: string | null;
-    isbn: string | null;
-    explicit: boolean;
-    abridged: boolean;
-    dramatized?: boolean;
-    matchedSource?: string | null;
-    matchedSourceUrl?: string | null;
-    matchedMethod?: string | null;
-    matchedAt?: string | null;
-    audioTranscript?: string | null;
-    rating?: SidecarRating | null;
-    loudness?: SidecarLoudness | null;
-    chapters?: SidecarChapterEntry[];
-  },
+  data: WriteSidecarMetadataInput,
   options?: { allowCreateDir?: boolean }
 ): boolean {
   try {
     const existing = readExistingSidecarObjectForMerge(sidecarPath);
-
-    const seriesEntries =
-      data.seriesList !== undefined
-        ? data.seriesList
-        : data.series
-          ? [{ name: data.series, sequence: data.seriesIndex }]
-          : [];
-
-    const authorsList =
-      data.authors !== undefined
-        ? data.authors.map((s) => s.trim()).filter(Boolean)
-        : (parseNameList(data.author) ?? []);
-    const narratorsList =
-      data.narrators !== undefined
-        ? data.narrators.map((s) => s.trim()).filter(Boolean)
-        : (parseNameList(data.narrator) ?? []);
-
-    const needsLosslessAuthors = authorsList.some((a) => a.includes(','));
-    const needsLosslessNarrators = narratorsList.some((n) => n.includes(','));
-    const needsLosslessSeries = seriesEntries.some((s) =>
-      Boolean(s.sequence && /\s/.test(s.sequence))
-    );
-
-    const payload: Record<string, unknown> = {
-      ...existing,
-      title: data.title,
-      subtitle: data.subtitle,
-      author: data.author,
-      narrator: data.narrator,
-      series: seriesEntries.map((s) => (s.sequence ? `${s.name} #${s.sequence}` : s.name)),
-      publisher: data.publisher,
-      description: data.description,
-      publishedYear: data.publishedYear,
-      publishedDate: data.publishedDate,
-      genres: data.genres,
-      tags: data.tags,
-      language: data.language,
-      asin: data.asin,
-      isbn: data.isbn,
-      explicit: data.explicit,
-      abridged: data.abridged,
-      dramatized: Boolean(data.dramatized),
-    };
-
-    if (needsLosslessAuthors) payload['authors'] = authorsList;
-    else delete payload['authors'];
-
-    if (needsLosslessNarrators) payload['narrators'] = narratorsList;
-    else delete payload['narrators'];
-
-    if (needsLosslessSeries) {
-      payload['seriesEntries'] = seriesEntries.map((s) => ({
-        name: s.name,
-        sequence: s.sequence ?? null,
-      }));
-    } else {
-      delete payload['seriesEntries'];
-    }
-
-    delete payload['seriesList'];
-    delete payload['seriesIndex'];
-    delete payload['seriesSequence'];
-    delete payload['sequence'];
-    delete payload['genre'];
-
-    if (data.audioTranscript !== undefined) {
-      delete payload['audio_transcript'];
-      const cleanedTranscript = cleanString(data.audioTranscript);
-      payload['audioTranscript'] = cleanedTranscript ?? null;
-    }
-
-    if (data.rating !== undefined) {
-      delete payload['rating_count'];
-      delete payload['rating_source'];
-      delete payload['rating_checked_at'];
-      if (data.rating && (data.rating.rating !== null || data.rating.ratingCheckedAt !== null)) {
-        payload['rating'] = data.rating.rating;
-        payload['ratingCount'] = data.rating.ratingCount;
-        payload['ratingSource'] = data.rating.ratingSource;
-        payload['ratingCheckedAt'] = normalizeMatchTimestamp(data.rating.ratingCheckedAt);
-      } else {
-        delete payload['rating'];
-        delete payload['ratingCount'];
-        delete payload['ratingSource'];
-        delete payload['ratingCheckedAt'];
-      }
-    }
-
-    const hasExplicitMatchArgs =
-      data.matchedSource !== undefined ||
-      data.matchedSourceUrl !== undefined ||
-      data.matchedMethod !== undefined ||
-      data.matchedAt !== undefined;
-    if (hasExplicitMatchArgs) {
-      delete payload['matched_source'];
-      delete payload['matched_source_url'];
-      delete payload['matched_method'];
-      delete payload['matched_at'];
-
-      const nextMatchedSource = normalizeMatchSource(data.matchedSource);
-      const nextMatchedSourceUrl = normalizeMatchSourceUrl(data.matchedSourceUrl);
-      const nextMatchedMethod = normalizeMatchMethod(data.matchedMethod);
-      const nextMatchedAt = normalizeMatchTimestamp(data.matchedAt);
-
-      if (nextMatchedSource || nextMatchedAt) {
-        if (nextMatchedSource) payload['matchedSource'] = nextMatchedSource;
-        else delete payload['matchedSource'];
-        if (nextMatchedSourceUrl) payload['matchedSourceUrl'] = nextMatchedSourceUrl;
-        else delete payload['matchedSourceUrl'];
-        if (nextMatchedMethod) payload['matchedMethod'] = nextMatchedMethod;
-        else delete payload['matchedMethod'];
-        if (nextMatchedAt) payload['matchedAt'] = nextMatchedAt;
-        else delete payload['matchedAt'];
-      } else {
-        delete payload['matchedSource'];
-        delete payload['matchedSourceUrl'];
-        delete payload['matchedMethod'];
-        delete payload['matchedAt'];
-      }
-    }
-
-    if (data.loudness !== undefined) {
-      if (
-        data.loudness !== null &&
-        Number.isFinite(data.loudness.integratedLufs) &&
-        Number.isFinite(data.loudness.truePeakDb)
-      ) {
-        payload['loudness'] = {
-          integratedLufs: Math.round(data.loudness.integratedLufs * 100) / 100,
-          truePeakDb: Math.round(data.loudness.truePeakDb * 100) / 100,
-          lra:
-            typeof data.loudness.lra === 'number' && Number.isFinite(data.loudness.lra)
-              ? Math.round(data.loudness.lra * 100) / 100
-              : null,
-          analyzedAt: normalizeMatchTimestamp(data.loudness.analyzedAt),
-        };
-      } else {
-        delete payload['loudness'];
-      }
-    }
-
-    if (data.chapters !== undefined) {
-      payload['chapters'] = data.chapters.map((ch) => ({
-        title: ch.title,
-        startSec: Math.round(ch.startSec * 1000) / 1000,
-        endSec: Math.round(ch.endSec * 1000) / 1000,
-      }));
-    }
-
+    const payload = buildSidecarMetadataPayload(existing, data);
     writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
+    return true;
+  } catch (err) {
+    console.warn(`[sidecar] Failed to write metadata sidecar ${sidecarPath}:`, err);
+    return false;
+  }
+}
+
+export async function writeSidecarMetadataAsync(
+  sidecarPath: string,
+  data: WriteSidecarMetadataInput,
+  options?: { allowCreateDir?: boolean }
+): Promise<boolean> {
+  try {
+    const existing = await readExistingSidecarObjectForMergeAsync(sidecarPath);
+    const payload = buildSidecarMetadataPayload(existing, data);
+    await writeFileAtomicAsync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
     return true;
   } catch (err) {
     console.warn(`[sidecar] Failed to write metadata sidecar ${sidecarPath}:`, err);

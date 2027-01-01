@@ -48,7 +48,7 @@ import {
   syncHardcoverTrackedBooksForSeries,
 } from '../../../lib/series-hardcover-sync';
 import { writeSidecarCover } from '../../../lib/sidecar';
-import { syncBookSidecars } from '../../../routes/browse/shared';
+import { syncBookSidecars } from '../../sidecar-sync';
 import { recordBookDiff } from '../../book-history';
 import type { BatchJobState } from '../../events';
 import { getAnyAdminHardcoverToken } from '../../hardcover-sync';
@@ -502,14 +502,14 @@ export function startBatchQuickMatch(
           }
 
           if (siblingBookIds.length > 0) {
-            syncBookSidecars(host, siblingBookIds);
+            await syncBookSidecars(host, siblingBookIds);
           }
 
           const updatedBook = host.db.select().from(books).where(eq(books.id, bookId)).get()!;
           const bookRootDir = getBookRootDir(host.db, host.config, updatedBook);
 
           if (writeSidecar) {
-            syncBookSidecars(host, [bookId]);
+            await syncBookSidecars(host, [bookId]);
           }
 
           if (remoteCover) {
@@ -821,15 +821,22 @@ export function startBatchCheckSeriesAudible(
 
           let ratingsUpdated = 0;
           if (itemOptions.updateOwnedRatings) {
+            const localUpdatedIds = new Set<string>();
             ratingsUpdated = applyAudibleSeriesRatingsToOwnedBooks(
               host.db,
               audibleBooks,
               ownedRows.map((r) => r.book),
               {
                 onlyMissing: itemOptions.onlyMissingRatings,
-                updatedBookIds: itemOptions.updatedRatingBookIds,
+                updatedBookIds: localUpdatedIds,
               }
             );
+            if (localUpdatedIds.size > 0) {
+              if (itemOptions.updatedRatingBookIds) {
+                for (const bid of localUpdatedIds) itemOptions.updatedRatingBookIds.add(bid);
+              }
+              await syncBookSidecars(host, Array.from(localUpdatedIds));
+            }
           }
 
           host.db

@@ -646,7 +646,7 @@ export function registerBookMetadataSourceRoutes(
     tx();
 
     if (siblingBookIds.length > 0) {
-      syncBookSidecars(deps, siblingBookIds);
+      await syncBookSidecars(deps, siblingBookIds);
     }
 
     let coverUpdated = false;

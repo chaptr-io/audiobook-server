@@ -161,6 +161,10 @@ const importCoverFromUrlRoute = createRoute({
       description: 'Book not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    409: {
+      description: 'Conflicting background job in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     502: {
       description: 'Failed to download remote cover image',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -210,6 +214,10 @@ const uploadCoverRoute = createRoute({
     },
     404: {
       description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Conflicting background job in progress',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -523,21 +531,34 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.json({ error: 'Cover image must be between 1 byte and 15 MB' }, 400);
     }
 
-    const coverAuth = c.get('auth');
-    const saved = await saveAndActivateBookCover({
-      deps,
-      book,
-      imageBytes,
-      ext,
-      tempPrefix: 'cover-upload',
-      actor: { userId: coverAuth.userId, username: coverAuth.username },
-      summaryWithSidecar: 'Uploaded cover image (saved to book folder)',
-      summaryWithoutSidecar: 'Uploaded cover image',
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'cover_upload',
+      bookId: book.id,
+      libraryId: book.libraryId,
     });
-    if (!saved) {
-      return c.json({ error: 'Uploaded file is not a valid image' }, 400);
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409);
     }
-    return c.json(saved, 200);
+
+    const coverAuth = c.get('auth');
+    try {
+      const saved = await saveAndActivateBookCover({
+        deps,
+        book,
+        imageBytes,
+        ext,
+        tempPrefix: 'cover-upload',
+        actor: { userId: coverAuth.userId, username: coverAuth.username },
+        summaryWithSidecar: 'Uploaded cover image (saved to book folder)',
+        summaryWithoutSidecar: 'Uploaded cover image',
+      });
+      if (!saved) {
+        return c.json({ error: 'Uploaded file is not a valid image' }, 400);
+      }
+      return c.json(saved, 200);
+    } finally {
+      lock.release();
+    }
   });
 
   router.use('/:id/cover/from-url', requireAdmin);
@@ -569,21 +590,34 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       );
     }
 
-    const coverAuth = c.get('auth');
-    const saved = await saveAndActivateBookCover({
-      deps,
-      book,
-      imageBytes,
-      ext,
-      tempPrefix: 'cover-url',
-      actor: { userId: coverAuth.userId, username: coverAuth.username },
-      summaryWithSidecar: 'Imported cover image from URL (saved to book folder)',
-      summaryWithoutSidecar: 'Imported cover image from URL',
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'cover_import',
+      bookId: book.id,
+      libraryId: book.libraryId,
     });
-    if (!saved) {
-      return c.json({ error: 'Downloaded file is not a valid image' }, 400);
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409);
     }
-    return c.json(saved, 200);
+
+    const coverAuth = c.get('auth');
+    try {
+      const saved = await saveAndActivateBookCover({
+        deps,
+        book,
+        imageBytes,
+        ext,
+        tempPrefix: 'cover-url',
+        actor: { userId: coverAuth.userId, username: coverAuth.username },
+        summaryWithSidecar: 'Imported cover image from URL (saved to book folder)',
+        summaryWithoutSidecar: 'Imported cover image from URL',
+      });
+      if (!saved) {
+        return c.json({ error: 'Downloaded file is not a valid image' }, 400);
+      }
+      return c.json(saved, 200);
+    } finally {
+      lock.release();
+    }
   });
 }
 

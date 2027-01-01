@@ -340,7 +340,23 @@ export interface SmartEvalBook {
   hasBookmarks: boolean;
 }
 
-export function loadSmartEvalDataset(deps: AppDependencies, auth: AuthContext): SmartEvalBook[] {
+type SmartEvalCatalogBook = Omit<
+  SmartEvalBook,
+  'status' | 'finishedAtMs' | 'lastPlayedAtMs' | 'myRating' | 'hasReview' | 'hasBookmarks'
+>;
+
+const smartEvalCatalogCache = new WeakMap<
+  AppDependencies['db'],
+  { revision: number; books: SmartEvalCatalogBook[] }
+>();
+
+function loadCachedSmartEvalCatalog(deps: AppDependencies): SmartEvalCatalogBook[] {
+  const revision = deps.events.getLibraryRevision();
+  const cached = smartEvalCatalogCache.get(deps.db);
+  if (cached && cached.revision === revision) {
+    return cached.books;
+  }
+
   const bookRows = deps.db
     .select({
       id: books.id,
@@ -363,57 +379,26 @@ export function loadSmartEvalDataset(deps: AppDependencies, auth: AuthContext): 
       explicit: books.explicit,
       dramatized: books.dramatized,
       coverPath: books.coverPath,
-      missingAt: books.missingAt,
     })
     .from(books)
     .where(and(isNull(books.trashedAt), isNull(books.missingAt)))
     .all();
 
-  const accessibleBooks = bookRows.filter((b) => canAccessBook(auth, b));
-  if (accessibleBooks.length === 0) return [];
+  if (bookRows.length === 0) {
+    smartEvalCatalogCache.set(deps.db, { revision, books: [] });
+    return [];
+  }
 
-  const accessibleIds = accessibleBooks.map((b) => b.id);
-
-  // Batch load per-viewer progress, ratings, bookmarks, and normalized entity relations
-  const [progRows, ratingRows, bookmarkRows, authorRows, narratorRows, seriesRows] = [
-    deps.db
-      .select({
-        bookId: progress.bookId,
-        positionSec: progress.positionSec,
-        isFinished: progress.isFinished,
-        finishedAt: progress.finishedAt,
-        serverUpdatedAt: progress.serverUpdatedAt,
-      })
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, accessibleIds)))
-      .all(),
-    deps.db
-      .select({
-        bookId: userBookRatings.bookId,
-        rating: userBookRatings.rating,
-        review: userBookRatings.review,
-      })
-      .from(userBookRatings)
-      .where(
-        and(eq(userBookRatings.userId, auth.userId), inArray(userBookRatings.bookId, accessibleIds))
-      )
-      .all(),
-    deps.db
-      .select({ bookId: bookmarks.bookId })
-      .from(bookmarks)
-      .where(and(eq(bookmarks.userId, auth.userId), inArray(bookmarks.bookId, accessibleIds)))
-      .all(),
+  const [authorRows, narratorRows, seriesRows] = [
     deps.db
       .select({ bookId: bookAuthors.bookId, nameLower: authors.nameLower })
       .from(bookAuthors)
       .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
-      .where(inArray(bookAuthors.bookId, accessibleIds))
       .all(),
     deps.db
       .select({ bookId: bookNarrators.bookId, nameLower: narrators.nameLower })
       .from(bookNarrators)
       .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
-      .where(inArray(bookNarrators.bookId, accessibleIds))
       .all(),
     deps.db
       .select({
@@ -423,13 +408,8 @@ export function loadSmartEvalDataset(deps: AppDependencies, auth: AuthContext): 
       })
       .from(bookSeries)
       .innerJoin(series, eq(bookSeries.seriesId, series.id))
-      .where(inArray(bookSeries.bookId, accessibleIds))
       .all(),
   ];
-
-  const progMap = new Map(progRows.map((p) => [p.bookId, p]));
-  const ratingMap = new Map(ratingRows.map((r) => [r.bookId, r]));
-  const bookmarkSet = new Set(bookmarkRows.map((b) => b.bookId));
 
   const authorsByBook = new Map<string, Set<string>>();
   for (const row of authorRows) {
@@ -489,16 +469,7 @@ export function loadSmartEvalDataset(deps: AppDependencies, auth: AuthContext): 
     }
   }
 
-  return accessibleBooks.map((b) => {
-    const p = progMap.get(b.id);
-    const ur = ratingMap.get(b.id);
-
-    const status: 'unread' | 'in_progress' | 'finished' = p?.isFinished
-      ? 'finished'
-      : p && p.positionSec > 0
-        ? 'in_progress'
-        : 'unread';
-
+  const catalogBooks: SmartEvalCatalogBook[] = bookRows.map((b) => {
     const authorSet = authorsByBook.get(b.id) ?? new Set<string>();
     if (b.author?.trim()) {
       for (const part of b.author.split(',')) {
@@ -572,6 +543,65 @@ export function loadSmartEvalDataset(deps: AppDependencies, auth: AuthContext): 
       explicit: Boolean(b.explicit),
       dramatized: Boolean(b.dramatized),
       hasCover: Boolean(b.coverPath),
+    };
+  });
+
+  smartEvalCatalogCache.set(deps.db, { revision, books: catalogBooks });
+  return catalogBooks;
+}
+
+export function loadSmartEvalDataset(deps: AppDependencies, auth: AuthContext): SmartEvalBook[] {
+  const catalogBooks = loadCachedSmartEvalCatalog(deps);
+  const accessibleBooks = catalogBooks.filter((b) =>
+    canAccessBook(auth, { libraryId: b.libraryId, explicit: b.explicit, missingAt: null })
+  );
+  if (accessibleBooks.length === 0) return [];
+
+  // Load fresh per-viewer progress, ratings, and bookmarks (never cached across users/progress updates)
+  const [progRows, ratingRows, bookmarkRows] = [
+    deps.db
+      .select({
+        bookId: progress.bookId,
+        positionSec: progress.positionSec,
+        isFinished: progress.isFinished,
+        finishedAt: progress.finishedAt,
+        serverUpdatedAt: progress.serverUpdatedAt,
+      })
+      .from(progress)
+      .where(eq(progress.userId, auth.userId))
+      .all(),
+    deps.db
+      .select({
+        bookId: userBookRatings.bookId,
+        rating: userBookRatings.rating,
+        review: userBookRatings.review,
+      })
+      .from(userBookRatings)
+      .where(eq(userBookRatings.userId, auth.userId))
+      .all(),
+    deps.db
+      .select({ bookId: bookmarks.bookId })
+      .from(bookmarks)
+      .where(eq(bookmarks.userId, auth.userId))
+      .all(),
+  ];
+
+  const progMap = new Map(progRows.map((p) => [p.bookId, p]));
+  const ratingMap = new Map(ratingRows.map((r) => [r.bookId, r]));
+  const bookmarkSet = new Set(bookmarkRows.map((b) => b.bookId));
+
+  return accessibleBooks.map((b) => {
+    const p = progMap.get(b.id);
+    const ur = ratingMap.get(b.id);
+
+    const status: 'unread' | 'in_progress' | 'finished' = p?.isFinished
+      ? 'finished'
+      : p && p.positionSec > 0
+        ? 'in_progress'
+        : 'unread';
+
+    return {
+      ...b,
       status,
       finishedAtMs: p?.isFinished ? parseTimestampMs(p.finishedAt) : null,
       lastPlayedAtMs:

@@ -4196,6 +4196,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -4240,6 +4245,11 @@ export interface paths {
           };
         };
         "404": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -6513,6 +6523,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "409": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -6539,6 +6554,11 @@ export interface paths {
           };
         };
         "403": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
+        "409": {
           content: {
             "application/json": components['schemas']['Error'];
           };
@@ -10615,6 +10635,22 @@ export interface paths {
                   trackIndex?: number | null;
                   volumeBoostDb?: number | null;
                 }[];
+                readingProgress?: {
+                  archivedAt: string;
+                  asin?: string | null;
+                  authorNorm?: string | null;
+                  cfi?: string | null;
+                  chapterFraction?: number | null;
+                  chapterIndex?: number | null;
+                  chapterTitle?: string | null;
+                  clientUpdatedAt: string;
+                  ebookSha256?: string | null;
+                  fraction?: number;
+                  isbn?: string | null;
+                  relativePathNorm?: string | null;
+                  serverUpdatedAt: string;
+                  titleNorm: string;
+                }[];
                 userRatings?: {
                   archivedAt: string;
                   asin?: string | null;
@@ -14481,6 +14517,22 @@ export interface components {
           serverUpdatedAt: string;
           trackIndex?: number | null;
           volumeBoostDb?: number | null;
+        }[];
+        readingProgress?: {
+          archivedAt: string;
+          asin?: string | null;
+          authorNorm?: string | null;
+          cfi?: string | null;
+          chapterFraction?: number | null;
+          chapterIndex?: number | null;
+          chapterTitle?: string | null;
+          clientUpdatedAt: string;
+          ebookSha256?: string | null;
+          fraction?: number;
+          isbn?: string | null;
+          relativePathNorm?: string | null;
+          serverUpdatedAt: string;
+          titleNorm: string;
         }[];
         userRatings?: {
           archivedAt: string;

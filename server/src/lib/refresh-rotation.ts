@@ -3,7 +3,7 @@ import { sessions, type User, users } from '../db/schema';
 import { generateRefreshToken, sha256Hex } from './crypto';
 import { signAccessToken } from './jwt';
 import { invalidateAuthCacheForSession } from '../middleware/auth';
-import { pruneExpiredGraceEntries } from '../routes/auth';
+import { pruneExpiredGraceEntries } from '../services/auth-sessions';
 import type { AppDependencies } from '../types';
 
 export type RefreshRotationResult =

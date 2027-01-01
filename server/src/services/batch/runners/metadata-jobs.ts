@@ -1206,7 +1206,7 @@ export interface StartIdentifyAudioJobInput {
   trackPaths: string[];
   totalDurationSec?: number | null;
   settings: AudioIdentifyResolvedConfig;
-  onTranscriptSaved?: () => void;
+  onTranscriptSaved?: () => void | Promise<void>;
 }
 
 function formatAudioSampleSize(bytes: number): string {
@@ -1297,7 +1297,7 @@ export function startIdentifyAudioJob(
           })
           .where(eq(books.id, input.bookId))
           .run();
-        input.onTranscriptSaved?.();
+        await input.onTranscriptSaved?.();
       }
 
       host.audioIdentifyResults.set(jobId, { targetId: input.targetId, result });

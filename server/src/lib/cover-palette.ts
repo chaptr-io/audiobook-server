@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db/index';
 import { books } from '../db/schema';
 import { createConcurrencyLimiter } from './concurrency';
+import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import { resolveCoverPath } from './path-safety';
 import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
 
@@ -272,72 +273,80 @@ export async function extractCoverPaletteFromFile(
 ): Promise<CoverAmbientPalette | null> {
   if (signal?.aborted || !sourceAbsPath || !existsSync(sourceAbsPath)) return null;
 
-  return paletteLimiter.run(async () => {
-    if (signal?.aborted) return null;
-    try {
-      const proc = Bun.spawn(
-        [
-          'ffmpeg',
-          '-nostdin',
-          '-v',
-          'error',
-          ...FFMPEG_SINGLE_THREAD_ARGS,
-          '-i',
-          sourceAbsPath,
-          '-map',
-          '0:v:0',
-          '-an',
-          '-frames:v',
-          '1',
-          '-vf',
-          `scale=${SAMPLE_GRID}:${SAMPLE_GRID}:flags=area`,
-          '-f',
-          'rawvideo',
-          '-pix_fmt',
-          'rgba',
-          'pipe:1',
-        ],
-        {
-          stdout: 'pipe',
-          stderr: 'ignore',
-        }
-      );
+  return paletteLimiter.run(
+    () =>
+      mediaSubprocessLimiter.run(
+        async () => {
+          if (signal?.aborted) return null;
+          try {
+            const proc = Bun.spawn(
+              [
+                'ffmpeg',
+                '-nostdin',
+                '-v',
+                'error',
+                ...FFMPEG_SINGLE_THREAD_ARGS,
+                '-i',
+                sourceAbsPath,
+                '-map',
+                '0:v:0',
+                '-an',
+                '-frames:v',
+                '1',
+                '-vf',
+                `scale=${SAMPLE_GRID}:${SAMPLE_GRID}:flags=area`,
+                '-f',
+                'rawvideo',
+                '-pix_fmt',
+                'rgba',
+                'pipe:1',
+              ],
+              {
+                stdout: 'pipe',
+                stderr: 'ignore',
+              }
+            );
 
-      let clearKillEscalation: () => void = () => {};
-      let terminated = false;
-      const terminate = () => {
-        if (!terminated) {
-          terminated = true;
-          clearKillEscalation = killSubprocessWithEscalation(proc);
-        }
-      };
-      const onAbort = () => terminate();
-      signal?.addEventListener('abort', onAbort, { once: true });
-      if (signal?.aborted) terminate();
+            let clearKillEscalation: () => void = () => {};
+            let terminated = false;
+            const terminate = () => {
+              if (!terminated) {
+                terminated = true;
+                clearKillEscalation = killSubprocessWithEscalation(proc);
+              }
+            };
+            const onAbort = () => terminate();
+            signal?.addEventListener('abort', onAbort, { once: true });
+            if (signal?.aborted) terminate();
 
-      const timeout = setTimeout(terminate, 15_000);
-      timeout.unref?.();
+            const timeout = setTimeout(terminate, 15_000);
+            timeout.unref?.();
 
-      try {
-        const [bytesResult, exitResult] = await Promise.allSettled([
-          new Response(proc.stdout).bytes(),
-          proc.exited,
-        ]);
-        const bytes = bytesResult.status === 'fulfilled' ? bytesResult.value : null;
-        const exitCode = exitResult.status === 'fulfilled' ? exitResult.value : -1;
-        if (signal?.aborted || exitCode !== 0 || !bytes || bytes.length < SAMPLE_RGBA_BYTES) {
-          return null;
-        }
-        return extractCoverPaletteFromRgba(bytes.subarray(0, SAMPLE_RGBA_BYTES));
-      } finally {
-        clearTimeout(timeout);
-        clearKillEscalation();
-        signal?.removeEventListener('abort', onAbort);
-      }
-    } catch {
-      return null;
-    }
-  });
+            try {
+              const [bytesResult, exitResult] = await Promise.allSettled([
+                new Response(proc.stdout).bytes(),
+                proc.exited,
+              ]);
+              const bytes = bytesResult.status === 'fulfilled' ? bytesResult.value : null;
+              const exitCode = exitResult.status === 'fulfilled' ? exitResult.value : -1;
+              if (signal?.aborted || exitCode !== 0 || !bytes || bytes.length < SAMPLE_RGBA_BYTES) {
+                return null;
+              }
+              return extractCoverPaletteFromRgba(bytes.subarray(0, SAMPLE_RGBA_BYTES));
+            } finally {
+              clearTimeout(timeout);
+              clearKillEscalation();
+              signal?.removeEventListener('abort', onAbort);
+            }
+          } catch {
+            return null;
+          }
+        },
+        signal,
+        MEDIA_PRIORITY_BACKGROUND
+      ),
+    signal
+  );
 }
 
 export async function extractCoverPaletteJsonFromFile(

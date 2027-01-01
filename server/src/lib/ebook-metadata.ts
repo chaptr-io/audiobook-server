@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import {
@@ -824,6 +824,24 @@ export function extractEbookMetadataFromBuffer(
   }
 }
 
+const PDF_HEAD_TAIL_BYTES = 256 * 1024;
+
+function readPdfHeadTailBytes(absPath: string, totalSize: number): Uint8Array {
+  if (totalSize <= PDF_HEAD_TAIL_BYTES * 2) {
+    return readFileSync(absPath);
+  }
+  const fd = openSync(absPath, 'r');
+  try {
+    const head = Buffer.allocUnsafe(PDF_HEAD_TAIL_BYTES);
+    const tail = Buffer.allocUnsafe(PDF_HEAD_TAIL_BYTES);
+    const headRead = readSync(fd, head, 0, PDF_HEAD_TAIL_BYTES, 0);
+    const tailRead = readSync(fd, tail, 0, PDF_HEAD_TAIL_BYTES, totalSize - PDF_HEAD_TAIL_BYTES);
+    return Buffer.concat([head.subarray(0, headRead), tail.subarray(0, tailRead)]);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * Reads any supported ebook file from disk and extracts format-appropriate metadata
  * (and optionally an embedded cover image). Returns `null` on missing, oversized, or
@@ -836,6 +854,9 @@ export function extractEbookMetadataFromFile(
   try {
     const st = statSync(absPath);
     if (!st.isFile() || st.size < 20 || st.size > MAX_EBOOK_BYTES) return null;
+    if (detectEbookFormatFromFilename(absPath) === 'pdf') {
+      return extractPdfMetadataFromBuffer(readPdfHeadTailBytes(absPath, st.size));
+    }
     const bytes = readFileSync(absPath);
     return extractEbookMetadataFromBuffer(bytes, absPath, options);
   } catch {

@@ -24,7 +24,7 @@ import {
   ErrorSchema,
 } from '../schemas';
 import { saveAuthorPortraitBytes } from './author-images';
-import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
+import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './shared';
 import { idParam, syncBookSidecars } from './shared';
 
 const getAuthorAudibleMissingRoute = createRoute({
@@ -579,7 +579,7 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     });
     tx();
 
-    syncBookSidecars(deps, affectedBookIds);
+    await syncBookSidecars(deps, affectedBookIds);
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json(

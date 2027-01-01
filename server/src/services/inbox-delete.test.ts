@@ -6,12 +6,7 @@ import type { AppConfig } from '../config';
 import { createDatabase, runMigrations } from '../db';
 import { libraries, recycledInboxItems } from '../db/schema';
 import { setInboxConfig } from '../lib/app-settings';
-import {
-  deleteInboxItems,
-  deleteInboxItemsAsync,
-  InboxValidationError,
-  listInboxBookRelativePaths,
-} from './inbox';
+import { deleteInboxItemsAsync, InboxValidationError, listInboxBookRelativePaths } from './inbox';
 
 const tempDirs: string[] = [];
 
@@ -47,7 +42,7 @@ function createTestEnv() {
   return { root, inboxDir, db, sqlite, config };
 }
 
-describe('deleteInboxItems', () => {
+describe('deleteInboxItemsAsync', () => {
   test('deletes a folder-based audiobook and cleans up empty ancestor dirs while preserving library-named subfolder', async () => {
     const { inboxDir, db, sqlite, config } = createTestEnv();
     try {
@@ -69,7 +64,7 @@ describe('deleteInboxItems', () => {
       writeFileSync(join(bookDir, '01.m4b'), 'audio');
       writeFileSync(join(bookDir, 'cover.jpg'), 'img');
 
-      const result = deleteInboxItems({ config, db }, [
+      const result = await deleteInboxItemsAsync({ config, db }, [
         { sourceRelativePath: 'Sci-Fi/Frank Herbert/Dune', sourceKind: 'folder' },
       ]);
 
@@ -94,7 +89,7 @@ describe('deleteInboxItems', () => {
     }
   });
 
-  test('deletes a single-file audiobook and its matching sidecar files without touching siblings', () => {
+  test('deletes a single-file audiobook and its matching sidecar files without touching siblings', async () => {
     const { inboxDir, db, sqlite, config } = createTestEnv();
     try {
       const bookFile = join(inboxDir, 'Standalone.m4b');
@@ -109,7 +104,7 @@ describe('deleteInboxItems', () => {
       writeFileSync(coverFile, 'img');
       writeFileSync(siblingFile, 'keep');
 
-      const result = deleteInboxItems({ config, db }, [
+      const result = await deleteInboxItemsAsync({ config, db }, [
         {
           sourceRelativePath: 'Standalone.m4b',
           sourceKind: 'file',
@@ -138,14 +133,14 @@ describe('deleteInboxItems', () => {
     }
   });
 
-  test('permanently deletes files without creating Recycle Bin entries when mode is permanent', () => {
+  test('permanently deletes files without creating Recycle Bin entries when mode is permanent', async () => {
     const { inboxDir, db, sqlite, config } = createTestEnv();
     try {
       const bookDir = join(inboxDir, 'Temp Book');
       mkdirSync(bookDir, { recursive: true });
       writeFileSync(join(bookDir, '01.mp3'), 'audio');
 
-      const result = deleteInboxItems(
+      const result = await deleteInboxItemsAsync(
         { config, db },
         [{ sourceRelativePath: 'Temp Book', sourceKind: 'folder' }],
         { mode: 'permanent' }
@@ -162,14 +157,14 @@ describe('deleteInboxItems', () => {
     }
   });
 
-  test('rejects path traversal attempts', () => {
+  test('rejects path traversal attempts', async () => {
     const { db, sqlite, config } = createTestEnv();
     try {
-      expect(() =>
-        deleteInboxItems({ config, db }, [
+      await expect(
+        deleteInboxItemsAsync({ config, db }, [
           { sourceRelativePath: '../outside', sourceKind: 'folder' },
         ])
-      ).toThrow(InboxValidationError);
+      ).rejects.toThrow(InboxValidationError);
     } finally {
       sqlite.close();
     }
@@ -205,14 +200,14 @@ describe('deleteInboxItems', () => {
   test('preserves sibling ebook files when recycling or permanently deleting an audiobook folder', async () => {
     const { db, sqlite, config, inboxDir } = createTestEnv();
     try {
-      // 1. Sync recycle_bin mode
+      // 1. Async recycle_bin mode
       const sharedRecycleDir = join(inboxDir, 'Shared Recycle Book');
       mkdirSync(join(sharedRecycleDir, 'CD1'), { recursive: true });
       writeFileSync(join(sharedRecycleDir, 'CD1', '01.mp3'), 'audio');
       writeFileSync(join(sharedRecycleDir, 'cover.jpg'), 'img');
       writeFileSync(join(sharedRecycleDir, 'Book.epub'), 'epub');
 
-      const recycleRes = deleteInboxItems({ config, db }, [
+      const recycleRes = await deleteInboxItemsAsync({ config, db }, [
         { sourceRelativePath: 'Shared Recycle Book', sourceKind: 'folder' },
       ]);
       expect(recycleRes.deletedCount).toBe(1);

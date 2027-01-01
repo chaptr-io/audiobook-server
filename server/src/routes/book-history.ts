@@ -681,7 +681,7 @@ export function registerBookHistoryRoutes(
     tx();
 
     if (siblingBookIds.length > 0) {
-      syncBookSidecars(deps, siblingBookIds);
+      await syncBookSidecars(deps, siblingBookIds);
     }
 
     if (revertedNormalizedChapters !== null) {
@@ -713,7 +713,7 @@ export function registerBookHistoryRoutes(
     const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
     let sidecarWritten = coverSidecarWritten;
     if (writeSidecar && getWriteSidecarMetadata(deps.db)) {
-      sidecarWritten = syncBookSidecars(deps, [id]) > 0 || sidecarWritten;
+      sidecarWritten = (await syncBookSidecars(deps, [id])) > 0 || sidecarWritten;
       if (revertedNormalizedChapters !== null) {
         const bookRootDir = getBookRootDir(deps.db, deps.config, updatedBook);
         const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);

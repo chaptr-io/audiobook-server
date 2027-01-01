@@ -225,7 +225,7 @@ describe('useLibraryWorkspaceData initial load', () => {
     const writeIdbSpy = spyOn(
       librarySnapshotIdb,
       'writeCachedFullLibrarySnapshot'
-    ).mockResolvedValue();
+    ).mockResolvedValue(true);
     const listLibrariesSpy = spyOn(librariesApi, 'listLibraries').mockResolvedValue({
       items: [{ id: 'lib-1', name: 'litrpg' } as unknown as LibrarySummary],
     });
@@ -304,7 +304,7 @@ describe('useLibraryWorkspaceData initial load', () => {
     const writeIdbSpy = spyOn(
       librarySnapshotIdb,
       'writeCachedFullLibrarySnapshot'
-    ).mockResolvedValue();
+    ).mockResolvedValue(true);
     const listLibrariesSpy = spyOn(librariesApi, 'listLibraries').mockResolvedValue({
       items: [{ id: 'lib-1', name: 'litrpg' } as unknown as LibrarySummary],
     });
@@ -455,5 +455,64 @@ describe('useLibraryWorkspaceData initial load', () => {
     await waitFor(() => {
       expect(getByTestId('first-book-org').textContent).toBe('false');
     });
+  });
+
+  it('reuses the shared all-libraries books and org-status queries on /books when multiple libraries exist and All Libraries is enabled', async () => {
+    const libs = [
+      { id: 'lib-1', name: 'litrpg', icon: 'sword', bookCount: 1 },
+      { id: 'lib-2', name: 'scifi', icon: 'rocket', bookCount: 1 },
+    ] as unknown as LibrarySummary[];
+    localStorage.setItem('audiobook_cached_libraries_v1', JSON.stringify(libs));
+
+    const listAllBooksSpy = spyOn(booksApi, 'listAllBooks').mockResolvedValue({
+      total: 2,
+      items: [
+        {
+          id: 'b-1',
+          libraryId: 'lib-1',
+          title: 'LitRPG Book',
+          isOrganized: null,
+        } as unknown as BookSummary,
+        {
+          id: 'b-2',
+          libraryId: 'lib-2',
+          title: 'SciFi Book',
+          isOrganized: null,
+        } as unknown as BookSummary,
+      ],
+    });
+    const getOrgStatusSpy = spyOn(booksApi, 'getBooksOrgStatus').mockResolvedValue({
+      statuses: { 'b-1': true, 'b-2': false },
+    });
+
+    spies.push(
+      spyOn(librarySnapshotIdb, 'readCachedFullLibrarySnapshot').mockResolvedValue(null),
+      spyOn(librariesApi, 'listLibraries').mockResolvedValue({ items: libs }),
+      listAllBooksSpy,
+      getOrgStatusSpy,
+      spyOn(browseApi, 'listSeries').mockResolvedValue({ items: [] }),
+      spyOn(browseApi, 'listAuthors').mockResolvedValue({ items: [] }),
+      spyOn(browseApi, 'listNarrators').mockResolvedValue({ items: [] }),
+      spyOn(browseApi, 'listTrackedBooks').mockResolvedValue({ items: [] }),
+      spyOn(scansApi, 'listMissingBooks').mockResolvedValue({
+        total: 0,
+        items: [],
+        orphanedTracksCount: 0,
+        booksWithMissingTracks: [],
+      })
+    );
+
+    const { getByTestId } = render(<WorkspaceProbe pathname="/library/lib-1/books" isAdmin />);
+
+    await waitFor(() => {
+      expect(getByTestId('books-count').textContent).toBe('1');
+      expect(getByTestId('first-book-title').textContent).toBe('LitRPG Book');
+      expect(getByTestId('first-book-org').textContent).toBe('true');
+    });
+
+    expect(listAllBooksSpy).toHaveBeenCalledTimes(1);
+    expect(listAllBooksSpy.mock.calls[0]?.[0]).toEqual({ includeOrgStatus: false });
+    expect(getOrgStatusSpy).toHaveBeenCalledTimes(1);
+    expect(getOrgStatusSpy.mock.calls[0]?.[0]).toBeUndefined();
   });
 });

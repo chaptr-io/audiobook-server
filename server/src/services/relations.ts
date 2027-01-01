@@ -85,6 +85,36 @@ export function normalizeEntityTypography(raw: string): string {
     .trim();
 }
 
+const ENTITY_NAME_SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v', 'phd', 'md']);
+
+/**
+ * Normalizes an author or narrator name into a canonical duplicate-comparison key so
+ * spelling/punctuation variants like "B. V. Larson" / "B.V. Larson" / "Larson, B.V."
+ * or "R. C. Bray" / "R.C. Bray" collapse to the same key ("bvlarson", "rcbray").
+ * Keep in sync with `normalizeAuthorDuplicateKey` in `web/src/components/library/MergeDuplicateAuthorsModal.tsx`.
+ */
+export function normalizeEntityDuplicateKey(rawName: string): string {
+  let cleaned = normalizeEntityTypography(rawName)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+
+  // Convert "Last, First" to "First Last" unless the part after the comma is a suffix (e.g. "Jr.")
+  const commaParts = cleaned.split(',');
+  if (commaParts.length === 2) {
+    const left = commaParts[0]!.trim();
+    const right = commaParts[1]!.trim();
+    const rightClean = right.replace(/\./g, '');
+    if (left && right && !ENTITY_NAME_SUFFIXES.has(rightClean)) {
+      cleaned = `${right} ${left}`;
+    }
+  }
+
+  // Strip punctuation and whitespace so initials/spacing variants collapse together
+  return cleaned.replace(/[^a-z0-9]/g, '');
+}
+
 export function dedupeSeriesEntries(entries: SeriesEntryInput[]): SeriesEntryInput[] {
   const seen = new Set<string>();
   const out: SeriesEntryInput[] = [];
@@ -146,6 +176,127 @@ export interface SyncBookRelationsOptions {
   deferReconcile?: boolean;
 }
 
+interface AuthorCandidateForPick {
+  id: string;
+  name: string;
+  imagePath: string | null;
+  bio: string | null;
+}
+
+function pickCanonicalAuthorWinner<T extends AuthorCandidateForPick>(
+  candidates: ReadonlyArray<T>,
+  bookCountById: ReadonlyMap<string, number>
+): T {
+  let best = candidates[0]!;
+  for (let i = 1; i < candidates.length; i++) {
+    const cand = candidates[i]!;
+    const candBooks = bookCountById.get(cand.id) ?? 0;
+    const bestBooks = bookCountById.get(best.id) ?? 0;
+    if (candBooks !== bestBooks) {
+      if (candBooks > bestBooks) best = cand;
+      continue;
+    }
+    const candImg = cand.imagePath ? 1 : 0;
+    const bestImg = best.imagePath ? 1 : 0;
+    if (candImg !== bestImg) {
+      if (candImg > bestImg) best = cand;
+      continue;
+    }
+    const candBio = cand.bio?.trim() ? 1 : 0;
+    const bestBio = best.bio?.trim() ? 1 : 0;
+    if (candBio !== bestBio) {
+      if (candBio > bestBio) best = cand;
+      continue;
+    }
+    if (cand.name.localeCompare(best.name) < 0) {
+      best = cand;
+    }
+  }
+  return best;
+}
+
+function pickCanonicalNarratorWinner<T extends { id: string; name: string }>(
+  candidates: ReadonlyArray<T>,
+  bookCountById: ReadonlyMap<string, number>
+): T {
+  let best = candidates[0]!;
+  for (let i = 1; i < candidates.length; i++) {
+    const cand = candidates[i]!;
+    const candBooks = bookCountById.get(cand.id) ?? 0;
+    const bestBooks = bookCountById.get(best.id) ?? 0;
+    if (candBooks !== bestBooks) {
+      if (candBooks > bestBooks) best = cand;
+      continue;
+    }
+    if (cand.name.localeCompare(best.name) < 0) {
+      best = cand;
+    }
+  }
+  return best;
+}
+
+function findAuthorByFuzzyKey(
+  db: AppDatabase,
+  fuzzyKey: string
+): { id: string; name: string } | null {
+  if (!fuzzyKey) return null;
+  const matches = db
+    .select({
+      id: authors.id,
+      name: authors.name,
+      imagePath: authors.imagePath,
+      bio: authors.bio,
+    })
+    .from(authors)
+    .all()
+    .filter((row) => normalizeEntityDuplicateKey(row.name) === fuzzyKey);
+
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return { id: matches[0]!.id, name: matches[0]!.name };
+
+  const candidateIds = matches.map((m) => m.id);
+  const bookCountById = new Map<string, number>();
+  for (const row of db
+    .select({ authorId: bookAuthors.authorId })
+    .from(bookAuthors)
+    .where(inArray(bookAuthors.authorId, candidateIds))
+    .all()) {
+    bookCountById.set(row.authorId, (bookCountById.get(row.authorId) ?? 0) + 1);
+  }
+  const winner = pickCanonicalAuthorWinner(matches, bookCountById);
+  return { id: winner.id, name: winner.name };
+}
+
+function findNarratorByFuzzyKey(
+  db: AppDatabase,
+  fuzzyKey: string
+): { id: string; name: string } | null {
+  if (!fuzzyKey) return null;
+  const matches = db
+    .select({
+      id: narrators.id,
+      name: narrators.name,
+    })
+    .from(narrators)
+    .all()
+    .filter((row) => normalizeEntityDuplicateKey(row.name) === fuzzyKey);
+
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return { id: matches[0]!.id, name: matches[0]!.name };
+
+  const candidateIds = matches.map((m) => m.id);
+  const bookCountById = new Map<string, number>();
+  for (const row of db
+    .select({ narratorId: bookNarrators.narratorId })
+    .from(bookNarrators)
+    .where(inArray(bookNarrators.narratorId, candidateIds))
+    .all()) {
+    bookCountById.set(row.narratorId, (bookCountById.get(row.narratorId) ?? 0) + 1);
+  }
+  const winner = pickCanonicalNarratorWinner(matches, bookCountById);
+  return { id: winner.id, name: winner.name };
+}
+
 function upsertAuthor(
   db: AppDatabase,
   rawName: string,
@@ -165,6 +316,13 @@ function upsertAuthor(
       return { id: existing.id, name, renamed: true };
     }
     return { id: existing.id, name: existing.name, renamed: false };
+  }
+
+  // Fallback: match existing author by fuzzy duplicate key (e.g. "B.V. Larson" -> "B. V. Larson")
+  // Always adopt the existing library spelling without renaming it.
+  const fuzzyExisting = findAuthorByFuzzyKey(db, normalizeEntityDuplicateKey(name));
+  if (fuzzyExisting) {
+    return { id: fuzzyExisting.id, name: fuzzyExisting.name, renamed: false };
   }
 
   const id = generateId();
@@ -204,6 +362,13 @@ function upsertNarrator(
       return { id: existing.id, name, renamed: true };
     }
     return { id: existing.id, name: existing.name, renamed: false };
+  }
+
+  // Fallback: match existing narrator by fuzzy duplicate key (e.g. "R.C. Bray" -> "R. C. Bray")
+  // Always adopt the existing library spelling without renaming it.
+  const fuzzyExisting = findNarratorByFuzzyKey(db, normalizeEntityDuplicateKey(name));
+  if (fuzzyExisting) {
+    return { id: fuzzyExisting.id, name: fuzzyExisting.name, renamed: false };
   }
 
   const id = generateId();
@@ -256,25 +421,87 @@ function upsertSeries(
 
 export interface CanonicalEntityCache {
   authors: Map<string, string>;
+  authorsByFuzzyKey: Map<string, string>;
   narrators: Map<string, string>;
+  narratorsByFuzzyKey: Map<string, string>;
   series: Map<string, string>;
 }
 
 export function loadCanonicalEntityCache(db: AppDatabase): CanonicalEntityCache {
   const authorMap = new Map<string, string>();
-  for (const row of db
-    .select({ name: authors.name, nameLower: authors.nameLower })
+  const authorRows = db
+    .select({
+      id: authors.id,
+      name: authors.name,
+      nameLower: authors.nameLower,
+      imagePath: authors.imagePath,
+      bio: authors.bio,
+    })
     .from(authors)
-    .all()) {
+    .all();
+  const authorsByFuzzyGroups = new Map<string, typeof authorRows>();
+  for (const row of authorRows) {
     authorMap.set(row.nameLower, row.name);
+    const fuzzyKey = normalizeEntityDuplicateKey(row.name);
+    if (fuzzyKey) {
+      const group = authorsByFuzzyGroups.get(fuzzyKey);
+      if (group) group.push(row);
+      else authorsByFuzzyGroups.set(fuzzyKey, [row]);
+    }
   }
+  let authorBookCounts: Map<string, number> | null = null;
+  const authorsByFuzzyKey = new Map<string, string>();
+  for (const [fuzzyKey, group] of authorsByFuzzyGroups) {
+    if (group.length === 1) {
+      authorsByFuzzyKey.set(fuzzyKey, group[0]!.name);
+    } else {
+      if (!authorBookCounts) {
+        authorBookCounts = new Map<string, number>();
+        for (const row of db.select({ authorId: bookAuthors.authorId }).from(bookAuthors).all()) {
+          authorBookCounts.set(row.authorId, (authorBookCounts.get(row.authorId) ?? 0) + 1);
+        }
+      }
+      authorsByFuzzyKey.set(fuzzyKey, pickCanonicalAuthorWinner(group, authorBookCounts).name);
+    }
+  }
+
   const narratorMap = new Map<string, string>();
-  for (const row of db
-    .select({ name: narrators.name, nameLower: narrators.nameLower })
+  const narratorRows = db
+    .select({ id: narrators.id, name: narrators.name, nameLower: narrators.nameLower })
     .from(narrators)
-    .all()) {
+    .all();
+  const narratorsByFuzzyGroups = new Map<string, typeof narratorRows>();
+  for (const row of narratorRows) {
     narratorMap.set(row.nameLower, row.name);
+    const fuzzyKey = normalizeEntityDuplicateKey(row.name);
+    if (fuzzyKey) {
+      const group = narratorsByFuzzyGroups.get(fuzzyKey);
+      if (group) group.push(row);
+      else narratorsByFuzzyGroups.set(fuzzyKey, [row]);
+    }
   }
+  let narratorBookCounts: Map<string, number> | null = null;
+  const narratorsByFuzzyKey = new Map<string, string>();
+  for (const [fuzzyKey, group] of narratorsByFuzzyGroups) {
+    if (group.length === 1) {
+      narratorsByFuzzyKey.set(fuzzyKey, group[0]!.name);
+    } else {
+      if (!narratorBookCounts) {
+        narratorBookCounts = new Map<string, number>();
+        for (const row of db
+          .select({ narratorId: bookNarrators.narratorId })
+          .from(bookNarrators)
+          .all()) {
+          narratorBookCounts.set(row.narratorId, (narratorBookCounts.get(row.narratorId) ?? 0) + 1);
+        }
+      }
+      narratorsByFuzzyKey.set(
+        fuzzyKey,
+        pickCanonicalNarratorWinner(group, narratorBookCounts).name
+      );
+    }
+  }
+
   const seriesMap = new Map<string, string>();
   for (const row of db
     .select({ name: series.name, nameLower: series.nameLower })
@@ -282,14 +509,95 @@ export function loadCanonicalEntityCache(db: AppDatabase): CanonicalEntityCache 
     .all()) {
     seriesMap.set(row.nameLower, row.name);
   }
-  return { authors: authorMap, narrators: narratorMap, series: seriesMap };
+  return {
+    authors: authorMap,
+    authorsByFuzzyKey,
+    narrators: narratorMap,
+    narratorsByFuzzyKey,
+    series: seriesMap,
+  };
+}
+
+/**
+ * Resolves a single author name against an existing `CanonicalEntityCache`
+ * (exact `nameLower` first, then fuzzy duplicate key).
+ */
+export function resolveCanonicalAuthorName(rawName: string, cache: CanonicalEntityCache): string {
+  const name = normalizeEntityTypography(normalizeAuthorRole(rawName));
+  if (!name) return '';
+  const exact = cache.authors.get(name.toLowerCase());
+  if (exact) return exact;
+  const fuzzyKey = normalizeEntityDuplicateKey(name);
+  if (fuzzyKey) {
+    const fuzzy = cache.authorsByFuzzyKey.get(fuzzyKey);
+    if (fuzzy) return fuzzy;
+  }
+  return name;
+}
+
+/**
+ * Resolves a single narrator name against an existing `CanonicalEntityCache`
+ * (exact `nameLower` first, then fuzzy duplicate key).
+ */
+export function resolveCanonicalNarratorName(rawName: string, cache: CanonicalEntityCache): string {
+  const name = normalizeEntityTypography(rawName);
+  if (!name) return '';
+  const exact = cache.narrators.get(name.toLowerCase());
+  if (exact) return exact;
+  const fuzzyKey = normalizeEntityDuplicateKey(name);
+  if (fuzzyKey) {
+    const fuzzy = cache.narratorsByFuzzyKey.get(fuzzyKey);
+    if (fuzzy) return fuzzy;
+  }
+  return name;
+}
+
+/**
+ * Resolves and deduplicates a list of author names against an existing `CanonicalEntityCache`.
+ */
+export function canonicalizeAuthorList(
+  rawAuthors: ReadonlyArray<string>,
+  cache: CanonicalEntityCache
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of rawAuthors) {
+    const resolved = resolveCanonicalAuthorName(raw, cache);
+    if (!resolved) continue;
+    const key = resolved.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(resolved);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolves and deduplicates a list of narrator names against an existing `CanonicalEntityCache`.
+ */
+export function canonicalizeNarratorList(
+  rawNarrators: ReadonlyArray<string>,
+  cache: CanonicalEntityCache
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of rawNarrators) {
+    const resolved = resolveCanonicalNarratorName(raw, cache);
+    if (!resolved) continue;
+    const key = resolved.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(resolved);
+    }
+  }
+  return out;
 }
 
 /**
  * Resolves author, narrator, and series names against any existing canonical
- * entities in the database (case-insensitive via `name_lower`), without mutating
- * the database. Used by the scanner so denormalized `books.*` fields always match
- * canonical entity casing and avoid spurious case-only metadata diffs.
+ * entities in the database (case-insensitive via `name_lower`, plus fuzzy duplicate-key
+ * fallback for authors and narrators), without mutating the database.
  */
 export function resolveCanonicalBookEntities(
   db: AppDatabase,
@@ -312,29 +620,50 @@ export function resolveCanonicalBookEntities(
   const cleanNarrators = splitNames(input.narrators.join(','));
   const cleanSeries = dedupeSeriesEntries(input.series);
 
-  const canonicalAuthors = cleanAuthors.map((rawName) => {
-    const name = normalizeEntityTypography(rawName);
-    const key = name.toLowerCase();
-    if (cache) return cache.authors.get(key) ?? name;
-    const existing = db
-      .select({ name: authors.name })
-      .from(authors)
-      .where(eq(authors.nameLower, key))
-      .get();
-    return existing ? existing.name : name;
-  });
+  const dedupePreserveOrder = (names: string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const n of names) {
+      const key = n.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(n);
+      }
+    }
+    return out;
+  };
 
-  const canonicalNarrators = cleanNarrators.map((rawName) => {
-    const name = normalizeEntityTypography(rawName);
-    const key = name.toLowerCase();
-    if (cache) return cache.narrators.get(key) ?? name;
-    const existing = db
-      .select({ name: narrators.name })
-      .from(narrators)
-      .where(eq(narrators.nameLower, key))
-      .get();
-    return existing ? existing.name : name;
-  });
+  const canonicalAuthors = dedupePreserveOrder(
+    cleanAuthors.map((rawName) => {
+      if (cache) return resolveCanonicalAuthorName(rawName, cache);
+      const name = normalizeEntityTypography(normalizeAuthorRole(rawName));
+      const key = name.toLowerCase();
+      const existing = db
+        .select({ name: authors.name })
+        .from(authors)
+        .where(eq(authors.nameLower, key))
+        .get();
+      if (existing) return existing.name;
+      const fuzzy = findAuthorByFuzzyKey(db, normalizeEntityDuplicateKey(name));
+      return fuzzy ? fuzzy.name : name;
+    })
+  );
+
+  const canonicalNarrators = dedupePreserveOrder(
+    cleanNarrators.map((rawName) => {
+      if (cache) return resolveCanonicalNarratorName(rawName, cache);
+      const name = normalizeEntityTypography(rawName);
+      const key = name.toLowerCase();
+      const existing = db
+        .select({ name: narrators.name })
+        .from(narrators)
+        .where(eq(narrators.nameLower, key))
+        .get();
+      if (existing) return existing.name;
+      const fuzzy = findNarratorByFuzzyKey(db, normalizeEntityDuplicateKey(name));
+      return fuzzy ? fuzzy.name : name;
+    })
+  );
 
   const canonicalSeries = cleanSeries.map((entry) => {
     const key = entry.name.toLowerCase();
@@ -415,25 +744,33 @@ export function syncBookRelations(
 
   // Replace book_authors
   const insertedAuthorIds: string[] = [];
+  const seenAuthorIds = new Set<string>();
   db.delete(bookAuthors).where(eq(bookAuthors.bookId, bookId)).run();
-  cleanAuthors.forEach((name, idx) => {
+  for (const name of cleanAuthors) {
     const upserted = upsertAuthor(db, name, nowIso, updateAuthorCasing);
+    if (seenAuthorIds.has(upserted.id)) continue;
+    seenAuthorIds.add(upserted.id);
     canonicalAuthors.push(upserted.name);
     if (upserted.renamed) renamedAuthorIds.push(upserted.id);
+    const position = insertedAuthorIds.length;
     insertedAuthorIds.push(upserted.id);
-    db.insert(bookAuthors).values({ bookId, authorId: upserted.id, position: idx }).run();
-  });
+    db.insert(bookAuthors).values({ bookId, authorId: upserted.id, position }).run();
+  }
 
   // Replace book_narrators
   const insertedNarratorIds: string[] = [];
+  const seenNarratorIds = new Set<string>();
   db.delete(bookNarrators).where(eq(bookNarrators.bookId, bookId)).run();
-  cleanNarrators.forEach((name, idx) => {
+  for (const name of cleanNarrators) {
     const upserted = upsertNarrator(db, name, nowIso, updateNarratorCasing);
+    if (seenNarratorIds.has(upserted.id)) continue;
+    seenNarratorIds.add(upserted.id);
     canonicalNarrators.push(upserted.name);
     if (upserted.renamed) renamedNarratorIds.push(upserted.id);
+    const position = insertedNarratorIds.length;
     insertedNarratorIds.push(upserted.id);
-    db.insert(bookNarrators).values({ bookId, narratorId: upserted.id, position: idx }).run();
-  });
+    db.insert(bookNarrators).values({ bookId, narratorId: upserted.id, position }).run();
+  }
 
   // Replace book_series
   const insertedSeriesIds: string[] = [];

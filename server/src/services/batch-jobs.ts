@@ -1,19 +1,8 @@
 import type { Database } from 'bun:sqlite';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { desc, eq, inArray, notInArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import {
-  type Author,
-  authors,
-  batchJobs,
-  type Book,
-  books,
-  type Series,
-  series,
-  userDismissedBatchJobs,
-} from '../db/schema';
+import { type Author, authors, type Book, books, type Series, series } from '../db/schema';
 import { getGoogleBooksApiKey } from '../lib/app-settings';
 import type { AudibleRegion, FetchLike } from '../lib/audible';
 import type { AudioIdentifyResult } from '../lib/audio-identify';
@@ -21,7 +10,6 @@ import type { SilenceDetectOptions, SilenceDetectResult } from '../lib/chapters'
 import { generateId } from '../lib/crypto';
 import { isAbortError } from '../lib/ffprobe';
 import type { AppDependencies } from '../types';
-import { recordBatchJobActivity } from './activity-log';
 import {
   type CreateBackupOptions,
   type CreateBackupResult,
@@ -30,29 +18,14 @@ import {
   type StageRestoreOptions,
   type StageRestoreResult,
 } from './backup';
-import {
-  type BatchAlignEbooksOptions,
-  startBatchAlignEbooks,
-} from './batch/runners/ebook-align-jobs';
-import { createThrottledLibraryNotifier } from './batch/throttled-library-notify';
-
-function isMissingTableError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return msg.includes('no such table');
-}
-import {
-  type BatchJobPauseState,
-  isBatchJobKindPausable,
-  parsePauseStateJson,
-  serializePauseState,
-} from './batch/pause-state';
+import { type BatchJobPauseState, isBatchJobKindPausable } from './batch/pause-state';
+import { BatchJobPersistence, MAX_RETAINED_JOBS } from './batch/persistence';
+import { BatchResultCaches } from './batch/result-caches';
 import {
   type BatchJobRetryPayload,
   dispatchRetryPayload,
   isBatchJobStatusRetryable,
   mergeRetryPayloads,
-  parseRetryPayloadJson,
-  pruneSucceededFromRetryPayload,
   type RetryDispatchContext,
   stripQuickMatchSecrets,
   stripRefreshRatingsSecrets,
@@ -72,9 +45,14 @@ import {
   startRecycleRestoreJob,
 } from './batch/runners/cleanup-jobs';
 import { type BatchConvertJobOptions, startBatchConvertJob } from './batch/runners/convert-jobs';
+import {
+  type BatchAlignEbooksOptions,
+  startBatchAlignEbooks,
+} from './batch/runners/ebook-align-jobs';
 import type {
   BatchJobHost,
   BatchQueueItem,
+  BatchWorkerOutcome,
   BookTelemetryUpdate,
   InboxScanResult,
   ServerSyncJobResultEntry,
@@ -97,13 +75,18 @@ import {
   startIdentifyAudioJob,
 } from './batch/runners/metadata-jobs';
 import {
-  pruneInboxScanResultsFromCache,
   startBatchOrganize,
   startInboxImportJob,
   startInboxScanJob,
   startInboxSplitJob,
 } from './batch/runners/organize-inbox-jobs';
 import { startBatchRefreshRatings } from './batch/runners/refresh-ratings';
+import {
+  JOB_KIND_WAITING_LABELS,
+  SyncMutationLockRegistry,
+  type SyncMutationScope,
+} from './batch/sync-mutation-locks';
+import { createThrottledLibraryNotifier } from './batch/throttled-library-notify';
 import {
   type BatchCheckFileMetadataOptions,
   type BatchEmbedOptions,
@@ -121,12 +104,6 @@ import {
   QUICK_MATCH_OVERWRITE_FIELDS,
   type ResumeBatchJobOutcome,
 } from './batch/types';
-import {
-  type AuthorMergeGroupInput,
-  type NarratorMergeGroupInput,
-  startBatchMergeAuthorsJob,
-  startBatchMergeNarratorsJob,
-} from './merge-entities';
 import type { BookHistoryActor } from './book-history';
 import type { MetadataEmbedder } from './embedder';
 import {
@@ -136,16 +113,14 @@ import {
   cloneBatchJobItemResult,
   type EventBus,
 } from './events';
-import type { BatchWorkerOutcome } from './batch/runners/host';
 import { getUserHardcoverToken, type HardcoverSyncService } from './hardcover-sync';
+import type { InboxDeleteItemInput, InboxStagedItem } from './inbox';
 import {
-  type InboxDeleteItemInput,
-  type InboxStagedItem,
-  invalidateInboxListingCache,
-  loadPersistedInboxScanCache,
-  prunePersistedInboxScanCache,
-  updatePersistedInboxScanItems,
-} from './inbox';
+  type AuthorMergeGroupInput,
+  type NarratorMergeGroupInput,
+  startBatchMergeAuthorsJob,
+  startBatchMergeNarratorsJob,
+} from './merge-entities';
 import type { InternalOrganizePlan } from './organizer';
 import type { RecycleBinSource } from './recycle-bin';
 import type { LibraryScanner } from './scanner';
@@ -161,32 +136,10 @@ export {
   type CancelBatchJobOutcome,
   type InboxScanResult,
   QUICK_MATCH_OVERWRITE_FIELDS,
+  type SyncMutationScope,
 };
 
-const MAX_RETAINED_JOBS = 20;
-const MAX_PERSISTED_JOB_RESULTS = 100;
-const MAX_IN_MEMORY_JOB_RESULTS = 500;
-const PERSIST_BATCH_ITEM_INTERVAL = 25;
-const PERSIST_BATCH_TIME_INTERVAL_MS = 1_500;
 const TELEMETRY_EMIT_INTERVAL_MS = 200;
-
-/**
- * Slow or file-mutating job kinds persist their snapshot after every completed item
- * so a mid-batch crash never re-runs up to 24 already-completed destructive items.
- */
-const PER_ITEM_PERSIST_KINDS = new Set<BatchJobKind>([
-  'convert',
-  'organize',
-  'move_library',
-  'import',
-  'batch_delete',
-  'embed',
-  'align_ebook',
-  'recycle_restore',
-  'recycle_delete',
-  'inbox_delete',
-  'prune_missing',
-]);
 
 /**
  * Job kinds that should not run two separate instances concurrently (e.g., when
@@ -253,55 +206,6 @@ const INBOX_JOB_KINDS = new Set<BatchJobKind>([
   'inbox_delete',
 ]);
 
-export interface SyncMutationScope {
-  kind: string;
-  bookId?: string | null;
-  libraryId?: string | null;
-  inbox?: boolean;
-}
-
-interface ActiveSyncMutationEntry {
-  id: string;
-  kind: string;
-  bookId: string | null;
-  libraryId: string | null;
-  inbox: boolean;
-}
-
-const JOB_KIND_WAITING_LABELS: Record<BatchJobKind, string> = {
-  embed: 'Quick Embed Metadata',
-  quick_match: 'Quick Match',
-  rescan: 'Re-Scan',
-  match_authors: 'Match Authors',
-  merge_authors: 'Merge Duplicate Authors',
-  merge_narrators: 'Merge Duplicate Narrators',
-  check_series_audible: 'Check Series on Audible',
-  check_authors_audible: 'Check Authors on Audible',
-  import_file_metadata: 'Import File Metadata',
-  check_file_metadata: 'Check File Metadata',
-  analyze_loudness: 'Analyze Loudness',
-  detect_silence: 'Detect Silence Chapters',
-  identify_audio: 'Identify from Audio',
-  align_ebook: 'Align Ebook & Audio',
-  organize: 'Organize Files',
-  move_library: 'Move to Library',
-  import: 'Import from Inbox',
-  inbox_scan: 'Scan Inbox',
-  inbox_split: 'Split Inbox Folder',
-  backup: 'Database Backup',
-  backup_restore: 'Restore Backup',
-  hardcover_sync: 'Sync to Hardcover',
-  server_sync: 'Server Sync',
-  batch_delete: 'Delete Audiobooks',
-  recycle_restore: 'Restore from Recycle Bin',
-  recycle_delete: 'Delete from Recycle Bin',
-  inbox_delete: 'Delete Inbox Items',
-  prune_missing: 'Purge Missing Items',
-  convert: 'Merge / Convert Audio',
-  refresh_ratings: 'Refresh Ratings',
-  scheduled_task: 'Scheduled Task',
-};
-
 interface ActiveBatchJobEntry {
   kind: BatchJobKind;
   promise: Promise<BatchJobState>;
@@ -333,28 +237,11 @@ export class BatchJobManager {
   private unsubscribeEvents: (() => void) | null = null;
   private unsubscribeRestoreStagingEnded: (() => void) | null = null;
   private readonly lastTelemetryEmitMs = new Map<string, number>();
-  private readonly inboxScanResults = new Map<string, InboxScanResult>();
-  private latestInboxScanJobId: string | null = null;
-  private readonly silenceDetectResults = new Map<
-    string,
-    { bookId: string; result: SilenceDetectResult }
-  >();
-  private readonly audioIdentifyResults = new Map<
-    string,
-    { targetId: string; result: AudioIdentifyResult }
-  >();
-  private readonly backupResults = new Map<string, CreateBackupResult>();
-  private readonly backupRestoreResults = new Map<string, StageRestoreResult>();
-  private readonly serverSyncResults = new Map<string, ServerSyncJobResultEntry>();
+  private readonly caches: BatchResultCaches;
+  private readonly syncLocks: SyncMutationLockRegistry;
+  private readonly persistence: BatchJobPersistence;
   private readonly retryPayloads = new Map<string, BatchJobRetryPayload>();
   private readonly pauseStates = new Map<string, BatchJobPauseState>();
-  private readonly lastPersistedCompletedBooks = new Map<string, number>();
-  private readonly lastPersistedAtMs = new Map<string, number>();
-  private readonly succeededBookIds = new Map<string, Set<string>>();
-  private readonly skippedBookIds = new Map<string, Set<string>>();
-  private readonly failedBookIds = new Map<string, Set<string>>();
-  private readonly syncedResultCount = new Map<string, number>();
-  private readonly activeSyncMutations = new Map<string, ActiveSyncMutationEntry>();
   private pendingResumeContext: {
     existingJobId: string;
     queue: BatchQueueItem<unknown>[];
@@ -370,6 +257,32 @@ export class BatchJobManager {
     private readonly events: EventBus,
     private readonly getFetchFn: () => FetchLike
   ) {
+    this.caches = new BatchResultCaches(this.db);
+    this.syncLocks = new SyncMutationLockRegistry({
+      scanner: this.scanner,
+      embedder: this.embedder,
+      isOrganizingLibrary: (libraryId) => this.isOrganizingLibrary(libraryId),
+      hasRunningJobKind: (kinds) => this.hasRunningJobKind(kinds),
+      hasActiveJobKind: (kinds) => this.hasActiveJobKind(kinds),
+      onMutationReleased: () => {
+        if (this.queuedJobs.length > 0) {
+          setTimeout(() => this.drainQueue(), 0);
+        }
+      },
+    });
+    this.persistence = new BatchJobPersistence(
+      this.config,
+      this.db,
+      this.sqlite,
+      this.jobs,
+      this.retryPayloads,
+      this.pauseStates,
+      {
+        isJobRetryable: (job) => this.isJobRetryable(job),
+        isJobPausable: (job) => this.isJobPausable(job),
+        isJobResumable: (job) => this.isJobResumable(job),
+      }
+    );
     const eventsWithRetryFlag = new Proxy(this.events, {
       get: (target, prop, receiver) => {
         if (prop === 'emitBatchProgress') {
@@ -390,15 +303,15 @@ export class BatchJobManager {
       events: eventsWithRetryFlag,
       organizingLibraryIds: this.organizingLibraryIds,
       lastTelemetryEmitMs: this.lastTelemetryEmitMs,
-      inboxScanResults: this.inboxScanResults,
-      silenceDetectResults: this.silenceDetectResults,
-      audioIdentifyResults: this.audioIdentifyResults,
-      backupResults: this.backupResults,
-      backupRestoreResults: this.backupRestoreResults,
-      serverSyncResults: this.serverSyncResults,
+      inboxScanResults: this.caches.inboxScanResults,
+      silenceDetectResults: this.caches.silenceDetectResults,
+      audioIdentifyResults: this.caches.audioIdentifyResults,
+      backupResults: this.caches.backupResults,
+      backupRestoreResults: this.caches.backupRestoreResults,
+      serverSyncResults: this.caches.serverSyncResults,
       getFetchFn: () => this.getFetchFn(),
       setLatestInboxScanJobId: (jobId) => {
-        this.latestInboxScanJobId = jobId;
+        this.caches.setLatestInboxScanJobId(jobId);
       },
       getJobRef: (jobId) => this.jobs.get(jobId),
       cloneJob: (job) => this.cloneJob(job),
@@ -506,195 +419,25 @@ export class BatchJobManager {
   }
 
   hasActiveSyncMutation(libraryId?: string): boolean {
-    for (const entry of this.activeSyncMutations.values()) {
-      if (entry.inbox) continue;
-      if (!libraryId || !entry.libraryId || entry.libraryId === libraryId) {
-        return true;
-      }
-    }
-    return false;
+    return this.syncLocks.hasActiveSyncMutation(libraryId);
   }
 
   hasActiveBookMutation(bookId: string): boolean {
-    for (const entry of this.activeSyncMutations.values()) {
-      if (entry.bookId === bookId) return true;
-    }
-    return false;
+    return this.syncLocks.hasActiveBookMutation(bookId);
   }
 
   hasActiveInboxUpload(): boolean {
-    for (const entry of this.activeSyncMutations.values()) {
-      if (entry.inbox) return true;
-    }
-    return false;
+    return this.syncLocks.hasActiveInboxUpload();
   }
 
-  /**
-   * Attempt to acquire a synchronous mutation lock for routes/services that mutate
-   * book files, versions, covers, recycle-bin entries, or inbox uploads outside a
-   * queued batch job. Returns a release function on success, or `{ conflict }` if
-   * a conflicting scan, embed, batch job, restore, or sync mutation is active.
-   */
   tryAcquireSyncMutation(
     scope: SyncMutationScope
   ): { ok: true; release: () => void } | { ok: false; reason: string } {
-    if (isRestoreStagingInFlight()) {
-      return {
-        ok: false,
-        reason: 'A backup restore is in progress. Please wait until it finishes.',
-      };
-    }
-
-    if (scope.inbox) {
-      const activeInboxJob = this.hasRunningJobKind([
-        'import',
-        'inbox_scan',
-        'inbox_split',
-        'inbox_delete',
-      ]);
-      if (activeInboxJob) {
-        return {
-          ok: false,
-          reason: `Cannot modify inbox while "${JOB_KIND_WAITING_LABELS[activeInboxJob.kind]}" is running.`,
-        };
-      }
-      // Allow concurrent inbox_upload requests with each other, but block races between
-      // non-upload inbox sync mutations (scan/split/delete) and uploads or each other.
-      for (const existing of this.activeSyncMutations.values()) {
-        if (!existing.inbox) continue;
-        if (scope.kind === 'inbox_upload' && existing.kind === 'inbox_upload') continue;
-        return {
-          ok: false,
-          reason: `Cannot modify inbox while another inbox operation (${existing.kind}) is running.`,
-        };
-      }
-    } else {
-      const libId = scope.libraryId ?? undefined;
-      if (this.scanner?.isRunning?.(libId)) {
-        return {
-          ok: false,
-          reason: 'Cannot modify book files while a library scan is running.',
-        };
-      }
-      if (this.isOrganizingLibrary(libId)) {
-        return {
-          ok: false,
-          reason: 'Cannot modify book files while an organize/move job is running.',
-        };
-      }
-      const runningConflict = this.hasRunningJobKind([
-        'backup',
-        'backup_restore',
-        'organize',
-        'move_library',
-        'convert',
-        'batch_delete',
-        'recycle_restore',
-        'recycle_delete',
-        'prune_missing',
-        'embed',
-        'rescan',
-      ]);
-      if (runningConflict) {
-        return {
-          ok: false,
-          reason: `Cannot modify book files while "${JOB_KIND_WAITING_LABELS[runningConflict.kind]}" is running.`,
-        };
-      }
-      const activeEmbeds = this.embedder?.getActiveJobs?.() ?? [];
-      if (
-        activeEmbeds.length > 0 &&
-        (!scope.bookId || activeEmbeds.some((j) => j.bookId === scope.bookId))
-      ) {
-        return {
-          ok: false,
-          reason: 'Cannot modify book files while metadata embedding is running.',
-        };
-      }
-
-      for (const existing of this.activeSyncMutations.values()) {
-        if (existing.inbox) continue;
-        if (scope.bookId && existing.bookId && existing.bookId === scope.bookId) {
-          return {
-            ok: false,
-            reason: `Another operation (${existing.kind}) is already running on this book.`,
-          };
-        }
-        if (
-          !scope.bookId &&
-          (!scope.libraryId || !existing.libraryId || existing.libraryId === scope.libraryId)
-        ) {
-          return {
-            ok: false,
-            reason: `Another file operation (${existing.kind}) is currently running.`,
-          };
-        }
-        if (
-          scope.bookId &&
-          !existing.bookId &&
-          (!existing.libraryId || !scope.libraryId || existing.libraryId === scope.libraryId)
-        ) {
-          return {
-            ok: false,
-            reason: `Another library file operation (${existing.kind}) is currently running.`,
-          };
-        }
-      }
-    }
-
-    const id = generateId();
-    this.activeSyncMutations.set(id, {
-      id,
-      kind: scope.kind,
-      bookId: scope.bookId ?? null,
-      libraryId: scope.libraryId ?? null,
-      inbox: Boolean(scope.inbox),
-    });
-
-    let released = false;
-    return {
-      ok: true,
-      release: () => {
-        if (released) return;
-        released = true;
-        this.activeSyncMutations.delete(id);
-        if (this.queuedJobs.length > 0) {
-          setTimeout(() => this.drainQueue(), 0);
-        }
-      },
-    };
+    return this.syncLocks.tryAcquireSyncMutation(scope);
   }
 
   hasScanConflictingJob(libraryId?: string): boolean {
-    const activeEmbeds = this.embedder?.getActiveJobs?.() ?? [];
-    return (
-      this.isOrganizingLibrary(libraryId) ||
-      isRestoreStagingInFlight() ||
-      activeEmbeds.length > 0 ||
-      this.hasActiveSyncMutation(libraryId) ||
-      Boolean(
-        this.hasActiveJobKind([
-          'backup',
-          'backup_restore',
-          'embed',
-          'rescan',
-          'recycle_restore',
-          'recycle_delete',
-          'prune_missing',
-          'batch_delete',
-          'convert',
-          'organize',
-          'move_library',
-          'quick_match',
-          'import_file_metadata',
-          'analyze_loudness',
-          'check_file_metadata',
-          'detect_silence',
-          'merge_authors',
-          'merge_narrators',
-        ])
-      )
-    );
+    return this.syncLocks.hasScanConflictingJob(libraryId);
   }
 
   getOrganizingLibraryIds(): ReadonlySet<string> {
@@ -740,122 +483,31 @@ export class BatchJobManager {
   }
 
   getDismissedJobIds(userId: string): string[] {
-    try {
-      return this.db
-        .select({ jobId: userDismissedBatchJobs.jobId })
-        .from(userDismissedBatchJobs)
-        .where(eq(userDismissedBatchJobs.userId, userId))
-        .all()
-        .map((row) => row.jobId);
-    } catch {
-      return [];
-    }
+    return this.persistence.getDismissedJobIds(userId);
   }
 
   dismissJob(userId: string, jobId: string): 'dismissed' | 'running' {
-    const existing = this.jobs.get(jobId);
-    if (existing && (isBatchJobActive(existing.status) || isBatchJobPaused(existing.status))) {
-      return 'running';
-    }
-    try {
-      if (existing) {
-        this.persistJobSnapshot(existing);
-      }
-      const row = this.db
-        .select({ jobId: batchJobs.jobId })
-        .from(batchJobs)
-        .where(eq(batchJobs.jobId, jobId))
-        .get();
-      if (row) {
-        this.db
-          .insert(userDismissedBatchJobs)
-          .values({
-            userId,
-            jobId,
-            dismissedAt: new Date().toISOString(),
-          })
-          .onConflictDoNothing()
-          .run();
-      }
-    } catch (err) {
-      if (!isMissingTableError(err)) {
-        console.warn(
-          `[batch-jobs] Failed to persist dismissal for job ${jobId}:`,
-          err instanceof Error ? err.message : String(err)
-        );
-      }
-    }
-    return 'dismissed';
+    return this.persistence.dismissJob(userId, jobId);
   }
 
   dismissFinishedJobs(userId: string, isAdmin: boolean, requestedJobIds?: string[]): string[] {
-    const requestedSet = requestedJobIds ? new Set(requestedJobIds) : null;
-    const finishedVisible = Array.from(this.jobs.values()).filter((job) => {
-      if (isBatchJobActive(job.status) || isBatchJobPaused(job.status)) return false;
-      const visible = job.ownerUserId ? job.ownerUserId === userId : isAdmin;
-      if (!visible) return false;
-      if (requestedSet && !requestedSet.has(job.jobId)) return false;
-      return true;
-    });
-
-    const dismissedIds = new Set<string>(finishedVisible.map((j) => j.jobId));
-    if (requestedJobIds) {
-      for (const id of requestedJobIds) {
-        const memJob = this.jobs.get(id);
-        if (!memJob) {
-          // Already pruned on server; still propagate dismissal to other open clients
-          dismissedIds.add(id);
-        }
-      }
-    }
-
-    if (finishedVisible.length > 0) {
-      const nowIso = new Date().toISOString();
-      try {
-        const tx = this.sqlite.transaction(() => {
-          for (const job of finishedVisible) {
-            this.persistJobSnapshot(job);
-            this.db
-              .insert(userDismissedBatchJobs)
-              .values({
-                userId,
-                jobId: job.jobId,
-                dismissedAt: nowIso,
-              })
-              .onConflictDoNothing()
-              .run();
-          }
-        });
-        tx();
-      } catch (err) {
-        if (!isMissingTableError(err)) {
-          console.warn(
-            '[batch-jobs] Failed to persist finished-job dismissals:',
-            err instanceof Error ? err.message : String(err)
-          );
-        }
-      }
-    }
-
-    return Array.from(dismissedIds);
+    return this.persistence.dismissFinishedJobs(userId, isAdmin, requestedJobIds);
   }
 
   getSilenceDetectResult(jobId: string): { bookId: string; result: SilenceDetectResult } | null {
-    return this.silenceDetectResults.get(jobId) ?? null;
+    return this.caches.getSilenceDetectResult(jobId);
   }
 
   getAudioIdentifyResult(jobId: string): { targetId: string; result: AudioIdentifyResult } | null {
-    return this.audioIdentifyResults.get(jobId) ?? null;
+    return this.caches.getAudioIdentifyResult(jobId);
   }
 
   getBackupResult(jobId: string): CreateBackupResult | null {
-    return this.backupResults.get(jobId) ?? null;
+    return this.caches.getBackupResult(jobId);
   }
 
   getServerSyncResult(jobId: string, ownerUserId: string): ServerSyncJobResultEntry | null {
-    const entry = this.serverSyncResults.get(jobId);
-    if (!entry || entry.ownerUserId !== ownerUserId) return null;
-    return entry;
+    return this.caches.getServerSyncResult(jobId, ownerUserId);
   }
 
   getLatestSilenceDetectForBook(
@@ -864,31 +516,13 @@ export class BatchJobManager {
     | { status: 'running'; job: BatchJobState }
     | { status: 'completed'; jobId: string; result: SilenceDetectResult }
     | null {
-    for (const job of this.jobs.values()) {
-      if (
-        job.kind === 'detect_silence' &&
-        (job.status === 'running' || job.status === 'cancelling') &&
-        job.currentBookId === bookId
-      ) {
-        return { status: 'running', job: this.cloneJob(job) };
-      }
-    }
-
-    let latest: { jobId: string; result: SilenceDetectResult } | null = null;
-    for (const [jobId, entry] of this.silenceDetectResults.entries()) {
-      if (entry.bookId === bookId) {
-        latest = { jobId, result: entry.result };
-      }
-    }
-    return latest ? { status: 'completed', jobId: latest.jobId, result: latest.result } : null;
+    return this.caches.getLatestSilenceDetectForBook(bookId, this.jobs.values(), (j) =>
+      this.cloneJob(j)
+    );
   }
 
   clearSilenceDetectResultsForBook(bookId: string): void {
-    for (const [jobId, entry] of this.silenceDetectResults.entries()) {
-      if (entry.bookId === bookId) {
-        this.silenceDetectResults.delete(jobId);
-      }
-    }
+    this.caches.clearSilenceDetectResultsForBook(bookId);
   }
 
   waitForJob(jobId: string): Promise<BatchJobState | null> {
@@ -1148,6 +782,8 @@ export class BatchJobManager {
       switch (pauseState.kind) {
         case 'embed':
           return startBatchEmbed(this.host, [], {});
+        case 'align_ebook':
+          return startBatchAlignEbooks(this.host, [], {});
         case 'rescan':
           return startBatchRescan(this.host, [], {});
         case 'import_file_metadata':
@@ -1228,7 +864,7 @@ export class BatchJobManager {
     try {
       let jobForRetry = existing;
       if (existing.status === 'completed') {
-        const trackedFailed = this.failedBookIds.get(jobId);
+        const trackedFailed = this.persistence.getFailedBookIds(jobId);
         if (trackedFailed && trackedFailed.size > 0) {
           const presentFailed = new Set(
             existing.results.filter((r) => r.status === 'failed').map((r) => r.bookId)
@@ -1285,60 +921,8 @@ export class BatchJobManager {
     return job.status === 'paused' && this.pauseStates.has(job.jobId);
   }
 
-  private syncAndCapJobResults(job: BatchJobState): Set<string> {
-    let succeededSet = this.succeededBookIds.get(job.jobId);
-    if (!succeededSet) {
-      succeededSet = new Set<string>();
-      this.succeededBookIds.set(job.jobId, succeededSet);
-    }
-    let skippedSet = this.skippedBookIds.get(job.jobId);
-    if (!skippedSet) {
-      skippedSet = new Set<string>();
-      this.skippedBookIds.set(job.jobId, skippedSet);
-    }
-    let failedSet = this.failedBookIds.get(job.jobId);
-    if (!failedSet) {
-      failedSet = new Set<string>();
-      this.failedBookIds.set(job.jobId, failedSet);
-    }
-    const prevCount = this.syncedResultCount.get(job.jobId) ?? 0;
-    const startIdx = prevCount <= job.results.length ? prevCount : 0;
-    for (let i = startIdx; i < job.results.length; i++) {
-      const result = job.results[i];
-      if (!result) continue;
-      if (result.status === 'succeeded') {
-        succeededSet.add(result.bookId);
-      } else if (result.status === 'skipped') {
-        skippedSet.add(result.bookId);
-      } else if (result.status === 'failed') {
-        failedSet.add(result.bookId);
-      }
-    }
-    if (job.results.length > MAX_IN_MEMORY_JOB_RESULTS) {
-      job.results.splice(0, job.results.length - MAX_IN_MEMORY_JOB_RESULTS);
-    }
-    this.syncedResultCount.set(job.jobId, job.results.length);
-    return succeededSet;
-  }
-
   private persistJobSnapshotIfDue(job: BatchJobState): void {
-    this.syncAndCapJobResults(job);
-    if (!isBatchJobActive(job.status)) {
-      this.persistJobSnapshot(job);
-      return;
-    }
-    const lastCompleted = this.lastPersistedCompletedBooks.get(job.jobId);
-    const lastAtMs = this.lastPersistedAtMs.get(job.jobId) ?? 0;
-    const nowMs = Date.now();
-    const shouldPersist =
-      lastCompleted === undefined ||
-      lastCompleted === 0 ||
-      (PER_ITEM_PERSIST_KINDS.has(job.kind) && job.completedBooks !== lastCompleted) ||
-      job.completedBooks - lastCompleted >= PERSIST_BATCH_ITEM_INTERVAL ||
-      nowMs - lastAtMs >= PERSIST_BATCH_TIME_INTERVAL_MS;
-    if (shouldPersist) {
-      this.persistJobSnapshot(job);
-    }
+    this.persistence.persistJobSnapshotIfDue(job);
   }
 
   private emitBatchProgress(job: BatchJobState): void {
@@ -1347,7 +931,7 @@ export class BatchJobManager {
     job.canResume = this.isJobResumable(job);
     if (
       isBatchJobActive(job.status) &&
-      job.completedBooks !== this.lastPersistedCompletedBooks.get(job.jobId)
+      job.completedBooks !== this.persistence.getLastPersistedCompletedBooks(job.jobId)
     ) {
       this.persistJobSnapshotIfDue(job);
     }
@@ -1388,7 +972,11 @@ export class BatchJobManager {
   }
 
   startBatchAlignEbooks(bookIds: string[], options: BatchAlignEbooksOptions = {}): BatchJobState {
-    return startBatchAlignEbooks(this.host, bookIds, options);
+    return this.attachRetryPayload(startBatchAlignEbooks(this.host, bookIds, options), {
+      kind: 'align_ebook',
+      bookIds: Array.from(new Set(bookIds)),
+      options: { ...options },
+    });
   }
 
   startBatchConvert(bookIds: string[], options: BatchConvertJobOptions): BatchJobState {
@@ -1543,73 +1131,19 @@ export class BatchJobManager {
   }
 
   getInboxScanResult(jobId?: string): InboxScanResult | null {
-    const targetId = jobId ?? this.latestInboxScanJobId;
-    if (targetId) {
-      const inMem = this.inboxScanResults.get(targetId);
-      if (inMem) return inMem;
-    }
-    if (!jobId) {
-      const persisted = loadPersistedInboxScanCache(this.db);
-      if (persisted) {
-        return {
-          scannedAt: persisted.scannedAt,
-          inboxPath: persisted.inboxPath,
-          items: persisted.items,
-          ...(persisted.splitFolders ? { splitFolders: persisted.splitFolders } : {}),
-        };
-      }
-    }
-    return null;
+    return this.caches.getInboxScanResult(jobId);
   }
 
   updateLatestInboxScanItems(items: InboxStagedItem[]): void {
-    updatePersistedInboxScanItems(this.db, items);
-    const targetId = this.latestInboxScanJobId;
-    if (!targetId) return;
-    const cached = this.inboxScanResults.get(targetId);
-    if (!cached) return;
-    const normalizePath = (p: string) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    const cachedPaths = new Set(cached.items.map((it) => normalizePath(it.sourceRelativePath)));
-    const incomingPaths = new Set(items.map((it) => normalizePath(it.sourceRelativePath)));
-    if (
-      cachedPaths.size !== incomingPaths.size ||
-      [...incomingPaths].some((p) => !cachedPaths.has(p))
-    ) {
-      return;
-    }
-    this.inboxScanResults.set(targetId, { ...cached, items });
+    this.caches.updateLatestInboxScanItems(items);
   }
 
   replaceInboxScanItem(sourceRelativePath: string, replacementItems: InboxStagedItem[]): void {
-    const targetId = this.latestInboxScanJobId;
-    if (!targetId) return;
-    const cached = this.inboxScanResults.get(targetId);
-    if (!cached) return;
-    const persisted = loadPersistedInboxScanCache(this.db);
-    if (persisted && persisted.inboxPath === cached.inboxPath) {
-      this.inboxScanResults.set(targetId, {
-        ...cached,
-        items: persisted.items,
-        ...(persisted.splitFolders ? { splitFolders: persisted.splitFolders } : {}),
-      });
-      return;
-    }
-    const normalizePath = (p: string) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    const targetRel = normalizePath(sourceRelativePath);
-    const idx = cached.items.findIndex((it) => normalizePath(it.sourceRelativePath) === targetRel);
-    if (idx === -1) return;
-    const nextItems = [
-      ...cached.items.slice(0, idx),
-      ...replacementItems,
-      ...cached.items.slice(idx + 1),
-    ];
-    this.inboxScanResults.set(targetId, { ...cached, items: nextItems });
+    this.caches.replaceInboxScanItem(sourceRelativePath, replacementItems);
   }
 
   pruneInboxScanResults(sourceRelativePaths: string[]): void {
-    pruneInboxScanResultsFromCache(this.inboxScanResults, sourceRelativePaths);
-    prunePersistedInboxScanCache(this.db, sourceRelativePaths);
-    invalidateInboxListingCache();
+    this.caches.pruneInboxScanResults(sourceRelativePaths);
   }
 
   startInboxScanJob(
@@ -1669,7 +1203,7 @@ export class BatchJobManager {
   }
 
   getBackupRestoreResult(jobId: string): StageRestoreResult | null {
-    return this.backupRestoreResults.get(jobId) ?? null;
+    return this.caches.getBackupRestoreResult(jobId);
   }
 
   startServerSyncJob(options: StartServerSyncJobOptions): BatchJobState {
@@ -1878,20 +1412,13 @@ export class BatchJobManager {
     if (INBOX_JOB_KINDS.has(kind) && this.hasActiveInboxUpload()) {
       return 'Waiting for Inbox upload';
     }
-    if (FILE_OR_CATALOG_MUTATING_JOB_KINDS.has(kind) && this.activeSyncMutations.size > 0) {
+    if (FILE_OR_CATALOG_MUTATING_JOB_KINDS.has(kind)) {
       const checkLibIdsForSync = new Set<string>([
         ...(spec?.libraryIds ?? []),
         ...(spec?.lockOrganizingLibraryIds ?? []),
       ]);
-      for (const entry of this.activeSyncMutations.values()) {
-        if (entry.inbox) continue;
-        if (
-          checkLibIdsForSync.size === 0 ||
-          !entry.libraryId ||
-          checkLibIdsForSync.has(entry.libraryId)
-        ) {
-          return 'Waiting for active file operation';
-        }
+      if (this.syncLocks.hasBlockingNonInboxMutation(checkLibIdsForSync)) {
+        return 'Waiting for active file operation';
       }
     }
 
@@ -1980,8 +1507,7 @@ export class BatchJobManager {
         const finalJob = this.jobs.get(job.jobId);
         if (finalJob && !isBatchJobActive(finalJob.status)) {
           this.persistJobSnapshot(finalJob);
-          this.lastPersistedCompletedBooks.delete(job.jobId);
-          this.lastPersistedAtMs.delete(job.jobId);
+          this.persistence.clearThrottleForJob(job.jobId);
           this.prunePersistedJobs();
         }
         if (options.resolveExternal) {
@@ -2301,218 +1827,15 @@ export class BatchJobManager {
   }
 
   private loadPersistedJobs(): void {
-    try {
-      const nonTerminalStatuses: BatchJobState['status'][] = [
-        'queued',
-        'running',
-        'pausing',
-        'paused',
-        'cancelling',
-      ];
-      const activeRows = this.db
-        .select()
-        .from(batchJobs)
-        .where(inArray(batchJobs.status, nonTerminalStatuses))
-        .orderBy(desc(batchJobs.startedAt))
-        .all();
-      const finishedRows = this.db
-        .select()
-        .from(batchJobs)
-        .where(notInArray(batchJobs.status, nonTerminalStatuses))
-        .orderBy(desc(batchJobs.startedAt))
-        .limit(MAX_RETAINED_JOBS)
-        .all();
-      const rows = [...activeRows, ...finishedRows];
-
-      const nowIso = new Date().toISOString();
-      for (const row of rows) {
-        let parsed: BatchJobState;
-        try {
-          parsed = JSON.parse(row.stateJson) as BatchJobState;
-        } catch {
-          continue;
-        }
-        if (!parsed || typeof parsed.jobId !== 'string' || typeof parsed.kind !== 'string') {
-          continue;
-        }
-        const retryPayload = parseRetryPayloadJson(row.retryPayloadJson);
-        if (retryPayload) {
-          this.retryPayloads.set(parsed.jobId, retryPayload);
-        }
-        const pauseState = parsePauseStateJson(row.pauseStateJson);
-        if (pauseState && parsed.status === 'paused') {
-          this.pauseStates.set(parsed.jobId, pauseState);
-        }
-        if (isBatchJobActive(parsed.status)) {
-          parsed = {
-            ...parsed,
-            status: 'failed',
-            queuePosition: null,
-            currentBookId: null,
-            currentBookTitle: null,
-            stage: null,
-            currentFile: null,
-            convertTelemetry: null,
-            finishedAt: parsed.finishedAt ?? nowIso,
-            error: parsed.error ?? 'Interrupted by server restart',
-          };
-          parsed.canRetry = this.isJobRetryable(parsed);
-          parsed.canPause = false;
-          parsed.canResume = false;
-          this.persistJobSnapshot(parsed);
-          recordBatchJobActivity(this.db, parsed);
-        } else if (parsed.status === 'paused' && !pauseState) {
-          parsed = {
-            ...parsed,
-            status: 'failed',
-            queuePosition: null,
-            currentBookId: null,
-            currentBookTitle: null,
-            stage: null,
-            currentFile: null,
-            convertTelemetry: null,
-            finishedAt: parsed.finishedAt ?? nowIso,
-            error: 'Unable to resume: persisted pause state is missing or corrupted',
-          };
-          parsed.canRetry = this.isJobRetryable(parsed);
-          parsed.canPause = false;
-          parsed.canResume = false;
-          this.persistJobSnapshot(parsed);
-          recordBatchJobActivity(this.db, parsed);
-        } else {
-          parsed.canRetry = this.isJobRetryable(parsed);
-          parsed.canPause = this.isJobPausable(parsed);
-          parsed.canResume = this.isJobResumable(parsed);
-        }
-        this.jobs.set(parsed.jobId, parsed);
-        this.syncAndCapJobResults(parsed);
-      }
-
-      // Sweep orphaned staged restore upload archives left behind by a server restart
-      // while a backup_restore job was queued or in-flight.
-      try {
-        if (existsSync(this.config.backupsDir)) {
-          for (const entry of readdirSync(this.config.backupsDir)) {
-            if (entry.startsWith('.restore-upload-') && entry.endsWith('.tar.gz')) {
-              rmSync(join(this.config.backupsDir, entry), { force: true });
-            }
-          }
-        }
-      } catch {
-        // Best-effort startup temp cleanup.
-      }
-    } catch (err) {
-      if (!isMissingTableError(err)) {
-        console.warn(
-          '[batch-jobs] Failed to hydrate persisted jobs:',
-          err instanceof Error ? err.message : String(err)
-        );
-      }
-    }
+    this.persistence.loadPersistedJobs();
   }
 
   private persistJobSnapshot(job: BatchJobState): void {
-    try {
-      const succeededIds = this.syncAndCapJobResults(job);
-      const resultsSlice =
-        job.results.length > MAX_PERSISTED_JOB_RESULTS
-          ? job.results.slice(-MAX_PERSISTED_JOB_RESULTS)
-          : job.results;
-      const snapshot: BatchJobState = {
-        ...job,
-        canRetry: this.isJobRetryable(job),
-        canPause: this.isJobPausable(job),
-        canResume: this.isJobResumable(job),
-        convertTelemetry: isBatchJobActive(job.status)
-          ? job.convertTelemetry
-            ? { ...job.convertTelemetry }
-            : null
-          : null,
-        results: resultsSlice.map(cloneBatchJobItemResult),
-      };
-      const stateJson = JSON.stringify(snapshot);
-      const rawRetryPayload = this.retryPayloads.get(snapshot.jobId);
-      const pruneIds = new Set<string>(succeededIds);
-      if (snapshot.status === 'completed') {
-        const skippedIds = this.skippedBookIds.get(snapshot.jobId);
-        if (skippedIds) {
-          for (const id of skippedIds) pruneIds.add(id);
-        }
-      }
-      const retryPayload =
-        rawRetryPayload && pruneIds.size > 0
-          ? pruneSucceededFromRetryPayload(rawRetryPayload, pruneIds)
-          : rawRetryPayload;
-      if (
-        retryPayload &&
-        retryPayload !== rawRetryPayload &&
-        !isBatchJobActive(snapshot.status) &&
-        !isBatchJobPaused(snapshot.status)
-      ) {
-        this.retryPayloads.set(snapshot.jobId, retryPayload);
-      }
-      const retryPayloadJson = retryPayload ? JSON.stringify(retryPayload) : null;
-      const pauseState = this.pauseStates.get(snapshot.jobId);
-      const pauseStateJson = pauseState ? serializePauseState(pauseState) : null;
-      this.db
-        .insert(batchJobs)
-        .values({
-          jobId: snapshot.jobId,
-          kind: snapshot.kind,
-          ownerUserId: snapshot.ownerUserId ?? null,
-          status: snapshot.status,
-          startedAt: snapshot.startedAt,
-          finishedAt: snapshot.finishedAt ?? null,
-          stateJson,
-          retryPayloadJson,
-          pauseStateJson,
-        })
-        .onConflictDoUpdate({
-          target: batchJobs.jobId,
-          set: {
-            status: snapshot.status,
-            finishedAt: snapshot.finishedAt ?? null,
-            stateJson,
-            retryPayloadJson,
-            pauseStateJson,
-          },
-        })
-        .run();
-      this.lastPersistedCompletedBooks.set(snapshot.jobId, snapshot.completedBooks);
-      this.lastPersistedAtMs.set(snapshot.jobId, Date.now());
-    } catch (err) {
-      // Never fail a batch job if persistence encounters an error, but surface it in logs
-      console.warn(
-        `[batch-jobs] Failed to persist job snapshot ${job.jobId}:`,
-        err instanceof Error ? err.message : String(err)
-      );
-    }
+    this.persistence.persistJobSnapshot(job);
   }
 
   private prunePersistedJobs(): void {
-    try {
-      const finishedRows = this.db
-        .select({ jobId: batchJobs.jobId })
-        .from(batchJobs)
-        .where(
-          notInArray(batchJobs.status, ['queued', 'running', 'pausing', 'paused', 'cancelling'])
-        )
-        .orderBy(desc(batchJobs.startedAt))
-        .all();
-
-      if (finishedRows.length <= MAX_RETAINED_JOBS) return;
-      const toDelete = finishedRows.slice(MAX_RETAINED_JOBS).map((row) => row.jobId);
-      if (toDelete.length > 0) {
-        this.db.delete(batchJobs).where(inArray(batchJobs.jobId, toDelete)).run();
-      }
-    } catch (err) {
-      if (!isMissingTableError(err)) {
-        console.warn(
-          '[batch-jobs] Failed to prune persisted jobs:',
-          err instanceof Error ? err.message : String(err)
-        );
-      }
-    }
+    this.persistence.prunePersistedJobs();
   }
 
   private trimOldJobs(): void {
@@ -2524,23 +1847,10 @@ export class BatchJobManager {
       const oldest = finished.shift();
       if (oldest) {
         this.jobs.delete(oldest.jobId);
-        this.inboxScanResults.delete(oldest.jobId);
-        this.silenceDetectResults.delete(oldest.jobId);
-        this.audioIdentifyResults.delete(oldest.jobId);
-        this.backupResults.delete(oldest.jobId);
-        this.backupRestoreResults.delete(oldest.jobId);
-        this.serverSyncResults.delete(oldest.jobId);
+        this.caches.deleteForJob(oldest.jobId);
         this.retryPayloads.delete(oldest.jobId);
         this.pauseStates.delete(oldest.jobId);
-        this.lastPersistedCompletedBooks.delete(oldest.jobId);
-        this.lastPersistedAtMs.delete(oldest.jobId);
-        this.succeededBookIds.delete(oldest.jobId);
-        this.skippedBookIds.delete(oldest.jobId);
-        this.failedBookIds.delete(oldest.jobId);
-        this.syncedResultCount.delete(oldest.jobId);
-        if (this.latestInboxScanJobId === oldest.jobId) {
-          this.latestInboxScanJobId = null;
-        }
+        this.persistence.deleteTrackingForJob(oldest.jobId);
       }
     }
   }

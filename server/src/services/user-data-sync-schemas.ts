@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { nullableRef } from '../routes/schemas/helpers';
+import { nullableRef } from '../lib/schemas/helpers';
 import { SmartCollectionRulesSchema } from './smart-collections';
-import { UpdatePreferencesBodySchema } from '../routes/preferences';
+import { UpdatePreferencesBodySchema } from '../lib/preferences-normalizers';
 
 export const USER_DATA_EXPORT_FORMAT = 'audiobook-server-user-data' as const;
 export const USER_DATA_EXPORT_VERSION = 1 as const;
@@ -285,12 +285,30 @@ export const PortableArchivedHardcoverBookSchema = z.object({
   archivedAt: z.string().min(1),
 });
 
+export const PortableArchivedReadingProgressSchema = z.object({
+  asin: z.string().nullable().optional().default(null),
+  isbn: z.string().nullable().optional().default(null),
+  ebookSha256: z.string().nullable().optional().default(null),
+  titleNorm: z.string().min(1),
+  authorNorm: z.string().nullable().optional().default(null),
+  relativePathNorm: z.string().nullable().optional().default(null),
+  cfi: z.string().nullable().optional().default(null),
+  fraction: z.number().finite().min(0).max(1).default(0),
+  chapterIndex: z.number().int().min(0).nullable().optional().default(null),
+  chapterTitle: z.string().nullable().optional().default(null),
+  chapterFraction: z.number().finite().min(0).max(1).nullable().optional().default(null),
+  clientUpdatedAt: z.string().min(1),
+  serverUpdatedAt: z.string().min(1),
+  archivedAt: z.string().min(1),
+});
+
 export const PortableArchivedUserDataSchema = z.object({
   progress: z.array(PortableArchivedProgressSchema).default([]),
   bookmarks: z.array(PortableArchivedBookmarkSchema).default([]),
   userRatings: z.array(PortableArchivedUserRatingSchema).optional().default([]),
   bookCollections: z.array(PortableArchivedBookCollectionSchema).optional().default([]),
   hardcoverBooks: z.array(PortableArchivedHardcoverBookSchema).optional().default([]),
+  readingProgress: z.array(PortableArchivedReadingProgressSchema).optional().default([]),
 });
 
 export const PortableHardcoverPrefsSchema = z.object({

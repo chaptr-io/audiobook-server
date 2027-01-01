@@ -16,6 +16,7 @@ import {
   type QuickMatchBookInput,
   scoreAudibleCandidate,
 } from './audible-match';
+import { formatMetadataProviderLabel, isCleanAudibleCandidateScore } from './auto-match-fallback';
 import { createAbortError, isAbortError } from './ffprobe';
 import {
   getMatchKey,
@@ -171,11 +172,7 @@ export async function searchAudibleAcrossRegions(params: {
   const hasCleanConfidentMatch = (items: AudibleBookMatch[]): boolean => {
     for (const cand of items) {
       const scored = scoreAudibleCandidate(scoreBookInput, cand);
-      if (scored.disqualified || scored.sequenceStatus === 'conflict') continue;
-      if (scored.confidencePercent < confidentThreshold) continue;
-      const hasNarratorMismatch = scored.narratorScore !== null && scored.narratorScore < 0.5;
-      const hasDurationMismatch = scored.durationScore !== null && scored.durationScore < 0.65;
-      if (!hasNarratorMismatch && !hasDurationMismatch) {
+      if (isCleanAudibleCandidateScore(scored, confidentThreshold)) {
         return true;
       }
     }
@@ -266,17 +263,8 @@ export interface RunAutoMatchResult {
   breakdown: string | null;
 }
 
-const PROVIDER_DISPLAY_LABELS: Record<string, string> = {
-  audible: 'Audible',
-  itunes: 'iTunes',
-  google_books: 'Google Books',
-  open_library: 'Open Library',
-  hardcover: 'Hardcover',
-  goodreads: 'Goodreads',
-};
-
 function formatProviderLabel(provider: MetadataProvider): string {
-  return PROVIDER_DISPLAY_LABELS[provider] ?? provider;
+  return formatMetadataProviderLabel(provider) ?? provider;
 }
 
 /**
@@ -368,10 +356,9 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
       const isCleanAudibleMatch = (cand: AudibleBookMatch | null): boolean => {
         if (!cand) return false;
         const scored = scoreAudibleCandidate(input, cand, minScore);
-        const meetsThreshold = !isAuto || scored.confidencePercent >= confidentThreshold;
-        const hasNarratorMismatch = scored.narratorScore !== null && scored.narratorScore < 0.5;
-        const hasDurationMismatch = scored.durationScore !== null && scored.durationScore < 0.65;
-        return meetsThreshold && !hasNarratorMismatch && !hasDurationMismatch;
+        return isCleanAudibleCandidateScore(scored, isAuto ? confidentThreshold : 0, {
+          ignoreDisqualified: true,
+        });
       };
 
       const addAudibleItems = (items: AudibleBookMatch[]) => {

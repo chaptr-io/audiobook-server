@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, count, desc, eq, gt, isNull, ne } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { getCookie } from 'hono/cookie';
 import { sessions, ssoProviders, type User, users } from '../db/schema';
 import {
   readSavedAccountJar,
@@ -9,10 +9,18 @@ import {
   upsertSavedAccountInJar,
 } from '../lib/account-jar';
 import { getAllowRegistration, getDisableLocalLogin } from '../lib/app-settings';
-import { hasUsableEnabledSsoProvider } from './sso';
-import { generateId, generateRefreshToken, sha256Hex } from '../lib/crypto';
-import { signAccessToken } from '../lib/jwt';
-import { loadUserAllowedLibraryIds, serializeUserPermissions } from '../lib/permissions';
+import {
+  clearAuthCookies,
+  createDeviceSession,
+  getDummyPasswordHash,
+  hasUsableEnabledSsoProvider,
+  type SerializedUserSsoIdentity,
+  serializeUser,
+  setAuthCookies,
+  type SharedAuthProtection,
+} from '../services/auth-sessions';
+import { generateId, sha256Hex } from '../lib/crypto';
+import { loadUserAllowedLibraryIds } from '../lib/permissions';
 import { tolerateOptionalJsonBody } from '../middleware/optional-json-body';
 import {
   createAccountLockoutTracker,
@@ -21,7 +29,6 @@ import {
   setRateLimitHeaders,
 } from '../lib/rate-limit';
 import { rotateRefreshTokenSession } from '../lib/refresh-rotation';
-import { isRequestSecure } from '../lib/request-security';
 import {
   ACCESS_COOKIE_NAME,
   createAuthMiddleware,
@@ -88,162 +95,13 @@ const ChangePasswordBodySchema = z
   })
   .openapi('ChangePasswordRequest');
 
-export interface SerializedUserSsoIdentity {
-  id: string;
-  providerId: string;
-  providerSlug: string;
-  providerName: string;
-  providerPreset: 'google' | 'pocket_id' | 'authentik' | 'generic';
-  subject: string;
-  email: string | null;
-  createdAt: string;
-  lastLoginAt: string;
-}
-
-export function serializeUser(
-  u: Pick<
-    User,
-    | 'id'
-    | 'username'
-    | 'email'
-    | 'passwordHash'
-    | 'role'
-    | 'isActive'
-    | 'canAccessAllLibraries'
-    | 'canDownload'
-    | 'canAccessExplicit'
-    | 'createdAt'
-  >,
-  allowedLibraryIds: string[] = [],
-  effective = true,
-  ssoIdentities?: SerializedUserSsoIdentity[]
-) {
-  return {
-    id: u.id,
-    username: u.username,
-    email: u.email ?? null,
-    hasPassword: Boolean(u.passwordHash),
-    role: u.role,
-    isActive: u.isActive,
-    permissions: serializeUserPermissions(u, allowedLibraryIds, effective),
-    ...(ssoIdentities !== undefined ? { ssoIdentities } : {}),
-    createdAt: u.createdAt,
-  };
-}
-
-function setAuthCookies(
-  c: Context,
-  deps: AppDependencies,
-  accessToken: string,
-  refreshToken: string
-): void {
-  const secure = isRequestSecure(c, deps.config);
-  setCookie(c, ACCESS_COOKIE_NAME, accessToken, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    secure,
-    path: '/',
-    maxAge: deps.config.ACCESS_TOKEN_TTL_SEC,
-  });
-  setCookie(c, REFRESH_COOKIE_NAME, refreshToken, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    secure,
-    path: '/api/auth',
-    maxAge: deps.config.REFRESH_TOKEN_TTL_DAYS * 86400,
-  });
-}
-
-function clearAuthCookies(c: Context, deps: AppDependencies): void {
-  const secure = isRequestSecure(c, deps.config);
-  deleteCookie(c, ACCESS_COOKIE_NAME, { path: '/', secure, sameSite: 'Lax' });
-  deleteCookie(c, REFRESH_COOKIE_NAME, { path: '/api/auth', secure, sameSite: 'Lax' });
-}
-
-export const MAX_REFRESH_GRACE_ENTRIES = 5_000;
-
-export function pruneExpiredGraceEntries(
-  deps: AppDependencies,
-  maxEntries = MAX_REFRESH_GRACE_ENTRIES
-): void {
-  const nowMs = Date.now();
-  for (const [k, v] of deps.refreshGraceCache.entries()) {
-    if (v.expiresAtMs <= nowMs) {
-      deps.refreshGraceCache.delete(k);
-    }
-  }
-  const effectiveMax = Math.max(1, maxEntries);
-  while (deps.refreshGraceCache.size >= effectiveMax) {
-    const oldest = deps.refreshGraceCache.keys().next().value;
-    if (oldest === undefined) break;
-    deps.refreshGraceCache.delete(oldest);
-  }
-}
-
-export async function createDeviceSession(
-  c: Context,
-  deps: AppDependencies,
-  user: User,
-  deviceName?: string,
-  shouldSetCookies = true,
-  includeTokens = !shouldSetCookies
-) {
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const expiresAtIso = new Date(
-    now.getTime() + deps.config.REFRESH_TOKEN_TTL_DAYS * 86400 * 1000
-  ).toISOString();
-
-  const sessionId = generateId();
-  const refreshToken = generateRefreshToken();
-  const refreshTokenHash = sha256Hex(refreshToken);
-  const userAgent = c.req.header('user-agent') ?? null;
-
-  deps.db
-    .insert(sessions)
-    .values({
-      id: sessionId,
-      userId: user.id,
-      refreshTokenHash,
-      prevRefreshTokenHash: null,
-      prevTokenGraceUntil: null,
-      deviceName: deviceName ?? null,
-      userAgent,
-      createdAt: nowIso,
-      lastUsedAt: nowIso,
-      expiresAt: expiresAtIso,
-      revokedAt: null,
-    })
-    .run();
-
-  const accessToken = await signAccessToken(
-    {
-      userId: user.id,
-      sessionId,
-      username: user.username,
-      role: user.role,
-    },
-    deps.config.JWT_SECRET,
-    deps.config.ACCESS_TOKEN_TTL_SEC
-  );
-
-  if (shouldSetCookies) {
-    setAuthCookies(c, deps, accessToken, refreshToken);
-    upsertSavedAccountInJar(c as Context<HonoEnv>, deps, user.id, { sessionId, refreshToken });
-  }
-
-  const allowedLibraryIds =
-    user.role !== 'admin' && !user.canAccessAllLibraries
-      ? loadUserAllowedLibraryIds(deps.db, user.id)
-      : [];
-
-  return {
-    ...(includeTokens ? { accessToken, refreshToken } : {}),
-    expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
-    sessionId,
-    user: serializeUser(user, allowedLibraryIds),
-  };
-}
+export {
+  createDeviceSession,
+  getDummyPasswordHash,
+  type SerializedUserSsoIdentity,
+  serializeUser,
+  type SharedAuthProtection,
+};
 
 const authStatusRoute = createRoute({
   method: 'get',
@@ -486,19 +344,6 @@ const changePasswordRoute = createRoute({
     },
   },
 });
-
-let dummyPasswordHashPromise: Promise<string> | null = null;
-export function getDummyPasswordHash(): Promise<string> {
-  if (!dummyPasswordHashPromise) {
-    dummyPasswordHashPromise = Bun.password.hash('audiobook-server-dummy-password-for-timing');
-  }
-  return dummyPasswordHashPromise;
-}
-
-export interface SharedAuthProtection {
-  loginLimiter: ReturnType<typeof createRateLimiter>;
-  accountLockout: ReturnType<typeof createAccountLockoutTracker>;
-}
 
 export function createAuthRoutes(deps: AppDependencies, sharedProtection?: SharedAuthProtection) {
   const router = new OpenAPIHono<HonoEnv>();

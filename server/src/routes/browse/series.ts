@@ -69,7 +69,7 @@ import {
   TrackSeriesRequestSchema,
   TrackSeriesResponseSchema,
 } from '../schemas';
-import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
+import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './shared';
 
 function parseAudibleRegionOrNull(
   raw: string | null | undefined
@@ -963,11 +963,16 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       const checkedAt = new Date().toISOString();
 
       if (ownedRows.length > 0) {
+        const updatedRatingBookIds = new Set<string>();
         applyAudibleSeriesRatingsToOwnedBooks(
           deps.db,
           audibleBooks,
-          ownedRows.map((r) => r.book)
+          ownedRows.map((r) => r.book),
+          { updatedBookIds: updatedRatingBookIds }
         );
+        if (updatedRatingBookIds.size > 0) {
+          await syncBookSidecars(deps, Array.from(updatedRatingBookIds));
+        }
       }
 
       deps.db
@@ -1400,11 +1405,16 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
       const releasedCount = countMonitoredReleasedMissingBooks(mergedMissing, unmonitoredKeys);
       const now = new Date().toISOString();
+      const updatedRatingBookIds = new Set<string>();
       applyAudibleSeriesRatingsToOwnedBooks(
         deps.db,
         audibleBooks,
-        editionOwnedRows.map((r) => r.book)
+        editionOwnedRows.map((r) => r.book),
+        { updatedBookIds: updatedRatingBookIds }
       );
+      if (updatedRatingBookIds.size > 0) {
+        await syncBookSidecars(deps, Array.from(updatedRatingBookIds));
+      }
 
       if (!libraryId) {
         deps.db
@@ -1519,7 +1529,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     return c.json(job, 202);
   });
 
-  router.openapi(updateSeriesRoute, (c) => {
+  router.openapi(updateSeriesRoute, async (c) => {
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
     const existing = deps.db.select().from(series).where(eq(series.id, id)).get();
@@ -1606,7 +1616,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     });
     tx();
 
-    syncBookSidecars(deps, affectedBookIds);
+    await syncBookSidecars(deps, affectedBookIds);
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json(
@@ -1623,7 +1633,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     );
   });
 
-  router.openapi(deleteSeriesRoute, (c) => {
+  router.openapi(deleteSeriesRoute, async (c) => {
     const { id } = c.req.valid('param');
     const existing = deps.db
       .select({ id: series.id, name: series.name })
@@ -1652,7 +1662,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     });
     tx();
 
-    syncBookSidecars(deps, affectedBookIds);
+    await syncBookSidecars(deps, affectedBookIds);
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json({ deleted: true as const, id, affectedBookCount: affectedBookIds.length }, 200);

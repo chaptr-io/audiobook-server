@@ -71,10 +71,14 @@ const downloadHeadRoute = createRoute({
   responses: streamResponses,
 });
 
-import { resolvePathInsideRoot } from '../lib/path-safety';
+import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../lib/path-safety';
 
 function resolveTrackPath(audiobooksDir: string, relativePath: string): string | null {
-  return resolvePathInsideRoot(audiobooksDir, relativePath);
+  const filePath = resolvePathInsideRoot(audiobooksDir, relativePath);
+  if (!filePath || !isRealPathInsideAnyRoot([audiobooksDir], filePath)) {
+    return null;
+  }
+  return filePath;
 }
 
 export function createStreamRoutes(deps: AppDependencies) {

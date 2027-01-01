@@ -414,7 +414,7 @@ describe('media pipeline — prune, reconcile, recycle restore, and version prom
       .run();
 
     const mockEvents = { emitLibraryUpdated: () => {} };
-    const trashRes = moveBooksToRecycleBin(
+    const trashRes = await moveBooksToRecycleBin(
       { db: conn.db, sqlite: conn.sqlite, config, events: mockEvents as never },
       ['book-a'],
       'user-1'

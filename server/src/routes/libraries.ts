@@ -28,9 +28,9 @@ import {
   ErrorSchema,
   LibraryOrganizationConfigPatchSchema,
   LibrarySummarySchema,
+  nullableRef,
   ScanRunSchema,
 } from './schemas';
-import { nullableRef } from './schemas/helpers';
 
 const idParam = z.object({ id: z.string().uuid() });
 const iconSchema = z.enum(LIBRARY_ICONS);

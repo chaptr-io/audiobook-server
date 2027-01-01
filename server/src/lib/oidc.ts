@@ -517,7 +517,8 @@ export async function verifyIdToken(
     jwksUri: string;
     nowSec?: number;
   },
-  fetchFn: FetchLike = fetch
+  fetchFn: FetchLike = fetch,
+  networkOptions?: OidcNetworkOptions
 ): Promise<Record<string, unknown>> {
   const parts = params.idToken.split('.');
   if (parts.length !== 3) {
@@ -535,7 +536,7 @@ export async function verifyIdToken(
   const signatureBytes = Buffer.from(sigB64, 'base64url');
 
   const tryVerify = async (bypassCache: boolean): Promise<boolean> => {
-    const keys = await fetchJwks(params.jwksUri, fetchFn, bypassCache);
+    const keys = await fetchJwks(params.jwksUri, fetchFn, bypassCache, networkOptions);
     const matchingKeys = header.kid ? keys.filter((k) => k.kid === header.kid) : keys;
     const candidates = matchingKeys.length > 0 ? matchingKeys : keys;
     for (const key of candidates) {

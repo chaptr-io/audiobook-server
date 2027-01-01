@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
+import { MEDIA_PRIORITY_INTERACTIVE, mediaSubprocessLimiter } from './media-concurrency';
 import { inspectImageFileAsync } from './image-info';
 import { resolveCoverPath } from './path-safety';
 import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
@@ -225,12 +226,10 @@ async function generateThumbnail(
     const otherFinalPath = join(thumbsDir, `${baseName}${otherExt}`);
 
     try {
-      const ok = await runFfmpegThumb(
-        sourceAbsPath,
-        tempPath,
-        attempt.format,
-        maxDimension,
-        signal
+      const ok = await mediaSubprocessLimiter.run(
+        () => runFfmpegThumb(sourceAbsPath, tempPath, attempt.format, maxDimension, signal),
+        signal,
+        MEDIA_PRIORITY_INTERACTIVE
       );
       if (!ok) continue;
 

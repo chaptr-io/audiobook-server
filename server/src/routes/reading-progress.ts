@@ -4,23 +4,11 @@ import { books, readingProgress, type ReadingProgressRow } from '../db/schema';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
-import { ErrorSchema } from './schemas';
+import { ErrorSchema, ReadingProgressSchema, type SerializedReadingProgress } from './schemas';
+
+export { ReadingProgressSchema, type SerializedReadingProgress };
 
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000; // 5 minutes
-
-export const ReadingProgressSchema = z.object({
-  bookId: z.string(),
-  cfi: z.string().nullable(),
-  fraction: z.number().min(0).max(1),
-  chapterIndex: z.number().int().min(0).nullable(),
-  chapterTitle: z.string().nullable(),
-  chapterFraction: z.number().min(0).max(1).nullable(),
-  ebookSha256: z.string().nullable(),
-  clientUpdatedAt: z.string(),
-  serverUpdatedAt: z.string(),
-});
-
-export type SerializedReadingProgress = z.infer<typeof ReadingProgressSchema>;
 
 export function serializeReadingProgress(row: ReadingProgressRow): SerializedReadingProgress {
   return {

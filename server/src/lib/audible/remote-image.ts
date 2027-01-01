@@ -1,4 +1,4 @@
-import { ALLOWED_COVER_HOSTS, type FetchLike, MAX_REMOTE_COVER_BYTES } from '../audible';
+import { ALLOWED_COVER_HOSTS, type FetchLike, MAX_REMOTE_COVER_BYTES } from './core';
 import { createAbortError } from '../ffprobe';
 import { BodyTooLargeError, readStreamWithLimit } from '../read-body';
 import {

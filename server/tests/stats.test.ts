@@ -251,6 +251,10 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
     expect(stats.availableYears).toContain(currentYear);
     expect(stats.availableYears).toContain(prevYear);
 
+    const expectedCurrentYearSessions = [twoDaysAgoIso, yesterdayIso, todayIso].filter(
+      (iso) => new Date(iso).getUTCFullYear() === currentYear
+    ).length;
+
     // 4. Check Personal Year in Review for current year vs previous year
     const yirCurrentRes = await ctx.app.request(`/api/stats/year-in-review/${currentYear}?tz=UTC`, {
       headers: adminHeaders,
@@ -266,7 +270,7 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
       topMonth: { monthIndex: number } | null;
     };
     expect(yirCurrent.booksFinished).toBe(2); // Dust + Steel (Classic was prevYear)
-    expect(yirCurrent.sessionsCount).toBe(3);
+    expect(yirCurrent.sessionsCount).toBe(expectedCurrentYearSessions);
     expect(yirCurrent.booksListenedCount).toBe(2);
     expect(yirCurrent.topAuthor?.name).toBe('B. V. Larson');
     expect(yirCurrent.topNarrator?.name).toBe('Mark Boyett');
@@ -312,7 +316,7 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
     };
     expect(serverYir.booksAdded).toBe(3);
     expect(serverYir.authorsAdded).toBe(2); // B. V. Larson + Frank Herbert
-    expect(serverYir.sessionsCount).toBe(3);
+    expect(serverYir.sessionsCount).toBe(expectedCurrentYearSessions);
     expect(serverYir.totalSizeBytes).toBeGreaterThan(0);
     expect(serverYir.addedSizeBytes).toBe(serverYir.totalSizeBytes);
     expect(serverYir.totalDurationSec).toBeGreaterThan(400);

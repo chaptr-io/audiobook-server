@@ -583,7 +583,7 @@ describe('book versions, organizer multi-version moves, and sync timestamps', ()
       .run();
     ctx.deps.db.insert(bookAuthors).values({ bookId, authorId: sourceId, position: 0 }).run();
 
-    mergeAuthorGroup(
+    await mergeAuthorGroup(
       { db: ctx.deps.db, sqlite: ctx.deps.sqlite, config: ctx.deps.config },
       { targetAuthorId: targetId, sourceAuthorIds: [sourceId] }
     );

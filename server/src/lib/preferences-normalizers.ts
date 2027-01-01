@@ -1,4 +1,4 @@
-import { createRoute, z } from '@hono/zod-openapi';
+import { z } from '@hono/zod-openapi';
 import type { UserPreference } from '../db/schema';
 import {
   BorderStylePresetSchema,
@@ -13,9 +13,7 @@ import {
   SearchLinkLayoutItemSchema,
   EqBandsSchema,
   EqPresetSchema,
-  ErrorSchema,
   HomeSectionItemSchema,
-  PlayerPreferencesSchema,
   type ReaderSettings,
   ReaderSettingsSchema,
   RadiusStylePresetSchema,
@@ -32,7 +30,7 @@ import {
   type ThemeStyleSchema,
   TonePresetSchema,
   VisualThemeSchema,
-} from '../routes/schemas';
+} from './schemas';
 
 export type TonePreset = z.infer<typeof TonePresetSchema>;
 export type SingleTonePreset = z.infer<typeof SingleTonePresetSchema>;
@@ -1213,52 +1211,6 @@ export const UpdatePreferencesBodySchema = z
     readerSettings: ReaderSettingsSchema.nullable().optional(),
   })
   .openapi('UpdatePlayerPreferencesRequest');
-
-export const getPreferencesRoute = createRoute({
-  method: 'get',
-  path: '/',
-  tags: ['Preferences'],
-  summary: 'Get per-user player preferences',
-  security: [{ BearerAuth: [] }],
-  responses: {
-    200: {
-      description: 'Player preferences',
-      content: { 'application/json': { schema: PlayerPreferencesSchema } },
-    },
-    401: {
-      description: 'Unauthorized',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-  },
-});
-
-export const patchPreferencesRoute = createRoute({
-  method: 'patch',
-  path: '/',
-  tags: ['Preferences'],
-  summary: 'Update per-user player preferences (synced across devices)',
-  security: [{ BearerAuth: [] }],
-  request: {
-    body: {
-      content: { 'application/json': { schema: UpdatePreferencesBodySchema } },
-      required: true,
-    },
-  },
-  responses: {
-    200: {
-      description: 'Updated player preferences',
-      content: { 'application/json': { schema: PlayerPreferencesSchema } },
-    },
-    400: {
-      description: 'Validation error',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-    401: {
-      description: 'Unauthorized',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
-  },
-});
 
 export type UpdatePreferencesBody = z.infer<typeof UpdatePreferencesBodySchema>;
 

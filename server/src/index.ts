@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { and, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { createApp } from './app';
-import { syncBookSidecars } from './routes/browse/shared';
+import { syncBookSidecars } from './services/sidecar-sync';
 import { createConfig } from './config';
 import { createDatabase, runMigrations } from './db';
 import { books } from './db/schema';
@@ -64,7 +64,7 @@ if (deduped.mergedSeries > 0 || deduped.mergedAuthors > 0 || deduped.mergedNarra
     `[startup] Merged typographic duplicates: ${deduped.mergedSeries} series, ${deduped.mergedAuthors} authors, ${deduped.mergedNarrators} narrators`
   );
   if (deduped.affectedBookIds.length > 0) {
-    syncBookSidecars({ db: conn.db, config }, deduped.affectedBookIds);
+    await syncBookSidecars({ db: conn.db, config }, deduped.affectedBookIds);
   }
 }
 
@@ -78,7 +78,7 @@ if (
     `[startup] Migrated dramatized editions: ${dramatizedMigrated.mergedSeries} merged series, ${dramatizedMigrated.renamedSeries} renamed series, ${dramatizedMigrated.updatedBooks} books`
   );
   if (dramatizedMigrated.affectedBookIds.length > 0) {
-    syncBookSidecars({ db: conn.db, config }, dramatizedMigrated.affectedBookIds);
+    await syncBookSidecars({ db: conn.db, config }, dramatizedMigrated.affectedBookIds);
   }
 }
 

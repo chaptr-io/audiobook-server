@@ -7,6 +7,50 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.6',
+    date: '2026-12-31',
+    title: 'Simplified Inbox EPUB Attach UX',
+    changes: [
+      'Removed the confusing "Create as new instead" button on matched Inbox EPUB/audio items and clarified the banner to "Add EPUB to existing book"; switching the target library dropdown now automatically detaches into a separate book in the chosen library (and reattaches if switched back)',
+    ],
+  },
+  {
+    version: '1.103.5',
+    date: '2026-12-31',
+    title: 'Auto-canonicalize author and narrator spellings',
+    changes: [
+      'Automatically match incoming author and narrator spelling variants (such as initials spacing, diacritics, and Last, First order) to existing library entities during Inbox scans, manual Inbox searches, and book metadata syncs',
+      'Reconcile brand-new author and narrator spelling differences across items in the same Inbox batch before computing destination folders',
+    ],
+  },
+  {
+    version: '1.103.4',
+    date: '2026-12-31',
+    title: 'Async sidecar sync, modular batch manager & media pipeline bounds',
+    changes: [
+      'Converted sidecar metadata sync to non-blocking async I/O with bounded concurrency, added /tmp disk-space pre-flight checks, head+tail PDF metadata reads, streaming EPUB SHA-256 hashing, and alignment subprocess timeout escalation',
+      'Relocated shared Zod schemas to server/src/lib/schemas, extracted BatchJobManager persistence/locks/caches modules, and unified auto-match fallback cascade helpers',
+    ],
+  },
+  {
+    version: '1.103.3',
+    date: '2026-12-31',
+    title: 'Server security, sync & performance hardening',
+    changes: [
+      'Wired ebook alignment jobs into pause/resume and retry, added archived reading progress to server-to-server sync, and added mutation locks & sidecar sync coverage',
+      'Enforced symlink realpath checks on audio streaming, added legacy Android (< 1.22.0) ebook-only compatibility, converted recycle-bin purge/list to async, added shared FFmpeg concurrency limits, and pushed stats aggregations into SQLite with cached smart-collection catalog evaluation',
+    ],
+  },
+  {
+    version: '1.103.2',
+    date: '2026-12-31',
+    title: 'Server architecture & recycle bin hardening',
+    changes: [
+      'Moved Recycle Bin book deletion to non-blocking async file moves and included .jpeg sidecar covers when trashing standalone books',
+      'Broke circular server module imports and cleaned up route/service layering',
+    ],
+  },
+  {
     version: '1.103.1',
     date: '2026-12-31',
     title: 'Default All Libraries On & Shared Library Settings',

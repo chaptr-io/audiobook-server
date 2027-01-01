@@ -16,6 +16,12 @@ import {
   identifyAudiobookFromAudio,
   MAX_AUDIO_TRANSCRIPT_CHARS,
 } from '../lib/audio-identify';
+import {
+  formatMetadataProviderLabel,
+  hasSeriesOrSequenceConfirmation,
+  isCleanAudibleCandidateScore,
+  runExternalProviderFallbackCascade,
+} from '../lib/auto-match-fallback';
 import { loadAudioIdentifyLibraryHints } from '../lib/audio-identify-hints';
 import { combineAbortSignals } from '../lib/spawn-utils';
 import {
@@ -49,7 +55,6 @@ import { HardcoverClient, scoreBookMatch } from '../lib/hardcover';
 import { inspectImageFile } from '../lib/image-info';
 import { normalizeMatchSourceUrl } from '../lib/match-status';
 import {
-  type ExternalMetadataProvider,
   getMatchKey,
   type ProviderSearchRequestTrace,
   resolveAutoMatchProvidersForMedia,
@@ -515,7 +520,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   router.use('/:id/match', requireAdmin);
   router.use('/:id/match/*', requireAdmin);
 
-  router.openapi(clearBookMatchRoute, (c) => {
+  router.openapi(clearBookMatchRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const { writeSidecar } = c.req.valid('query');
@@ -555,7 +560,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
       const sidecarPath = resolveSidecarMetadataPath(bookRootDir, existing.relativePath);
       if (sidecarPath && existsSync(sidecarPath)) {
-        sidecarWritten = syncBookSidecars(deps, [id]) > 0;
+        sidecarWritten = (await syncBookSidecars(deps, [id])) > 0;
       }
     }
 
@@ -587,7 +592,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     );
   });
 
-  router.openapi(markBookManualMatchRoute, (c) => {
+  router.openapi(markBookManualMatchRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const { writeSidecar } = c.req.valid('query');
@@ -624,7 +629,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     let sidecarWritten = false;
     if (writeSidecar === 'true') {
-      sidecarWritten = syncBookSidecars(deps, [id]) > 0;
+      sidecarWritten = (await syncBookSidecars(deps, [id])) > 0;
     }
 
     const userProgress = deps.db
@@ -801,72 +806,35 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
       const googleBooksApiKey = getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined;
       const autoSettings = getAutoMatchSettings(deps.db);
-      const fallbackOrder = resolveAutoMatchProvidersForMedia(
+      const formatProviderLabel = (p: string | undefined): string | null =>
+        formatMetadataProviderLabel(p, { itunesLabel: 'Apple Books' });
+
+      const cascade = await runExternalProviderFallbackCascade({
         autoSettings,
-        Boolean(hardcoverToken),
-        isEbookOnly ? 'ebook' : 'audiobook'
-      ).filter((p): p is ExternalMetadataProvider => p !== 'audible');
-      let attempts = baseAttempts;
-      const pooled: AudibleBookMatch[] = [...initialItems];
-      let winningProviderLabel: string | null = null;
-
-      const formatProviderLabel = (p: string | undefined): string | null => {
-        switch (p) {
-          case 'itunes':
-            return 'Apple Books';
-          case 'google_books':
-            return 'Google Books';
-          case 'hardcover':
-            return 'Hardcover';
-          case 'open_library':
-            return 'Open Library';
-          case 'librivox':
-            return 'LibriVox';
-          case 'internet_archive':
-            return 'Internet Archive';
-          default:
-            return null;
-        }
-      };
-
-      for (const extProvider of fallbackOrder) {
-        attempts += 1;
-        try {
-          const extItems = await searchExternalMetadataProvider(extProvider, {
-            title: fallbackTitle,
-            author: fallbackAuthor,
-            isbn: fallbackIsbn,
-            asin: query.asin || (book.asin ?? undefined),
-            region: query.region,
-            limit: 12,
-            fetchFn,
-            signal: c.req.raw.signal,
-            googleBooksApiKey,
-            hardcoverToken,
-            preferEbookEdition: isEbookOnly,
-            onRequest: (trace) => initialRequests.push(trace),
-          });
-          if (extItems.length > 0) {
-            pooled.push(...extItems);
-            const extRanked = scoreAndSort(extItems);
-            const providerLabel = formatProviderLabel(extProvider) ?? extProvider;
-            if (isConfidentTopMatch(extRanked)) {
-              winningProviderLabel = providerLabel;
-              break;
-            }
-            if (!winningProviderLabel) {
-              winningProviderLabel = providerLabel;
-            }
-          }
-        } catch {
-          // Continue to next fallback provider
-        }
-      }
-
-      if (pooled.length === initialItems.length) {
+        isEbookOnly,
+        title: fallbackTitle,
+        author: fallbackAuthor,
+        isbn: fallbackIsbn,
+        asin: query.asin || (book.asin ?? undefined),
+        region: query.region,
+        limit: 12,
+        fetchFn,
+        signal: c.req.raw.signal,
+        googleBooksApiKey,
+        hardcoverToken,
+        baseAttempts,
+        initialItems,
+        requests: initialRequests,
+        isConfident: (extItems) => isConfidentTopMatch(scoreAndSort(extItems)),
+      });
+      if (!cascade) {
         return null;
       }
 
+      const { pooled, attempts, winningProvider } = cascade;
+      const winningProviderLabel = winningProvider
+        ? (formatProviderLabel(winningProvider) ?? winningProvider)
+        : null;
       const ranked = scoreAndSort(pooled);
       const topSource = ranked.items[0]?.source;
       const topSourceLabel = formatProviderLabel(topSource) ?? winningProviderLabel;
@@ -1242,13 +1210,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         const scored = scoreAudibleCandidate(matchInput, cand);
         if (!scored.disqualified && scored.confidencePercent > bestConfidence) {
           bestConfidence = scored.confidencePercent;
-          bestConfirmsSeriesOrSeq =
-            scored.sequenceStatus === 'match' ||
-            (scored.seriesScore !== null && scored.seriesScore >= 0.7);
-          const hasNarratorMismatch = scored.narratorScore !== null && scored.narratorScore < 0.5;
-          const hasDurationMismatch = scored.durationScore !== null && scored.durationScore < 0.65;
-          bestClean =
-            scored.confidencePercent >= 80 && !hasNarratorMismatch && !hasDurationMismatch;
+          bestConfirmsSeriesOrSeq = hasSeriesOrSequenceConfirmation(scored);
+          bestClean = isCleanAudibleCandidateScore(scored, 80, { ignoreDisqualified: true });
         }
       }
       return { bestConfidence, bestConfirmsSeriesOrSeq, bestClean };
@@ -1627,7 +1590,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     tx();
 
     if (siblingBookIds.length > 0) {
-      syncBookSidecars(deps, siblingBookIds);
+      await syncBookSidecars(deps, siblingBookIds);
     }
 
     // Optionally download & cache remote cover image
@@ -1702,7 +1665,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     let sidecarWritten = false;
     if (body.writeSidecar) {
-      sidecarWritten = syncBookSidecars(deps, [id]) > 0;
+      sidecarWritten = (await syncBookSidecars(deps, [id])) > 0;
     }
 
     let embedJob = null;
@@ -1957,7 +1920,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     method: 'post',
     path: '/{id}/identify-audio',
     tags: ['Books'],
-    summary: 'Identify book metadata by analyzing intro/outro audio clips (admin only)',
+    deprecated: true,
+    summary:
+      'Identify book metadata from audio clips synchronously (deprecated: use POST /api/books/{id}/identify-audio/start for 202 async job)',
     security: [{ BearerAuth: [] }],
     middleware: [requireAdmin] as const,
     request: {
@@ -2056,7 +2021,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           })
           .where(eq(books.id, book.id))
           .run();
-        syncBookSidecars(deps, [book.id]);
+        await syncBookSidecars(deps, [book.id]);
       }
       return c.json(result, 200);
     } catch (err) {
@@ -2155,8 +2120,8 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       trackPaths: [safePaths[0]!, safePaths[safePaths.length - 1]!],
       totalDurationSec: book.durationSec > 0 ? book.durationSec : null,
       settings: audioSettings,
-      onTranscriptSaved: () => {
-        syncBookSidecars(deps, [book.id]);
+      onTranscriptSaved: async () => {
+        await syncBookSidecars(deps, [book.id]);
       },
     });
     return c.json(job, 202);

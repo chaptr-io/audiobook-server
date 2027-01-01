@@ -34,6 +34,7 @@ import {
   userBookRatings,
   userHardcoverBooks,
 } from '../db/schema';
+import { compareSemver, extractAndroidAppVersion } from '../lib/android-client-version';
 import { safeClientError } from '../lib/error-response';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
 import { evaluateBookFileMetadataStatus } from '../lib/file-metadata-sync';
@@ -424,6 +425,16 @@ export function createBookRoutes(deps: AppDependencies) {
       .where(eq(readingProgress.userId, auth.userId))
       .get();
 
+    // COMPAT(android < 1.22.0): Older Android APKs did not filter `hasAudio` and expect
+    // audio tracks on returned books; default omitted `format` to 'audio' for those clients.
+    const androidVersion = extractAndroidAppVersion(
+      c.req.header('user-agent'),
+      c.req.header('x-app-version')
+    );
+    const legacyAndroidAudioOnly =
+      !query.format && androidVersion !== null && compareSemver(androidVersion, '1.22.0') < 0;
+    const effectiveFormat = legacyAndroidAudioOnly ? 'audio' : query.format;
+
     const etag = computeWeakEtag([
       'books-v6',
       auth.userId,
@@ -439,7 +450,7 @@ export function createBookRoutes(deps: AppDependencies) {
       query.matched,
       query.organized,
       query.inProgress,
-      query.format,
+      effectiveFormat,
       query.fileMetadataSync,
       query.sort,
       includeMissing,
@@ -517,7 +528,7 @@ export function createBookRoutes(deps: AppDependencies) {
       intersectIds(rows.map((r) => r.bookId));
     }
     const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
-    const hasFormatFilter = Boolean(query.format && query.format !== 'all');
+    const hasFormatFilter = Boolean(effectiveFormat && effectiveFormat !== 'all');
     const canPaginateInSql =
       effectiveSort !== 'relevance' &&
       effectiveSort !== 'series' &&
@@ -826,11 +837,11 @@ export function createBookRoutes(deps: AppDependencies) {
           const rel = preloadedRelMap!.get(b.id);
           const hasAudio = (rel?.trackCount ?? 0) > 0;
           const hasEbook = rel?.hasEbook ?? false;
-          if (query.format === 'audio') return hasAudio;
-          if (query.format === 'ebook') return hasEbook;
-          if (query.format === 'audio_only') return hasAudio && !hasEbook;
-          if (query.format === 'ebook_only') return !hasAudio && hasEbook;
-          if (query.format === 'hybrid') return hasAudio && hasEbook;
+          if (effectiveFormat === 'audio') return hasAudio;
+          if (effectiveFormat === 'ebook') return hasEbook;
+          if (effectiveFormat === 'audio_only') return hasAudio && !hasEbook;
+          if (effectiveFormat === 'ebook_only') return !hasAudio && hasEbook;
+          if (effectiveFormat === 'hybrid') return hasAudio && hasEbook;
           return true;
         });
       }
@@ -1599,7 +1610,7 @@ export function createBookRoutes(deps: AppDependencies) {
     return next();
   });
 
-  router.openapi(updateBookRoute, (c) => {
+  router.openapi(updateBookRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
@@ -1742,7 +1753,7 @@ export function createBookRoutes(deps: AppDependencies) {
     tx();
 
     if (siblingBookIds.length > 0) {
-      syncBookSidecars(deps, siblingBookIds);
+      await syncBookSidecars(deps, siblingBookIds);
     }
 
     const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
@@ -1757,7 +1768,7 @@ export function createBookRoutes(deps: AppDependencies) {
 
     let sidecarWritten = false;
     if (body.writeSidecar) {
-      sidecarWritten = syncBookSidecars(deps, [id]) > 0;
+      sidecarWritten = (await syncBookSidecars(deps, [id])) > 0;
     }
 
     const userProgress = deps.db

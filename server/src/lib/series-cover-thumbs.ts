@@ -3,6 +3,7 @@ import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
+import { MEDIA_PRIORITY_INTERACTIVE, mediaSubprocessLimiter } from './media-concurrency';
 import type { CoverThumbResult } from './cover-thumbs';
 import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
 
@@ -204,7 +205,11 @@ async function generateCollage(
     if (signal?.aborted) return null;
     const tempPath = join(collagesDir, `.${cacheKey}-${uniqueSuffix}.tmp${attempt.ext}`);
     const finalPath = join(collagesDir, `${cacheKey}${attempt.ext}`);
-    const ok = await runFfmpegCollage(sourcePaths, tempPath, attempt.format, dimension, signal);
+    const ok = await mediaSubprocessLimiter.run(
+      () => runFfmpegCollage(sourcePaths, tempPath, attempt.format, dimension, signal),
+      signal,
+      MEDIA_PRIORITY_INTERACTIVE
+    );
     if (!ok) {
       await rm(tempPath, { force: true }).catch(() => {});
       continue;

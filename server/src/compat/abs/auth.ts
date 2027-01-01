@@ -5,7 +5,6 @@ import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
 import { bookmarks, books, libraries, progress, sessions, users } from '../../db/schema';
 import { getDisableLocalLogin } from '../../lib/app-settings';
-import { hasUsableEnabledSsoProvider } from '../../routes/sso';
 import { signAccessToken, verifyAccessToken } from '../../lib/jwt';
 import {
   canAccessBook,
@@ -16,7 +15,11 @@ import {
 import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../../lib/rate-limit';
 import { rotateRefreshTokenSession } from '../../lib/refresh-rotation';
 import { invalidateAuthCacheForSession } from '../../middleware/auth';
-import { getDummyPasswordHash, type SharedAuthProtection } from '../../routes/auth';
+import {
+  getDummyPasswordHash,
+  hasUsableEnabledSsoProvider,
+  type SharedAuthProtection,
+} from '../../services/auth-sessions';
 import { recordActivity } from '../../services/activity-log';
 import type { AppDependencies, AuthContext, HonoEnv } from '../../types';
 import { parseAbsJsonBody } from './routes-shared';

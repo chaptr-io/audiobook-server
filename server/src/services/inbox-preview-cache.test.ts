@@ -72,17 +72,16 @@ function createManagerWithScan(items: InboxStagedItem[]): BatchJobManager {
     inboxPath: '/inbox',
     items,
   };
-  (
+  const caches = (
     manager as unknown as {
-      inboxScanResults: Map<string, InboxScanResult>;
-      latestInboxScanJobId: string | null;
+      caches: {
+        inboxScanResults: Map<string, InboxScanResult>;
+        latestInboxScanJobId: string | null;
+      };
     }
-  ).inboxScanResults.set(scanJobId, scanResult);
-  (
-    manager as unknown as {
-      latestInboxScanJobId: string | null;
-    }
-  ).latestInboxScanJobId = scanJobId;
+  ).caches;
+  caches.inboxScanResults.set(scanJobId, scanResult);
+  caches.latestInboxScanJobId = scanJobId;
   return manager;
 }
 

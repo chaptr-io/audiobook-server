@@ -437,9 +437,9 @@ const recycledVersionPlaybackRoute = createRoute({
 });
 
 export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
-  router.openapi(listRecycleBinRoute, (c) => {
+  router.openapi(listRecycleBinRoute, async (c) => {
     const { libraryId, source, limit, offset } = c.req.valid('query');
-    const result = listRecycledBooks(deps, { libraryId, source });
+    const result = await listRecycledBooks(deps, { libraryId, source });
     if (limit !== undefined || offset !== undefined) {
       const start = offset ?? 0;
       return c.json(
@@ -484,7 +484,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     }
   });
 
-  router.openapi(deleteRecycleBinRoute, (c) => {
+  router.openapi(deleteRecycleBinRoute, async (c) => {
     const { libraryId, source } = c.req.valid('query');
     const body = c.req.valid('json');
     const lock = deps.batchJobs.tryAcquireSyncMutation({
@@ -494,9 +494,9 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     if (!lock.ok) return c.json({ error: lock.reason } as never, 409 as never);
     try {
       if (body?.bookIds && body.bookIds.length > 0) {
-        return c.json(permanentlyDeleteRecycledBooks(deps, body.bookIds), 200);
+        return c.json(await permanentlyDeleteRecycledBooks(deps, body.bookIds), 200);
       }
-      return c.json(emptyRecycleBin(deps, { libraryId, source }), 200);
+      return c.json(await emptyRecycleBin(deps, { libraryId, source }), 200);
     } finally {
       lock.release();
     }
