@@ -1,44 +1,35 @@
 import type { Database } from 'bun:sqlite';
-import { eq, inArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import {
-  type Author,
-  authors,
-  type Book,
-  books,
-  type Narrator,
-  narrators,
-  type Series,
-  series,
-} from '../db/schema';
-import { getGoogleBooksApiKey } from '../lib/app-settings';
 import type { AudibleRegion, FetchLike } from '../lib/audible';
 import type { AudioIdentifyResult } from '../lib/audio-identify';
 import type { SilenceDetectOptions, SilenceDetectResult } from '../lib/chapters';
-import { generateId } from '../lib/crypto';
-import { isAbortError } from '../lib/ffprobe';
 import type { AppDependencies } from '../types';
 import {
   type CreateBackupOptions,
   type CreateBackupResult,
-  isRestoreStagingInFlight,
   onRestoreStagingEnded,
   type StageRestoreOptions,
   type StageRestoreResult,
 } from './backup';
 import {
-  evaluateCancelJob,
-  evaluatePauseJob,
-  evaluateResumeJob,
-  isEffectivePauseRequested,
-} from './batch/lifecycle';
+  type ActiveBatchJobEntry,
+  getBlockingReason,
+  type QueuedBatchJobEntry,
+} from './batch/conflicts';
+import {
+  type BatchJobControlHost,
+  cancelBatchJob,
+  pauseBatchJob,
+  resumeBatchJob,
+  retryBatchJob,
+} from './batch/job-controls';
+import { isEffectivePauseRequested } from './batch/lifecycle';
 import { type BatchJobPauseState, isBatchJobKindPausable } from './batch/pause-state';
 import { BatchJobPersistence, MAX_RETAINED_JOBS } from './batch/persistence';
 import { BatchResultCaches } from './batch/result-caches';
 import {
   type BatchJobRetryPayload,
-  dispatchRetryPayload,
   isBatchJobStatusRetryable,
   mergeRetryPayloads,
   type RetryDispatchContext,
@@ -68,7 +59,6 @@ import {
 import type {
   BatchJobHost,
   BatchQueueItem,
-  BatchWorkerOutcome,
   BookTelemetryUpdate,
   InboxScanResult,
   ServerSyncJobResultEntry,
@@ -98,11 +88,19 @@ import {
 } from './batch/runners/organize-inbox-jobs';
 import { startBatchRefreshRatings } from './batch/runners/refresh-ratings';
 import {
-  JOB_KIND_WAITING_LABELS,
-  SyncMutationLockRegistry,
-  type SyncMutationScope,
-} from './batch/sync-mutation-locks';
-import { createThrottledLibraryNotifier } from './batch/throttled-library-notify';
+  runSequentialAuthorJob,
+  runSequentialBookJob,
+  runSequentialNarratorJob,
+  type SequentialRunnerHost,
+  runSequentialSeriesJob,
+} from './batch/sequential-runner';
+import { SyncMutationLockRegistry, type SyncMutationScope } from './batch/sync-mutation-locks';
+import {
+  applyBatchBookTelemetry,
+  clearBatchJobTelemetry,
+  cloneBatchJobState,
+  createBatchJobState,
+} from './batch/telemetry';
 import {
   type BatchCheckFileMetadataOptions,
   type BatchEmbedOptions,
@@ -122,14 +120,8 @@ import {
 } from './batch/types';
 import type { BookHistoryActor } from './book-history';
 import type { MetadataEmbedder } from './embedder';
-import {
-  type BatchJobItemResult,
-  type BatchJobKind,
-  type BatchJobState,
-  cloneBatchJobItemResult,
-  type EventBus,
-} from './events';
-import { getUserHardcoverToken, type HardcoverSyncService } from './hardcover-sync';
+import type { BatchJobKind, BatchJobState, EventBus } from './events';
+import type { HardcoverSyncService } from './hardcover-sync';
 import type { InboxDeleteItemInput, InboxStagedItem } from './inbox';
 import {
   type AuthorMergeGroupInput,
@@ -155,97 +147,6 @@ export {
   type SyncMutationScope,
 };
 
-const TELEMETRY_EMIT_INTERVAL_MS = 200;
-
-/**
- * Job kinds that should not run two separate instances concurrently (e.g., when
- * resuming a paused job while a fresh job of the same kind is active).
- */
-const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
-  'embed',
-  'align_ebook',
-  'rescan',
-  'import_file_metadata',
-  'quick_match',
-  'refresh_ratings',
-  'analyze_loudness',
-  'detect_silence',
-  'check_file_metadata',
-  'check_series_audible',
-  'check_authors_audible',
-  'check_narrators_audible',
-  'match_authors',
-  'convert',
-  'organize',
-  'move_library',
-  'import',
-  'inbox_scan',
-  'inbox_split',
-  'inbox_delete',
-  'batch_delete',
-  'recycle_restore',
-  'recycle_delete',
-  'prune_missing',
-  'merge_authors',
-  'merge_narrators',
-  'backup',
-  'backup_restore',
-]);
-
-const FILE_OR_CATALOG_MUTATING_JOB_KINDS = new Set<BatchJobKind>([
-  'embed',
-  'align_ebook',
-  'rescan',
-  'import_file_metadata',
-  'quick_match',
-  'refresh_ratings',
-  'analyze_loudness',
-  'check_file_metadata',
-  'detect_silence',
-  'convert',
-  'organize',
-  'move_library',
-  'import',
-  'batch_delete',
-  'recycle_restore',
-  'recycle_delete',
-  'prune_missing',
-  'merge_authors',
-  'merge_narrators',
-  'backup',
-  'backup_restore',
-]);
-
-const INBOX_JOB_KINDS = new Set<BatchJobKind>([
-  'import',
-  'inbox_scan',
-  'inbox_split',
-  'inbox_delete',
-]);
-
-interface ActiveBatchJobEntry {
-  kind: BatchJobKind;
-  promise: Promise<BatchJobState>;
-  abortController: AbortController;
-  cancelRequested: boolean;
-  pauseRequested: boolean;
-  enqueue?: (ids: string[], options: unknown) => number;
-  conflictSpec?: JobConflictSpec;
-  lockOrganizingLibraryIds?: readonly string[];
-}
-
-interface QueuedBatchJobEntry {
-  jobId: string;
-  kind: BatchJobKind;
-  conflictSpec: JobConflictSpec;
-  abortController: AbortController;
-  runner: (jobId: string, signal: AbortSignal) => Promise<BatchJobState>;
-  resolvePromise: (job: BatchJobState) => void;
-  enqueue?: (ids: string[], options: unknown) => number;
-  getPauseState?: () => BatchJobPauseState;
-  onCancelQueued?: () => void;
-}
-
 export class BatchJobManager {
   private readonly jobs = new Map<string, BatchJobState>();
   private readonly activeJobs = new Map<string, ActiveBatchJobEntry>();
@@ -264,6 +165,8 @@ export class BatchJobManager {
     queue: BatchQueueItem<unknown>[];
   } | null = null;
   private readonly host: BatchJobHost;
+  private readonly controlHost: BatchJobControlHost;
+  private readonly sequentialHost: SequentialRunnerHost;
 
   constructor(
     private readonly config: AppConfig,
@@ -311,6 +214,19 @@ export class BatchJobManager {
         return typeof value === 'function' ? value.bind(target) : value;
       },
     });
+    this.sequentialHost = {
+      db: this.db,
+      events: this.events,
+      jobs: this.jobs,
+      activeJobs: this.activeJobs,
+      lastTelemetryEmitMs: this.lastTelemetryEmitMs,
+      isPauseRequested: (jobId) => this.isPauseRequested(jobId),
+      pauseJobAtBoundary: (jobId, pauseState) => this.pauseJobAtBoundary(jobId, pauseState),
+      clearJobTelemetry: (job) => this.clearJobTelemetry(job),
+      persistJobSnapshotIfDue: (job) => this.persistJobSnapshotIfDue(job),
+      emitBatchProgress: (job) => this.emitBatchProgress(job),
+      cloneJob: (job, maxResults) => this.cloneJob(job, maxResults),
+    };
     this.host = {
       config: this.config,
       db: this.db,
@@ -372,18 +288,49 @@ export class BatchJobManager {
       launchQueueableJob: (kind, ids, options, runner, conflictSpec, resumeOptions) =>
         this.launchQueueableJob(kind, ids, options, runner, conflictSpec, resumeOptions),
       runSequentialJob: (jobId, queue, worker, completionReason, signal, options) =>
-        this.runSequentialJob(jobId, queue, worker, completionReason, signal, options),
+        runSequentialBookJob(
+          this.sequentialHost,
+          jobId,
+          queue,
+          worker,
+          completionReason,
+          signal,
+          options
+        ),
       runSequentialSeriesJob: (jobId, queue, worker, signal) =>
-        this.runSequentialSeriesJob(jobId, queue, worker, signal),
+        runSequentialSeriesJob(this.sequentialHost, jobId, queue, worker, signal),
       runSequentialAuthorJob: (jobId, queue, worker, signal) =>
-        this.runSequentialAuthorJob(jobId, queue, worker, signal),
+        runSequentialAuthorJob(this.sequentialHost, jobId, queue, worker, signal),
       runSequentialNarratorJob: (jobId, queue, worker, signal) =>
-        this.runSequentialNarratorJob(jobId, queue, worker, signal),
+        runSequentialNarratorJob(this.sequentialHost, jobId, queue, worker, signal),
       enqueueAnalyzeLoudness: (bookIds) => {
         if (bookIds.length > 0) {
           this.startBatchAnalyzeLoudness(bookIds);
         }
       },
+    };
+    this.controlHost = {
+      config: this.config,
+      db: this.db,
+      manager: this,
+      runnerHost: this.host,
+      jobs: this.jobs,
+      activeJobs: this.activeJobs,
+      queuedJobs: this.queuedJobs,
+      pauseStates: this.pauseStates,
+      retryPayloads: this.retryPayloads,
+      persistence: this.persistence,
+      setPendingResumeContext: (ctx) => {
+        this.pendingResumeContext = ctx;
+      },
+      getJob: (jobId) => this.getJob(jobId),
+      cloneJob: (job, maxResults) => this.cloneJob(job, maxResults),
+      clearJobTelemetry: (job) => this.clearJobTelemetry(job),
+      persistJobSnapshot: (job) => this.persistJobSnapshot(job),
+      prunePersistedJobs: () => this.prunePersistedJobs(),
+      emitBatchProgress: (job) => this.emitBatchProgress(job),
+      drainQueue: () => this.drainQueue(),
+      pauseJobAtBoundary: (jobId, pauseState) => this.pauseJobAtBoundary(jobId, pauseState),
     };
 
     this.loadPersistedJobs();
@@ -550,312 +497,19 @@ export class BatchJobManager {
     return Promise.resolve(this.getJob(jobId));
   }
 
-  async cancelJob(jobId: string, waitTimeoutMs = 5000): Promise<CancelBatchJobOutcome> {
-    const queuedIdx = this.queuedJobs.findIndex((q) => q.jobId === jobId);
-    const entry = this.activeJobs.get(jobId);
-    const existing = this.jobs.get(jobId);
-
-    if (queuedIdx === -1 && !entry && !existing) {
-      return { outcome: 'not_found' };
-    }
-
-    const decision = evaluateCancelJob({
-      status: existing?.status ?? 'queued',
-      inQueue: queuedIdx !== -1,
-      hasActiveEntry: Boolean(entry),
-      cancelRequested: Boolean(entry?.cancelRequested),
-    });
-
-    if (decision === 'cancel_queued') {
-      const [queued] = this.queuedJobs.splice(queuedIdx, 1);
-      try {
-        queued?.onCancelQueued?.();
-      } catch {
-        // Best-effort cleanup of queued job resources (e.g., staged restore upload).
-      }
-      this.activeJobs.delete(jobId);
-      const job = this.jobs.get(jobId);
-      if (job) {
-        job.status = 'cancelled';
-        job.queuePosition = null;
-        job.stage = null;
-        job.currentBookId = null;
-        job.currentBookTitle = null;
-        job.finishedAt = new Date().toISOString();
-        this.persistJobSnapshot(job);
-        this.prunePersistedJobs();
-        this.emitBatchProgress(job);
-        const snapshot = this.cloneJob(job);
-        queued?.resolvePromise(snapshot);
-        this.drainQueue();
-        return { outcome: 'cancelled', job: snapshot };
-      }
-      this.drainQueue();
-      return { outcome: 'not_found' };
-    }
-
-    if (decision === 'cancel_paused' && existing) {
-      this.pauseStates.delete(jobId);
-      existing.status = 'cancelled';
-      existing.queuePosition = null;
-      existing.stage = null;
-      existing.currentBookId = null;
-      existing.currentBookTitle = null;
-      this.clearJobTelemetry(existing);
-      existing.finishedAt = new Date().toISOString();
-      this.persistJobSnapshot(existing);
-      this.prunePersistedJobs();
-      this.emitBatchProgress(existing);
-      return { outcome: 'cancelled', job: this.cloneJob(existing) };
-    }
-
-    if (decision === 'not_running' || !entry) {
-      return existing
-        ? { outcome: 'not_running', job: this.cloneJob(existing) }
-        : { outcome: 'not_found' };
-    }
-
-    if (decision === 'request_cancel') {
-      entry.cancelRequested = true;
-      entry.pauseRequested = false;
-      const job = this.jobs.get(jobId);
-      if (job && (job.status === 'running' || job.status === 'pausing')) {
-        job.status = 'cancelling';
-        this.emitBatchProgress(job);
-      }
-      entry.abortController.abort();
-    }
-
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const settled = await Promise.race([
-      entry.promise.then((job) => ({ finished: true as const, job })),
-      new Promise<{ finished: false }>((resolveTimeout) => {
-        timer = setTimeout(() => resolveTimeout({ finished: false }), waitTimeoutMs);
-      }),
-    ]).finally(() => {
-      if (timer !== null) clearTimeout(timer);
-    });
-
-    if (settled.finished) {
-      return {
-        outcome: settled.job.status === 'cancelled' ? 'cancelled' : 'not_running',
-        job: settled.job,
-      };
-    }
-
-    const current = this.getJob(jobId);
-    if (!current) {
-      return { outcome: 'not_found' };
-    }
-    return { outcome: 'cancelling', job: current };
+  cancelJob(jobId: string, waitTimeoutMs = 5000): Promise<CancelBatchJobOutcome> {
+    return cancelBatchJob(this.controlHost, jobId, waitTimeoutMs);
   }
 
-  async pauseJob(jobId: string, waitTimeoutMs = 5000): Promise<PauseBatchJobOutcome> {
-    const existing = this.jobs.get(jobId);
-    if (!existing) {
-      return { outcome: 'not_found' };
-    }
-
-    const queuedIdx = this.queuedJobs.findIndex((q) => q.jobId === jobId);
-    const queued = queuedIdx !== -1 ? this.queuedJobs[queuedIdx]! : null;
-    const queuedPauseState = queued ? (queued.getPauseState?.() ?? null) : null;
-    const entry = this.activeJobs.get(jobId);
-
-    const decision = evaluatePauseJob({
-      status: existing.status,
-      pausable: isBatchJobKindPausable(existing.kind),
-      inQueue: queuedIdx !== -1,
-      hasQueuedPauseState: queuedPauseState !== null,
-      hasActiveEntry: Boolean(entry),
-      cancelRequested: Boolean(entry?.cancelRequested),
-      pauseRequested: Boolean(entry?.pauseRequested),
-    });
-
-    if (decision === 'not_pausable') {
-      return { outcome: 'not_pausable', job: this.cloneJob(existing) };
-    }
-
-    if (decision === 'pause_queued' && queued && queuedPauseState) {
-      this.queuedJobs.splice(queuedIdx, 1);
-      this.activeJobs.delete(jobId);
-      const pausedSnapshot = this.pauseJobAtBoundary(jobId, queuedPauseState);
-      queued.resolvePromise(pausedSnapshot);
-      this.drainQueue();
-      return { outcome: 'paused', job: pausedSnapshot };
-    }
-
-    if (decision === 'already_paused') {
-      return { outcome: 'paused', job: this.cloneJob(existing) };
-    }
-
-    if (decision === 'not_running' || !entry) {
-      return { outcome: 'not_running', job: this.cloneJob(existing) };
-    }
-
-    if (decision === 'request_pause') {
-      entry.pauseRequested = true;
-      if (existing.status === 'running') {
-        existing.status = 'pausing';
-        this.emitBatchProgress(existing);
-      }
-    }
-
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const settled = await Promise.race([
-      entry.promise.then((job) => ({ finished: true as const, job })),
-      new Promise<{ finished: false }>((resolveTimeout) => {
-        timer = setTimeout(() => resolveTimeout({ finished: false }), waitTimeoutMs);
-      }),
-    ]).finally(() => {
-      if (timer !== null) clearTimeout(timer);
-    });
-
-    if (settled.finished) {
-      return {
-        outcome: settled.job.status === 'paused' ? 'paused' : 'not_running',
-        job: settled.job,
-      };
-    }
-
-    const current = this.getJob(jobId);
-    if (!current) {
-      return { outcome: 'not_found' };
-    }
-    return { outcome: 'pausing', job: current };
+  pauseJob(jobId: string, waitTimeoutMs = 5000): Promise<PauseBatchJobOutcome> {
+    return pauseBatchJob(this.controlHost, jobId, waitTimeoutMs);
   }
 
   resumeJob(
     jobId: string,
     context: Omit<RetryDispatchContext, 'db' | 'config'> = {}
   ): ResumeBatchJobOutcome {
-    const existing = this.jobs.get(jobId);
-    if (!existing) {
-      return { outcome: 'not_found' };
-    }
-
-    const pauseState = this.pauseStates.get(jobId);
-    const remainingCount = pauseState
-      ? pauseState.kind === 'convert'
-        ? pauseState.bookIds.length
-        : pauseState.queue.length
-      : 0;
-
-    const decision = evaluateResumeJob({
-      status: existing.status,
-      hasPauseState: pauseState !== undefined,
-      pauseStateRemainingCount: remainingCount,
-    });
-
-    if (decision === 'not_paused') {
-      return { outcome: 'not_paused', job: this.cloneJob(existing) };
-    }
-
-    if (decision === 'fail_missing_pause_state') {
-      existing.status = 'failed';
-      existing.error = 'Unable to resume: persisted pause state is missing or corrupted';
-      existing.finishedAt = new Date().toISOString();
-      this.persistJobSnapshot(existing);
-      this.emitBatchProgress(existing);
-      return { outcome: 'failed', job: this.cloneJob(existing) };
-    }
-
-    if (decision === 'complete_empty_pause_state') {
-      this.pauseStates.delete(jobId);
-      existing.status = 'completed';
-      existing.percent = 100;
-      existing.finishedAt = new Date().toISOString();
-      this.persistJobSnapshot(existing);
-      this.emitBatchProgress(existing);
-      return { outcome: 'resumed', job: this.cloneJob(existing) };
-    }
-
-    this.pauseStates.delete(jobId);
-    existing.finishedAt = null;
-    existing.error = null;
-
-    try {
-      const resumed = this.dispatchResumePauseState(jobId, pauseState!, context);
-      return { outcome: 'resumed', job: resumed };
-    } catch (err) {
-      existing.status = 'failed';
-      existing.error = err instanceof Error ? err.message : 'Unable to resume batch job';
-      existing.finishedAt = new Date().toISOString();
-      this.persistJobSnapshot(existing);
-      this.emitBatchProgress(existing);
-      return { outcome: 'failed', job: this.cloneJob(existing) };
-    }
-  }
-
-  private dispatchResumePauseState(
-    jobId: string,
-    pauseState: BatchJobPauseState,
-    context: Omit<RetryDispatchContext, 'db' | 'config'>
-  ): BatchJobState {
-    if (pauseState.kind === 'convert') {
-      return startBatchConvertJob(this.host, pauseState.bookIds, pauseState.options, jobId);
-    }
-
-    const resolveHardcoverToken = (): string | undefined => {
-      if (!context.actorUserId) return undefined;
-      return getUserHardcoverToken(this.db, this.config, context.actorUserId) ?? undefined;
-    };
-
-    const hydratedQueue: BatchQueueItem<unknown>[] =
-      pauseState.kind === 'quick_match'
-        ? (() => {
-            const hardcoverToken = resolveHardcoverToken();
-            return pauseState.queue.map((item) => ({
-              id: item.id,
-              options: { ...item.options, ...(hardcoverToken ? { hardcoverToken } : {}) },
-            }));
-          })()
-        : pauseState.kind === 'refresh_ratings'
-          ? (() => {
-              const hardcoverToken = resolveHardcoverToken();
-              const googleBooksApiKey =
-                getGoogleBooksApiKey(this.db, this.config).apiKey ?? undefined;
-              return pauseState.queue.map((item) => ({
-                id: item.id,
-                options: {
-                  ...item.options,
-                  ...(hardcoverToken ? { hardcoverToken } : {}),
-                  ...(googleBooksApiKey ? { googleBooksApiKey } : {}),
-                },
-              }));
-            })()
-          : (pauseState.queue as BatchQueueItem<unknown>[]);
-
-    this.pendingResumeContext = { existingJobId: jobId, queue: hydratedQueue };
-    try {
-      switch (pauseState.kind) {
-        case 'embed':
-          return startBatchEmbed(this.host, [], {});
-        case 'align_ebook':
-          return startBatchAlignEbooks(this.host, [], {});
-        case 'rescan':
-          return startBatchRescan(this.host, [], {});
-        case 'import_file_metadata':
-          return startBatchImportFileMetadata(this.host, [], {});
-        case 'quick_match':
-          return startBatchQuickMatch(this.host, [], {});
-        case 'refresh_ratings':
-          return startBatchRefreshRatings(this.host, [], {});
-        case 'analyze_loudness':
-          return startBatchAnalyzeLoudness(this.host, [], {});
-        case 'check_file_metadata':
-          return startBatchCheckFileMetadata(this.host, [], {});
-        case 'check_series_audible':
-          return startBatchCheckSeriesAudible(this.host, [], {});
-        case 'check_authors_audible':
-          return startBatchCheckAuthorsAudible(this.host, [], {});
-        case 'check_narrators_audible':
-          return startBatchCheckNarratorsAudible(this.host, [], {});
-        case 'match_authors':
-          return startBatchMatchAuthors(this.host, [], {});
-      }
-    } finally {
-      this.pendingResumeContext = null;
-    }
+    return resumeBatchJob(this.controlHost, jobId, context);
   }
 
   private isPauseRequested(jobId: string): boolean {
@@ -884,76 +538,7 @@ export class BatchJobManager {
     | { outcome: 'started'; job: BatchJobState; previousJob: BatchJobState }
     | { outcome: 'not_found' }
     | { outcome: 'not_retryable'; reason: string; job: BatchJobState } {
-    const existing = this.jobs.get(jobId);
-    if (!existing) {
-      return { outcome: 'not_found' };
-    }
-    if (isBatchJobActive(existing.status)) {
-      return {
-        outcome: 'not_retryable',
-        reason: 'Batch job is still running',
-        job: this.cloneJob(existing),
-      };
-    }
-    if (!isBatchJobStatusRetryable(existing)) {
-      return {
-        outcome: 'not_retryable',
-        reason: 'Only cancelled, failed, or partially failed batch jobs can be retried',
-        job: this.cloneJob(existing),
-      };
-    }
-    const payload = this.retryPayloads.get(jobId);
-    if (!payload) {
-      return {
-        outcome: 'not_retryable',
-        reason: 'This task does not support retry',
-        job: this.cloneJob(existing),
-      };
-    }
-    try {
-      let jobForRetry = existing;
-      if (existing.status === 'completed') {
-        const trackedFailed = this.persistence.getFailedBookIds(jobId);
-        if (trackedFailed && trackedFailed.size > 0) {
-          const presentFailed = new Set(
-            existing.results.filter((r) => r.status === 'failed').map((r) => r.bookId)
-          );
-          const missingFailedResults: BatchJobItemResult[] = [];
-          for (const id of trackedFailed) {
-            if (!presentFailed.has(id)) {
-              missingFailedResults.push({
-                bookId: id,
-                title: id,
-                status: 'failed',
-                message: 'Failed (truncated from recent results)',
-              });
-            }
-          }
-          if (missingFailedResults.length > 0) {
-            jobForRetry = {
-              ...existing,
-              results: [...missingFailedResults, ...existing.results],
-            };
-          }
-        }
-      }
-      const nextJob = dispatchRetryPayload(this, payload, jobForRetry, {
-        ...context,
-        db: this.db,
-        config: this.config,
-      });
-      return {
-        outcome: 'started',
-        job: nextJob,
-        previousJob: this.cloneJob(existing),
-      };
-    } catch (err) {
-      return {
-        outcome: 'not_retryable',
-        reason: err instanceof Error ? err.message : 'Unable to retry batch job',
-        job: this.cloneJob(existing),
-      };
-    }
+    return retryBatchJob(this.controlHost, jobId, context);
   }
 
   private isJobRetryable(job: BatchJobState): boolean {
@@ -1433,95 +1018,20 @@ export class BatchJobManager {
     );
   }
 
-  private hasConflictBetweenSpecs(
-    kindA: BatchJobKind,
-    specA: JobConflictSpec | undefined,
-    kindB: BatchJobKind,
-    specB: JobConflictSpec | undefined
-  ): boolean {
-    if (kindA === kindB && SINGLETON_OR_PAUSABLE_KINDS.has(kindA)) return true;
-    if (specA?.conflictingKinds?.includes(kindB)) return true;
-    if (specB?.conflictingKinds?.includes(kindA)) return true;
-    const locksA = specA?.lockOrganizingLibraryIds ?? [];
-    const locksB = specB?.lockOrganizingLibraryIds ?? [];
-    if (specA?.requiresNoAnyOrganize && locksB.length > 0) return true;
-    if (specB?.requiresNoAnyOrganize && locksA.length > 0) return true;
-    if (locksB.length > 0 && specA?.libraryIds?.some((id) => locksB.includes(id))) return true;
-    if (locksA.length > 0 && specB?.libraryIds?.some((id) => locksA.includes(id))) return true;
-    if (locksA.length > 0 && locksB.some((id) => locksA.includes(id))) return true;
-    return false;
-  }
-
-  private getBlockingReason(
+  private resolveBlockingReason(
     kind: BatchJobKind,
     spec: JobConflictSpec | undefined,
     earlierQueued: readonly QueuedBatchJobEntry[]
   ): string | null {
-    if (isRestoreStagingInFlight()) {
-      return 'Waiting for Restore Backup';
-    }
-
-    // 0. Check direct MetadataEmbedder single-book jobs and active synchronous route mutations
-    const activeDirectEmbeds = this.embedder?.getActiveJobs?.() ?? [];
-    if (
-      activeDirectEmbeds.length > 0 &&
-      (FILE_OR_CATALOG_MUTATING_JOB_KINDS.has(kind) ||
-        spec?.conflictingKinds?.includes('embed') ||
-        spec?.requiresNoAnyScan ||
-        spec?.requiresNoAnyOrganize)
-    ) {
-      return 'Waiting for Quick Embed Metadata';
-    }
-    if (INBOX_JOB_KINDS.has(kind) && this.hasActiveInboxUpload()) {
-      return 'Waiting for Inbox upload';
-    }
-    if (FILE_OR_CATALOG_MUTATING_JOB_KINDS.has(kind)) {
-      const checkLibIdsForSync = new Set<string>([
-        ...(spec?.libraryIds ?? []),
-        ...(spec?.lockOrganizingLibraryIds ?? []),
-      ]);
-      if (this.syncLocks.hasBlockingNonInboxMutation(checkLibIdsForSync)) {
-        return 'Waiting for active file operation';
-      }
-    }
-
-    // 1. Check currently executing (running/cancelling) jobs symmetrically
-    for (const [activeId, activeEntry] of this.activeJobs.entries()) {
-      const activeJob = this.jobs.get(activeId);
-      if (!activeJob || !isBatchJobExecuting(activeJob.status)) continue;
-      if (this.hasConflictBetweenSpecs(kind, spec, activeEntry.kind, activeEntry.conflictSpec)) {
-        return `Waiting for ${JOB_KIND_WAITING_LABELS[activeEntry.kind]}`;
-      }
-    }
-
-    // 2. Check active library scans and organizingLibraryIds locks
-    if (spec?.requiresNoAnyScan && this.scanner?.isRunning?.()) {
-      return 'Waiting for Library Scan';
-    }
-    if (spec?.requiresNoAnyOrganize && this.organizingLibraryIds.size > 0) {
-      return 'Waiting for Organize Files';
-    }
-    const checkLibIds = new Set<string>([
-      ...(spec?.libraryIds ?? []),
-      ...(spec?.lockOrganizingLibraryIds ?? []),
-    ]);
-    for (const libId of checkLibIds) {
-      if (this.scanner?.isRunning?.(libId)) {
-        return 'Waiting for Library Scan';
-      }
-      if (this.organizingLibraryIds.has(libId)) {
-        return 'Waiting for Organize Files';
-      }
-    }
-
-    // 3. Check earlier queued jobs for FIFO fairness (do not jump ahead of conflicting queued jobs)
-    for (const prev of earlierQueued) {
-      if (this.hasConflictBetweenSpecs(kind, spec, prev.kind, prev.conflictSpec)) {
-        return `Waiting for ${JOB_KIND_WAITING_LABELS[prev.kind]}`;
-      }
-    }
-
-    return null;
+    return getBlockingReason(kind, spec, earlierQueued, {
+      jobs: this.jobs,
+      activeJobs: this.activeJobs,
+      organizingLibraryIds: this.organizingLibraryIds,
+      scanner: this.scanner,
+      embedder: this.embedder,
+      syncLocks: this.syncLocks,
+      hasActiveInboxUpload: () => this.hasActiveInboxUpload(),
+    });
   }
 
   private executeJobNow(
@@ -1602,7 +1112,11 @@ export class BatchJobManager {
       if (!job || job.status !== 'queued') {
         continue;
       }
-      const blockingReason = this.getBlockingReason(queued.kind, queued.conflictSpec, remaining);
+      const blockingReason = this.resolveBlockingReason(
+        queued.kind,
+        queued.conflictSpec,
+        remaining
+      );
       if (blockingReason !== null) {
         remaining.push(queued);
         continue;
@@ -1633,7 +1147,8 @@ export class BatchJobManager {
       if (!job || job.status !== 'queued') continue;
       const nextPos = i + 1;
       const nextStage =
-        this.getBlockingReason(queued.kind, queued.conflictSpec, seenEarlier) ?? 'Waiting in queue';
+        this.resolveBlockingReason(queued.kind, queued.conflictSpec, seenEarlier) ??
+        'Waiting in queue';
       seenEarlier.push(queued);
       if (job.queuePosition !== nextPos || job.stage !== nextStage) {
         job.queuePosition = nextPos;
@@ -1657,7 +1172,7 @@ export class BatchJobManager {
       onCancelQueued?: () => void;
     }
   ): BatchJobState {
-    const blockingReason = this.getBlockingReason(kind, conflictSpec, this.queuedJobs);
+    const blockingReason = this.resolveBlockingReason(kind, conflictSpec, this.queuedJobs);
     const abortController = new AbortController();
     const existingJob = options?.existingJobId ? this.jobs.get(options.existingJobId) : undefined;
 
@@ -1731,145 +1246,14 @@ export class BatchJobManager {
     return this.cloneJob(job);
   }
 
-  private runSequentialEntityJob<TEntity extends { id: string; name: string }, TOptions>(
-    jobId: string,
-    queue: BatchQueueItem<TOptions>[],
-    preload: (chunkIds: string[]) => TEntity[],
-    loadOne: (entityId: string) => TEntity | undefined,
-    worker: (
-      entityId: string,
-      entityRow: TEntity | undefined,
-      signal: AbortSignal,
-      options: TOptions
-    ) => Promise<BatchWorkerOutcome>,
-    signal: AbortSignal
-  ): Promise<BatchJobState> {
-    return this.runSequentialItems<TEntity, TOptions>({
-      jobId,
-      queue,
-      chunkSize: 200,
-      preload,
-      loadOne,
-      getTitle: (row, id) => row?.name ?? id,
-      worker,
-      signal,
-      clearTelemetry: false,
-      onItemFinished: (itemResult, _row, _id, notifier) => {
-        if (itemResult.status === 'succeeded') {
-          notifier.notify('entity_updated');
-        }
-      },
-      onJobFinished: (_done, notifier) => {
-        notifier.flush();
-      },
-      flushOnPause: true,
-    });
-  }
-
-  private runSequentialSeriesJob<TOptions>(
-    jobId: string,
-    queue: BatchQueueItem<TOptions>[],
-    worker: (
-      seriesId: string,
-      seriesRow: Series | undefined,
-      signal: AbortSignal,
-      options: TOptions
-    ) => Promise<BatchWorkerOutcome>,
-    signal: AbortSignal
-  ): Promise<BatchJobState> {
-    return this.runSequentialEntityJob(
-      jobId,
-      queue,
-      (chunkIds) => this.db.select().from(series).where(inArray(series.id, chunkIds)).all(),
-      (id) => this.db.select().from(series).where(eq(series.id, id)).get(),
-      worker,
-      signal
-    );
-  }
-
-  private runSequentialAuthorJob<TOptions>(
-    jobId: string,
-    queue: BatchQueueItem<TOptions>[],
-    worker: (
-      authorId: string,
-      author: Author | undefined,
-      signal: AbortSignal,
-      options: TOptions
-    ) => Promise<BatchWorkerOutcome>,
-    signal: AbortSignal
-  ): Promise<BatchJobState> {
-    return this.runSequentialEntityJob(
-      jobId,
-      queue,
-      (chunkIds) => this.db.select().from(authors).where(inArray(authors.id, chunkIds)).all(),
-      (id) => this.db.select().from(authors).where(eq(authors.id, id)).get(),
-      worker,
-      signal
-    );
-  }
-
-  private runSequentialNarratorJob<TOptions>(
-    jobId: string,
-    queue: BatchQueueItem<TOptions>[],
-    worker: (
-      narratorId: string,
-      narrator: Narrator | undefined,
-      signal: AbortSignal,
-      options: TOptions
-    ) => Promise<BatchWorkerOutcome>,
-    signal: AbortSignal
-  ): Promise<BatchJobState> {
-    return this.runSequentialEntityJob(
-      jobId,
-      queue,
-      (chunkIds) => this.db.select().from(narrators).where(inArray(narrators.id, chunkIds)).all(),
-      (id) => this.db.select().from(narrators).where(eq(narrators.id, id)).get(),
-      worker,
-      signal
-    );
-  }
-
   private applyBookTelemetry(job: BatchJobState, update: BookTelemetryUpdate): void {
-    const prevStage = job.stage ?? null;
-    const prevFile = job.currentFile ?? null;
-
-    if (update.stage !== undefined) job.stage = update.stage;
-    if (update.currentFile !== undefined) job.currentFile = update.currentFile;
-    if (update.transferredBytes !== undefined) job.transferredBytes = update.transferredBytes;
-    if (update.totalBytes !== undefined) job.totalBytes = update.totalBytes;
-    if (update.transferBytesPerSec !== undefined) {
-      job.transferBytesPerSec = update.transferBytesPerSec;
-    }
-    if (update.convertTelemetry !== undefined) {
-      job.convertTelemetry = update.convertTelemetry ? { ...update.convertTelemetry } : null;
-    }
-
-    if (typeof update.bookFraction === 'number' && Number.isFinite(update.bookFraction)) {
-      const clampedFrac = Math.max(0, Math.min(0.99, update.bookFraction));
-      const computed = Math.min(
-        99,
-        Math.round(((job.completedBooks + clampedFrac) / Math.max(1, job.totalBooks)) * 100)
-      );
-      job.percent = Math.max(job.percent, computed);
-    }
-
-    const stageOrFileChanged =
-      (job.stage ?? null) !== prevStage || (job.currentFile ?? null) !== prevFile;
-    const now = Date.now();
-    const lastEmit = this.lastTelemetryEmitMs.get(job.jobId) ?? 0;
-    if (stageOrFileChanged || now - lastEmit >= TELEMETRY_EMIT_INTERVAL_MS) {
-      this.lastTelemetryEmitMs.set(job.jobId, now);
-      this.emitBatchProgress(job);
-    }
+    applyBatchBookTelemetry(job, update, this.lastTelemetryEmitMs, (j) =>
+      this.emitBatchProgress(j)
+    );
   }
 
   private clearJobTelemetry(job: BatchJobState): void {
-    job.stage = null;
-    job.currentFile = null;
-    job.transferredBytes = null;
-    job.totalBytes = null;
-    job.transferBytesPerSec = null;
-    job.convertTelemetry = null;
+    clearBatchJobTelemetry(job);
   }
 
   private createJob(
@@ -1878,32 +1262,7 @@ export class BatchJobManager {
     ownerUserId?: string | null,
     status: 'queued' | 'running' = 'running'
   ): BatchJobState {
-    const job: BatchJobState = {
-      jobId: generateId(),
-      kind,
-      ownerUserId: ownerUserId ?? null,
-      status,
-      queuePosition: null,
-      totalBooks,
-      completedBooks: 0,
-      succeededCount: 0,
-      skippedCount: 0,
-      failedCount: 0,
-      currentBookId: null,
-      currentBookTitle: null,
-      percent: 0,
-      stage: null,
-      currentFile: null,
-      transferredBytes: null,
-      totalBytes: null,
-      transferBytesPerSec: null,
-      convertTelemetry: null,
-      startedAt: new Date().toISOString(),
-      finishedAt: null,
-      results: [],
-      error: null,
-    };
-
+    const job = createBatchJobState(kind, totalBooks, ownerUserId, status);
     this.jobs.set(job.jobId, job);
     this.trimOldJobs();
     this.persistJobSnapshot(job);
@@ -1940,286 +1299,14 @@ export class BatchJobManager {
   }
 
   private cloneJob(job: BatchJobState, maxResults?: number): BatchJobState {
-    const resultsSlice =
-      maxResults !== undefined && job.results.length > maxResults
-        ? job.results.slice(-maxResults)
-        : job.results;
-    return {
-      ...job,
-      canRetry: this.isJobRetryable(job),
-      canPause: this.isJobPausable(job),
-      canResume: this.isJobResumable(job),
-      convertTelemetry: job.convertTelemetry ? { ...job.convertTelemetry } : null,
-      results: resultsSlice.map(cloneBatchJobItemResult),
-    };
-  }
-
-  private async runSequentialItems<TItem extends { id: string }, TOptions>(params: {
-    jobId: string;
-    queue: BatchQueueItem<TOptions>[];
-    chunkSize: number;
-    preload: (chunkIds: string[]) => TItem[];
-    loadOne: (itemId: string) => TItem | undefined;
-    getTitle: (row: TItem | undefined, itemId: string) => string;
-    worker: (
-      itemId: string,
-      row: TItem | undefined,
-      signal: AbortSignal,
-      options: TOptions
-    ) => Promise<BatchWorkerOutcome>;
-    signal: AbortSignal;
-    clearTelemetry: boolean;
-    onItemFinished?: (
-      itemResult: BatchJobItemResult,
-      row: TItem | undefined,
-      itemId: string,
-      notifier: ReturnType<typeof createThrottledLibraryNotifier>
-    ) => void;
-    onJobFinished?: (
-      done: BatchJobState,
-      notifier: ReturnType<typeof createThrottledLibraryNotifier>
-    ) => void;
-    flushOnPause: boolean;
-    concurrency?: number;
-  }): Promise<BatchJobState> {
-    const {
-      jobId,
-      queue,
-      chunkSize,
-      preload,
-      loadOne,
-      getTitle,
-      worker,
-      signal,
-      clearTelemetry,
-      onItemFinished,
-      onJobFinished,
-      flushOnPause,
-      concurrency = 1,
-    } = params;
-    try {
-      const rowsById = new Map<string, TItem>();
-      let loadedChunkStart = -1;
-      const loadChunk = (startIdx: number) => {
-        rowsById.clear();
-        const chunkIds = queue.slice(startIdx, startIdx + chunkSize).map((item) => item.id);
-        if (chunkIds.length === 0) return;
-        for (const row of preload(chunkIds)) {
-          rowsById.set(row.id, row);
-        }
-      };
-      const ensureChunkLoaded = (idx: number) => {
-        const chunkStart = Math.floor(idx / chunkSize) * chunkSize;
-        if (chunkStart !== loadedChunkStart) {
-          loadedChunkStart = chunkStart;
-          loadChunk(chunkStart);
-        }
-      };
-
-      let cancelled = false;
-      const libraryNotifier = createThrottledLibraryNotifier((reason, bId, lId) =>
-        this.events.emitLibraryUpdated(reason, bId, lId)
-      );
-      let lastEmitAt = 0;
-      const emitThrottled = (job: BatchJobState, force = false) => {
-        const now = Date.now();
-        if (force || now - lastEmitAt >= 200) {
-          lastEmitAt = now;
-          this.emitBatchProgress(job);
-        }
-      };
-
-      const maxConcurrency = Math.max(1, Math.floor(concurrency));
-      const activeItems = new Map<string, string>();
-      const syncActiveBook = (job: BatchJobState) => {
-        const first = activeItems.entries().next().value as [string, string] | undefined;
-        job.currentBookId = first ? first[0] : null;
-        job.currentBookTitle = first ? first[1] : null;
-      };
-
-      let nextIdx = 0;
-
-      const runWorker = async () => {
-        while (true) {
-          if (signal.aborted) {
-            cancelled = true;
-            break;
-          }
-          if (this.isPauseRequested(jobId)) {
-            break;
-          }
-
-          const idx = nextIdx;
-          if (idx >= queue.length) {
-            break;
-          }
-          nextIdx = idx + 1;
-
-          ensureChunkLoaded(idx);
-
-          const item = queue[idx]!;
-          const itemId = item.id;
-          let row = rowsById.get(itemId);
-          if (row === undefined && !rowsById.has(itemId)) {
-            row = loadOne(itemId);
-            if (row) rowsById.set(itemId, row);
-          }
-          const title = getTitle(row, itemId);
-
-          activeItems.set(itemId, title);
-          const current = this.jobs.get(jobId)!;
-          syncActiveBook(current);
-          current.percent = Math.round(
-            (current.completedBooks / Math.max(1, current.totalBooks)) * 100
-          );
-          emitThrottled(current, idx === 0);
-
-          let itemResult: BatchJobItemResult;
-          try {
-            const outcome = await worker(itemId, row, signal, item.options);
-            itemResult = {
-              bookId: itemId,
-              title,
-              status: outcome.status,
-              message: outcome.message,
-              ...(outcome.details && outcome.details.length > 0
-                ? { details: outcome.details }
-                : {}),
-            };
-          } catch (err) {
-            activeItems.delete(itemId);
-            if (isAbortError(err) || signal.aborted) {
-              cancelled = true;
-              break;
-            }
-            itemResult = {
-              bookId: itemId,
-              title,
-              status: 'failed',
-              message: err instanceof Error ? err.message : String(err),
-            };
-          }
-          activeItems.delete(itemId);
-
-          const next = this.jobs.get(jobId)!;
-          syncActiveBook(next);
-          if (clearTelemetry && activeItems.size === 0) {
-            this.clearJobTelemetry(next);
-          }
-          next.results.push(itemResult);
-          next.completedBooks++;
-          if (itemResult.status === 'succeeded') next.succeededCount++;
-          else if (itemResult.status === 'skipped') next.skippedCount++;
-          else next.failedCount++;
-          next.percent = Math.round((next.completedBooks / Math.max(1, next.totalBooks)) * 100);
-          this.persistJobSnapshotIfDue(next);
-          emitThrottled(next, next.completedBooks >= next.totalBooks);
-
-          onItemFinished?.(itemResult, row, itemId, libraryNotifier);
-
-          if (signal.aborted) {
-            if (next.completedBooks < queue.length) {
-              cancelled = true;
-            }
-            break;
-          }
-        }
-      };
-
-      const workerCount = Math.min(maxConcurrency, queue.length);
-      if (workerCount > 0) {
-        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-      }
-
-      if (this.isPauseRequested(jobId) && !signal.aborted && nextIdx < queue.length) {
-        if (flushOnPause) {
-          libraryNotifier.flush();
-        }
-        const next = this.jobs.get(jobId)!;
-        return this.pauseJobAtBoundary(jobId, {
-          kind: next.kind,
-          queue: queue.slice(nextIdx),
-        } as BatchJobPauseState);
-      }
-
-      const done = this.jobs.get(jobId)!;
-      if (signal.aborted && done.completedBooks < queue.length) {
-        cancelled = true;
-      }
-      done.currentBookId = null;
-      done.currentBookTitle = null;
-      if (clearTelemetry) this.clearJobTelemetry(done);
-      done.finishedAt = new Date().toISOString();
-      if (cancelled) {
-        done.status = 'cancelled';
-        done.percent = Math.round((done.completedBooks / Math.max(1, done.totalBooks)) * 100);
-      } else {
-        done.status = 'completed';
-        done.percent = 100;
-      }
-      this.emitBatchProgress(done);
-
-      onJobFinished?.(done, libraryNotifier);
-
-      return this.cloneJob(done);
-    } catch (err) {
-      const failed = this.jobs.get(jobId)!;
-      failed.status = 'failed';
-      failed.currentBookId = null;
-      failed.currentBookTitle = null;
-      if (clearTelemetry) this.clearJobTelemetry(failed);
-      failed.error = err instanceof Error ? err.message : String(err);
-      failed.finishedAt = new Date().toISOString();
-      this.emitBatchProgress(failed);
-      return this.cloneJob(failed);
-    } finally {
-      this.lastTelemetryEmitMs.delete(jobId);
-      this.activeJobs.delete(jobId);
-    }
-  }
-
-  private runSequentialJob<TOptions>(
-    jobId: string,
-    queue: BatchQueueItem<TOptions>[],
-    worker: (
-      bookId: string,
-      book: Book | undefined,
-      signal: AbortSignal,
-      options: TOptions
-    ) => Promise<BatchWorkerOutcome>,
-    completionReason: 'book_updated' | 'scan',
-    signal: AbortSignal,
-    options?: { notifyPerItem?: boolean; concurrency?: number }
-  ): Promise<BatchJobState> {
-    return this.runSequentialItems<Book, TOptions>({
-      jobId,
-      queue,
-      chunkSize: 100,
-      preload: (chunkIds) => this.db.select().from(books).where(inArray(books.id, chunkIds)).all(),
-      loadOne: (bookId) => this.db.select().from(books).where(eq(books.id, bookId)).get(),
-      getTitle: (book, bookId) => book?.title ?? bookId,
-      worker,
-      signal,
-      clearTelemetry: true,
-      concurrency: options?.concurrency,
-      onItemFinished: options?.notifyPerItem
-        ? (itemResult, book, bookId, notifier) => {
-            if (itemResult.status === 'succeeded' || completionReason === 'scan') {
-              notifier.notify(completionReason, bookId, book?.libraryId ?? undefined);
-            }
-          }
-        : undefined,
-      onJobFinished: (done, notifier) => {
-        if (options?.notifyPerItem) {
-          notifier.flush();
-        } else if (
-          done.succeededCount > 0 ||
-          (completionReason === 'scan' && done.completedBooks > 0)
-        ) {
-          this.events.emitLibraryUpdated(completionReason);
-        }
+    return cloneBatchJobState(
+      job,
+      {
+        canRetry: this.isJobRetryable(job),
+        canPause: this.isJobPausable(job),
+        canResume: this.isJobResumable(job),
       },
-      flushOnPause: Boolean(options?.notifyPerItem),
-    });
+      maxResults
+    );
   }
 }

@@ -7,6 +7,30 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.20',
+    date: '2027-01-01',
+    title: 'Modularize BatchJobManager',
+    changes: [
+      'Refactored batch-jobs.ts by extracting conflict evaluation, telemetry, lifecycle controls, and the sequential item runner into server/src/services/batch/ with no behavior changes.',
+    ],
+  },
+  {
+    version: '1.103.19',
+    date: '2026-12-31',
+    title: 'Modularize user-data-sync services',
+    changes: [
+      'Refactored user-data-sync.ts and user-data-sync-catalog.ts into focused category modules under server/src/services/user-data-sync/ with no behavior changes.',
+    ],
+  },
+  {
+    version: '1.103.18',
+    date: '2026-12-31',
+    title: 'Modularize InboxPage',
+    changes: [
+      'Refactored InboxPage into dedicated hooks, pure item-mutation helpers, and presentational components under web/src/components/inbox/ with no behavior changes.',
+    ],
+  },
+  {
     version: '1.103.17',
     date: '2026-12-31',
     title: 'Player UI, Accessibility & Offline Parity Fixes',
