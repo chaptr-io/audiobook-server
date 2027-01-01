@@ -389,4 +389,116 @@ describe('deleteBookAudio (IndexedDB)', () => {
     ]);
     expect(result.remainingCount).toBe(1);
   });
+
+  test('deleteBookAudio(bookId, []) sweeps matching Cache Storage entries by bookId prefix (M1)', async () => {
+    const deletedUrls: string[] = [];
+    const origWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = {
+        caches: {
+          async open() {
+            return {
+              async keys() {
+                return [
+                  { url: 'https://example.com/__offline_audio__/book-orphan/t1' },
+                  { url: 'https://example.com/__offline_audio__/book-orphan/t2' },
+                  { url: 'https://example.com/__offline_audio__/book-other/t1' },
+                ];
+              },
+              async delete(req: { url: string }) {
+                deletedUrls.push(req.url);
+                return true;
+              },
+            };
+          },
+        },
+      };
+      await deleteBookAudio('book-orphan', []);
+      expect(deletedUrls).toEqual([
+        'https://example.com/__offline_audio__/book-orphan/t1',
+        'https://example.com/__offline_audio__/book-orphan/t2',
+      ]);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+  });
+
+  test('flushWebOfflineSyncQueueWithDeps aborts on epoch bump (H1) and stops on HTTP 401 (L3.1)', async () => {
+    const { bumpOfflineDataEpoch } = await import('../src/lib/offline-db');
+    const { ApiError } = await import('../src/lib/api/client');
+
+    // 1. Epoch bump mid-flight aborts remaining items without calling updateOfflineBookProgress
+    const epochPutIds: string[] = [];
+    const epochUpdatedIds: string[] = [];
+    await flushWebOfflineSyncQueueWithDeps({
+      listPendingProgress: async () => [
+        {
+          bookId: 'b1',
+          trackId: 't1',
+          positionSec: 10,
+          isFinished: false,
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          bookId: 'b2',
+          trackId: 't2',
+          positionSec: 20,
+          isFinished: false,
+          updatedAt: '2026-01-01T00:01:00.000Z',
+        },
+      ],
+      putProgress: async (bookId) => {
+        epochPutIds.push(bookId);
+        bumpOfflineDataEpoch();
+        return { applied: true, progress: { bookId } as never };
+      },
+      deletePendingProgressIfUnchanged: async () => true,
+      updateOfflineBookProgress: async (bookId) => {
+        epochUpdatedIds.push(bookId);
+      },
+      listPendingSessions: async () => [],
+      upsertListeningSession: async () => ({ ok: true }) as never,
+      deletePendingSession: async () => {},
+      countPendingSyncItems: async () => 1,
+    });
+    expect(epochPutIds).toEqual(['b1']);
+    expect(epochUpdatedIds).toEqual([]);
+
+    // 2. HTTP 401 stops immediately across all phases without storming subsequent items
+    const authPutIds: string[] = [];
+    let sessionsListed = false;
+    await flushWebOfflineSyncQueueWithDeps({
+      listPendingProgress: async () => [
+        {
+          bookId: 'b1',
+          trackId: 't1',
+          positionSec: 10,
+          isFinished: false,
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          bookId: 'b2',
+          trackId: 't2',
+          positionSec: 20,
+          isFinished: false,
+          updatedAt: '2026-01-01T00:01:00.000Z',
+        },
+      ],
+      putProgress: async (bookId) => {
+        authPutIds.push(bookId);
+        throw new ApiError(401, 'Unauthorized');
+      },
+      deletePendingProgressIfUnchanged: async () => true,
+      updateOfflineBookProgress: async () => {},
+      listPendingSessions: async () => {
+        sessionsListed = true;
+        return [];
+      },
+      upsertListeningSession: async () => ({ ok: true }) as never,
+      deletePendingSession: async () => {},
+      countPendingSyncItems: async () => 2,
+    });
+    expect(authPutIds).toEqual(['b1']);
+    expect(sessionsListed).toBe(false);
+  });
 });

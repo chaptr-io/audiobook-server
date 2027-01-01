@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gte } from 'drizzle-orm';
 import { books, bookVersions, type Progress, progress, tracks } from '../db/schema';
 import { canAccessBook, isContentRestricted } from '../lib/permissions';
 import {
@@ -167,11 +167,24 @@ export function createProgressRoutes(deps: AppDependencies) {
 
     if (body.trackId) {
       const track = deps.db
-        .select({ id: tracks.id, bookId: tracks.bookId, trackIndex: tracks.trackIndex })
+        .select({
+          id: tracks.id,
+          bookId: tracks.bookId,
+          trackIndex: tracks.trackIndex,
+          missingAt: tracks.missingAt,
+          versionTrashedAt: bookVersions.trashedAt,
+        })
         .from(tracks)
+        .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
         .where(eq(tracks.id, body.trackId))
         .get();
-      if (!track || track.bookId !== bookId) {
+      const isActiveTrack = Boolean(
+        track &&
+        track.bookId === bookId &&
+        track.missingAt === null &&
+        track.versionTrashedAt === null
+      );
+      if (!isActiveTrack) {
         if (hasOverallPos) {
           // Stale trackId (e.g., offline client synced after book conversion/replacement):
           // remap overallPositionSec onto the active version instead of failing 400.
@@ -202,7 +215,7 @@ export function createProgressRoutes(deps: AppDependencies) {
           return c.json({ error: 'trackId does not belong to this book' }, 400);
         }
       } else {
-        validatedTrackIndex = track.trackIndex;
+        validatedTrackIndex = track!.trackIndex;
       }
     } else if (
       (body.trackId === null || body.trackId === undefined) &&
@@ -407,11 +420,8 @@ export function createProgressRoutes(deps: AppDependencies) {
       ...(existing ? { previousPositionSec: existing.positionSec } : {}),
     };
 
-    const prevOverallPosSec = existing
-      ? computeSingleProgressTrackOffset(deps.db, existing) + Math.max(0, existing.positionSec)
-      : 0;
     const nextOverallPosSec =
-      computeSingleProgressTrackOffset(deps.db, nextRow) + Math.max(0, nextRow.positionSec);
+      serialized.overallPositionSec ?? offsetSec + Math.max(0, nextRow.positionSec);
 
     if (!wasFinished && nextRow.isFinished) {
       recordActivity(deps.db, {
@@ -449,23 +459,25 @@ export function createProgressRoutes(deps: AppDependencies) {
         targetLabel: book.title,
         details: progressDetails,
       });
-    } else if (
-      existing &&
-      prevOverallPosSec > 0 &&
-      nextOverallPosSec === 0 &&
-      !nextRow.isFinished
-    ) {
-      recordActivity(deps.db, {
-        category: 'playback',
-        action: 'progress_reset',
-        summary: `Reset playback progress for "${book.title}"`,
-        actorUserId: auth.userId,
-        actorUsername: auth.username,
-        targetType: 'book',
-        targetId: book.id,
-        targetLabel: book.title,
-        details: progressDetails,
-      });
+    } else if (existing && nextOverallPosSec === 0 && !nextRow.isFinished) {
+      const prevOverallPosSec =
+        (existing.trackId === nextRow.trackId
+          ? offsetSec
+          : computeSingleProgressTrackOffset(deps.db, existing)) +
+        Math.max(0, existing.positionSec);
+      if (prevOverallPosSec > 0) {
+        recordActivity(deps.db, {
+          category: 'playback',
+          action: 'progress_reset',
+          summary: `Reset playback progress for "${book.title}"`,
+          actorUserId: auth.userId,
+          actorUsername: auth.username,
+          targetType: 'book',
+          targetId: book.id,
+          targetLabel: book.title,
+          details: progressDetails,
+        });
+      }
     }
 
     return c.json(
@@ -480,11 +492,14 @@ export function createProgressRoutes(deps: AppDependencies) {
   router.openapi(deltaSyncRoute, (c) => {
     const auth = c.get('auth');
     const { since, limit, offset } = c.req.valid('query');
-    const serverTime = new Date().toISOString();
 
     const normalizedSince = since ? new Date(Date.parse(since)).toISOString() : null;
+    const whereClause = normalizedSince
+      ? and(eq(progress.userId, auth.userId), gte(progress.serverUpdatedAt, normalizedSince))
+      : eq(progress.userId, auth.userId);
+    const start = offset ?? 0;
 
-    let rows: Progress[];
+    let pagedRows: Progress[];
     if (isContentRestricted(auth)) {
       const joined = deps.db
         .select({
@@ -496,34 +511,28 @@ export function createProgressRoutes(deps: AppDependencies) {
         })
         .from(progress)
         .innerJoin(books, eq(progress.bookId, books.id))
-        .where(
-          normalizedSince
-            ? and(eq(progress.userId, auth.userId), gt(progress.serverUpdatedAt, normalizedSince))
-            : eq(progress.userId, auth.userId)
-        )
-        .orderBy(asc(progress.serverUpdatedAt))
+        .where(whereClause)
+        .orderBy(asc(progress.serverUpdatedAt), asc(progress.bookId))
         .all();
-      rows = joined.filter((r) => canAccessBook(auth, r)).map((r) => r.progress);
+      const accessible = joined.filter((r) => canAccessBook(auth, r)).map((r) => r.progress);
+      pagedRows =
+        limit !== undefined ? accessible.slice(start, start + limit) : accessible.slice(start);
     } else {
-      rows = normalizedSince
-        ? deps.db
-            .select()
-            .from(progress)
-            .where(
-              and(eq(progress.userId, auth.userId), gt(progress.serverUpdatedAt, normalizedSince))
-            )
-            .orderBy(asc(progress.serverUpdatedAt))
-            .all()
-        : deps.db
-            .select()
-            .from(progress)
-            .where(eq(progress.userId, auth.userId))
-            .orderBy(asc(progress.serverUpdatedAt))
-            .all();
+      const baseQuery = deps.db
+        .select()
+        .from(progress)
+        .where(whereClause)
+        .orderBy(asc(progress.serverUpdatedAt), asc(progress.bookId));
+      if (limit !== undefined) {
+        pagedRows = baseQuery.limit(limit).offset(start).all();
+      } else if (start > 0) {
+        pagedRows = baseQuery.limit(-1).offset(start).all();
+      } else {
+        pagedRows = baseQuery.all();
+      }
     }
 
-    const start = offset ?? 0;
-    const pagedRows = limit !== undefined ? rows.slice(start, start + limit) : rows.slice(start);
+    const serverTime = new Date().toISOString();
     const trackOffsets = computeProgressTrackOffsets(deps.db, pagedRows);
 
     return c.json(

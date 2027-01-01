@@ -8,6 +8,7 @@ import {
   archivedBookBookmarks,
   archivedBookCollections,
   archivedBookProgress,
+  archivedReadingProgress,
   archivedUserHardcoverBooks,
   bookmarks,
   books,
@@ -16,6 +17,7 @@ import {
   libraries,
   libraryFolders,
   progress,
+  readingProgress,
   tracks,
   userHardcoverBooks,
   users,
@@ -558,5 +560,62 @@ describe('progress-archive', () => {
     // Archived rows consumed after restore
     expect(conn.db.select().from(archivedBookCollections).all()).toHaveLength(0);
     expect(conn.db.select().from(archivedUserHardcoverBooks).all()).toHaveLength(0);
+  });
+
+  test('does not steal or delete archivedReadingProgress on title-only collision when target author is null', () => {
+    conn.db
+      .insert(archivedReadingProgress)
+      .values({
+        id: 'arp-asimov',
+        userId: 'user-1',
+        asin: 'B000FFP74W',
+        isbn: null,
+        titleNorm: 'foundation',
+        authorNorm: 'isaac asimov',
+        relativePathNorm: 'asimov/foundation',
+        cfi: 'epubcfi(/6/8!/4/2/1:0)',
+        fraction: 0.42,
+        chapterIndex: 3,
+        chapterTitle: 'Part II',
+        chapterFraction: 0.5,
+        ebookSha256: 'sha-asimov',
+        clientUpdatedAt: now,
+        serverUpdatedAt: now,
+        archivedAt: now,
+      })
+      .run();
+
+    seedBookWithTracks({
+      id: 'book-untagged',
+      title: 'Foundation',
+      author: null,
+      relativePath: 'Unsorted/Foundation',
+      durationSec: 3600,
+    });
+
+    restoreArchivedUserDataForBook(
+      conn.db,
+      {
+        id: 'book-untagged',
+        asin: null,
+        isbn: null,
+        title: 'Foundation',
+        author: null,
+        relativePath: 'Unsorted/Foundation',
+        durationSec: 3600,
+      },
+      [{ id: 'book-untagged-t0', trackIndex: 0 }]
+    );
+
+    // Must NOT restore Asimov's reading progress onto an untagged book with a different author
+    expect(
+      conn.db
+        .select()
+        .from(readingProgress)
+        .where(eq(readingProgress.bookId, 'book-untagged'))
+        .all()
+    ).toHaveLength(0);
+    // Must NOT delete Asimov's archived row
+    expect(conn.db.select().from(archivedReadingProgress).all()).toHaveLength(1);
   });
 });

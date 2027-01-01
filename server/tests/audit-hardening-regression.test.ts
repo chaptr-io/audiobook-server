@@ -14,10 +14,14 @@ import { eq } from 'drizzle-orm';
 import {
   archivedReadingProgress,
   bookEbooks,
+  bookmarks,
   books,
+  bookVersions,
   collectionBooks,
   collections,
   libraries,
+  libraryFolders,
+  playbackPositionHistory,
   progress,
   tracks,
 } from '../src/db/schema';
@@ -730,5 +734,249 @@ describe('server audit hardening regressions', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('DELETE /api/books/:id/files updates bookmarks.timeSec and resets playbackPositionHistory.positionSec on fallback reassignment', async () => {
+    const ctx = makeCtx();
+    const admin = await registerUser(ctx.app, 'filedeladmin', 'Password123!');
+    const lib = ctx.deps.db.select().from(libraries).all()[0]!;
+    const folder = ctx.deps.db.select().from(libraryFolders).all()[0]!;
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    const versionId = crypto.randomUUID();
+    const t0Id = crypto.randomUUID();
+    const t1Id = crypto.randomUUID();
+    const t2Id = crypto.randomUUID();
+
+    const bookDir = join(folder.fullPath, 'FallbackBook');
+    mkdirSync(bookDir, { recursive: true });
+    writeFileSync(join(bookDir, '01.mp3'), Buffer.from('a'));
+    writeFileSync(join(bookDir, '02.mp3'), Buffer.from('b'));
+    writeFileSync(join(bookDir, '03.mp3'), Buffer.from('c'));
+
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: lib.id,
+        folderId: folder.id,
+        relativePath: 'FallbackBook',
+        title: 'Fallback Book',
+        durationSec: 450,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(bookVersions)
+      .values({
+        id: versionId,
+        bookId,
+        label: 'MP3',
+        format: 'mp3',
+        isPrimary: true,
+        trackCount: 3,
+        totalSizeBytes: 3,
+        durationSec: 450,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(tracks)
+      .values([
+        {
+          id: t0Id,
+          bookId,
+          versionId,
+          folderId: folder.id,
+          relativePath: 'FallbackBook/01.mp3',
+          filename: '01.mp3',
+          trackIndex: 0,
+          durationSec: 120,
+          sizeBytes: 1,
+          mtimeMs: 1,
+          fingerprint: 'fp-fb-0',
+          mimeType: 'audio/mpeg',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: t1Id,
+          bookId,
+          versionId,
+          folderId: folder.id,
+          relativePath: 'FallbackBook/02.mp3',
+          filename: '02.mp3',
+          trackIndex: 1,
+          durationSec: 150,
+          sizeBytes: 1,
+          mtimeMs: 1,
+          fingerprint: 'fp-fb-1',
+          mimeType: 'audio/mpeg',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: t2Id,
+          bookId,
+          versionId,
+          folderId: folder.id,
+          relativePath: 'FallbackBook/03.mp3',
+          filename: '03.mp3',
+          trackIndex: 2,
+          durationSec: 180,
+          sizeBytes: 1,
+          mtimeMs: 1,
+          fingerprint: 'fp-fb-2',
+          mimeType: 'audio/mpeg',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const bmId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(bookmarks)
+      .values({
+        id: bmId,
+        userId: admin.body.user.id,
+        bookId,
+        trackId: t1Id,
+        positionSec: 80,
+        timeSec: 200,
+        title: 'Mid Track 2',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const histId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(playbackPositionHistory)
+      .values({
+        id: histId,
+        userId: admin.body.user.id,
+        bookId,
+        trackId: t1Id,
+        positionSec: 140,
+        reason: 'pause',
+        createdAt: now,
+      })
+      .run();
+
+    const delRes = await ctx.app.request(
+      `/api/books/${bookId}/files?path=${encodeURIComponent('FallbackBook/02.mp3')}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      }
+    );
+    expect(delRes.status).toBe(200);
+
+    const updatedBm = ctx.deps.db.select().from(bookmarks).where(eq(bookmarks.id, bmId)).get();
+    expect(updatedBm?.trackId).toBe(t2Id);
+    expect(updatedBm?.positionSec).toBe(0);
+    // Remaining track before t2Id is t0Id (120s)
+    expect(updatedBm?.timeSec).toBe(120);
+
+    const updatedHist = ctx.deps.db
+      .select()
+      .from(playbackPositionHistory)
+      .where(eq(playbackPositionHistory.id, histId))
+      .get();
+    expect(updatedHist?.trackId).toBe(t2Id);
+    expect(updatedHist?.positionSec).toBe(0);
+  });
+
+  test('POST /api/books/batch/download includes non-primary active version and releases download slots on abort', async () => {
+    const ctx = makeCtx();
+    const admin = await registerUser(ctx.app, 'zipadmin', 'Password123!');
+    const lib = ctx.deps.db.select().from(libraries).all()[0]!;
+    const folder = ctx.deps.db.select().from(libraryFolders).all()[0]!;
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    const nonPrimaryVersionId = crypto.randomUUID();
+    const trackId = crypto.randomUUID();
+
+    const bookDir = join(folder.fullPath, 'NonPrimaryZipBook');
+    mkdirSync(bookDir, { recursive: true });
+    writeFileSync(join(bookDir, 'audio.m4b'), Buffer.from('audio-bytes'));
+
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: lib.id,
+        folderId: folder.id,
+        relativePath: 'NonPrimaryZipBook',
+        title: 'Non-Primary Zip Book',
+        durationSec: 60,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(bookVersions)
+      .values({
+        id: nonPrimaryVersionId,
+        bookId,
+        label: 'M4B',
+        format: 'm4b',
+        isPrimary: false,
+        trackCount: 1,
+        totalSizeBytes: 11,
+        durationSec: 60,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    ctx.deps.db
+      .insert(tracks)
+      .values({
+        id: trackId,
+        bookId,
+        versionId: nonPrimaryVersionId,
+        folderId: folder.id,
+        relativePath: 'NonPrimaryZipBook/audio.m4b',
+        filename: 'audio.m4b',
+        trackIndex: 0,
+        durationSec: 60,
+        sizeBytes: 11,
+        mtimeMs: 1,
+        fingerprint: 'fp-zip-np',
+        mimeType: 'audio/mp4',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    // Abort 3 requests without consuming the stream body — slots must release so the 4th still succeeds (cap is 2 per user)
+    for (let i = 0; i < 3; i++) {
+      const ac = new AbortController();
+      const abortedRes = await ctx.app.request('/api/books/batch/download', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ bookIds: [bookId] }),
+        signal: ac.signal,
+      });
+      expect(abortedRes.status).toBe(200);
+      ac.abort();
+    }
+
+    const okRes = await ctx.app.request('/api/books/batch/download', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${admin.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ bookIds: [bookId] }),
+    });
+    expect(okRes.status).toBe(200);
+    const bytes = new Uint8Array(await okRes.arrayBuffer());
+    expect(bytes.length).toBeGreaterThan(22);
   });
 });

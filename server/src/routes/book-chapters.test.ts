@@ -108,6 +108,12 @@ describe('Book chapters routes (multi-version)', () => {
       ])
       .run();
 
+    const emittedEvents: Array<{ type: string; reason?: string; bookId?: string }> = [];
+    const unsubscribe = ctx.deps.events.subscribe((event) => {
+      if (event.type === 'library_updated') {
+        emittedEvents.push(event as { type: string; reason?: string; bookId?: string });
+      }
+    });
     const putRes = await ctx.app.request(`/api/books/${bookId}/chapters`, {
       method: 'PUT',
       headers: {
@@ -122,7 +128,11 @@ describe('Book chapters routes (multi-version)', () => {
         ],
       }),
     });
+    unsubscribe();
     expect(putRes.status).toBe(200);
+    expect(emittedEvents).toContainEqual(
+      expect.objectContaining({ reason: 'book_updated', bookId })
+    );
     const putBody = (await putRes.json()) as {
       chapters: Array<{ trackId: string; title: string; startSec: number; endSec: number }>;
     };

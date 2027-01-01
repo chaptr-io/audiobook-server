@@ -44,6 +44,13 @@ export interface GeminiModelOption {
   displayName: string;
 }
 
+export interface AudioIdentifyTokenUsage {
+  promptTokens: number | null;
+  candidatesTokens: number | null;
+  thoughtsTokens: number | null;
+  totalTokens: number | null;
+}
+
 export interface AudioIdentifyResult {
   provider: AudioIdentifyProvider;
   model: string;
@@ -59,6 +66,7 @@ export interface AudioIdentifyResult {
   dramatized: boolean | null;
   transcript: string;
   elapsedMs: number;
+  usage?: AudioIdentifyTokenUsage;
 }
 
 export interface AudioIdentifyProgressUpdate {
@@ -1430,6 +1438,12 @@ export async function identifyWithGemini(params: {
 
     const data = await readBoundedJson<{
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      usageMetadata?: {
+        promptTokenCount?: unknown;
+        candidatesTokenCount?: unknown;
+        thoughtsTokenCount?: unknown;
+        totalTokenCount?: unknown;
+      };
     }>(res);
     const rawText =
       data.candidates?.[0]?.content?.parts
@@ -1439,6 +1453,24 @@ export async function identifyWithGemini(params: {
 
     if (!rawText) {
       throw new Error('Gemini API returned an empty response');
+    }
+
+    const toTokenCount = (val: unknown): number | null =>
+      typeof val === 'number' && Number.isFinite(val) && val >= 0 ? Math.trunc(val) : null;
+    const rawUsage = data.usageMetadata;
+    const usage: AudioIdentifyTokenUsage | undefined = rawUsage
+      ? {
+          promptTokens: toTokenCount(rawUsage.promptTokenCount),
+          candidatesTokens: toTokenCount(rawUsage.candidatesTokenCount),
+          thoughtsTokens: toTokenCount(rawUsage.thoughtsTokenCount),
+          totalTokens: toTokenCount(rawUsage.totalTokenCount),
+        }
+      : undefined;
+    const elapsedMs = Date.now() - startMs;
+    if (usage) {
+      console.info(
+        `[audio-identify] Gemini (${model}) tokens: prompt=${usage.promptTokens ?? '-'} candidates=${usage.candidatesTokens ?? '-'} thoughts=${usage.thoughtsTokens ?? '-'} total=${usage.totalTokens ?? '-'} (${elapsedMs}ms)`
+      );
     }
 
     const parsed = JSON.parse(rawText) as Record<string, unknown>;
@@ -1474,7 +1506,8 @@ export async function identifyWithGemini(params: {
       abridged: toBoolOrNull(parsed.abridged) ?? fallbackParsed?.abridged ?? null,
       dramatized: toBoolOrNull(parsed.dramatized) ?? fallbackParsed?.dramatized ?? null,
       transcript,
-      elapsedMs: Date.now() - startMs,
+      elapsedMs,
+      ...(usage ? { usage } : {}),
     };
   } finally {
     cleanup();

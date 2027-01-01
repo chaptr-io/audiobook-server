@@ -990,18 +990,20 @@ export function restoreArchivedUserDataForBook(
 
   // Restore archived reading_progress
   {
-    const rpConditions: SQL[] = [
-      eq(archivedReadingProgress.relativePathNorm, target.relativePath.toLowerCase()),
-    ];
+    const targetRelPathNorm = target.relativePath.toLowerCase();
+    const rpConditions: SQL[] = [eq(archivedReadingProgress.relativePathNorm, targetRelPathNorm)];
     if (target.asin) rpConditions.push(eq(archivedReadingProgress.asin, target.asin));
     if (target.isbn) rpConditions.push(eq(archivedReadingProgress.isbn, target.isbn));
     rpConditions.push(
-      target.normalizedAuthor
+      target.normalizedAuthor !== null
         ? and(
             eq(archivedReadingProgress.titleNorm, target.normalizedTitle),
             eq(archivedReadingProgress.authorNorm, target.normalizedAuthor)
           )!
-        : eq(archivedReadingProgress.titleNorm, target.normalizedTitle)
+        : and(
+            eq(archivedReadingProgress.titleNorm, target.normalizedTitle),
+            isNull(archivedReadingProgress.authorNorm)
+          )!
     );
     const rpCandidates = db
       .select()
@@ -1009,18 +1011,36 @@ export function restoreArchivedUserDataForBook(
       .where(or(...rpConditions))
       .all();
 
+    const getReadingProgressMatchTier = (
+      row: typeof archivedReadingProgress.$inferSelect
+    ): number | null => {
+      if (target.asin && row.asin && target.asin === row.asin) return 1;
+      if (target.isbn && row.isbn && target.isbn === row.isbn) return 2;
+      if (row.relativePathNorm === targetRelPathNorm) return 3;
+      if (row.titleNorm === target.normalizedTitle && row.authorNorm === target.normalizedAuthor) {
+        return 4;
+      }
+      return null;
+    };
+
     const bestRpByUser = new Map<
       string,
-      { best: typeof archivedReadingProgress.$inferSelect; allIds: string[] }
+      { best: typeof archivedReadingProgress.$inferSelect; bestTier: number; allIds: string[] }
     >();
     for (const row of rpCandidates) {
+      const tier = getReadingProgressMatchTier(row);
+      if (tier === null) continue;
       const existing = bestRpByUser.get(row.userId);
       if (!existing) {
-        bestRpByUser.set(row.userId, { best: row, allIds: [row.id] });
+        bestRpByUser.set(row.userId, { best: row, bestTier: tier, allIds: [row.id] });
       } else {
         existing.allIds.push(row.id);
-        if (row.serverUpdatedAt > existing.best.serverUpdatedAt) {
+        if (
+          tier < existing.bestTier ||
+          (tier === existing.bestTier && row.serverUpdatedAt > existing.best.serverUpdatedAt)
+        ) {
           existing.best = row;
+          existing.bestTier = tier;
         }
       }
     }

@@ -443,3 +443,74 @@ describe('loadDownloadsViewPrefs & saveDownloadsViewPrefs', () => {
     expect(loadDownloadsViewPrefs(storage)).toEqual(DEFAULT_DOWNLOADS_VIEW_PREFS);
   });
 });
+
+describe('multi-track overallPositionSec progress ratio & series badges (M2)', () => {
+  test('uses overallPositionSec or sums prior track durations for multi-track books', () => {
+    const multiWithOverall = makeEntry({
+      bookId: 'mt-1',
+      title: 'Multi With Overall',
+      series: 'Multi Series',
+      seriesId: 'ms-1',
+      seriesIndex: '1',
+      durationSec: 1000,
+      tracks: [
+        { id: 't1', sizeBytes: 100, durationSec: 500 },
+        { id: 't2', sizeBytes: 100, durationSec: 500 },
+      ],
+      progress: {
+        bookId: 'mt-1',
+        trackId: 't2',
+        positionSec: 50,
+        overallPositionSec: 550,
+        isFinished: false,
+        finishedAt: null,
+        clientUpdatedAt: '2026-12-01T00:00:00Z',
+        serverUpdatedAt: '2026-12-01T00:00:00Z',
+      },
+    });
+    const multiFallbackSum = makeEntry({
+      bookId: 'mt-2',
+      title: 'Multi Fallback Sum',
+      series: 'Multi Series',
+      seriesId: 'ms-1',
+      seriesIndex: '2',
+      durationSec: 1000,
+      tracks: [
+        { id: 't1', sizeBytes: 100, durationSec: 600 },
+        { id: 't2', sizeBytes: 100, durationSec: 400 },
+      ],
+      progress: {
+        bookId: 'mt-2',
+        trackId: 't2',
+        positionSec: 200,
+        isFinished: false,
+        finishedAt: null,
+        clientUpdatedAt: '2026-12-01T00:00:00Z',
+        serverUpdatedAt: '2026-12-01T00:00:00Z',
+      },
+    });
+
+    const rows = buildDownloadsRows(
+      [multiWithOverall, multiFallbackSum],
+      [multiWithOverall, multiFallbackSum],
+      { groupBySeries: true, sort: 'progress', direction: 'desc' }
+    );
+    expect(rows).toHaveLength(1);
+    const seriesRow = rows[0]!;
+    expect(seriesRow.kind).toBe('series');
+    if (seriesRow.kind === 'series') {
+      // 550 + (600 + 200) = 1350s listened out of 2000s total -> 0.675 (NOT 250 / 2000 = 0.125!)
+      expect(seriesRow.progressRatio).toBeCloseTo(0.675, 5);
+    }
+
+    const flatDesc = buildDownloadsRows(
+      [multiWithOverall, multiFallbackSum],
+      [multiWithOverall, multiFallbackSum],
+      { groupBySeries: false, sort: 'progress', direction: 'desc' }
+    );
+    expect(flatDesc.map((r) => (r.kind === 'book' ? r.entry.bookId : ''))).toEqual([
+      'mt-2',
+      'mt-1',
+    ]);
+  });
+});

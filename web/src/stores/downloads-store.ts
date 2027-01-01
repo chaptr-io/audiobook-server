@@ -33,6 +33,7 @@ export interface DownloadEntry {
   tracks?: TrackDigest[];
   hasAudio?: boolean;
   hasEbook?: boolean;
+  detailUpdatedAt?: string | null;
   syncStatus?: DownloadSyncStatus;
   libraryId?: string | null;
   series?: string | null;
@@ -126,6 +127,9 @@ function buildDerivedDownloadsState(
       prev.error === entry.error &&
       prev.progress === entry.progress &&
       prev.tracks === entry.tracks &&
+      prev.hasAudio === entry.hasAudio &&
+      prev.hasEbook === entry.hasEbook &&
+      prev.detailUpdatedAt === entry.detailUpdatedAt &&
       prev.libraryId === entry.libraryId &&
       prev.series === entry.series &&
       prev.seriesId === entry.seriesId &&

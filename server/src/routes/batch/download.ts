@@ -3,8 +3,8 @@ import { stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import type { Context } from 'hono';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
-import { bookEbooks, books, bookVersions, tracks } from '../../db/schema';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { bookEbooks, books, bookVersions, progress, tracks } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { resolveBookEbookAbsPath } from '../../lib/ebook-files';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
@@ -16,6 +16,7 @@ import {
   sanitizeZipSegment,
   type ZipStreamEntry,
 } from '../../lib/zip-stream';
+import { pickBookVersion } from '../../services/book-versions';
 import { loadLibraryFolderRootMap, resolveTrackRootDirFromMap } from '../../services/libraries';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { BatchBookIdsSchema } from './schemas';
@@ -181,20 +182,37 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       .filter((b): b is NonNullable<typeof b> => Boolean(b));
 
     const foundIds = orderedBooks.map((b) => b.id);
-    const excludedVersionIds = new Set(
+    const activeVersionsRows = queryInChunks(foundIds, (chunk) =>
+      deps.db
+        .select()
+        .from(bookVersions)
+        .where(and(inArray(bookVersions.bookId, chunk), isNull(bookVersions.trashedAt)))
+        .all()
+    );
+    const versionsByBook = new Map<string, typeof activeVersionsRows>();
+    for (const v of activeVersionsRows) {
+      const list = versionsByBook.get(v.bookId) ?? [];
+      list.push(v);
+      versionsByBook.set(v.bookId, list);
+    }
+    const preferredVersionByBook = new Map<string, string | null>(
       queryInChunks(foundIds, (chunk) =>
         deps.db
-          .select({ id: bookVersions.id })
-          .from(bookVersions)
-          .where(
-            and(
-              inArray(bookVersions.bookId, chunk),
-              or(eq(bookVersions.isPrimary, false), isNotNull(bookVersions.trashedAt))
-            )
-          )
+          .select({ bookId: progress.bookId, preferredVersionId: progress.preferredVersionId })
+          .from(progress)
+          .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
           .all()
-      ).map((v) => v.id)
+      ).map((row) => [row.bookId, row.preferredVersionId])
     );
+    const activeVersionIdByBook = new Map<string, string>();
+    for (const bookId of foundIds) {
+      const picked = pickBookVersion(versionsByBook.get(bookId) ?? [], {
+        userPreferredVersionId: preferredVersionByBook.get(bookId) ?? null,
+      });
+      if (picked) {
+        activeVersionIdByBook.set(bookId, picked.id);
+      }
+    }
     const activeTracks = queryInChunks(foundIds, (chunk) =>
       deps.db
         .select()
@@ -202,7 +220,11 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
         .orderBy(asc(tracks.trackIndex))
         .all()
-    ).filter((t) => !t.versionId || !excludedVersionIds.has(t.versionId));
+    ).filter((t) => {
+      if (!t.versionId) return true;
+      const selectedVersionId = activeVersionIdByBook.get(t.bookId);
+      return selectedVersionId !== undefined && t.versionId === selectedVersionId;
+    });
 
     const tracksByBook = new Map<string, typeof activeTracks>();
     for (const t of activeTracks) {
@@ -314,14 +336,28 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       );
     }
 
-    const releaseSlot = acquireDownloadSlot(auth.userId);
-    if (!releaseSlot) {
+    const releaseSlotRaw = acquireDownloadSlot(auth.userId);
+    if (!releaseSlotRaw) {
       c.header('Retry-After', '10');
       return c.json(
         { error: 'Too many concurrent batch downloads in progress. Please wait and retry.' },
         429 as never
       );
     }
+
+    const reqSignal = c.req.raw.signal;
+    let slotReleased = false;
+    const releaseSlot = () => {
+      if (slotReleased) return;
+      slotReleased = true;
+      reqSignal?.removeEventListener('abort', releaseSlot);
+      releaseSlotRaw();
+    };
+    if (reqSignal?.aborted) {
+      releaseSlot();
+      return c.body(null, 499 as never);
+    }
+    reqSignal?.addEventListener('abort', releaseSlot, { once: true });
 
     const zipFilename =
       orderedBooks.length === 1

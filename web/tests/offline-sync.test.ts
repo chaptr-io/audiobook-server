@@ -721,4 +721,39 @@ describe('reconcileNativeSyncStatuses', () => {
     expect(removed.nextSyncStatusMap).toEqual({ 'book-2': 'current' });
     expect(removed.nextDownloadedAtMap).toEqual({ 'book-2': '2026-11-25T11:00:00Z' });
   });
+
+  it('reconcileBookProgress preserves per-book audio overrides (H5)', () => {
+    const server = {
+      bookId: 'book-ov',
+      trackId: 't1',
+      positionSec: 100,
+      isFinished: false,
+      finishedAt: null,
+      playbackRate: 1.5,
+      volumeBoostDb: 3,
+      autoNormalizeEnabled: true,
+      drcEnabled: true,
+      eqPreset: 'vocal_clarity' as const,
+      eqBands: [1, 2, 3, 2, 1],
+      clientUpdatedAt: '2026-12-01T00:00:00.000Z',
+      serverUpdatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const pending = {
+      bookId: 'book-ov',
+      trackId: 't1',
+      positionSec: 180,
+      isFinished: false,
+      drcEnabled: false,
+      updatedAt: '2026-12-01T00:05:00.000Z',
+    };
+
+    const reconciled = reconcileBookProgress(server, pending);
+    expect(reconciled?.positionSec).toBe(180);
+    expect(reconciled?.playbackRate).toBe(1.5);
+    expect(reconciled?.volumeBoostDb).toBe(3);
+    expect(reconciled?.autoNormalizeEnabled).toBe(true);
+    expect(reconciled?.drcEnabled).toBe(false);
+    expect(reconciled?.eqPreset).toBe('vocal_clarity');
+    expect(reconciled?.eqBands).toEqual([1, 2, 3, 2, 1]);
+  });
 });

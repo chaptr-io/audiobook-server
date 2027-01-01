@@ -107,4 +107,24 @@ describe('clearCrossUserOfflineCaches (Finding S12)', () => {
     });
     expect(unmonitoredSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('runCrossUserOfflineCacheCleanup bumps offline data epoch and awaits registered download teardown (H1)', async () => {
+    const { registerDownloadsTeardownHandler, runCrossUserOfflineCacheCleanup } =
+      await import('../src/lib/cross-user-cache-cleanup');
+    const { getOfflineDataEpoch } = await import('../src/lib/offline-db');
+
+    const beforeEpoch = getOfflineDataEpoch();
+    let teardownCompleted = false;
+    const unregister = registerDownloadsTeardownHandler(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      teardownCompleted = true;
+    });
+    try {
+      await runCrossUserOfflineCacheCleanup();
+      expect(teardownCompleted).toBe(true);
+      expect(getOfflineDataEpoch()).toBeGreaterThan(beforeEpoch);
+    } finally {
+      unregister();
+    }
+  });
 });

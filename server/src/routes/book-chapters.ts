@@ -476,6 +476,8 @@ export function registerBookChapterRoutes(
       },
     });
 
+    deps.events.emitLibraryUpdated('book_updated', book.id);
+
     return c.json({ chapters: insertedRows, sidecarUpdated }, 200);
   });
 

@@ -500,4 +500,222 @@ describe('Cross-device Progress & Offline Conflict-Safe Sync', () => {
     });
     expect(actRes.status).toBe(201);
   });
+
+  it('PUT /api/books/:id/progress remaps soft-missing and trashed-version trackIds onto the active version', async () => {
+    ctx = createTestContext();
+
+    const reg = await registerUser(ctx.app, 'admin', 'Password123!');
+    const authHeaders = {
+      Authorization: `Bearer ${reg.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const lib = ctx.deps.sqlite.prepare('SELECT id FROM libraries LIMIT 1').get() as { id: string };
+    const folder = ctx.deps.sqlite.prepare('SELECT id FROM library_folders LIMIT 1').get() as {
+      id: string;
+    };
+    const now = '2026-12-30T10:00:00.000Z';
+    const bookId = crypto.randomUUID();
+    const activeVersionId = crypto.randomUUID();
+    const trashedVersionId = crypto.randomUUID();
+    const activeTrack0Id = crypto.randomUUID();
+    const activeTrack1Id = crypto.randomUUID();
+    const missingTrackId = crypto.randomUUID();
+    const trashedTrackId = crypto.randomUUID();
+
+    ctx.deps.sqlite
+      .prepare(
+        'INSERT INTO books (id, library_id, folder_id, relative_path, title, duration_sec, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(bookId, lib.id, folder.id, 'Remap Book', 'Remap Book', 600, now, now);
+
+    ctx.deps.sqlite
+      .prepare(
+        'INSERT INTO book_versions (id, book_id, label, format, is_primary, track_count, total_size_bytes, duration_sec, trashed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(activeVersionId, bookId, 'M4B', 'm4b', 1, 2, 2000, 600, null, now, now);
+    ctx.deps.sqlite
+      .prepare(
+        'INSERT INTO book_versions (id, book_id, label, format, is_primary, track_count, total_size_bytes, duration_sec, trashed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(trashedVersionId, bookId, 'Old MP3', 'mp3', 0, 1, 1000, 600, now, now, now);
+
+    const insertTrack = ctx.deps.sqlite.prepare(
+      'INSERT INTO tracks (id, book_id, version_id, folder_id, relative_path, filename, track_index, duration_sec, size_bytes, mtime_ms, fingerprint, mime_type, missing_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    insertTrack.run(
+      activeTrack0Id,
+      bookId,
+      activeVersionId,
+      folder.id,
+      'Remap Book/01.m4b',
+      '01.m4b',
+      0,
+      300,
+      1000,
+      1,
+      'fp-0',
+      'audio/mp4',
+      null,
+      now,
+      now
+    );
+    insertTrack.run(
+      activeTrack1Id,
+      bookId,
+      activeVersionId,
+      folder.id,
+      'Remap Book/02.m4b',
+      '02.m4b',
+      1,
+      300,
+      1000,
+      1,
+      'fp-1',
+      'audio/mp4',
+      null,
+      now,
+      now
+    );
+    insertTrack.run(
+      missingTrackId,
+      bookId,
+      activeVersionId,
+      folder.id,
+      'Remap Book/old.mp3',
+      'old.mp3',
+      2,
+      300,
+      1000,
+      1,
+      'fp-missing',
+      'audio/mpeg',
+      now,
+      now,
+      now
+    );
+    insertTrack.run(
+      trashedTrackId,
+      bookId,
+      trashedVersionId,
+      folder.id,
+      'Remap Book/trashed.mp3',
+      'trashed.mp3',
+      0,
+      600,
+      1000,
+      1,
+      'fp-trashed',
+      'audio/mpeg',
+      null,
+      now,
+      now
+    );
+
+    // Without overallPositionSec, soft-missing and trashed tracks are rejected with 400
+    const rejectMissing = await ctx.app.request(`/api/books/${bookId}/progress`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        trackId: missingTrackId,
+        positionSec: 45,
+        updatedAt: '2026-12-30T10:01:00.000Z',
+      }),
+    });
+    expect(rejectMissing.status).toBe(400);
+
+    const rejectTrashed = await ctx.app.request(`/api/books/${bookId}/progress`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        trackId: trashedTrackId,
+        positionSec: 45,
+        updatedAt: '2026-12-30T10:01:00.000Z',
+      }),
+    });
+    expect(rejectTrashed.status).toBe(400);
+
+    // With overallPositionSec, soft-missing trackId remaps onto active version track 1 (300 + 50 = 350)
+    const remapMissing = await ctx.app.request(`/api/books/${bookId}/progress`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        trackId: missingTrackId,
+        positionSec: 50,
+        overallPositionSec: 350,
+        updatedAt: '2026-12-30T10:02:00.000Z',
+      }),
+    });
+    expect(remapMissing.status).toBe(200);
+    const remapMissingBody = (await remapMissing.json()) as {
+      applied: boolean;
+      progress: { trackId: string | null; positionSec: number; overallPositionSec: number };
+    };
+    expect(remapMissingBody.applied).toBe(true);
+    expect(remapMissingBody.progress.trackId).toBe(activeTrack1Id);
+    expect(remapMissingBody.progress.positionSec).toBe(50);
+    expect(remapMissingBody.progress.overallPositionSec).toBe(350);
+
+    // Trashed-version trackId also remaps onto active version instead of persisting dead trackId
+    const remapTrashed = await ctx.app.request(`/api/books/${bookId}/progress`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        trackId: trashedTrackId,
+        positionSec: 420,
+        overallPositionSec: 420,
+        updatedAt: '2026-12-30T10:03:00.000Z',
+      }),
+    });
+    expect(remapTrashed.status).toBe(200);
+    const remapTrashedBody = (await remapTrashed.json()) as {
+      applied: boolean;
+      progress: { trackId: string | null; positionSec: number; overallPositionSec: number };
+    };
+    expect(remapTrashedBody.applied).toBe(true);
+    expect(remapTrashedBody.progress.trackId).toBe(activeTrack1Id);
+    expect(remapTrashedBody.progress.positionSec).toBe(120);
+    expect(remapTrashedBody.progress.overallPositionSec).toBe(420);
+  });
+
+  it('GET /api/progress delta sync includes boundary millisecond timestamps and paginates deterministically', async () => {
+    ctx = createTestContext();
+
+    const reg = await registerUser(ctx.app, 'admin', 'Password123!');
+    const authHeaders = { Authorization: `Bearer ${reg.body.accessToken}` };
+    const lib = ctx.deps.sqlite.prepare('SELECT id FROM libraries LIMIT 1').get() as { id: string };
+    const ts = '2026-12-30T12:00:00.123Z';
+    const b1 = '00000000-0000-4000-8000-000000000001';
+    const b2 = '00000000-0000-4000-8000-000000000002';
+
+    for (const id of [b1, b2]) {
+      ctx.deps.sqlite
+        .prepare(
+          'INSERT INTO books (id, library_id, relative_path, title, duration_sec, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run(id, lib.id, `Book-${id}`, `Book-${id}`, 100, ts, ts);
+      ctx.deps.sqlite
+        .prepare(
+          'INSERT INTO progress (user_id, book_id, position_sec, is_finished, client_updated_at, server_updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .run(reg.body.user.id, id, 10, 0, ts, ts);
+    }
+
+    // Inclusive boundary: querying since exact serverUpdatedAt must still include both rows
+    const boundaryRes = await ctx.app.request(`/api/progress?since=${encodeURIComponent(ts)}`, {
+      headers: authHeaders,
+    });
+    expect(boundaryRes.status).toBe(200);
+    const boundaryBody = (await boundaryRes.json()) as { items: Array<{ bookId: string }> };
+    expect(boundaryBody.items.map((i) => i.bookId)).toEqual([b1, b2]);
+
+    // Deterministic pagination via limit & offset
+    const page2Res = await ctx.app.request(
+      `/api/progress?since=${encodeURIComponent(ts)}&limit=1&offset=1`,
+      { headers: authHeaders }
+    );
+    expect(page2Res.status).toBe(200);
+    const page2Body = (await page2Res.json()) as { items: Array<{ bookId: string }> };
+    expect(page2Body.items.map((i) => i.bookId)).toEqual([b2]);
+  });
 });

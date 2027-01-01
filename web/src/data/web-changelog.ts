@@ -7,6 +7,26 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.24',
+    date: '2027-01-01',
+    title: 'Web & Service Worker Offline/Downloads Hardening',
+    changes: [
+      'Isolate cross-user offline sync & active downloads on logout/switch with epoch guards, Web Lock serialization, and abort-and-drain teardown',
+      'Populate hasAudio, hasEbook, and updatedAt on Web downloads, fix multi-track progress sorting & series badges, and preserve per-book audio overrides during offline reconciliation',
+      'Clean orphaned Cache Storage tracks on download failures, stage single-track re-downloads, harden EPUB/cover auth retries, fix SW bookmark rename ordering & 401/lie-fi handling, and queue single-book downloads',
+    ],
+  },
+  {
+    version: '1.103.23',
+    date: '2027-01-01',
+    title: 'Server Progress, Archive & Batch Download Hardening',
+    changes: [
+      'Remap soft-missing and trashed-version track IDs on progress sync, eliminate redundant offset queries, and make delta sync boundary inclusive',
+      'Guard archived EPUB reading progress restoration against untagged title-only collisions',
+      'Emit library update events on chapter edits, fix fallback bookmark/history timestamps on track deletion, and release aborted batch ZIP slots while supporting non-primary active versions',
+    ],
+  },
+  {
     version: '1.103.22',
     date: '2027-01-01',
     title: 'Modularize books/inbox routes, BookDetailPage, and AuthenticatedAppShell',

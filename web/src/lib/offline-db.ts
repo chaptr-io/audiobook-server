@@ -35,15 +35,48 @@ export interface OfflineBookRecord {
 export interface PendingProgressRecord {
   bookId: string;
   trackId: string | null;
+  preferredVersionId?: string | null;
   positionSec: number;
   overallPositionSec?: number | null;
   isFinished: boolean;
   creditDuration?: boolean;
   playbackRate?: number | null;
   volumeBoostDb?: number | null;
+  autoNormalizeEnabled?: boolean | null;
+  drcEnabled?: boolean | null;
   eqPreset?: EqPreset | null;
   eqBands?: number[] | null;
   updatedAt: string;
+}
+
+const OFFLINE_DATA_EPOCH_KEY = 'audiobook_offline_data_epoch_v1';
+let offlineDataEpoch = 0;
+
+export function getOfflineDataEpoch(): number {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = Number(localStorage.getItem(OFFLINE_DATA_EPOCH_KEY) ?? '0');
+      if (Number.isFinite(stored) && stored > offlineDataEpoch) {
+        offlineDataEpoch = stored;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return offlineDataEpoch;
+}
+
+export function bumpOfflineDataEpoch(): number {
+  const next = getOfflineDataEpoch() + 1;
+  offlineDataEpoch = next;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(OFFLINE_DATA_EPOCH_KEY, String(next));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return next;
 }
 
 export interface PendingListeningSessionRecord {
@@ -334,7 +367,20 @@ export async function deleteBookAudio(bookId: string, trackIds: string[]): Promi
   if (hasCacheApi()) {
     try {
       const cache = await window.caches.open(AUDIO_CACHE_NAME);
-      await Promise.all(trackIds.map((tid) => cache.delete(offlineAudioCacheUrl(bookId, tid))));
+      if (trackIds.length > 0) {
+        await Promise.all(trackIds.map((tid) => cache.delete(offlineAudioCacheUrl(bookId, tid))));
+      } else if (typeof cache.keys === 'function') {
+        const prefix = `/__offline_audio__/${encodeURIComponent(bookId)}/`;
+        const keys = await cache.keys();
+        const matching = keys.filter((req) => {
+          try {
+            return new URL(req.url).pathname.startsWith(prefix);
+          } catch {
+            return req.url.includes(prefix);
+          }
+        });
+        await Promise.all(matching.map((req) => cache.delete(req)));
+      }
     } catch {
       // ignore
     }
@@ -716,23 +762,45 @@ export async function remapOfflineBookBookmarkId(
 }
 
 export async function countPendingSyncItems(): Promise<number> {
-  const [progressItems, sessionItems, bookmarkItems, readingItems, pendingPrefs, pendingNotes] =
-    await Promise.all([
-      listPendingProgress(),
-      listPendingSessions(),
-      listPendingBookmarkOps(),
-      listPendingReadingProgress(),
-      getPendingPreferencesPatch(),
-      listPendingNotes(),
-    ]);
-  return (
-    progressItems.length +
-    sessionItems.length +
-    bookmarkItems.length +
-    readingItems.length +
-    (pendingPrefs ? 1 : 0) +
-    pendingNotes.length
-  );
+  try {
+    const db = await openDb();
+    const tx = db.transaction(
+      [
+        STORE_PENDING_PROGRESS,
+        STORE_PENDING_SESSIONS,
+        STORE_PENDING_BOOKMARKS,
+        STORE_PENDING_READING_PROGRESS,
+        STORE_PENDING_PREFERENCES,
+        STORE_PENDING_NOTES,
+      ],
+      'readonly'
+    );
+    const [progressCount, sessionCount, bookmarkCount, readingCount, pendingPrefRec, notesCount] =
+      await Promise.all([
+        idbRequest(tx.objectStore(STORE_PENDING_PROGRESS).count()),
+        idbRequest(tx.objectStore(STORE_PENDING_SESSIONS).count()),
+        idbRequest(tx.objectStore(STORE_PENDING_BOOKMARKS).count()),
+        idbRequest(tx.objectStore(STORE_PENDING_READING_PROGRESS).count()),
+        idbRequest(tx.objectStore(STORE_PENDING_PREFERENCES).get('current')) as Promise<
+          PendingPreferencesPatchRecord | undefined
+        >,
+        idbRequest(tx.objectStore(STORE_PENDING_NOTES).count()),
+      ]);
+    const hasPendingPref =
+      pendingPrefRec && pendingPrefRec.patch && Object.keys(pendingPrefRec.patch).length > 0
+        ? 1
+        : 0;
+    return (
+      (progressCount || 0) +
+      (sessionCount || 0) +
+      (bookmarkCount || 0) +
+      (readingCount || 0) +
+      hasPendingPref +
+      (notesCount || 0)
+    );
+  } catch {
+    return 0;
+  }
 }
 
 export type StorageUnavailableReason = 'insecure_context' | 'unsupported';
@@ -803,6 +871,33 @@ export async function getStorageEstimate(env?: StorageEstimateEnv): Promise<Stor
   }
 }
 
+function mergeProgressAudioOverrides(
+  pending: PendingProgressRecord,
+  serverProgress: Progress | null | undefined
+): Partial<Progress> {
+  const playbackRate =
+    pending.playbackRate !== undefined ? pending.playbackRate : serverProgress?.playbackRate;
+  const volumeBoostDb =
+    pending.volumeBoostDb !== undefined ? pending.volumeBoostDb : serverProgress?.volumeBoostDb;
+  const autoNormalizeEnabled =
+    pending.autoNormalizeEnabled !== undefined
+      ? pending.autoNormalizeEnabled
+      : serverProgress?.autoNormalizeEnabled;
+  const drcEnabled =
+    pending.drcEnabled !== undefined ? pending.drcEnabled : serverProgress?.drcEnabled;
+  const eqPreset = pending.eqPreset !== undefined ? pending.eqPreset : serverProgress?.eqPreset;
+  const eqBands = pending.eqBands !== undefined ? pending.eqBands : serverProgress?.eqBands;
+
+  return {
+    ...(playbackRate !== undefined ? { playbackRate } : {}),
+    ...(volumeBoostDb !== undefined ? { volumeBoostDb } : {}),
+    ...(autoNormalizeEnabled !== undefined ? { autoNormalizeEnabled } : {}),
+    ...(drcEnabled !== undefined ? { drcEnabled } : {}),
+    ...(eqPreset !== undefined ? { eqPreset } : {}),
+    ...(eqBands !== undefined ? { eqBands } : {}),
+  };
+}
+
 /**
  * Reconciles server progress with any queued offline progress using LWW timestamps.
  * Returns whichever progress is newer.
@@ -823,6 +918,7 @@ export function reconcileBookProgress(
         : {}),
       isFinished: pending.isFinished,
       finishedAt: pending.isFinished ? pending.updatedAt : null,
+      ...mergeProgressAudioOverrides(pending, null),
       clientUpdatedAt: pending.updatedAt,
       serverUpdatedAt: pending.updatedAt,
     };
@@ -832,6 +928,7 @@ export function reconcileBookProgress(
   const serverMs = Date.parse(serverProgress.clientUpdatedAt || serverProgress.serverUpdatedAt);
   if (Number.isFinite(pendingMs) && (!Number.isFinite(serverMs) || pendingMs >= serverMs)) {
     return {
+      ...serverProgress,
       bookId: pending.bookId,
       trackId: pending.trackId,
       positionSec: pending.positionSec,
@@ -841,6 +938,7 @@ export function reconcileBookProgress(
         : {}),
       isFinished: pending.isFinished,
       finishedAt: pending.isFinished ? (serverProgress.finishedAt ?? pending.updatedAt) : null,
+      ...mergeProgressAudioOverrides(pending, serverProgress),
       clientUpdatedAt: pending.updatedAt,
       serverUpdatedAt: serverProgress.serverUpdatedAt,
     };
@@ -961,12 +1059,19 @@ export async function queuePendingReadingProgress(
 ): Promise<void> {
   const db = await openDb();
   const tx = db.transaction([STORE_PENDING_READING_PROGRESS], 'readwrite');
-  tx.objectStore(STORE_PENDING_READING_PROGRESS).put(record);
+  const store = tx.objectStore(STORE_PENDING_READING_PROGRESS);
+  const existing = (await idbRequest(store.get(record.bookId))) as
+    | PendingReadingProgressRecord
+    | undefined;
+  if (!existing || isUpdatedAtOlderOrEqual(existing.updatedAt, record.updatedAt)) {
+    store.put(record);
+  }
   await new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
+  void registerOfflineBackgroundSync();
 }
 
 export async function listPendingReadingProgress(): Promise<PendingReadingProgressRecord[]> {
@@ -995,6 +1100,29 @@ export async function deletePendingReadingProgress(bookId: string): Promise<void
     });
   } catch {
     // ignore
+  }
+}
+
+export async function deletePendingReadingProgressIfUnchanged(
+  bookId: string,
+  expectedUpdatedAt: string
+): Promise<boolean> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction([STORE_PENDING_READING_PROGRESS], 'readwrite');
+    const store = tx.objectStore(STORE_PENDING_READING_PROGRESS);
+    const current = (await idbRequest(store.get(bookId))) as
+      | PendingReadingProgressRecord
+      | undefined;
+    let deleted = false;
+    if (current && isUpdatedAtOlderOrEqual(current.updatedAt, expectedUpdatedAt)) {
+      store.delete(bookId);
+      deleted = true;
+    }
+    await idbTxDone(tx);
+    return deleted;
+  } catch {
+    return false;
   }
 }
 
@@ -1181,7 +1309,7 @@ export async function deletePendingNoteIfUnchanged(
   }
 }
 
-export async function clearAllOfflineData(): Promise<void> {
+async function clearAllOfflineDataUnlocked(): Promise<void> {
   clearStoredPendingPreferencesPatch();
   try {
     const db = await openDb();
@@ -1227,4 +1355,24 @@ export async function clearAllOfflineData(): Promise<void> {
       // ignore
     }
   }
+}
+
+export async function clearAllOfflineData(): Promise<void> {
+  // Immediately invalidate any in-flight foreground offline sync replay before awaiting the lock.
+  bumpOfflineDataEpoch();
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.locks &&
+    typeof navigator.locks.request === 'function'
+  ) {
+    try {
+      await navigator.locks.request(OFFLINE_BG_SYNC_TAG, async () => {
+        await clearAllOfflineDataUnlocked();
+      });
+      return;
+    } catch {
+      // Fall through to unlocked clear on environments with non-standard lock implementations
+    }
+  }
+  await clearAllOfflineDataUnlocked();
 }

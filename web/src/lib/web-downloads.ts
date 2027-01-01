@@ -22,8 +22,10 @@ import {
   deletePendingPreferencesPatchIfUnchanged,
   deletePendingProgressIfUnchanged,
   deletePendingReadingProgress,
+  deletePendingReadingProgressIfUnchanged,
   deletePendingSession,
   getOfflineBook,
+  getOfflineDataEpoch,
   getPendingPreferencesPatch,
   hasTrackAudio,
   listPendingBookmarkOps,
@@ -37,6 +39,7 @@ import {
   remapOfflineBookBookmarkId,
   remapPendingBookmarkOpIds,
   saveOfflineEbook,
+  saveOfflineEbookAlignment,
   saveTrackAudio,
   saveTrackAudioStream,
   updateOfflineBookDetail,
@@ -165,7 +168,7 @@ export async function downloadBookToWeb(
 
   try {
     const MAX_PENDING_STREAM_SAVES = 2;
-    let directStreamEnabled = canStreamToAudioCache() && (!previous || detail.tracks.length === 1);
+    let directStreamEnabled = canStreamToAudioCache() && !previous;
     const stagedTracks: Array<{
       trackId: string;
       blob: Blob;
@@ -470,32 +473,91 @@ export async function downloadBookToWeb(
       }
     }
 
+    const fetchAssetWithAuthRetry = async (url: string, timeoutMs = 30_000): Promise<Response> => {
+      let authRefreshed = false;
+      while (true) {
+        const reqController = new AbortController();
+        const callerSignal = options.signal;
+        const onCallerAbort = () => reqController.abort(callerSignal?.reason);
+        if (callerSignal?.aborted) {
+          reqController.abort(callerSignal.reason);
+        }
+        callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+        const reqTimer = globalThis.setTimeout(() => {
+          reqController.abort(new DOMException('Asset download timed out', 'TimeoutError'));
+        }, timeoutMs);
+        try {
+          const response = await fetch(url, {
+            credentials: 'include',
+            signal: reqController.signal,
+          });
+          globalThis.clearTimeout(reqTimer);
+          callerSignal?.removeEventListener('abort', onCallerAbort);
+          if (response.status === 401 && !authRefreshed && !options.signal?.aborted) {
+            authRefreshed = true;
+            const { refreshAuthCookieDetailed } = await import('./api/client');
+            const refreshed = await refreshAuthCookieDetailed();
+            if (refreshed === 'ok') {
+              continue;
+            }
+          }
+          return response;
+        } catch (err) {
+          globalThis.clearTimeout(reqTimer);
+          callerSignal?.removeEventListener('abort', onCallerAbort);
+          throw err;
+        }
+      }
+    };
+
     // Download & cache attached EPUB (for both ebook-only and hybrid books)
     if (detail.ebook) {
       if (options.signal?.aborted) {
         throw new DOMException('Download cancelled', 'AbortError');
       }
-      const epubRes = await fetch(`/api/books/${encodeURIComponent(detail.id)}/ebook/file`, {
-        credentials: 'include',
-        signal: options.signal,
-      });
+      const epubRes = await fetchAssetWithAuthRetry(
+        `/api/books/${encodeURIComponent(detail.id)}/ebook/file`
+      );
       if (!epubRes.ok) {
-        if (detail.tracks.length === 0) {
-          throw new Error(`Failed to download EPUB (HTTP ${epubRes.status})`);
+        throw new Error(`Failed to download EPUB (HTTP ${epubRes.status})`);
+      }
+      const epubBlob = await epubRes.blob();
+      await saveOfflineEbook(
+        detail.id,
+        {
+          sha256: detail.ebook.sha256,
+          filename: detail.ebook.filename,
+          mimeType: detail.ebook.mimeType,
+        },
+        epubBlob
+      );
+      bytesDownloaded += epubBlob.size || Math.max(detail.ebook.sizeBytes, 0);
+      emitProgress(true);
+
+      // Best-effort pre-cache of ready read-along alignment map for offline hybrid playback
+      const alignSummary = detail.ebook.alignment;
+      if (alignSummary?.status === 'ready' && alignSummary.versionId && !options.signal?.aborted) {
+        try {
+          const alignRes = await fetchAssetWithAuthRetry(
+            `/api/books/${encodeURIComponent(detail.id)}/ebook/alignment?versionId=${encodeURIComponent(alignSummary.versionId)}`,
+            15_000
+          );
+          if (alignRes.ok) {
+            const raw = await alignRes.text();
+            const parsed = JSON.parse(raw) as { version?: unknown; cues?: unknown };
+            if (parsed?.version === 1 && Array.isArray(parsed.cues)) {
+              await saveOfflineEbookAlignment(
+                detail.id,
+                alignSummary.versionId,
+                detail.ebook.sha256,
+                raw,
+                alignSummary.updatedAt
+              );
+            }
+          }
+        } catch {
+          // Alignment pre-caching is best-effort
         }
-      } else {
-        const epubBlob = await epubRes.blob();
-        await saveOfflineEbook(
-          detail.id,
-          {
-            sha256: detail.ebook.sha256,
-            filename: detail.ebook.filename,
-            mimeType: detail.ebook.mimeType,
-          },
-          epubBlob
-        );
-        bytesDownloaded += epubBlob.size || Math.max(detail.ebook.sizeBytes, 0);
-        emitProgress(true);
       }
     }
 
@@ -503,10 +565,7 @@ export async function downloadBookToWeb(
     const coverUrl = buildCoverUrl(detail.coverUrl, { size: 'thumb' });
     if (coverUrl) {
       try {
-        const coverRes = await fetch(coverUrl, {
-          credentials: 'include',
-          signal: options.signal,
-        });
+        const coverRes = await fetchAssetWithAuthRetry(coverUrl, 15_000);
         if (coverRes.ok) {
           coverBlob = await coverRes.blob();
         }
@@ -543,12 +602,12 @@ export async function downloadBookToWeb(
     if (pendingStreamSaves.length > 0) {
       await Promise.allSettled(pendingStreamSaves);
     }
-    const isCancelled = options.signal?.aborted || (err as Error)?.name === 'AbortError';
-    if (isCancelled) {
-      const newOnlyTrackIds = downloadedTrackIds.filter((id) => !previousTrackIdSet.has(id));
-      if (newOnlyTrackIds.length > 0) {
-        await deleteBookAudio(detail.id, newOnlyTrackIds);
-      }
+    const newOnlyTrackIds = downloadedTrackIds.filter((id) => !previousTrackIdSet.has(id));
+    if (newOnlyTrackIds.length > 0) {
+      await deleteBookAudio(detail.id, newOnlyTrackIds);
+    } else if (!previous) {
+      // Sweep any partially streamed Cache Storage entries for failed initial downloads
+      await deleteBookAudio(detail.id, []);
     }
     if (options.signal?.aborted && (err as Error)?.name !== 'AbortError') {
       throw new DOMException('Download cancelled', 'AbortError');
@@ -629,6 +688,7 @@ export interface OfflineSyncFlushDeps {
   listPendingReadingProgress?: typeof listPendingReadingProgress;
   upsertReadingProgress?: typeof api.upsertReadingProgress;
   deletePendingReadingProgress?: typeof deletePendingReadingProgress;
+  deletePendingReadingProgressIfUnchanged?: typeof deletePendingReadingProgressIfUnchanged;
   getPendingPreferencesPatch?: typeof getPendingPreferencesPatch;
   updatePreferences?: typeof api.updatePreferences;
   deletePendingPreferencesPatchIfUnchanged?: typeof deletePendingPreferencesPatchIfUnchanged;
@@ -687,14 +747,25 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
   syncedProgress: Progress[];
   remainingCount: number;
 }> {
+  const startEpoch = getOfflineDataEpoch();
+  const isEpochStale = () => getOfflineDataEpoch() !== startEpoch;
   const syncedProgress: Progress[] = [];
   let networkFailed = false;
+  let authFailed = false;
 
   const pendingProgress = await deps.listPendingProgress();
   for (const entry of pendingProgress) {
+    if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
     const audioOverrideFields = {
+      ...(entry.preferredVersionId !== undefined
+        ? { preferredVersionId: entry.preferredVersionId }
+        : {}),
       ...(entry.playbackRate !== undefined ? { playbackRate: entry.playbackRate } : {}),
       ...(entry.volumeBoostDb !== undefined ? { volumeBoostDb: entry.volumeBoostDb } : {}),
+      ...(entry.autoNormalizeEnabled !== undefined
+        ? { autoNormalizeEnabled: entry.autoNormalizeEnabled }
+        : {}),
+      ...(entry.drcEnabled !== undefined ? { drcEnabled: entry.drcEnabled } : {}),
       ...(entry.eqPreset !== undefined ? { eqPreset: entry.eqPreset } : {}),
       ...(entry.eqBands !== undefined ? { eqBands: entry.eqBands } : {}),
     };
@@ -710,13 +781,19 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
         ...audioOverrideFields,
         updatedAt: entry.updatedAt,
       });
+      if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
       const deleted = await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
-      if (deleted !== false) {
+      if (deleted !== false && !isEpochStale()) {
         await deps.updateOfflineBookProgress(entry.bookId, res.progress);
       }
       syncedProgress.push(res.progress);
     } catch (err) {
+      if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
       const status = getSyncErrorStatus(err);
+      if (status === 401) {
+        authFailed = true;
+        break;
+      }
       if (status === 400 && entry.trackId !== null) {
         try {
           const fallbackPos =
@@ -735,16 +812,22 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
             ...audioOverrideFields,
             updatedAt: entry.updatedAt,
           });
+          if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
           const deleted = await deps.deletePendingProgressIfUnchanged(
             entry.bookId,
             entry.updatedAt
           );
-          if (deleted !== false) {
+          if (deleted !== false && !isEpochStale()) {
             await deps.updateOfflineBookProgress(entry.bookId, retryRes.progress);
           }
           syncedProgress.push(retryRes.progress);
         } catch (retryErr) {
+          if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
           const retryStatus = getSyncErrorStatus(retryErr);
+          if (retryStatus === 401) {
+            authFailed = true;
+            break;
+          }
           if (retryStatus !== null && isPermanentSyncHttpStatus(retryStatus)) {
             await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
           } else if (isNetworkOrOfflineSyncError(retryStatus)) {
@@ -761,9 +844,10 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     }
   }
 
-  if (!networkFailed) {
+  if (!networkFailed && !authFailed && !isEpochStale()) {
     const pendingSessions = await deps.listPendingSessions();
     for (const session of pendingSessions) {
+      if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
       try {
         await deps.upsertListeningSession(session.id, {
           bookId: session.bookId,
@@ -774,9 +858,15 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
           endPositionSec: session.endPositionSec,
           playbackRate: session.playbackRate,
         });
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         await deps.deletePendingSession(session.id);
       } catch (err) {
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         const status = getSyncErrorStatus(err);
+        if (status === 401) {
+          authFailed = true;
+          break;
+        }
         if (status !== null && isPermanentSyncHttpStatus(status)) {
           await deps.deletePendingSession(session.id);
         } else if (isNetworkOrOfflineSyncError(status)) {
@@ -789,6 +879,8 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
 
   if (
     !networkFailed &&
+    !authFailed &&
+    !isEpochStale() &&
     deps.listPendingBookmarkOps &&
     deps.createBookmark &&
     deps.updateBookmark &&
@@ -807,6 +899,7 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     const localToServerId = new Map<string, string>();
     const failedLocalCreateIds = new Set<string>();
     for (const op of pendingBookmarks) {
+      if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
       const targetId = localToServerId.get(op.bookmarkId) ?? op.bookmarkId;
       try {
         if (op.op === 'create') {
@@ -814,6 +907,7 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
             timeSec: op.timeSec ?? 0,
             title: op.title ?? 'Bookmark',
           });
+          if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
           if (res?.bookmark?.id) {
             localToServerId.set(op.bookmarkId, res.bookmark.id);
             const pendingRenamedTitle = latestPendingTitleByBookmarkId.get(op.bookmarkId);
@@ -845,6 +939,7 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
             continue;
           }
           await deps.updateBookmark(op.bookId, targetId, { title: op.title ?? 'Bookmark' });
+          if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
           await deps.deletePendingBookmarkOp(op.id);
         } else if (op.op === 'delete') {
           if (targetId.startsWith('local-bm-')) {
@@ -855,10 +950,16 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
             continue;
           }
           await deps.deleteBookmark(op.bookId, targetId);
+          if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
           await deps.deletePendingBookmarkOp(op.id);
         }
       } catch (err) {
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         const status = getSyncErrorStatus(err);
+        if (status === 401) {
+          authFailed = true;
+          break;
+        }
         if (status !== null && isPermanentSyncHttpStatus(status)) {
           await deps.deletePendingBookmarkOp(op.id);
         } else {
@@ -876,12 +977,22 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
 
   if (
     !networkFailed &&
+    !authFailed &&
+    !isEpochStale() &&
     deps.listPendingReadingProgress &&
     deps.upsertReadingProgress &&
-    deps.deletePendingReadingProgress
+    (deps.deletePendingReadingProgressIfUnchanged || deps.deletePendingReadingProgress)
   ) {
+    const deleteReadingEntry = async (bookId: string, updatedAt: string) => {
+      if (deps.deletePendingReadingProgressIfUnchanged) {
+        await deps.deletePendingReadingProgressIfUnchanged(bookId, updatedAt);
+      } else {
+        await deps.deletePendingReadingProgress?.(bookId);
+      }
+    };
     const pendingReading = await deps.listPendingReadingProgress();
     for (const entry of pendingReading) {
+      if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
       try {
         await deps.upsertReadingProgress(entry.bookId, {
           cfi: entry.cfi,
@@ -892,11 +1003,17 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
           ebookSha256: entry.ebookSha256,
           updatedAt: entry.updatedAt,
         });
-        await deps.deletePendingReadingProgress(entry.bookId);
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
+        await deleteReadingEntry(entry.bookId, entry.updatedAt);
       } catch (err) {
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         const status = getSyncErrorStatus(err);
+        if (status === 401) {
+          authFailed = true;
+          break;
+        }
         if (status !== null && isPermanentSyncHttpStatus(status)) {
-          await deps.deletePendingReadingProgress(entry.bookId);
+          await deleteReadingEntry(entry.bookId, entry.updatedAt);
         } else if (isNetworkOrOfflineSyncError(status)) {
           networkFailed = true;
           break;
@@ -907,19 +1024,25 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
 
   if (
     !networkFailed &&
+    !authFailed &&
+    !isEpochStale() &&
     deps.getPendingPreferencesPatch &&
     deps.updatePreferences &&
     deps.deletePendingPreferencesPatchIfUnchanged
   ) {
     const pendingPrefs = await deps.getPendingPreferencesPatch();
-    if (pendingPrefs) {
+    if (pendingPrefs && !isEpochStale()) {
       try {
         const saved = await deps.updatePreferences(pendingPrefs.patch);
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         await deps.deletePendingPreferencesPatchIfUnchanged(pendingPrefs.version);
         deps.onPreferencesSynced?.(saved);
       } catch (err) {
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         const status = getSyncErrorStatus(err);
-        if (status !== null && isPermanentSyncHttpStatus(status)) {
+        if (status === 401) {
+          authFailed = true;
+        } else if (status !== null && isPermanentSyncHttpStatus(status)) {
           await deps.deletePendingPreferencesPatchIfUnchanged(pendingPrefs.version);
         } else if (isNetworkOrOfflineSyncError(status)) {
           networkFailed = true;
@@ -930,6 +1053,8 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
 
   if (
     !networkFailed &&
+    !authFailed &&
+    !isEpochStale() &&
     deps.listPendingNotes &&
     deps.saveUserNote &&
     deps.deletePendingNoteIfUnchanged
@@ -938,11 +1063,13 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     if (activeUserId) {
       const pendingNotes = await deps.listPendingNotes();
       for (const entry of pendingNotes) {
+        if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
         if (entry.userId !== activeUserId) continue;
         try {
           const saved = await deps.saveUserNote(entry.content);
+          if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
           const cleared = await deps.deletePendingNoteIfUnchanged(entry.userId, entry.content);
-          if (cleared) {
+          if (cleared && !isEpochStale()) {
             const currentCached = readCachedNote(entry.userId);
             if (!currentCached || currentCached.content === entry.content) {
               writeCachedNote(entry.userId, {
@@ -958,7 +1085,12 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
             });
           }
         } catch (err) {
+          if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
           const status = getSyncErrorStatus(err);
+          if (status === 401) {
+            authFailed = true;
+            break;
+          }
           if (status !== null && isPermanentSyncHttpStatus(status)) {
             await deps.deletePendingNoteIfUnchanged(entry.userId, entry.content);
           } else if (isNetworkOrOfflineSyncError(status)) {
@@ -970,8 +1102,9 @@ async function flushWebOfflineSyncQueueUnlocked(deps: OfflineSyncFlushDeps): Pro
     }
   }
 
+  if (isEpochStale()) return { syncedProgress, remainingCount: 0 };
   const remainingCount = await deps.countPendingSyncItems();
-  if (remainingCount > 0) {
+  if (remainingCount > 0 && !authFailed) {
     void deps.registerOfflineBackgroundSync?.();
   }
   return { syncedProgress, remainingCount };
@@ -1011,6 +1144,7 @@ export async function flushWebOfflineSyncQueue(options?: {
     listPendingReadingProgress,
     upsertReadingProgress: api.upsertReadingProgress,
     deletePendingReadingProgress,
+    deletePendingReadingProgressIfUnchanged,
     getPendingPreferencesPatch,
     updatePreferences: api.updatePreferences,
     deletePendingPreferencesPatchIfUnchanged,

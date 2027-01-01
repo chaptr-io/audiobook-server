@@ -166,6 +166,30 @@ export function getEntryProgressPct(entry: DownloadEntry): number {
 }
 
 /**
+ * Returns the overall listened position in seconds across multi-track books,
+ * preferring `progress.overallPositionSec` and falling back to summing preceding
+ * track durations + track-local `positionSec`.
+ */
+export function getEntryOverallPositionSec(entry: DownloadEntry): number {
+  const prog = entry.progress;
+  if (!prog) return 0;
+  if (typeof prog.overallPositionSec === 'number' && Number.isFinite(prog.overallPositionSec)) {
+    return Math.max(0, prog.overallPositionSec);
+  }
+  const localPos = Math.max(0, prog.positionSec ?? 0);
+  if (prog.trackId && entry.tracks && entry.tracks.length > 1) {
+    let offset = 0;
+    for (const track of entry.tracks) {
+      if (track.id === prog.trackId) {
+        return offset + localPos;
+      }
+      offset += Math.max(0, track.durationSec || 0);
+    }
+  }
+  return localPos;
+}
+
+/**
  * Returns a 0..1 continuous progress ratio for sorting by listening progress.
  */
 export function getEntryProgressRatio(entry: DownloadEntry): number {
@@ -173,7 +197,7 @@ export function getEntryProgressRatio(entry: DownloadEntry): number {
   if (status === 'finished') return 1;
   if (status === 'unstarted') return 0;
   const durationSec = Math.max(0, entry.durationSec || 0);
-  const posSec = Math.max(0, entry.progress?.positionSec ?? 0);
+  const posSec = getEntryOverallPositionSec(entry);
   if (durationSec <= 0 || posSec <= 0) return 0.001;
   return Math.min(0.999, Math.max(0.001, posSec / durationSec));
 }
@@ -521,7 +545,7 @@ export function buildDownloadsRows(
         listenedDurationSec += dur;
       } else if (status === 'in_progress') {
         inProgressCount += 1;
-        listenedDurationSec += Math.min(dur, Math.max(0, book.progress?.positionSec ?? 0));
+        listenedDurationSec += Math.min(dur, getEntryOverallPositionSec(book));
       }
       ratioSum += getEntryProgressRatio(book);
 

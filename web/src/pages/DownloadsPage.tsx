@@ -362,7 +362,7 @@ export function DownloadsPage() {
 
   useEffect(() => {
     if (isOnline) {
-      void checkDownloadUpdates({ force: true });
+      void checkDownloadUpdates();
     }
   }, [checkDownloadUpdates, isOnline]);
 

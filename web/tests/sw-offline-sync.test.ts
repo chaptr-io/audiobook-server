@@ -1097,10 +1097,14 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({ setCookies: true });
     expect(harness.idb.stores.get('pendingProgress')?.rows.size).toBe(0);
     expect(harness.postedMessages).toEqual([
-      { type: 'OFFLINE_SYNC_COMPLETE', bookIds: ['book-auth'] },
+      {
+        type: 'OFFLINE_SYNC_COMPLETE',
+        bookIds: ['book-auth'],
+        syncedProgress: [{ positionSec: 120 }],
+      },
     ]);
 
-    // When /api/auth/refresh itself fails (401), do NOT retry PUT and keep pending item queued
+    // When /api/auth/refresh itself fails (401), do NOT retry PUT, stop storming, and keep pending item queued
     const failCalls: string[] = [];
     const failHarness = loadServiceWorkerHarness({
       initialStores: {
@@ -1112,6 +1116,13 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
             isFinished: false,
             updatedAt: '2026-01-01T00:00:00.000Z',
           },
+          {
+            bookId: 'book-auth-fail-2',
+            trackId: 't2',
+            positionSec: 240,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:01:00.000Z',
+          },
         ],
       },
       fetchHandler: async (url, init) => {
@@ -1119,9 +1130,10 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
       },
     });
-    await expect(failHarness.triggerOfflineSync()).rejects.toThrow('Transient error');
+    await failHarness.triggerOfflineSync();
     expect(failCalls).toEqual(['PUT /api/books/book-auth-fail/progress', 'POST /api/auth/refresh']);
     expect(failHarness.idb.stores.get('pendingProgress')?.rows.has('book-auth-fail')).toBe(true);
+    expect(failHarness.idb.stores.get('pendingProgress')?.rows.has('book-auth-fail-2')).toBe(true);
   });
 
   test('BUG-6 regression: PUT /progress returning { applied: false, progress: <newer> } writes newer server progress back into IDB books store', async () => {
@@ -1181,7 +1193,11 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(storedBook?.detail?.progress).toEqual(newerServerProgress);
     expect(harness.idb.stores.get('pendingProgress')?.rows.has('book-bug6')).toBe(false);
     expect(harness.postedMessages).toEqual([
-      { type: 'OFFLINE_SYNC_COMPLETE', bookIds: ['book-bug6'] },
+      {
+        type: 'OFFLINE_SYNC_COMPLETE',
+        bookIds: ['book-bug6'],
+        syncedProgress: [newerServerProgress],
+      },
     ]);
   });
 
@@ -1311,5 +1327,102 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(lockNames).toEqual(['audiobook-offline-sync', 'audiobook-offline-sync']);
     expect(putCalls).toBe(1);
     expect(harness.idb.stores.get('pendingProgress')?.rows.size).toBe(0);
+  });
+
+  test('forwards autoNormalizeEnabled, drcEnabled, and preferredVersionId and picks newest bookmark rename', async () => {
+    const sentBodies: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        books: [
+          {
+            bookId: 'book-bm2',
+            detail: {
+              id: 'book-bm2',
+              title: 'BM Book',
+              bookmarks: [
+                {
+                  id: 'local-bm-1',
+                  bookId: 'book-bm2',
+                  trackId: 't1',
+                  positionSec: 10,
+                  timeSec: 10,
+                  title: 'Final Title',
+                },
+              ],
+            },
+          },
+        ],
+        pendingProgress: [
+          {
+            bookId: 'book-ov',
+            trackId: 't1',
+            preferredVersionId: 'ver-2',
+            positionSec: 100,
+            isFinished: false,
+            autoNormalizeEnabled: true,
+            drcEnabled: false,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        pendingBookmarks: [
+          {
+            id: 'op-1',
+            op: 'create',
+            bookId: 'book-bm2',
+            bookmarkId: 'local-bm-1',
+            timeSec: 10,
+            title: 'Initial',
+            createdAt: '2026-01-01T00:00:01.000Z',
+          },
+          {
+            id: 'op-2',
+            op: 'update',
+            bookId: 'book-bm2',
+            bookmarkId: 'local-bm-1',
+            title: 'First Rename',
+            createdAt: '2026-01-01T00:00:02.000Z',
+          },
+          {
+            id: 'op-3',
+            op: 'update',
+            bookId: 'book-bm2',
+            bookmarkId: 'local-bm-1',
+            title: 'Final Title',
+            createdAt: '2026-01-01T00:00:03.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        const method = init?.method ?? 'GET';
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        sentBodies.push({ url, method, body });
+        if (url.endsWith('/progress')) {
+          return new Response(JSON.stringify({ applied: true, progress: { bookId: 'book-ov' } }), {
+            status: 200,
+          });
+        }
+        if (method === 'POST' && url.endsWith('/bookmarks')) {
+          return new Response(
+            JSON.stringify({
+              bookmark: { id: 'srv-bm-9', bookId: 'book-bm2', timeSec: 10, title: 'Initial' },
+            }),
+            { status: 201 }
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    await harness.triggerOfflineSync();
+
+    const progCall = sentBodies.find((c) => c.url.endsWith('/progress'));
+    expect(progCall?.body.preferredVersionId).toBe('ver-2');
+    expect(progCall?.body.autoNormalizeEnabled).toBe(true);
+    expect(progCall?.body.drcEnabled).toBe(false);
+
+    const msg = harness.postedMessages[0] as {
+      bookmarkRemaps?: Array<{ bookmark: { title: string } }>;
+    };
+    expect(msg.bookmarkRemaps?.[0]?.bookmark.title).toBe('Final Title');
   });
 });

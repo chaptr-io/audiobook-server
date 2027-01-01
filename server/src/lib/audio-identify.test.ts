@@ -227,6 +227,12 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
             },
           },
         ],
+        usageMetadata: {
+          promptTokenCount: 1200,
+          candidatesTokenCount: 85,
+          thoughtsTokenCount: 40,
+          totalTokenCount: 1325,
+        },
       });
     };
 
@@ -249,6 +255,12 @@ describe('identifyWithGemini & identifyWithOpenAICompatible', () => {
     expect(result.publishedYear).toBe(2009);
     expect(result.abridged).toBe(false);
     expect(result.dramatized).toBe(false);
+    expect(result.usage).toEqual({
+      promptTokens: 1200,
+      candidatesTokens: 85,
+      thoughtsTokens: 40,
+      totalTokens: 1325,
+    });
   });
 
   it('posts multipart audio to an OpenAI-compatible local Whisper endpoint without requiring an API key', async () => {

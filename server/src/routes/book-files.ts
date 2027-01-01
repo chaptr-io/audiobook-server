@@ -368,7 +368,12 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         const remainingTracks = deps.db.transaction((tx) => {
           // Determine replacement fallback track for any progress/bookmarks pointing at the deleted track
           const candidateFallbackTracks = tx
-            .select({ id: tracks.id, versionId: tracks.versionId, trackIndex: tracks.trackIndex })
+            .select({
+              id: tracks.id,
+              versionId: tracks.versionId,
+              trackIndex: tracks.trackIndex,
+              durationSec: tracks.durationSec,
+            })
             .from(tracks)
             .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
             .orderBy(asc(tracks.trackIndex))
@@ -384,16 +389,23 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
             null;
 
           if (sameVersionFallback) {
+            const fallbackOffsetSec = candidateFallbackTracks
+              .filter(
+                (t) =>
+                  t.versionId === sameVersionFallback.versionId &&
+                  t.trackIndex < sameVersionFallback.trackIndex
+              )
+              .reduce((sum, t) => sum + Math.max(0, t.durationSec), 0);
             tx.update(progress)
               .set({ trackId: sameVersionFallback.id, positionSec: 0, serverUpdatedAt: now })
               .where(and(eq(progress.bookId, book.id), eq(progress.trackId, matchingTrack.id)))
               .run();
             tx.update(bookmarks)
-              .set({ trackId: sameVersionFallback.id, positionSec: 0 })
+              .set({ trackId: sameVersionFallback.id, positionSec: 0, timeSec: fallbackOffsetSec })
               .where(and(eq(bookmarks.bookId, book.id), eq(bookmarks.trackId, matchingTrack.id)))
               .run();
             tx.update(playbackPositionHistory)
-              .set({ trackId: sameVersionFallback.id })
+              .set({ trackId: sameVersionFallback.id, positionSec: 0 })
               .where(
                 and(
                   eq(playbackPositionHistory.bookId, book.id),
