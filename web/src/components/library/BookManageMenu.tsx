@@ -170,6 +170,7 @@ export function BookManageMenu({
 
   const isHighlighted =
     open || editing || isQuickMatching || isEmbedding || isAnalyzingLoudness || ebookBusy;
+  const isEbookOnly = trackCount === 0 && Boolean(ebook);
   const quickMatchDisabled = isQuickMatching || Boolean(book.missingAt);
   const embedDisabled = isEmbedding || Boolean(book.missingAt) || (trackCount === 0 && !ebook);
   const analyzeLoudnessDisabled =
@@ -325,7 +326,9 @@ export function BookManageMenu({
                                   {downloadStatus === 'queued'
                                     ? 'Queued for offline download'
                                     : downloadStatus === 'saving'
-                                      ? 'Saving audio to this device'
+                                      ? isEbookOnly
+                                        ? 'Saving ebook to this device'
+                                        : 'Saving audio to this device'
                                       : `Downloading (${downloadPercent}%)`}
                                 </span>
                               </span>
@@ -358,7 +361,9 @@ export function BookManageMenu({
                                   </span>
                                   <span className="block truncate text-[11px] text-stone-400">
                                     {isOnline
-                                      ? 'Server audio files changed — review and update'
+                                      ? isEbookOnly
+                                        ? 'Server ebook changed — review and update'
+                                        : 'Server audio files changed — review and update'
                                       : 'Connect to the server to update'}
                                   </span>
                                 </span>
@@ -460,7 +465,7 @@ export function BookManageMenu({
                       {hasEbookSection && (
                         <>
                           <ToolbarMenuSection
-                            label="Companion Ebook"
+                            label={isEbookOnly ? 'Ebook' : 'Companion Ebook'}
                             first={nextSectionIsFirst()}
                           />
                           <button
@@ -485,7 +490,11 @@ export function BookManageMenu({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                                {ebook ? 'Replace Companion Ebook' : 'Attach Companion Ebook'}
+                                {isEbookOnly
+                                  ? 'Replace Ebook'
+                                  : ebook
+                                    ? 'Replace Companion Ebook'
+                                    : 'Attach Companion Ebook'}
                               </span>
                               <span className="block truncate text-[11px] text-stone-400">
                                 {ebook
@@ -640,7 +649,9 @@ export function BookManageMenu({
                             </span>
                             <span className="block truncate text-[11px] text-stone-400">
                               {book.missingAt
-                                ? 'Audio files are missing on disk'
+                                ? isEbookOnly
+                                  ? 'Files are missing on disk'
+                                  : 'Audio files are missing on disk'
                                 : isQuickMatching
                                   ? 'Quick Match is running for this book'
                                   : book.isMatched
@@ -679,7 +690,10 @@ export function BookManageMenu({
                       )}
 
                       {hasFileSection && (
-                        <ToolbarMenuSection label="Files & Audio" first={nextSectionIsFirst()} />
+                        <ToolbarMenuSection
+                          label={isEbookOnly ? 'Files' : 'Files & Audio'}
+                          first={nextSectionIsFirst()}
+                        />
                       )}
 
                       {isAdmin && onEmbedMetadata && (
@@ -844,7 +858,9 @@ export function BookManageMenu({
                               Organize Files
                             </span>
                             <span className="block truncate text-[11px] text-stone-400">
-                              Rename &amp; organize folder and audio files
+                              {isEbookOnly
+                                ? 'Rename & organize folder and ebook file'
+                                : 'Rename & organize folder and audio files'}
                             </span>
                           </span>
                         </button>
@@ -902,7 +918,7 @@ export function BookManageMenu({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
-                                Delete Audiobook
+                                {isEbookOnly ? 'Delete Ebook' : 'Delete Audiobook'}
                               </span>
                               <span className="block truncate text-[11px] text-stone-400">
                                 Move to Recycle Bin or delete

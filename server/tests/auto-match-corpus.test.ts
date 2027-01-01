@@ -22,6 +22,7 @@ interface CorpusFixtureExpectation {
 interface MatchCorpusFixture {
   name: string;
   region?: AudibleRegion;
+  mediaType?: 'audiobook' | 'ebook';
   hasHardcoverToken?: boolean;
   autoMatchSettings?: Partial<AutoMatchSettings>;
   input: QuickMatchBookInput;
@@ -53,6 +54,7 @@ describe('Auto-Match Golden Corpus Replay', () => {
       const res = await runAutoMatchForBook({
         input: fixture.input,
         region: fixture.region ?? 'us',
+        mediaType: fixture.mediaType ?? 'audiobook',
         fetchFn,
         hardcoverToken: fixture.hasHardcoverToken ? 'corpus-replay-token' : undefined,
         autoMatchSettings: settings,

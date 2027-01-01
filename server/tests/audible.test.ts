@@ -500,7 +500,8 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     });
     expect(forbiddenBookSearch.status).toBe(403);
 
-    // 4. Book-aware AUTO search finds "Homecoming" via filename cues, scores >= 95%, and returns chips
+    // 4. Book-aware AUTO search tries exact DB metadata first ("Broken Universe 01" -> normalized
+    //    to "Broken Universe 1"), scores >= 95% with filename cues, and returns suggestion chips
     const autoRes = await ctx.app.request(
       `/api/books/${bookId}/audible/search?mode=auto&region=us`,
       {
@@ -517,9 +518,8 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     expect(autoJson.items[0]?.asin).toBe('B0FPMQ4TD8');
     expect(autoJson.confidences['B0FPMQ4TD8']?.score).toBeGreaterThanOrEqual(95);
     expect(autoJson.confidences['B0FPMQ4TD8']?.sequenceStatus).toBe('match');
-    expect(autoJson.searchInfo.appliedTitle).toBe('Homecoming');
-    expect(autoJson.searchInfo.appliedAuthor).toBe('D.K. Landtroop');
-    expect(autoJson.searchInfo.note).toContain('filename cues');
+    expect(autoJson.searchInfo.appliedTitle).toBe('Broken Universe 1');
+    expect(autoJson.searchInfo.appliedAuthor).toBe('');
     expect(
       autoJson.suggestedQueries.some(
         (q) => q.title === 'Homecoming' && q.author === 'D.K. Landtroop'

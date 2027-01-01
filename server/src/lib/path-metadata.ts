@@ -9,6 +9,7 @@ export {
   cleanQueryTitle,
   extractEmbeddedAsin,
   extractExplicitSequenceFromText,
+  isPathBookMediaFile,
   isPlaceholderAuthorTag,
   isPlaceholderTitleTag,
   isStudioOrPublisherAuthorTag,
@@ -16,6 +17,7 @@ export {
   normalizePathPersonList,
   normalizeSequenceValue,
   stripAudioExtension,
+  stripBookMediaExtension,
   tokenizeForMatch,
 } from './path-metadata/normalize';
 export {
@@ -29,7 +31,6 @@ export {
 } from './path-metadata/series-parsing';
 export {
   AUTHOR_ROLE_SUFFIX_PATTERN,
-  PATH_AUDIO_EXTENSIONS,
   type PathMetadataCues,
   PLACEHOLDER_AUTHOR_PATTERN,
   type ResolvedPathFallback,

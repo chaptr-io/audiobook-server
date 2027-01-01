@@ -1,4 +1,4 @@
-import { basename, extname } from 'node:path';
+import { basename } from 'node:path';
 import type { AudibleBookMatch } from './audible/core';
 import { isDramatizedText } from './dramatized';
 import {
@@ -10,14 +10,15 @@ import {
   extractExplicitSequenceFromText,
   extractPathMetadataCues,
   extractSharedMultiFileStem,
+  isPathBookMediaFile,
   isStudioOrPublisherAuthorTag,
   normalizeForMatch,
   normalizeSequenceValue,
-  PATH_AUDIO_EXTENSIONS,
   type PathMetadataCues,
   PLACEHOLDER_AUTHOR_PATTERN,
   parseSeriesCodePrefixedStem,
   stripAudioExtension,
+  stripBookMediaExtension,
   stripLeadingIndexFromStem,
   tokenizeForMatch,
 } from './path-metadata';
@@ -347,8 +348,9 @@ function getRelativePathStem(relativePath: string | null | undefined): string | 
   const normalizedPath = relativePath.replace(/\\/g, '/').replace(/\/+$/, '');
   if (!normalizedPath) return null;
   const lastSegment = basename(normalizedPath);
-  const ext = extname(lastSegment).toLowerCase();
-  const withoutExt = PATH_AUDIO_EXTENSIONS.has(ext) ? basename(lastSegment, ext) : lastSegment;
+  const withoutExt = isPathBookMediaFile(lastSegment)
+    ? stripBookMediaExtension(lastSegment)
+    : lastSegment;
   const withoutBy = withoutExt.replace(/(?:\s+|_+)by(?:\s+|_+).+$/i, '').trim();
   return withoutBy || withoutExt || null;
 }

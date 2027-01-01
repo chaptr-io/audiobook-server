@@ -510,4 +510,122 @@ describe('BookMatchPanel', () => {
     expect(queryByLabelText('Region')).toBeNull();
     expect(queryByText(/Identify from Audio/i)).toBeNull();
   });
+
+  it('unchecks empty provider fields by default so existing values are preserved unless manually checked', async () => {
+    const applySpy = spyOn(api, 'applyAudibleMatch').mockResolvedValue({
+      book: BOOK_DETAIL as unknown as Awaited<ReturnType<typeof api.applyAudibleMatch>>['book'],
+      sidecarWritten: true,
+      coverUpdated: false,
+      coverError: null,
+      embedJob: null,
+    });
+
+    searchSpy.mockResolvedValueOnce({
+      items: [
+        {
+          asin: '',
+          externalId: 'hc-123',
+          region: 'us',
+          source: 'hardcover',
+          title: 'Death Makes Me Stronger',
+          subtitle: null,
+          authors: ['Eric Vall'],
+          narrators: [],
+          seriesList: [{ name: 'Death Makes Me Stronger', sequence: '1' }],
+          description: 'A superhero story.',
+          publisher: null,
+          publishedYear: 2025,
+          publishedDate: '2025-06-11',
+          language: null,
+          isbn: null,
+          durationSec: null,
+          coverUrl: null,
+          genres: ['Fantasy'],
+          tags: [],
+          abridged: false,
+          explicit: false,
+          dramatized: undefined,
+        },
+      ],
+      confidences: {},
+      suggestedQueries: [],
+      searchInfo: {
+        appliedTitle: 'Death Makes Me Stronger',
+        appliedAuthor: 'Eric Vall',
+        mode: 'title',
+        fallbackUsed: false,
+        note: null,
+        attempts: 1,
+      },
+    });
+
+    try {
+      const { getByLabelText, getByRole, queryByText, getByText } = render(
+        <BookMatchPanel detail={BOOK_DETAIL} onClose={() => {}} onApplied={() => {}} />
+      );
+
+      await waitFor(() => {
+        expect(getByRole('button', { name: /by Eric Vall/i })).toBeTruthy();
+      });
+
+      fireEvent.click(getByRole('button', { name: /by Eric Vall/i }));
+
+      await waitFor(() => {
+        expect(getByRole('button', { name: /Apply Selected Metadata/i })).toBeTruthy();
+      });
+
+      // Provider-supplied fields are checked by default
+      expect((getByLabelText('Apply Title') as HTMLInputElement).checked).toBe(true);
+      expect((getByLabelText('Apply Authors') as HTMLInputElement).checked).toBe(true);
+      expect((getByLabelText('Apply Series') as HTMLInputElement).checked).toBe(true);
+      expect((getByLabelText('Apply Publish Date') as HTMLInputElement).checked).toBe(true);
+      expect((getByLabelText('Apply Genres') as HTMLInputElement).checked).toBe(true);
+      expect((getByLabelText('Apply Description') as HTMLInputElement).checked).toBe(true);
+      expect((getByLabelText('Apply Explicit') as HTMLInputElement).checked).toBe(true);
+      expect((getByLabelText('Apply Abridged') as HTMLInputElement).checked).toBe(true);
+
+      // Empty or omitted provider fields are unchecked by default
+      expect((getByLabelText('Apply Subtitle') as HTMLInputElement).checked).toBe(false);
+      expect((getByLabelText('Apply Narrators') as HTMLInputElement).checked).toBe(false);
+      expect((getByLabelText('Apply Publisher') as HTMLInputElement).checked).toBe(false);
+      expect((getByLabelText('Apply Tags') as HTMLInputElement).checked).toBe(false);
+      expect((getByLabelText('Apply Language') as HTMLInputElement).checked).toBe(false);
+      expect((getByLabelText('Apply ASIN') as HTMLInputElement).checked).toBe(false);
+      expect((getByLabelText('Apply ISBN') as HTMLInputElement).checked).toBe(false);
+      expect((getByLabelText('Apply Dramatized') as HTMLInputElement).checked).toBe(false);
+
+      // No "(clears field)" warning while empty fields remain unchecked
+      expect(queryByText(/clears field/i)).toBeNull();
+
+      // Applying with defaults preserves existing publisher, language, narrators, dramatized
+      fireEvent.click(getByRole('button', { name: /Apply Selected Metadata/i }));
+
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledTimes(1);
+      });
+
+      const firstPayload = applySpy.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(firstPayload).not.toHaveProperty('publisher');
+      expect(firstPayload).not.toHaveProperty('language');
+      expect(firstPayload).not.toHaveProperty('narrators');
+      expect(firstPayload).not.toHaveProperty('dramatized');
+      expect(firstPayload.title).toBe('Death Makes Me Stronger');
+
+      // Manually checking Publisher shows "(clears field)" and sends null on Apply
+      fireEvent.click(getByLabelText('Apply Publisher'));
+      expect((getByLabelText('Apply Publisher') as HTMLInputElement).checked).toBe(true);
+      expect(getByText('— (clears field)')).toBeTruthy();
+
+      fireEvent.click(getByRole('button', { name: /Apply Selected Metadata/i }));
+
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledTimes(2);
+      });
+
+      const secondPayload = applySpy.mock.calls[1]?.[1] as Record<string, unknown>;
+      expect(secondPayload.publisher).toBeNull();
+    } finally {
+      applySpy.mockRestore();
+    }
+  });
 });

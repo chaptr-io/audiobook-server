@@ -300,10 +300,53 @@ describe('Manage menu item labels', () => {
     expect(titles).toContain('Replace Companion Ebook');
     expect(titles).toContain('Align Audio & EPUB');
     expect(titles).toContain('Remove Companion Ebook');
+    expect(titles).toContain('Delete Audiobook');
     expect(menu.textContent).toContain('Re-align · 99% matched');
     for (const title of titles) {
       expect(title).not.toMatch(/(?:…|\.\.\.)$/);
     }
+  });
+
+  it('uses standalone ebook labels in BookManageMenu when trackCount is 0', () => {
+    const { getByRole } = render(
+      <BookManageMenu
+        book={{ id: 'book-2', title: 'Death Makes Me Stronger', missingAt: null }}
+        isAdmin
+        trackCount={0}
+        ebook={{
+          bookId: 'book-2',
+          createdAt: '2026-12-30T00:00:00Z',
+          updatedAt: '2026-12-30T00:00:00Z',
+          downloadUrl: '/api/books/book-2/ebook',
+          filename: 'Death Makes Me Stronger.epub',
+          mimeType: 'application/epub+zip',
+          sha256: 'def456',
+          sizeBytes: 576819,
+          source: 'scan',
+          storageKind: 'library',
+          alignment: null,
+        }}
+        onUploadEbook={() => {}}
+        onAlignEbook={() => {}}
+        onRemoveEbook={() => {}}
+        onOrganize={() => {}}
+        onDelete={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Manage book' }));
+    const menu = getByRole('menu');
+    const titles = getMenuItemTitles(menu);
+
+    expect(titles).toContain('Replace Ebook');
+    expect(titles).toContain('Delete Ebook');
+    expect(titles).not.toContain('Replace Companion Ebook');
+    expect(titles).not.toContain('Remove Companion Ebook');
+    expect(titles).not.toContain('Align Audio & EPUB');
+    expect(titles).not.toContain('Delete Audiobook');
+    expect(menu.textContent).not.toContain('Companion Ebook');
+    expect(menu.textContent).not.toContain('Files & Audio');
+    expect(menu.textContent).toContain('Rename & organize folder and ebook file');
   });
 
   it('focuses the menu container rather than auto-focusing the first item on open', async () => {

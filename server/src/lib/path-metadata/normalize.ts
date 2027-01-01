@@ -1,4 +1,5 @@
 import { extname } from 'node:path';
+import { getEbookExtension } from '../ebook-formats';
 import {
   AUTHOR_ROLE_SUFFIX_PATTERN,
   CODE_TITLE_TAG_PATTERN,
@@ -219,10 +220,34 @@ export function extractTrailingBookNumber(raw: string | null | undefined): strin
   return String(num);
 }
 
+export function isPathBookMediaFile(filenameOrPath: string): boolean {
+  const trimmed = filenameOrPath.trim();
+  if (!trimmed) return false;
+  if (getEbookExtension(trimmed) !== null) return true;
+  const ext = extname(trimmed).toLowerCase();
+  return ext.length > 0 && PATH_AUDIO_EXTENSIONS.has(ext) && trimmed.length > ext.length;
+}
+
 export function stripAudioExtension(filename: string): string {
   let current = filename;
   // Strip stacked audio extensions (e.g. "Book.m4b.mp4" -> "Book")
   for (let i = 0; i < 2; i++) {
+    const ext = extname(current).toLowerCase();
+    if (!PATH_AUDIO_EXTENSIONS.has(ext) || current.length <= ext.length) break;
+    current = current.slice(0, -ext.length);
+  }
+  return current;
+}
+
+export function stripBookMediaExtension(filename: string): string {
+  let current = filename;
+  // Strip stacked audio/ebook extensions (e.g. "Book.m4b.mp4" or "Book.fb2.zip" -> "Book")
+  for (let i = 0; i < 2; i++) {
+    const ebookExt = getEbookExtension(current);
+    if (ebookExt && current.length > ebookExt.length) {
+      current = current.slice(0, -ebookExt.length);
+      continue;
+    }
     const ext = extname(current).toLowerCase();
     if (!PATH_AUDIO_EXTENSIONS.has(ext) || current.length <= ext.length) break;
     current = current.slice(0, -ext.length);
@@ -258,7 +283,7 @@ export function cleanQueryTitle(rawTitle: string): string {
   let s = rawTitle.trim();
   if (!s) return '';
 
-  s = stripAudioExtension(s);
+  s = stripBookMediaExtension(s);
 
   s = s
     .replace(new RegExp(EMBEDDED_BRACKET_ASIN_REGEX.source, 'gi'), ' ')

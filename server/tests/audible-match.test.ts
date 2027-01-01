@@ -930,4 +930,29 @@ describe('Audible Quick Match search & scoring', () => {
     expect(scored.breakdown).toContain('Summary/guide mismatch');
     expect(pickBestAudibleMatch(warbreakerJames, [spamBundle])).toBeNull();
   });
+
+  it('never leaks raw .epub double-dash filenames into quick-match or suggested queries', () => {
+    const ebookInput: QuickMatchBookInput = {
+      title: 'Death Makes Me Stronger',
+      authors: ['Eric Vall'],
+      relativePath:
+        '_harem/Eric Vall/Death Makes Me Stronger/Death Makes Me Stronger Book 02/epub/Death Makes Me Stronger 1 -- Eric Vall -- Death Makes Me Stronger 1, 2023 -- Eric Vall.epub',
+      trackFilenames: [],
+    };
+
+    const queries = buildQuickMatchSearchQueries(ebookInput);
+    const suggestions = buildSuggestedSearchQueries(ebookInput);
+
+    expect(queries.length).toBeGreaterThan(0);
+    for (const q of queries) {
+      expect(q.title).not.toContain('.epub');
+      expect(q.title).not.toContain('--');
+    }
+    for (const s of suggestions) {
+      expect(s.title).not.toContain('.epub');
+      expect(s.title).not.toContain('--');
+    }
+    expect(queries[0]?.title).toMatch(/^Death Makes Me Stronger\b/);
+    expect(queries[0]?.author).toBe('Eric Vall');
+  });
 });

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestContext, registerUser, type TestContext } from '../../tests/helpers/test-app';
 import { books, libraries, userHardcoverBooks } from '../db/schema';
 
-describe('book-audible routes (reviews authz & cache isolation)', () => {
+describe('book-match routes (reviews authz, cache isolation & auto-search)', () => {
   let ctx: TestContext;
 
   afterEach(() => {
@@ -514,5 +514,185 @@ describe('book-audible routes (reviews authz & cache isolation)', () => {
     expect(res.status).toBe(200);
     expect(capturedUrls.some((u) => u.includes('9781234567890'))).toBe(false);
     expect(capturedUrls.every((u) => u.includes('api.audible.'))).toBe(true);
+  });
+
+  it('does not send raw .epub double-dash filenames to external providers in ebook auto-search mode', async () => {
+    const capturedUrls: string[] = [];
+    ctx = createTestContext();
+    ctx.deps.fetchFn = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      capturedUrls.push(url);
+      if (url.includes('itunes.apple.com')) {
+        return new Response(JSON.stringify({ resultCount: 0, results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('googleapis.com/books')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('openlibrary.org')) {
+        return new Response(JSON.stringify({ docs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        title: 'Death Makes Me Stronger',
+        author: 'Eric Vall',
+        publisher: 'Eric Vall',
+        relativePath:
+          '_harem/Eric Vall/Death Makes Me Stronger/Death Makes Me Stronger Book 02/epub/Death Makes Me Stronger 1 -- Eric Vall -- Death Makes Me Stronger 1, 2023 -- Eric Vall.epub',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const res = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=auto&mode=auto&mediaType=ebook&region=us`,
+      { headers }
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      searchInfo: { appliedTitle: string; appliedAuthor: string };
+    };
+    expect(capturedUrls.length).toBeGreaterThan(0);
+    for (const url of capturedUrls) {
+      const decoded = decodeURIComponent(url);
+      expect(decoded).not.toContain('.epub');
+      expect(decoded).not.toContain('--');
+    }
+    expect(body.searchInfo.appliedTitle).not.toContain('.epub');
+    expect(body.searchInfo.appliedTitle).not.toContain('--');
+    expect(body.searchInfo.appliedTitle).toMatch(/^Death Makes Me Stronger\b/);
+    expect(body.searchInfo.appliedAuthor).toBe('Eric Vall');
+  });
+
+  it('tries exact DB title first in ebook auto-search, stops if confident, and falls back to path cues if not confident', async () => {
+    const capturedTerms: string[] = [];
+    let returnConfidentOnDirectTitle = true;
+
+    ctx = createTestContext();
+    ctx.deps.fetchFn = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('itunes.apple.com')) {
+        const parsed = new URL(url);
+        const term = parsed.searchParams.get('term') ?? '';
+        capturedTerms.push(term);
+        if (returnConfidentOnDirectTitle && term === 'Death Makes Me Stronger Eric Vall') {
+          return new Response(
+            JSON.stringify({
+              resultCount: 1,
+              results: [
+                {
+                  trackId: 1001,
+                  trackName: 'Death Makes Me Stronger',
+                  artistName: 'Eric Vall',
+                  releaseDate: '2025-01-01T00:00:00Z',
+                  genres: ['Fantasy'],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (!returnConfidentOnDirectTitle && term.includes('Book 1')) {
+          return new Response(
+            JSON.stringify({
+              resultCount: 1,
+              results: [
+                {
+                  trackId: 1002,
+                  trackName: 'Death Makes Me Stronger Book 1',
+                  artistName: 'Eric Vall',
+                  releaseDate: '2025-01-01T00:00:00Z',
+                  genres: ['Fantasy'],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ resultCount: 0, results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('googleapis.com/books')) {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('openlibrary.org')) {
+        return new Response(JSON.stringify({ docs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    const admin = await registerUser(ctx.app, 'admin');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        title: 'Death Makes Me Stronger',
+        author: 'Eric Vall',
+        relativePath:
+          '_harem/Eric Vall/Death Makes Me Stronger/Death Makes Me Stronger Book 01/epub/Death Makes Me Stronger 1 -- Eric Vall -- Death Makes Me Stronger 1, 2023 -- Eric Vall.epub',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    // Case 1: Pass 1 (exact DB title) returns a confident match -> stops without running Book 1 cue
+    const res1 = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=auto&mode=auto&mediaType=ebook&region=us`,
+      { headers }
+    );
+    expect(res1.status).toBe(200);
+    expect(capturedTerms).toEqual(['Death Makes Me Stronger Eric Vall']);
+
+    // Case 2: Pass 1 returns no confident match -> falls back to Pass 2 (path/filename Book 1 cue)
+    capturedTerms.length = 0;
+    returnConfidentOnDirectTitle = false;
+    const res2 = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?provider=auto&mode=auto&mediaType=ebook&region=us`,
+      { headers }
+    );
+    expect(res2.status).toBe(200);
+    const body2 = (await res2.json()) as {
+      items: Array<{ title: string }>;
+      searchInfo: { fallbackUsed: boolean; requests: Array<{ provider: string }> };
+    };
+    expect(capturedTerms[0]).toBe('Death Makes Me Stronger Eric Vall');
+    expect(capturedTerms.some((t) => t.includes('Book 1'))).toBe(true);
+    expect(body2.items[0]?.title).toBe('Death Makes Me Stronger Book 1');
+    expect(body2.searchInfo.fallbackUsed).toBe(true);
+    expect(body2.searchInfo.requests.length).toBeGreaterThanOrEqual(2);
   });
 });

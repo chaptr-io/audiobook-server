@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
-import { EBOOK_FILE_INPUT_ACCEPT } from '../../lib/ebook-formats';
+import { EBOOK_FILE_INPUT_ACCEPT, getEbookFormatLabel } from '../../lib/ebook-formats';
 import { deleteOfflineEbook } from '../../lib/offline-db';
 import type { BookDetail } from '../../types/api';
 
@@ -26,12 +26,14 @@ interface UseBookEbookActionsOptions {
   bookId: string | undefined;
   initialEbook: BookEbook | null;
   selectedVersionId?: string | null;
+  isEbookOnly?: boolean;
 }
 
 export function useBookEbookActions({
   bookId,
   initialEbook,
   selectedVersionId = null,
+  isEbookOnly = false,
 }: UseBookEbookActionsOptions) {
   const epubInputRef = useRef<HTMLInputElement | null>(null);
   const [ebook, setEbook] = useState<BookEbook | null>(initialEbook);
@@ -80,8 +82,9 @@ export function useBookEbookActions({
       try {
         const res = await api.uploadBookEbook(bookId, file);
         setEbook(res.ebook);
+        const formatLabel = getEbookFormatLabel(res.ebook);
         showFeedbackSonnerToast({
-          title: 'Companion EPUB attached',
+          title: isEbookOnly ? `${formatLabel} replaced` : `Companion ${formatLabel} attached`,
           description: res.fellBackToManaged
             ? `"${res.ebook.filename}" stored in server data directory`
             : res.ebook.filename,
@@ -89,7 +92,7 @@ export function useBookEbookActions({
         });
       } catch (err) {
         showFeedbackSonnerToast({
-          title: 'Failed to upload EPUB',
+          title: 'Failed to upload ebook',
           description: err instanceof Error ? err.message : undefined,
           tone: 'error',
         });
@@ -97,7 +100,7 @@ export function useBookEbookActions({
         setEbookBusy(false);
       }
     },
-    [bookId]
+    [bookId, isEbookOnly]
   );
 
   const handleConfirmRemoveEbook = useCallback(async () => {

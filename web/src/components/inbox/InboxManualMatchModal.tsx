@@ -592,7 +592,19 @@ export function InboxManualMatchModal({
     const initialPreviews = buildManualMatchFieldPreviews(matchingItem, cand, draft);
     setSelectedMatch({ key, match: cand, sourceLabel, initialDescription });
     setStagedDraft(draft);
-    setSelectedFields(new Set(initialPreviews.filter((f) => f.differs).map((f) => f.key)));
+    setSelectedFields(
+      new Set(
+        initialPreviews
+          .filter((f) => {
+            if (!f.differs) return false;
+            if (f.key === 'explicit' || f.key === 'abridged' || f.key === 'dramatized') {
+              return cand[f.key] !== null && cand[f.key] !== undefined;
+            }
+            return Boolean(f.incoming);
+          })
+          .map((f) => f.key)
+      )
+    );
     setSelectionScrollSeq((seq) => seq + 1);
   };
 

@@ -1,7 +1,13 @@
 import type { AutoMatchSettings } from './app-settings';
-import type { AudibleBookMatch, AudibleRegion, FetchLike } from './audible';
+import {
+  type AudibleBookMatch,
+  type AudibleRegion,
+  combineTitleWithSeriesSearchPhrase,
+  type FetchLike,
+} from './audible';
 import {
   type AudibleMatchConfidenceDTO,
+  type AudibleSearchQuery,
   type QuickMatchBookInput,
   scoreAudibleCandidate,
   toConfidenceDTO,
@@ -12,12 +18,88 @@ import {
   resolveAutoMatchProvidersForMedia,
   searchExternalMetadataProvider,
 } from './metadata-providers';
+import {
+  extractExplicitSequenceFromText,
+  isPlaceholderTitleTag,
+  normalizeForMatch,
+} from './path-metadata';
 
 type AudibleMatchScore = ReturnType<typeof scoreAudibleCandidate>;
 
 const CLEAN_NARRATOR_MIN_SCORE = 0.5;
 const CLEAN_DURATION_MIN_SCORE = 0.65;
 const SERIES_CONFIRMATION_MIN_SCORE = 0.7;
+
+export function isSameSearchTitleAuthor(
+  a: { title?: string; author?: string } | undefined,
+  b: { title?: string; author?: string } | undefined
+): boolean {
+  return (
+    (a?.title ?? '').trim().toLowerCase() === (b?.title ?? '').trim().toLowerCase() &&
+    (a?.author ?? '').trim().toLowerCase() === (b?.author ?? '').trim().toLowerCase()
+  );
+}
+
+/**
+ * Builds a direct search query from the book's stored DB metadata (`title`, `author`,
+ * and `series`/`seriesIndex` if present), returning `undefined` when the title is
+ * missing or looks like a code/track placeholder.
+ */
+export function buildDirectDbSearchQuery(
+  input: Pick<
+    QuickMatchBookInput,
+    'title' | 'subtitle' | 'author' | 'authors' | 'series' | 'seriesIndex' | 'seriesList'
+  >
+): AudibleSearchQuery | undefined {
+  if (isPlaceholderTitleTag(input.title)) return undefined;
+  const rawTitle = input.title.trim();
+  const dbSeriesName = input.seriesList?.[0]?.name ?? input.series ?? undefined;
+  const dbSeriesIndex = input.seriesList?.[0]?.sequence ?? input.seriesIndex ?? undefined;
+  let directTitle =
+    combineTitleWithSeriesSearchPhrase(rawTitle, dbSeriesName, dbSeriesIndex) || rawTitle;
+  if (
+    !dbSeriesIndex &&
+    input.subtitle?.trim() &&
+    extractExplicitSequenceFromText(directTitle) === null
+  ) {
+    const subtitleSeq = extractExplicitSequenceFromText(input.subtitle);
+    if (subtitleSeq) {
+      const normTitle = normalizeForMatch(rawTitle);
+      const normSubtitle = normalizeForMatch(input.subtitle);
+      const isPureSequenceSubtitle =
+        /^(?:book|bk|episode|ep|vol|volume|part|pt|tome)\s+\d+(?:\.\d+)?(?:\s*-\s*\d+(?:\.\d+)?)?$/i.test(
+          normSubtitle
+        );
+      if (normTitle.length >= 3 && (normSubtitle.includes(normTitle) || isPureSequenceSubtitle)) {
+        directTitle = `${rawTitle} Book ${subtitleSeq}`;
+      }
+    }
+  }
+  if (!directTitle) return undefined;
+  const directAuthor =
+    input.authors?.map((a) => a.trim()).find(Boolean) || input.author?.trim() || undefined;
+  return {
+    title: directTitle,
+    ...(directAuthor ? { author: directAuthor } : {}),
+  };
+}
+
+/**
+ * Prepends the direct DB metadata query ahead of path/filename cue queries (deduplicated)
+ * so auto-match tries exact stored metadata first and falls back to path/filename cues
+ * only if Pass 1 does not return a confident match.
+ */
+export function prependDirectDbSearchQuery(
+  input: Pick<
+    QuickMatchBookInput,
+    'title' | 'subtitle' | 'author' | 'authors' | 'series' | 'seriesIndex' | 'seriesList'
+  >,
+  queries: AudibleSearchQuery[]
+): AudibleSearchQuery[] {
+  const direct = buildDirectDbSearchQuery(input);
+  if (!direct) return queries;
+  return [direct, ...queries.filter((q) => q.asin || !isSameSearchTitleAuthor(q, direct))];
+}
 
 /**
  * Returns true when an Audible candidate meets the confidence threshold with no
@@ -103,7 +185,7 @@ export interface RunExternalProviderFallbackCascadeResult {
 
 /**
  * Shared external provider fallback cascade used by both interactive library search
- * (`routes/book-audible.ts`) and interactive inbox search (`routes/inbox.ts`).
+ * (`routes/book-match.ts`) and interactive inbox search (`routes/inbox.ts`).
  */
 export async function runExternalProviderFallbackCascade(
   params: RunExternalProviderFallbackCascadeParams
@@ -170,7 +252,7 @@ export interface InteractiveMatchScorerOptions {
 }
 
 /**
- * Memoized interactive candidate scorer/formatter shared by library (`book-audible.ts`)
+ * Memoized interactive candidate scorer/formatter shared by library (`book-match.ts`)
  * and inbox (`inbox.ts`) metadata search endpoints while preserving each route's
  * confidence-map key format, sort tie-breakers, and optional entity canonicalization.
  */

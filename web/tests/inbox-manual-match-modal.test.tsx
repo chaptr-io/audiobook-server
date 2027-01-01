@@ -1259,4 +1259,52 @@ describe('InboxManualMatchModal', () => {
     expect((applied as AudibleBookMatch | null)?.publishedYear).toBe(2024);
     expect((applied as AudibleBookMatch | null)?.publishedDate).toBe('May 14, 2024');
   });
+
+  it('does not auto-check empty provider subtitle, series, or omitted boolean flags when staged item has values', () => {
+    let appliedFields: Set<string> | undefined;
+    const itemWithExisting: InboxStagedItem = {
+      ...STAGED_ITEM,
+      subtitle: 'Existing Subtitle',
+      series: 'Existing Series',
+      seriesIndex: '2',
+      dramatized: true,
+    };
+    const sparseCandidate: AudibleBookMatch = {
+      ...CANDIDATE,
+      subtitle: null,
+      seriesList: [],
+      dramatized: undefined,
+    };
+
+    const { getByRole } = render(
+      <InboxManualMatchModal
+        matchingItem={itemWithExisting}
+        matchProvider="auto"
+        matchQueryTitle={itemWithExisting.title}
+        matchQueryAuthor={itemWithExisting.authors.join(', ')}
+        matchQueryAsin=""
+        matchSearching={false}
+        matchSearchError={null}
+        matchResults={[sparseCandidate]}
+        onProviderChange={() => {}}
+        onTitleChange={() => {}}
+        onAuthorChange={() => {}}
+        onAsinChange={() => {}}
+        onSearch={() => {}}
+        onApplyMatch={(_match, fields) => {
+          appliedFields = fields;
+        }}
+        onClose={() => {}}
+      />
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Select' }));
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+
+    expect(appliedFields).toBeDefined();
+    expect(appliedFields?.has('title')).toBe(true);
+    expect(appliedFields?.has('subtitle')).toBe(false);
+    expect(appliedFields?.has('series')).toBe(false);
+    expect(appliedFields?.has('dramatized')).toBe(false);
+  });
 });

@@ -201,6 +201,48 @@ export function parseFilenameStem(
   let sequence: string | null = null;
   let sequenceStrength: PathSequenceStrength | null = null;
 
+  // 0. Strip multi-field double-dash metadata suffixes (e.g. Anna's Archive / Calibre:
+  //    "Title -- Author -- Series, 2023 -- Publisher -- md5 -- Anna's Archive")
+  //    before series-prefix matching so the metadata tail cannot be mistaken for a title.
+  const doubleDashParts = working
+    .split(/\s+--\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (doubleDashParts.length >= 2) {
+    const firstPart = doubleDashParts[0]!;
+    const secondPart = doubleDashParts[1]!;
+    const restParts = doubleDashParts.slice(1);
+    const normKnownAuthors = (knownAuthors ?? [])
+      .map((a) => normalizeForMatch(cleanAuthorNameForMatch(a)))
+      .filter(Boolean);
+    const normMeaningfulDirs = meaningfulDirs.map((d) => normalizeForMatch(d));
+
+    const partMatchesAuthorOrDir = (part: string): boolean => {
+      const norm = normalizeForMatch(cleanQueryAuthor(part) ?? part);
+      return (
+        norm.length > 0 && (normKnownAuthors.includes(norm) || normMeaningfulDirs.includes(norm))
+      );
+    };
+
+    const looksLikeStructuredDoubleDash =
+      doubleDashParts.length >= 3 ||
+      partMatchesAuthorOrDir(secondPart) ||
+      restParts.some(
+        (p) =>
+          partMatchesAuthorOrDir(p) ||
+          /\b(?:19|20)\d{2}\b/.test(p) ||
+          /^[a-f0-9]{32}$/i.test(p) ||
+          /anna'?s\s+archive/i.test(p)
+      );
+
+    if (looksLikeStructuredDoubleDash && firstPart.length >= 2) {
+      working = firstPart;
+      if (looksLikeAuthorSegment(secondPart) || partMatchesAuthorOrDir(secondPart)) {
+        author = normalizePathPersonList(secondPart);
+      }
+    }
+  }
+
   // 1. Check explicit "... by <Author>" suffix (match the LAST " by " so titles like "Call Me by Your Name by Andre Aciman" stay intact)
   const byMatch = working.match(/^(.+)\s+by\s+(.+)$/i);
   if (byMatch?.[1] && byMatch[2] && looksLikeExplicitByAuthor(byMatch[2], knownAuthors)) {

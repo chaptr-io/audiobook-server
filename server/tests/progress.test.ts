@@ -120,6 +120,8 @@ describe('Cross-device Progress & Offline Conflict-Safe Sync', () => {
     expect(Date.parse(skewedBody.progress.clientUpdatedAt)).toBeLessThanOrEqual(Date.now() + 5000);
 
     // 5. Delta sync GET /api/progress?since=<serverTime>
+    // Ensure serverTime advances past book1's updatedAt since delta sync is inclusive (>= since)
+    await Bun.sleep(5);
     const sync1 = (await (
       await ctx.app.request('/api/progress', { headers: authHeaders })
     ).json()) as { serverTime: string; items: Array<{ bookId: string }> };

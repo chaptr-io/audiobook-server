@@ -122,25 +122,33 @@ const FALLBACK_CONFIDENCE: AudibleMatchConfidence = {
   sequenceStatus: 'neutral',
 };
 
-function defaultSelectionForMatch(match: AudibleBookMatch): Record<SelectableFieldKey, boolean> {
+function defaultSelectionForMatch(
+  match: AudibleBookMatch,
+  excludeTranslators = false
+): Record<SelectableFieldKey, boolean> {
+  const normalizedAuthors = normalizeAuthorNames(match.authors);
+  const effectiveAuthors = excludeTranslators
+    ? filterTranslatorAuthors(normalizedAuthors)
+    : normalizedAuthors;
+
   return {
-    cover: Boolean(match.coverUrl),
-    title: Boolean(match.title),
-    subtitle: true,
-    authors: true,
-    narrators: true,
-    series: true,
-    publisher: true,
-    published: true,
-    genres: true,
-    tags: true,
-    language: true,
-    asin: true,
-    isbn: true,
-    explicit: true,
-    abridged: true,
-    dramatized: true,
-    description: true,
+    cover: Boolean(match.coverUrl?.trim()),
+    title: Boolean(match.title?.trim()),
+    subtitle: Boolean(match.subtitle?.trim()),
+    authors: effectiveAuthors.length > 0,
+    narrators: match.narrators.some((n) => n.trim().length > 0),
+    series: match.seriesList.length > 0,
+    publisher: Boolean(match.publisher?.trim()),
+    published: Boolean(match.publishedDate?.trim() || match.publishedYear),
+    genres: match.genres.some((g) => g.trim().length > 0),
+    tags: match.tags.some((t) => t.trim().length > 0),
+    language: Boolean(match.language?.trim()),
+    asin: Boolean(match.asin?.trim()),
+    isbn: Boolean(match.isbn?.trim()),
+    explicit: match.explicit !== null && match.explicit !== undefined,
+    abridged: match.abridged !== null && match.abridged !== undefined,
+    dramatized: match.dramatized !== null && match.dramatized !== undefined,
+    description: Boolean(match.description?.trim()),
   };
 }
 
@@ -335,7 +343,8 @@ export function BookMatchPanel({
     [detail.id, isEbookOnly, matchMediaType, provider]
   );
 
-  // Sync form inputs to DB values and auto-run smart book-aware search when switching books
+  // Sync form inputs to DB values and auto-run search when switching books
+  // (the server searches exact DB metadata first, falling back to path/filename cues if not confident)
   useEffect(() => {
     const currentDetail = detailRef.current;
     setSearchTitle(currentDetail.title);
@@ -381,7 +390,7 @@ export function BookMatchPanel({
       resultsScrollYRef.current = window.scrollY;
     }
     setSelectedMatch(match);
-    setSelectedFields(defaultSelectionForMatch(match));
+    setSelectedFields(defaultSelectionForMatch(match, excludeTranslators));
     setAudibleCoverDims(null);
     setApplyError(null);
   };
@@ -1835,8 +1844,10 @@ export function BookMatchPanel({
                               )}
                             </>
                           )
+                        ) : selectedFields[row.key] && row.current ? (
+                          <span className="text-amber-400/90">— (clears field)</span>
                         ) : (
-                          <span className="text-stone-600">— (clears field)</span>
+                          <span className="text-stone-600">—</span>
                         )}
                       </td>
                     </tr>

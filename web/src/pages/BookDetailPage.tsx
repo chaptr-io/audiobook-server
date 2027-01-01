@@ -438,6 +438,7 @@ export function BookDetailPage({
     bookId: displayBook?.id,
     initialEbook: detail?.ebook ?? null,
     selectedVersionId,
+    isEbookOnly: (detail?.tracks.length ?? 0) === 0 && Boolean(detail?.ebook),
   });
   const downloadPercent = (() => {
     if (!dl) return 0;

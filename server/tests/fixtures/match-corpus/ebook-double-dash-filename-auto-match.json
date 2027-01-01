@@ -1,0 +1,52 @@
+{
+  "name": "Ebook-only book with double-dash .epub filename in epub/ subfolder matches Book 1 cleanly without leaking filename",
+  "region": "us",
+  "mediaType": "ebook",
+  "hasHardcoverToken": false,
+  "input": {
+    "title": "Death Makes Me Stronger",
+    "authors": ["Eric Vall"],
+    "durationSec": null,
+    "relativePath": "_harem/Eric Vall/Death Makes Me Stronger/Death Makes Me Stronger Book 01/epub/Death Makes Me Stronger 1 -- Eric Vall -- Death Makes Me Stronger 1, 2023 -- Eric Vall.epub",
+    "trackFilenames": []
+  },
+  "exchanges": [
+    {
+      "provider": "itunes",
+      "url": "https://itunes.apple.com/search?media=ebook&entity=ebook&term=Death+Makes+Me+Stronger",
+      "status": 200,
+      "body": {
+        "resultCount": 3,
+        "results": [
+          {
+            "trackId": 999000111,
+            "trackName": "The Light Beyond the Garden Wall",
+            "artistName": "Scott Whitehead",
+            "releaseDate": "2019-01-01T00:00:00Z",
+            "genres": ["Fiction"]
+          },
+          {
+            "trackId": 999000222,
+            "trackName": "Death Makes Me Stronger 2",
+            "artistName": "Eric Vall",
+            "releaseDate": "2023-08-01T00:00:00Z",
+            "genres": ["Fantasy"]
+          },
+          {
+            "trackId": 999000333,
+            "trackName": "Death Makes Me Stronger 1",
+            "artistName": "Eric Vall",
+            "releaseDate": "2023-05-01T00:00:00Z",
+            "genres": ["Fantasy"]
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "matched": true,
+    "title": "Death Makes Me Stronger 1",
+    "source": "itunes",
+    "forbiddenTitles": ["The Light Beyond the Garden Wall", "Death Makes Me Stronger 2"]
+  }
+}

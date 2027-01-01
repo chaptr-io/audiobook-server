@@ -722,7 +722,7 @@ export const InboxStagedItemCard = memo(function InboxStagedItemCard({
                 <span className="font-semibold">
                   {item.importAction === 'attach_ebook'
                     ? 'Add EPUB to existing book: '
-                    : 'Merge audio into existing ebook: '}
+                    : 'Add audiobook to existing book: '}
                 </span>
                 <span className="text-sky-100">{item.targetBookSummary.title}</span>
                 {item.targetBookSummary.libraryName && (

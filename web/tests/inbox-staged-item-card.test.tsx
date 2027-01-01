@@ -2019,6 +2019,61 @@ describe('InboxStagedItemCard attach_ebook banner and library switching', () => 
     expect(updated!.targetBookId).toBeNull();
   });
 
+  it('shows Add audiobook to existing book when merging audio into an existing ebook', () => {
+    const item = makeStagedItem({
+      id: 'audio-merge-1',
+      mediaKind: 'audiobook',
+      targetLibraryId: 'lib-scifi',
+      targetFolderId: 'folder-scifi',
+      importAction: 'merge_audio',
+      forceCreateNew: false,
+      targetBookId: 'book-green-world',
+      targetBookSummary: {
+        id: 'book-green-world',
+        libraryId: 'lib-scifi',
+        libraryName: 'Sci-Fi',
+        title: 'Green World',
+        author: 'B. V. Larson',
+        relativePath: 'B. V. Larson/Undying Mercenaries/Green World.epub',
+        hasAudio: false,
+        hasEbook: true,
+      },
+    });
+
+    const { getByText } = render(
+      <MemoryRouter>
+        <InboxStagedItemCard
+          item={item}
+          allItems={[item]}
+          libraries={twoLibraries}
+          libraryById={twoLibraryById}
+          inboxPath="/inbox"
+          defaultAudibleRegion="us"
+          linksRegionOverride={null}
+          customSearchLinks={[]}
+          tracksExpanded={false}
+          previewItemId={null}
+          previewPlaying={false}
+          previewLoading={false}
+          previewTimeSec={0}
+          previewError={null}
+          disableDelete={false}
+          onUpdateItemAndPreview={() => {}}
+          onUpdateItemsAndPreview={() => {}}
+          onToggleTracksExpanded={() => {}}
+          onToggleItemPreview={() => {}}
+          onOpenAudibleSearchModal={() => {}}
+          onOpenDeleteModal={() => {}}
+          onOpenCoverLightbox={() => {}}
+          onLinksRegionChange={() => {}}
+          onCustomSearchLinksChange={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(getByText(/Add audiobook to existing book:/)).toBeTruthy();
+  });
+
   it('reattaches automatically when switching library back to the matched duplicate library', () => {
     const item = makeStagedItem({
       id: 'ebook-reattach-lib-1',

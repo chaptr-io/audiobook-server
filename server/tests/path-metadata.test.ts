@@ -568,4 +568,29 @@ describe('Shared Path & Filename Metadata Parser', () => {
     expect(shallowAuthorNarrator.narrator).toBe('Suzy Jackson');
     expect(shallowAuthorNarrator.series).toBeNull();
   });
+
+  it('treats ebook extensions as files, skips ebook bucket folders, and parses double-dash filenames', () => {
+    const cues = extractPathMetadataCues(
+      '_harem/Eric Vall/Death Makes Me Stronger/Death Makes Me Stronger Book 02/epub/Death Makes Me Stronger 1 -- Eric Vall -- Death Makes Me Stronger 1, 2023 -- Eric Vall.epub',
+      null,
+      ['Eric Vall']
+    );
+    expect(cues.folderTitle).toBeNull();
+    expect(cues.filenameTitle).toBe('Death Makes Me Stronger 1');
+    expect(cues.filenameAuthor).toBe('Eric Vall');
+    expect(cues.parentFolder).toBe('Death Makes Me Stronger Book 02');
+    expect(cues.folderSeries).not.toBe('epub');
+
+    // Also when the series folder is the immediate parent (no Book 02 wrapper)
+    const directSeriesCues = extractPathMetadataCues(
+      '_harem/Eric Vall/Death Makes Me Stronger/epub/Death Makes Me Stronger 1 -- Eric Vall -- Death Makes Me Stronger 1, 2023 -- Eric Vall.epub',
+      null,
+      ['Eric Vall']
+    );
+    expect(directSeriesCues.folderTitle).toBeNull();
+    expect(directSeriesCues.filenameTitle).toBe('Death Makes Me Stronger 1');
+    expect(directSeriesCues.filenameAuthor).toBe('Eric Vall');
+    expect(directSeriesCues.filenameSeries).toBe('Death Makes Me Stronger');
+    expect(directSeriesCues.filenameSequence).toBe('1');
+  });
 });

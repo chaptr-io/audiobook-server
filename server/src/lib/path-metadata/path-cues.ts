@@ -1,10 +1,11 @@
-import { basename, extname } from 'node:path';
+import { basename } from 'node:path';
 import { extractSharedMultiFileStem } from './multi-file-stem';
 import {
   cleanQueryTitle,
   extractEmbeddedAsin,
   extractPureSequenceValue,
   isBucketOrHiddenSegment,
+  isPathBookMediaFile,
   isPlaceholderTitleTag,
   knownAuthorsContainDifferentAuthor,
   knownAuthorsMatchDir,
@@ -12,7 +13,7 @@ import {
   normalizeForMatch,
   normalizePathPersonList,
   normalizeSequenceValue,
-  stripAudioExtension,
+  stripBookMediaExtension,
 } from './normalize';
 import {
   parseSeriesCodePrefixedStem,
@@ -22,7 +23,6 @@ import {
 import { extractInlineStemTokens, parseFilenameStem } from './stem-parser';
 import {
   GENERIC_TRACK_STEM_REGEX,
-  PATH_AUDIO_EXTENSIONS,
   type PathMetadataCues,
   type ResolvedPathFallback,
   SERIES_FOLDER_SUFFIX_REGEX,
@@ -121,22 +121,21 @@ export function extractPathMetadataCues(
   const rawSegments = normalizedRel ? normalizedRel.split('/').filter(Boolean) : [];
 
   const lastSeg = rawSegments[rawSegments.length - 1] ?? '';
-  const relIsAudioFile =
-    lastSeg.length > 0 && PATH_AUDIO_EXTENSIONS.has(extname(lastSeg).toLowerCase());
-  const dirSegments = relIsAudioFile ? rawSegments.slice(0, -1) : rawSegments;
+  const relIsBookFile = lastSeg.length > 0 && isPathBookMediaFile(lastSeg);
+  const dirSegments = relIsBookFile ? rawSegments.slice(0, -1) : rawSegments;
 
   // Resolve effective filename stem (single file OR shared multi-part stem)
   const trackFiles = Array.isArray(trackFilenamesOrPrimary)
     ? trackFilenamesOrPrimary.filter((f) => typeof f === 'string' && f.trim().length > 0)
     : trackFilenamesOrPrimary?.trim()
       ? [trackFilenamesOrPrimary.trim()]
-      : relIsAudioFile
+      : relIsBookFile
         ? [lastSeg]
         : [];
 
   let effectiveStem: string | null = null;
   if (trackFiles.length === 1) {
-    const stem = stripAudioExtension(basename(trackFiles[0]!)).trim();
+    const stem = stripBookMediaExtension(basename(trackFiles[0]!)).trim();
     if (stem && !GENERIC_TRACK_STEM_REGEX.test(stem) && !isPlaceholderTitleTag(stem)) {
       effectiveStem = stem;
     }
@@ -146,13 +145,13 @@ export function extractPathMetadataCues(
 
   // Clean folder segments (skip leading-underscore/hidden/generic bucket folders & disc subdirs)
   const meaningfulDirs = dirSegments.filter((seg) => !isBucketOrHiddenSegment(seg));
-  const immediateParentDir = relIsAudioFile
+  const immediateParentDir = relIsBookFile
     ? (meaningfulDirs[meaningfulDirs.length - 1] ?? null)
     : meaningfulDirs.length >= 2
       ? (meaningfulDirs[meaningfulDirs.length - 2] ?? null)
       : null;
   cues.parentFolder = immediateParentDir;
-  cues.ancestorFolders = relIsAudioFile ? meaningfulDirs : meaningfulDirs.slice(0, -1);
+  cues.ancestorFolders = relIsBookFile ? meaningfulDirs : meaningfulDirs.slice(0, -1);
 
   // 1. Parse filename stem
   let filenameAsin: string | null = null;
@@ -186,7 +185,7 @@ export function extractPathMetadataCues(
   // 2. Parse folder hierarchy
   let folderAsin: string | null = null;
   if (meaningfulDirs.length >= 1) {
-    if (relIsAudioFile) {
+    if (relIsBookFile) {
       // Standalone file inside folders:
       // - Depth >= 2: Author/.../Series/Book.m4b (preserves immediate parent as series)
       // - Depth === 1: Author/Book.m4b OR Series/Book.m4b (disambiguated!)
@@ -512,7 +511,7 @@ export function resolvePathFallbackMetadata(opts: {
 
   const normalizedRel = opts.relativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   const rawLastSeg = basename(normalizedRel);
-  const rawStem = stripAudioExtension(rawLastSeg) || rawLastSeg;
+  const rawStem = stripBookMediaExtension(rawLastSeg) || rawLastSeg;
 
   const series = cues.filenameSeries ?? cues.folderSeries ?? null;
   const seriesIndex = selectPreferredPathSequence(cues);

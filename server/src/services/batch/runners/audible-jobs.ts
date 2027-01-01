@@ -5,6 +5,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import {
   authors,
   bookAuthors,
+  bookEbooks,
   bookNarrators,
   bookSeries,
   books,
@@ -208,20 +209,31 @@ export function startBatchQuickMatch(
             .orderBy(asc(tracks.trackIndex))
             .all();
           const trackFilenames = bookTracks.map((t) => t.filename);
+          const hasEbook =
+            bookTracks.length === 0
+              ? Boolean(
+                  host.db
+                    .select({ bookId: bookEbooks.bookId })
+                    .from(bookEbooks)
+                    .where(eq(bookEbooks.bookId, bookId))
+                    .get()
+                )
+              : false;
+          const isEbookOnly = bookTracks.length === 0 && hasEbook;
 
           const matchInput: QuickMatchBookInput = {
             title: book.title,
             subtitle: book.subtitle,
             author: book.author,
             authors: existingAuthors,
-            narrator: book.narrator,
-            narrators: existingNarrators,
+            narrator: isEbookOnly ? null : book.narrator,
+            narrators: isEbookOnly ? [] : existingNarrators,
             language: book.language,
             series: book.series,
             seriesIndex: book.seriesIndex,
             seriesList: existingSeries,
             publishedYear: book.publishedYear,
-            durationSec: book.durationSec,
+            durationSec: isEbookOnly ? null : book.durationSec,
             asin: book.asin,
             relativePath: book.relativePath,
             primaryTrackFilename: trackFilenames[0] ?? null,
@@ -241,6 +253,7 @@ export function startBatchQuickMatch(
               signal: jobSignal,
               abortMessage: 'Quick match cancelled',
               isbn: book.isbn,
+              mediaType: isEbookOnly ? 'ebook' : 'audiobook',
               googleBooksApiKey: getGoogleBooksApiKey(host.db, host.config).apiKey ?? undefined,
               hardcoverToken,
               provider,
@@ -426,16 +439,29 @@ export function startBatchQuickMatch(
             );
             const nextAsin = pickText(liveBook.asin, incomingAsin, canOverwrite('asin'));
             const nextIsbn = pickText(liveBook.isbn, match.isbn, canOverwrite('isbn'));
-            const nextExplicit = canOverwrite('explicit')
-              ? match.explicit
-              : liveBook.explicit || match.explicit;
-            const nextAbridged = canOverwrite('abridged')
-              ? match.abridged
-              : liveBook.abridged || match.abridged;
-            const matchDramatized = Boolean(match.dramatized);
-            const nextDramatized = canOverwrite('dramatized')
-              ? matchDramatized
-              : liveBook.dramatized || matchDramatized;
+            const pickBool = (
+              current: boolean,
+              incoming: boolean | null | undefined,
+              shouldOverwrite: boolean
+            ): boolean => {
+              if (incoming === null || incoming === undefined) return current;
+              return shouldOverwrite ? incoming : current || incoming;
+            };
+            const nextExplicit = pickBool(
+              liveBook.explicit,
+              match.explicit,
+              canOverwrite('explicit')
+            );
+            const nextAbridged = pickBool(
+              liveBook.abridged,
+              match.abridged,
+              canOverwrite('abridged')
+            );
+            const nextDramatized = pickBool(
+              liveBook.dramatized,
+              match.dramatized,
+              canOverwrite('dramatized')
+            );
 
             const summaries = syncBookRelations(
               host.db,
@@ -552,9 +578,12 @@ export function startBatchQuickMatch(
               ? `${firstSeries.name} #${firstSeries.sequence}`
               : firstSeries.name
             : null;
+          const matchedId = match.asin || match.externalId;
           return {
             status: 'succeeded',
-            message: `Matched "${match.title}" (${match.asin})`,
+            message: matchedId
+              ? `Matched "${match.title}" (${matchedId})`
+              : `Matched "${match.title}"`,
             details: buildItemDetails([
               { label: 'Matched', value: match.title, fullWidth: true },
               {

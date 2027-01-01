@@ -5,22 +5,29 @@ import {
   type AudibleRateLimitGate,
   type AudibleRateLimitWaitInfo,
   type AudibleRegion,
+  type AudibleSearchAttemptInfo,
   enrichAudibleCandidate,
   type FetchLike,
   searchAudibleBooksWithMeta,
   searchAudibleCatalog,
 } from './audible';
 import {
+  type AudibleSearchQuery,
   buildQuickMatchSearchQueries,
   pickBestAudibleMatch,
   type QuickMatchBookInput,
   scoreAudibleCandidate,
 } from './audible-match';
-import { formatMetadataProviderLabel, isCleanAudibleCandidateScore } from './auto-match-fallback';
+import {
+  formatMetadataProviderLabel,
+  isCleanAudibleCandidateScore,
+  prependDirectDbSearchQuery,
+} from './auto-match-fallback';
 import { createAbortError, isAbortError } from './ffprobe';
 import {
   getMatchKey,
   type MetadataProvider,
+  type ProviderSearchRequestTrace,
   resolveAutoMatchProvidersForMedia,
   searchExternalMetadataProvider,
 } from './metadata-providers';
@@ -255,12 +262,27 @@ export interface RunAutoMatchParams {
   onAudibleRateLimitWait?: (info: AudibleRateLimitWaitInfo) => void;
   onBeforeEnrich?: () => void;
   onStatus?: (detail: string) => void;
+  /** How many top Audible candidates to enrich via Audnexus (default 1 for Quick Match; interactive Match uses 10). */
+  enrichTopN?: number;
+  /** Optional cap on Audible auto-search query passes per primary region. */
+  maxAutoPasses?: number;
+  /** When true and a single non-Audible provider is explicitly requested, rethrow upstream errors instead of swallowing them. */
+  throwOnSingleProviderError?: boolean;
 }
 
 export interface RunAutoMatchResult {
   match: AudibleBookMatch | null;
   confidence: number | null;
   breakdown: string | null;
+  candidates: AudibleBookMatch[];
+  requests: ProviderSearchRequestTrace[];
+  attempts: number;
+  appliedTitle: string;
+  appliedAuthor: string;
+  appliedMode: 'asin' | 'title' | 'keywords';
+  fallbackUsed: boolean;
+  winningProvider: MetadataProvider | null;
+  winningPass: { query: AudibleSearchQuery; info: AudibleSearchAttemptInfo } | null;
 }
 
 function formatProviderLabel(provider: MetadataProvider): string {
@@ -293,6 +315,9 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
     onAudibleRateLimitWait,
     onBeforeEnrich,
     onStatus,
+    enrichTopN = 1,
+    maxAutoPasses,
+    throwOnSingleProviderError = false,
   } = params;
 
   const isAuto = provider === 'auto';
@@ -304,10 +329,11 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
     ? resolveAutoMatchProvidersForMedia(autoMatchSettings, Boolean(hardcoverToken), mediaType)
     : [provider];
 
-  const queries = buildQuickMatchSearchQueries(input);
+  const allQueries = prependDirectDbSearchQuery(input, buildQuickMatchSearchQueries(input));
+  const queries = maxAutoPasses ? allQueries.slice(0, maxAutoPasses) : allQueries;
   const externalQueries: Array<{ title: string; author?: string }> = [];
   const seenExternalQueryKeys = new Set<string>();
-  for (const q of queries) {
+  for (const q of allQueries) {
     if (q.asin && !q.title) continue;
     const title = q.title.trim();
     if (!title) continue;
@@ -333,6 +359,16 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
   } | null = null;
   const pooledCandidates: AudibleBookMatch[] = [];
   const seenKeys = new Set<string>();
+  const requests: ProviderSearchRequestTrace[] = [];
+  const passByKey = new Map<
+    string,
+    { query: AudibleSearchQuery; info: AudibleSearchAttemptInfo }
+  >();
+  let totalAttempts = 0;
+  let lastAudibleInfo: AudibleSearchAttemptInfo | null = null;
+  let lastExternalQuery: { title: string; author?: string } | null = null;
+  let fallbackUsed = false;
+  let winningProvider: MetadataProvider | null = null;
 
   for (const activeProvider of providersToSearch) {
     if (signal?.aborted) {
@@ -361,12 +397,18 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
         });
       };
 
-      const addAudibleItems = (items: AudibleBookMatch[]) => {
+      const addAudibleItems = (
+        items: AudibleBookMatch[],
+        pass?: { query: AudibleSearchQuery; info: AudibleSearchAttemptInfo }
+      ) => {
         for (const item of items) {
           const regionKey = `${item.region}:${item.asin.toUpperCase()}`;
           if (!seenAudibleKeys.has(regionKey)) {
             seenAudibleKeys.add(regionKey);
             audibleCandidates.push(item);
+            if (pass) {
+              passByKey.set(regionKey, pass);
+            }
           }
           if (!seenKeys.has(regionKey)) {
             seenKeys.add(regionKey);
@@ -397,10 +439,21 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             fetchFn,
             signal
           );
+          totalAttempts += asinRes.info.attempts;
+          lastAudibleInfo = asinRes.info;
+          if (asinRes.info.requests?.length) {
+            requests.push(...asinRes.info.requests);
+          }
+          if (regionIdx > 0 && asinRes.items.length > 0) {
+            fallbackUsed = true;
+          }
           if (asinRes.info.rateLimited) {
             regionRateLimited = true;
           }
-          addAudibleItems(asinRes.items);
+          addAudibleItems(asinRes.items, {
+            query: { title: input.title, asin: input.asin.trim() },
+            info: asinRes.info,
+          });
           regionPick = pickBestAudibleMatch(input, asinRes.items, minConfidence);
         }
 
@@ -436,11 +489,19 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
               fetchFn,
               signal
             );
+            totalAttempts += batchRes.info.attempts;
+            lastAudibleInfo = batchRes.info;
+            if (batchRes.info.requests?.length) {
+              requests.push(...batchRes.info.requests);
+            }
             if (batchRes.info.rateLimited) {
               regionRateLimited = true;
               break;
             }
-            addAudibleItems(batchRes.items);
+            if ((regionIdx > 0 || passIdx > 0) && batchRes.items.length > 0) {
+              fallbackUsed = true;
+            }
+            addAudibleItems(batchRes.items, { query: q, info: batchRes.info });
             const bestSoFar = pickBestAudibleMatch(input, audibleCandidates, minConfidence);
             if (bestSoFar) {
               const bestScored = scoreAudibleCandidate(input, bestSoFar, minScore);
@@ -489,6 +550,8 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             : `Searching ${providerLabel}`
         );
         try {
+          totalAttempts += 1;
+          lastExternalQuery = extQuery;
           let extItems = await searchExternalMetadataProvider(activeProvider, {
             title: extQuery.title,
             author: extQuery.author,
@@ -502,9 +565,11 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             googleBooksApiKey,
             hardcoverToken,
             preferEbookEdition: isEbookOnly,
+            onRequest: (trace) => requests.push(trace),
           });
           // If an ISBN search returned 0 results and we have a title, retry by title+author
           if (extItems.length === 0 && qIdx === 0 && isbn && extQuery.title) {
+            totalAttempts += 1;
             extItems = await searchExternalMetadataProvider(activeProvider, {
               title: extQuery.title,
               author: extQuery.author,
@@ -516,7 +581,16 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
               googleBooksApiKey,
               hardcoverToken,
               preferEbookEdition: isEbookOnly,
+              onRequest: (trace) => requests.push(trace),
             });
+          }
+          if (extItems.length > 0) {
+            if (qIdx > 0 || activeProvider !== providersToSearch[0]) {
+              fallbackUsed = true;
+            }
+            if (!winningProvider) {
+              winningProvider = activeProvider;
+            }
           }
           for (const item of extItems) {
             const key = `${item.source}:${getMatchKey(item).toUpperCase()}`;
@@ -534,11 +608,15 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
             providerPick = bestSoFar;
             const bestScored = scoreAudibleCandidate(input, bestSoFar, minScore);
             if (!isAuto || bestScored.confidencePercent >= confidentThreshold) {
+              winningProvider = activeProvider;
               break;
             }
           }
         } catch (err) {
           if (isAbortError(err) || signal?.aborted) throw err;
+          if (throwOnSingleProviderError && !isAuto) {
+            throw err;
+          }
           // Continue to next provider on transient upstream errors (e.g. 429)
           break;
         }
@@ -554,6 +632,7 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
           confidencePercent: scored.confidencePercent,
           breakdown: scored.breakdown,
         };
+        winningProvider = activeProvider;
       }
       if (!isAuto || scored.confidencePercent >= confidentThreshold) {
         break;
@@ -565,10 +644,83 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
     throw createAbortError(abortMessage);
   }
 
+  const shouldEnrichAudible = !isAuto || autoMatchSettings.enrichAudibleWithAudnexus;
+  let finalCandidates = pooledCandidates;
+  let finalMatch: AudibleBookMatch | null = bestMatch?.candidate ?? null;
+
+  if (shouldEnrichAudible && enrichTopN > 1 && pooledCandidates.length > 0) {
+    const audibleToEnrich = pooledCandidates
+      .filter((c) => c.source === 'audible' || c.source === 'audnexus')
+      .map((cand) => ({ cand, score: scoreAudibleCandidate(input, cand, minScore).score }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, enrichTopN)
+      .map((x) => x.cand);
+    if (audibleToEnrich.length > 0) {
+      onStatus?.('Enriching via Audnexus');
+      onBeforeEnrich?.();
+      const enrichedList = await Promise.all(
+        audibleToEnrich.map((cand) => enrichAudibleCandidate(cand, cand.region, fetchFn, signal))
+      );
+      const enrichedByKey = new Map<string, AudibleBookMatch>();
+      for (const item of enrichedList) {
+        enrichedByKey.set(`${item.region}:${item.asin.toUpperCase()}`, item);
+      }
+      finalCandidates = pooledCandidates.map((cand) => {
+        if (cand.source === 'audible' || cand.source === 'audnexus') {
+          return enrichedByKey.get(`${cand.region}:${cand.asin.toUpperCase()}`) ?? cand;
+        }
+        return cand;
+      });
+      if (finalMatch && (finalMatch.source === 'audible' || finalMatch.source === 'audnexus')) {
+        finalMatch =
+          enrichedByKey.get(`${finalMatch.region}:${finalMatch.asin.toUpperCase()}`) ?? finalMatch;
+      }
+    }
+  } else if (
+    shouldEnrichAudible &&
+    finalMatch &&
+    (finalMatch.source === 'audible' || finalMatch.source === 'audnexus')
+  ) {
+    onStatus?.('Enriching via Audnexus');
+    onBeforeEnrich?.();
+    const enrichedSingle = await enrichAudibleCandidate(
+      finalMatch,
+      finalMatch.region,
+      fetchFn,
+      signal
+    );
+    const enrichedKey = `${enrichedSingle.region}:${enrichedSingle.asin.toUpperCase()}`;
+    finalCandidates = pooledCandidates.map((cand) =>
+      (cand.source === 'audible' || cand.source === 'audnexus') &&
+      `${cand.region}:${cand.asin.toUpperCase()}` === enrichedKey
+        ? enrichedSingle
+        : cand
+    );
+    finalMatch = enrichedSingle;
+  }
+
+  const winningPass = finalMatch
+    ? (passByKey.get(`${finalMatch.region}:${finalMatch.asin.toUpperCase()}`) ?? null)
+    : null;
+  const appliedTitle =
+    winningPass?.info.appliedTitle ??
+    lastExternalQuery?.title ??
+    lastAudibleInfo?.appliedTitle ??
+    input.title;
+  const appliedAuthor =
+    winningPass?.info.appliedAuthor ??
+    lastExternalQuery?.author ??
+    lastAudibleInfo?.appliedAuthor ??
+    input.authors?.[0] ??
+    input.author ??
+    '';
+  const appliedMode: 'asin' | 'title' | 'keywords' =
+    winningPass?.info.mode ?? lastAudibleInfo?.mode ?? 'title';
+
   if (!bestMatch) {
     let bestDisqualifiedScore: number | null = null;
     let bestDisqualifiedBreakdown: string | null = null;
-    for (const cand of pooledCandidates) {
+    for (const cand of finalCandidates) {
       const scored = scoreAudibleCandidate(input, cand, minScore);
       if (bestDisqualifiedScore === null || scored.confidencePercent > bestDisqualifiedScore) {
         bestDisqualifiedScore = scored.confidencePercent;
@@ -579,28 +731,30 @@ export async function runAutoMatchForBook(params: RunAutoMatchParams): Promise<R
       match: null,
       confidence: bestDisqualifiedScore,
       breakdown: bestDisqualifiedBreakdown,
+      candidates: finalCandidates,
+      requests,
+      attempts: Math.max(1, totalAttempts || requests.length),
+      appliedTitle,
+      appliedAuthor,
+      appliedMode,
+      fallbackUsed: fallbackUsed || totalAttempts > 1 || Boolean(lastAudibleInfo?.fallbackUsed),
+      winningProvider,
+      winningPass,
     };
-  }
-
-  const shouldEnrichAudible =
-    (bestMatch.candidate.source === 'audible' || bestMatch.candidate.source === 'audnexus') &&
-    (!isAuto || autoMatchSettings.enrichAudibleWithAudnexus);
-
-  let finalMatch = bestMatch.candidate;
-  if (shouldEnrichAudible) {
-    onStatus?.('Enriching via Audnexus');
-    onBeforeEnrich?.();
-    finalMatch = await enrichAudibleCandidate(
-      bestMatch.candidate,
-      bestMatch.candidate.region,
-      fetchFn,
-      signal
-    );
   }
 
   return {
     match: finalMatch,
     confidence: bestMatch.confidencePercent,
     breakdown: bestMatch.breakdown,
+    candidates: finalCandidates,
+    requests,
+    attempts: Math.max(1, totalAttempts || requests.length),
+    appliedTitle,
+    appliedAuthor,
+    appliedMode,
+    fallbackUsed: fallbackUsed || Boolean(lastAudibleInfo?.fallbackUsed),
+    winningProvider,
+    winningPass,
   };
 }

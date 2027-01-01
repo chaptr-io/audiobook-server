@@ -1,7 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
-import { registerBookAudibleRoutes } from './book-audible';
+import { registerBookMatchRoutes } from './book-match';
 import { registerBookChapterRoutes } from './book-chapters';
 import { registerBookCoverRoutes } from './book-covers';
 import { registerBookEbookRoutes } from './book-ebooks';
@@ -25,7 +25,7 @@ export function createBookRoutes(deps: AppDependencies) {
 
   // Register static/sub-resource routes before parameterized `/{id}` so static paths
   // like `/audible/search` and `/series-collage` are not captured by `GET /{id}` UUID validation.
-  registerBookAudibleRoutes(router, deps);
+  registerBookMatchRoutes(router, deps);
   registerBookCoverRoutes(router, deps);
   registerBookEbookRoutes(router, deps);
 

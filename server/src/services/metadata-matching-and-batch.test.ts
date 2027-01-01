@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
   authors,
+  bookEbooks,
   books,
   bookSeries,
   libraries,
@@ -55,6 +56,7 @@ describe('metadata matching, provider error handling, and batch runners', () => 
         narrator: 'Scott Brick',
         series: 'Dune Chronicles',
         seriesIndex: '1',
+        dramatized: true,
       })
       .where(eq(books.id, duneId))
       .run();
@@ -120,6 +122,7 @@ describe('metadata matching, provider error handling, and batch runners', () => 
     expect(updatedDune.narrator).toBe('Scott Brick');
     expect(updatedDune.series).toBe('Dune Chronicles');
     expect(updatedDune.seriesIndex).toBe('1');
+    expect(updatedDune.dramatized).toBe(true);
     expect(updatedDune.metadataUpdatedAt).toBeTruthy();
 
     const trashedRes = done?.results.find((r) => r.bookId === trashedId);
@@ -605,5 +608,108 @@ describe('metadata matching, provider error handling, and batch runners', () => 
     expect(finalResumed?.succeededCount).toBe(6);
     const uniqueResultBookIds = new Set(finalResumed?.results.map((r) => r.bookId));
     expect(uniqueResultBookIds.size).toBe(6);
+  });
+
+  test('Quick Match uses ebookProviders and skips Audible for ebook-only books', async () => {
+    ctx = createTestContext();
+    const defaultLib = ctx.deps.db.select().from(libraries).get()!;
+    const nowIso = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+
+    ctx.deps.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: defaultLib.id,
+        title: 'Piranesi',
+        author: 'Susanna Clarke',
+        relativePath: 'Susanna Clarke/Piranesi',
+        durationSec: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+
+    ctx.deps.db
+      .insert(bookEbooks)
+      .values({
+        bookId,
+        storageKind: 'library',
+        relativePath: 'Susanna Clarke/Piranesi/Piranesi.epub',
+        filename: 'Piranesi.epub',
+        mimeType: 'application/epub+zip',
+        sizeBytes: 2048,
+        mtimeMs: Date.now(),
+        sha256: 'ebook-sha256-piranesi',
+        source: 'scan',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+
+    setAutoMatchSettings(ctx.deps.db, {
+      providers: [
+        { id: 'audible', enabled: true },
+        { id: 'hardcover', enabled: false },
+        { id: 'itunes', enabled: false },
+        { id: 'google_books', enabled: false },
+        { id: 'open_library', enabled: false },
+        { id: 'librivox', enabled: false },
+        { id: 'internet_archive', enabled: false },
+      ],
+      ebookProviders: [
+        { id: 'google_books', enabled: true },
+        { id: 'hardcover', enabled: false },
+        { id: 'itunes', enabled: false },
+        { id: 'open_library', enabled: false },
+      ],
+      enrichAudibleWithAudnexus: false,
+      minConfidence: 50,
+      confidentMatchThreshold: 60,
+    });
+
+    const requestedUrls: string[] = [];
+    ctx.deps.fetchFn = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('googleapis.com/books/v1/volumes')) {
+        return Response.json({
+          items: [
+            {
+              id: 'gb-piranesi-1',
+              volumeInfo: {
+                title: 'Piranesi',
+                authors: ['Susanna Clarke'],
+                publishedDate: '2020-09-15',
+                publisher: 'Bloomsbury Publishing',
+                description: 'Piranesi lives in the House.',
+                language: 'en',
+                industryIdentifiers: [{ type: 'ISBN_13', identifier: '9781635575637' }],
+                infoLink: 'https://books.google.com/books?id=gb-piranesi-1',
+              },
+            },
+          ],
+        });
+      }
+      throw new Error(`Unexpected provider request: ${url}`);
+    };
+
+    const job = ctx.deps.batchJobs.startBatchQuickMatch([bookId], {
+      provider: 'auto',
+      skipMatched: false,
+      overwriteFields: true,
+      writeSidecar: false,
+    });
+    const done = await ctx.deps.batchJobs.waitForJob(job.jobId);
+
+    expect(done?.status).toBe('completed');
+    expect(done?.succeededCount).toBe(1);
+    expect(requestedUrls.some((u) => u.includes('audible.'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('googleapis.com/books/v1/volumes'))).toBe(true);
+
+    const updated = ctx.deps.db.select().from(books).where(eq(books.id, bookId)).get()!;
+    expect(updated.matchedSource).toBe('google_books');
+    expect(updated.isbn).toBe('9781635575637');
+    expect(done?.results[0]?.message).toBe('Matched "Piranesi" (gb:gb-piranesi-1)');
   });
 });

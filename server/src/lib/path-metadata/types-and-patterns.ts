@@ -85,8 +85,8 @@ export const STUDIO_OR_PUBLISHER_AUTHOR_PATTERN =
 export const PLACEHOLDER_TITLE_PATTERN =
   /^(?:unknown(?:\s+(?:title|album|book))?|untitled|audiobooks?|none|n\/a|tbd|(?:audio\s+)?(?:track|trk|chapter|ch\.?|chap\.?|part|pt\.?|cd|disc|disk|file|segment|side)\s*[-–_.:#]?\s*\d+(?:\s*(?:of|\/)\s*\d+)?|\d+)$/i;
 
-/** Internal SKU/release codes (e.g. "STORMLIGHT0201", "MISTBORN0301") used as track titles. */
-export const CODE_TITLE_TAG_PATTERN = /^[A-Z]{4,}\d{3,}$/;
+/** Internal SKU/release or series-abbreviated codes (e.g. "STORMLIGHT0201", "MISTBORN0301", "DW10") used as track titles. */
+export const CODE_TITLE_TAG_PATTERN = /^(?:[A-Z]{4,}\d{3,}|[A-Z]{2,4}\d{1,3})$/;
 
 export const GENERIC_BUCKET_FOLDERS = new Set([
   'audiobooks',
@@ -129,6 +129,14 @@ export const GENERIC_BUCKET_FOLDERS = new Set([
   'abridged',
   'm4b',
   'mp3',
+  'epub',
+  'ebook',
+  'ebooks',
+  'pdf',
+  'mobi',
+  'azw3',
+  'cbz',
+  'fb2',
 ]);
 
 export const SERIES_FOLDER_SUFFIX_REGEX =

@@ -7,6 +7,50 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.34',
+    date: '2027-01-01',
+    title: 'Inbox Merge Banner Wording',
+    changes: [
+      'Updated the Inbox audio merge banner to read "Add audiobook to existing book" to match "Add EPUB to existing book"',
+    ],
+  },
+  {
+    version: '1.103.33',
+    date: '2027-01-01',
+    title: 'Use ebook providers in Quick Match',
+    changes: [
+      'Detect ebook-only books in Quick Match so Auto mode uses the configured Ebook Providers list instead of searching Audible.',
+      'Format Quick Match result messages with external provider IDs when a match has no ASIN.',
+    ],
+  },
+  {
+    version: '1.103.32',
+    date: '2027-01-01',
+    title: 'Fix ebook auto-match filename leak',
+    changes: [
+      'Recognize ebook file extensions, skip ebook format subfolders, and parse double-dash ebook filenames cleanly during metadata matching.',
+      'Use the primary quick-match query planner instead of UI suggestion chips for auto-search and fallback metadata queries.',
+      'Search exact book metadata fields first on Match page load and Quick Match, automatically falling back to path/filename cues only when the title is missing/placeholder or the first pass does not return a confident match.',
+    ],
+  },
+  {
+    version: '1.103.31',
+    date: '2027-01-01',
+    title: 'Standalone ebook Manage menu labels',
+    changes: [
+      'Show Ebook / Replace Ebook / Delete Ebook labels instead of Companion Ebook / Delete Audiobook in the Manage menu for standalone ebooks without audio tracks',
+    ],
+  },
+  {
+    version: '1.103.30',
+    date: '2027-01-01',
+    title: 'Preserve Existing Metadata on Empty Match Fields',
+    changes: [
+      'Uncheck empty provider fields by default in Book Match and Inbox Manual Match so existing metadata is not cleared accidentally',
+      "Show the '(clears field)' warning in Book Match only when an empty field with an existing value is manually checked",
+    ],
+  },
+  {
     version: '1.103.29',
     date: '2027-01-01',
     title: 'Library Audit Hardening & Offline Polish',
