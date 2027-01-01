@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import {
   clearCachedFullLibrarySnapshots,
   computeFullLibrarySnapshotFingerprint,
+  readCachedFullLibrarySnapshot,
   writeCachedFullLibrarySnapshot,
 } from '../src/lib/library-snapshot-idb';
 import type { BookSummary, SeriesSummary, TrackedBookSummary } from '../src/types/api';
@@ -130,6 +132,8 @@ describe('library-snapshot-idb fingerprinting', () => {
         };
         return tx;
       },
+      onclose: null as (() => void) | null,
+      onversionchange: null as (() => void) | null,
       close: () => {},
     };
 
@@ -174,10 +178,56 @@ describe('library-snapshot-idb fingerprinting', () => {
       expect(putCalls).toBe(2);
     } finally {
       await clearCachedFullLibrarySnapshots();
+      fakeDb.onclose?.();
       if (originalIndexedDbDescriptor) {
         Object.defineProperty(globalThis, 'indexedDB', originalIndexedDbDescriptor);
       } else {
         delete (globalThis as { indexedDB?: unknown }).indexedDB;
+      }
+    }
+  });
+
+  it('releases the cached IndexedDB handle after cleanup so subsequent real IDB reads succeed', async () => {
+    const originalIndexedDbDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+    const originalKeyRangeDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'IDBKeyRange');
+    const factory = new IDBFactory();
+
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      writable: true,
+      value: factory,
+    });
+    Object.defineProperty(globalThis, 'IDBKeyRange', {
+      configurable: true,
+      writable: true,
+      value: IDBKeyRange,
+    });
+
+    try {
+      const wrote = await writeCachedFullLibrarySnapshot('lib-roundtrip', [makeBook()], []);
+      expect(wrote).toBe(true);
+
+      const snapshot = await readCachedFullLibrarySnapshot('lib-roundtrip');
+      expect(snapshot).not.toBeNull();
+      expect(snapshot?.libraryId).toBe('lib-roundtrip');
+      expect(snapshot?.books).toHaveLength(1);
+    } finally {
+      await clearCachedFullLibrarySnapshots();
+      await new Promise<void>((resolve) => {
+        const req = factory.deleteDatabase('audiobook_library_cache_v1');
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => resolve();
+      });
+      if (originalIndexedDbDescriptor) {
+        Object.defineProperty(globalThis, 'indexedDB', originalIndexedDbDescriptor);
+      } else {
+        delete (globalThis as { indexedDB?: unknown }).indexedDB;
+      }
+      if (originalKeyRangeDescriptor) {
+        Object.defineProperty(globalThis, 'IDBKeyRange', originalKeyRangeDescriptor);
+      } else {
+        delete (globalThis as { IDBKeyRange?: unknown }).IDBKeyRange;
       }
     }
   });
