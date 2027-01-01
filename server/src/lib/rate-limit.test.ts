@@ -117,4 +117,47 @@ describe('account lockout & client IP', () => {
     expect(tracker.check('user1', t0 + 5).locked).toBe(true);
     expect(tracker.recordFailure('user2', t0 + 6).locked).toBe(false);
   });
+
+  test('createRateLimiter computes exact remaining, retryAfterSec, resetAtSec, and window expiry boundary', () => {
+    const limiter = createRateLimiter({ windowMs: 10_000, max: 2, maxKeys: 0 });
+    const t0 = 100_000;
+
+    // maxKeys: 0 clamps to 1 rather than 0, so a single key is tracked across calls
+    const first = limiter.check('client-a', t0);
+    expect(first).toEqual({
+      allowed: true,
+      retryAfterSec: 0,
+      remaining: 1,
+      limit: 2,
+      resetAtSec: Math.ceil((t0 + 10_000) / 1000),
+    });
+
+    const second = limiter.check('client-a', t0 + 4_000);
+    expect(second).toEqual({
+      allowed: true,
+      retryAfterSec: 0,
+      remaining: 0,
+      limit: 2,
+      resetAtSec: Math.ceil((t0 + 10_000) / 1000),
+    });
+
+    const blocked = limiter.check('client-a', t0 + 5_000);
+    expect(blocked).toEqual({
+      allowed: false,
+      retryAfterSec: 5,
+      remaining: 0,
+      limit: 2,
+      resetAtSec: Math.ceil((t0 + 10_000) / 1000),
+    });
+
+    // At exact expiry boundary (t0 + windowMs), the oldest entry (t0) has expired (t > cutoff)
+    const afterExpiry = limiter.check('client-a', t0 + 10_000);
+    expect(afterExpiry).toEqual({
+      allowed: true,
+      retryAfterSec: 0,
+      remaining: 0,
+      limit: 2,
+      resetAtSec: Math.ceil((t0 + 14_000) / 1000),
+    });
+  });
 });

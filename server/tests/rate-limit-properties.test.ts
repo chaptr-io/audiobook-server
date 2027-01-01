@@ -321,11 +321,27 @@ describe('createRateLimiter property model', () => {
               },
             },
             {
-              name: 'retryAfterSec is 0 when allowed and >= 1 when blocked',
-              check: (_before, after) => {
+              name: 'retryAfterSec matches exact oldest-entry expiry',
+              check: (before, after, key) => {
                 const r = after.lastResult;
                 if (!r) return false;
-                return r.allowed ? r.retryAfterSec === 0 : r.retryAfterSec >= 1;
+                if (r.allowed) return r.retryAfterSec === 0;
+                const ages = before.buckets.find((b) => b.key === key)?.ages ?? [];
+                const oldestAge = Math.max(...ages);
+                const oldestTs = BASE_NOW - oldestAge;
+                const expectedMs = Math.max(1000, oldestTs + WINDOW_MS - BASE_NOW);
+                return r.retryAfterSec === Math.ceil(expectedMs / 1000);
+              },
+            },
+            {
+              name: 'resetAtSec matches exact oldest-entry window end',
+              check: (_before, after, key) => {
+                const r = after.lastResult;
+                if (!r) return false;
+                const ages = after.buckets.find((b) => b.key === key)?.ages ?? [0];
+                const oldestAge = Math.max(...ages);
+                const oldestTs = BASE_NOW - oldestAge;
+                return r.resetAtSec === Math.ceil((oldestTs + WINDOW_MS) / 1000);
               },
             },
             {

@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  getPathOverlapRelation,
   hasAnyPathInsideRoot,
   isEmptyDir,
+  isInsideAnyRoot,
   isInsideRoot,
   isRealPathInsideAnyRoot,
   isStrictlyDescendantCaseInsensitive,
@@ -109,9 +111,15 @@ describe('path-safety', () => {
 
     expect(isRealPathInsideAnyRoot([allowedRoot], loopA)).toBe(false);
     expect(isInsideRoot('/media/books', '/media/books/a\0b.m4b')).toBe(false);
+    expect(isInsideRoot('/media/books\0', '/media/books/a.m4b')).toBe(false);
     expect(isStrictlyInsideRoot('/media/books', '/media/books/a\0b.m4b')).toBe(false);
+    expect(isStrictlyInsideRoot('/media/books\0', '/media/books/a.m4b')).toBe(false);
     expect(resolvePathInsideRoot('/media/books', 'a\0b.m4b')).toBeNull();
+    expect(resolvePathInsideRoot('/media/books\0', 'a.m4b')).toBeNull();
+    expect(isInsideAnyRoot(['/media/books'], '/media/books/a\0b.m4b')).toBe(false);
+    expect(isInsideAnyRoot(['/media/books'], '/media/books/a.m4b')).toBe(true);
     expect(isRealPathInsideAnyRoot([allowedRoot], `${allowedRoot}/a\0b`)).toBe(false);
+    expect(isRealPathInsideAnyRoot([`${allowedRoot}\0`], allowedRoot)).toBe(false);
   });
 
   test('resolveCoverPath confines covers to coversDir and rejects traversal or NUL bytes', () => {
@@ -119,6 +127,7 @@ describe('path-safety', () => {
     expect(resolveCoverPath(coversDir, 'abc123.jpg')).toBe('/data/covers/abc123.jpg');
     expect(resolveCoverPath(coversDir, null)).toBeNull();
     expect(resolveCoverPath(coversDir, '')).toBeNull();
+    expect(resolveCoverPath(coversDir, '.')).toBeNull();
     expect(resolveCoverPath(coversDir, '../secrets.db')).toBeNull();
     expect(resolveCoverPath(coversDir, '/etc/passwd')).toBeNull();
     expect(resolveCoverPath(coversDir, 'nested/cover.jpg')).toBe('/data/covers/nested/cover.jpg');
@@ -131,6 +140,7 @@ describe('path-safety', () => {
     expect(pathsOverlapCaseInsensitive('Author/Book/Disc 1', 'author/book')).toBe(true);
     expect(pathsOverlapCaseInsensitive('Author/Book', 'Author/Book 2')).toBe(false);
     expect(pathsOverlapCaseInsensitive('', 'Author/Book')).toBe(false);
+    expect(pathsOverlapCaseInsensitive('Author/Book', '')).toBe(false);
   });
 
   test('isStrictlyDescendantCaseInsensitive checks strict containment', () => {
@@ -138,6 +148,16 @@ describe('path-safety', () => {
     expect(isStrictlyDescendantCaseInsensitive('Author/Book', 'author/book')).toBe(false);
     expect(isStrictlyDescendantCaseInsensitive('Author/Book2', 'author/book')).toBe(false);
     expect(isStrictlyDescendantCaseInsensitive('', 'author')).toBe(false);
+    expect(isStrictlyDescendantCaseInsensitive('author/book', '')).toBe(false);
+  });
+
+  test('getPathOverlapRelation classifies same, ancestor, and descendant including root empty path', () => {
+    expect(getPathOverlapRelation('Author/Book', 'author/book')).toBe('same');
+    expect(getPathOverlapRelation('', '')).toBe('same');
+    expect(getPathOverlapRelation('Author/Book', '')).toBe('ancestor');
+    expect(getPathOverlapRelation('', 'Author/Book')).toBe('descendant');
+    expect(getPathOverlapRelation('Author/Book/Part 1', 'author/book')).toBe('ancestor');
+    expect(getPathOverlapRelation('Author/Book', 'author/book/Part 1')).toBe('descendant');
   });
 
   test('isEmptyDir distinguishes empty, non-empty, file, and missing paths', () => {
@@ -162,7 +182,15 @@ describe('path-safety', () => {
 
   test('sortResolvedPaths and hasAnyPathInsideRoot detect exact and nested matches without sibling false positives', () => {
     const sorted = sortResolvedPaths([
+      '/lib/Other/Title',
       '/lib/Author/Book 2/part.m4b',
+      '/lib/Author/Book/Sub/Nested',
+      '/lib/Author/Book/Sub/Nested',
+      '/lib/bad\0/ignored',
+    ]);
+    expect(sorted).toEqual([
+      '/lib/Author/Book 2/part.m4b',
+      '/lib/Author/Book/Sub/Nested',
       '/lib/Author/Book/Sub/Nested',
       '/lib/Other/Title',
     ]);
@@ -172,6 +200,9 @@ describe('path-safety', () => {
     expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Book 2')).toBe(true);
     expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Boo')).toBe(false);
     expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Book 3')).toBe(false);
+    expect(hasAnyPathInsideRoot(sorted, '/zzz/after-all')).toBe(false);
+    expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Book\0')).toBe(false);
+    expect(hasAnyPathInsideRoot(['/lib/Only/One'], '/lib/Only')).toBe(true);
     expect(hasAnyPathInsideRoot([], '/lib/Author/Book')).toBe(false);
   });
 });
