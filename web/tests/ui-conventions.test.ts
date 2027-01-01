@@ -101,6 +101,7 @@ describe('UI conventions', () => {
     // Pages that delegate their header to a dedicated shell/subcomponent or custom layout.
     const allowedWithoutDirectPageHeader = new Set([
       'pages/AuthorDetailPage.tsx',
+      'pages/BookDetailPage.tsx',
       'pages/EbookReaderPage.tsx',
       'pages/LibraryPage.tsx',
       'pages/MissingBookDetailPage.tsx',

@@ -27,10 +27,23 @@ function PlayerProbe() {
       <span data-testid="playing">{String(state.isPlaying)}</span>
       <span data-testid="rate">{String(state.playbackRate)}</span>
       <span data-testid="rewind">{String(state.rewindSec)}</span>
+      <span data-testid="narrator-hardcover">
+        {String(state.narratorDiscoveryIncludeHardcover)}
+      </span>
       <span data-testid="current-time">{String(time.currentTime)}</span>
       <span data-testid="has-actions">{String(typeof actions.playBook === 'function')}</span>
       <button type="button" onClick={() => state.updatePreferences({ rewindSec: 45 })}>
         set-rewind
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          state.updatePreferences({
+            narratorDiscoveryIncludeHardcover: !state.narratorDiscoveryIncludeHardcover,
+          })
+        }
+      >
+        toggle-narrator-hardcover
       </button>
     </div>
   );
@@ -103,6 +116,14 @@ describe('PlayerProvider & player hooks (DOM behavioral tests)', () => {
       });
 
       expect(getByTestId('rewind').textContent).toBe('45');
+
+      const initialHardcover = getByTestId('narrator-hardcover').textContent;
+      act(() => {
+        getByRole('button', { name: 'toggle-narrator-hardcover' }).click();
+      });
+      expect(getByTestId('narrator-hardcover').textContent).toBe(
+        initialHardcover === 'true' ? 'false' : 'true'
+      );
     } finally {
       updatePrefsSpy.mockRestore();
     }

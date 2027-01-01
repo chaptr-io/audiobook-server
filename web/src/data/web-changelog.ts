@@ -7,6 +7,22 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.22',
+    date: '2027-01-01',
+    title: 'Modularize books/inbox routes, BookDetailPage, and AuthenticatedAppShell',
+    changes: [
+      'Refactored server books and inbox routes into sub-registrars, and extracted hooks and presentational components from BookDetailPage and AuthenticatedAppShell with no behavior changes.',
+    ],
+  },
+  {
+    version: '1.103.21',
+    date: '2027-01-01',
+    title: 'Refactor PlayerContext into modular hooks',
+    changes: [
+      'Extracted track loading/stream recovery, progress sync/heartbeat, standby hydration, and playback activity/autoplay hooks from PlayerContext.tsx and fixed a missing memo dependency for narratorDiscoveryIncludeHardcover.',
+    ],
+  },
+  {
     version: '1.103.20',
     date: '2027-01-01',
     title: 'Modularize BatchJobManager',

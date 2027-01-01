@@ -11,12 +11,7 @@ import {
   useState,
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { activityApi, type PlaybackActivityPauseReason } from '../lib/api/activity';
-import { booksApi } from '../lib/api/books';
-import { ApiError, ensureFreshSession } from '../lib/api/client';
-import { playerApi } from '../lib/api/player';
-import { invalidateProgressQueries } from '../lib/query-client';
-import { createMemoizedLoader } from '../lib/route-preload';
+import type { PlaybackActivityPauseReason } from '../lib/api/activity';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -24,105 +19,25 @@ import {
   normalizeEqBands,
   normalizeEqPreset,
 } from '../lib/audio-eq';
-import { isProgressSyncPausedForBookmark } from '../lib/bookmark-return';
-import {
-  type BookTimeline,
-  buildBookTimeline,
-  findActiveTimelineChapter,
-  resolveProgressForTracks,
-} from '../lib/chapters';
-import { resolvePlaybackBookDetail } from '../lib/download-sync';
-import { SERVER_RECONNECTED_EVENT } from '../lib/events';
+import { type BookTimeline, buildBookTimeline, findActiveTimelineChapter } from '../lib/chapters';
 import { computeOverallPosition, findActiveChapter } from '../lib/format';
-import {
-  getNativeBridge,
-  getNativeOfflineBookDetail,
-  isNativeAndroid,
-  nativeSyncRemoteProgress,
-} from '../lib/native-bridge';
-import { findNextConsecutiveSeriesBook } from '../lib/series-next';
-import { getBookPrimarySeries } from '../lib/sort';
-import { classifyPlaybackError, isBenignPlayRejection } from '../lib/playback-error';
+import { getNativeBridge, isNativeAndroid } from '../lib/native-bridge';
 import {
   type BufferingDelayController,
   createBufferingDelayController,
 } from '../lib/player-buffering';
-import { readPlayerClosed, writePlayerClosed } from '../lib/player-closed';
-import {
-  type CachedPlayerStandby,
-  clearCachedPlayerStandby,
-  readCachedPlayerStandby,
-  writeCachedPlayerStandby,
-} from '../lib/player-standby-cache';
+import { readPlayerClosed } from '../lib/player-closed';
+import type { ActiveListeningSession, PlayerPreferencesPatch } from '../lib/player-preferences';
+import { type CachedPlayerStandby, readCachedPlayerStandby } from '../lib/player-standby-cache';
 import {
   createTimeUpdateGate,
   type SleepTimerMode,
   type TimeUpdateGate,
 } from '../lib/player-time-gate';
-import {
-  enrichProgressWithOverallPosition,
-  resolveSyncableProgressPosition,
-} from '../lib/progress';
-import {
-  buildStreamLoadUrl,
-  isOfflineBlobAudioSource,
-  WebStreamRecoveryManager,
-  type WebStreamRecoveryTarget,
-} from '../lib/stream-recovery';
+import { createMemoizedLoader } from '../lib/route-preload';
+import { WebStreamRecoveryManager } from '../lib/stream-recovery';
 import { type AnyTonePreset, playToneLazy, type ToneEvent } from '../lib/tones-config';
 import { clampVolumeBoostDb, MAX_VOLUME_BOOST_DB, MIN_VOLUME_BOOST_DB } from '../lib/volume-boost';
-import {
-  DOWNLOAD_COMPLETED_EVENT,
-  DOWNLOAD_DELETED_EVENT,
-  PENDING_SYNC_CHANGED_EVENT,
-} from './DownloadsContext';
-import { useAudioElementEvents } from './player/useAudioElementEvents';
-import { useAudioSettings } from './player/useAudioSettings';
-import { useBookLifecycle } from './player/useBookLifecycle';
-import { useBookmarks } from './player/useBookmarks';
-import { useListeningSession } from './player/useListeningSession';
-import { useMediaSessionAndHotkeys } from './player/useMediaSessionAndHotkeys';
-import { useNativeAndroidSync } from './player/useNativeAndroidSync';
-import { usePlaybackHistory } from './player/usePlaybackHistory';
-import { usePlaybackTransport } from './player/usePlaybackTransport';
-import { usePlayerPreferences as usePlayerPreferencesState } from './player/usePlayerPreferences';
-import { useSleepTimer } from './player/useSleepTimer';
-
-const loadOfflineDb = createMemoizedLoader(() => import('../lib/offline-db'), 0);
-const loadWebDownloads = createMemoizedLoader(() => import('../lib/web-downloads'), 0);
-
-import type { ActiveListeningSession, PlayerPreferencesPatch } from '../lib/player-preferences';
-import type {
-  BookDetail,
-  Bookmark,
-  PlaybackPositionHistoryEntry,
-  PlaybackPositionHistoryReason,
-  Progress,
-} from '../types/api';
-
-export type { PlayerPreferencesPatch, SleepTimerMode };
-
-import {
-  buildPageHideProgressPayload,
-  getEffectiveTrackPositionSec,
-  pickMostRecentProgress,
-  RATE_STORAGE_KEY,
-  readStoredNumber,
-  resolveActivePositionSec,
-  resolvePlaybackActivityPosition,
-  resolveServerPreferencesForClient,
-  type StoredPlayerPreferences,
-  toNativeBridgePreferencesPayload,
-  VOL_STORAGE_KEY,
-  VOLUME_BOOST_STORAGE_KEY,
-  writeStoredPreferences,
-} from './player/preferences';
-import type {
-  PlaybackSource,
-  PlayerPreferencesContextValue,
-  PlayerStateContextValue,
-  PlayerTimeContextValue,
-} from './player/types';
 import {
   claimPlayerStoreOwner,
   type PlayerActionsSnapshot,
@@ -134,21 +49,78 @@ import {
   usePlayerStore,
   usePlayerTimeStore,
 } from '../stores/player-store';
+import type {
+  BookDetail,
+  Bookmark,
+  PlaybackPositionHistoryEntry,
+  PlaybackPositionHistoryReason,
+  Progress,
+} from '../types/api';
+import {
+  getEffectiveTrackPositionSec,
+  RATE_STORAGE_KEY,
+  readStoredNumber,
+  resolveActivePositionSec,
+  type StoredPlayerPreferences,
+  VOL_STORAGE_KEY,
+  VOLUME_BOOST_STORAGE_KEY,
+} from './player/preferences';
+import type {
+  PlaybackSource,
+  PlayerPreferencesContextValue,
+  PlayerStateContextValue,
+  PlayerTimeContextValue,
+} from './player/types';
+import { useAudioElementEvents } from './player/useAudioElementEvents';
+import { useAudioSettings } from './player/useAudioSettings';
+import { useAudioTrackLoader } from './player/useAudioTrackLoader';
+import { useBookLifecycle } from './player/useBookLifecycle';
+import { useBookmarks } from './player/useBookmarks';
+import { useListeningSession } from './player/useListeningSession';
+import { useMediaSessionAndHotkeys } from './player/useMediaSessionAndHotkeys';
+import { useNativeAndroidSync } from './player/useNativeAndroidSync';
+import { usePlaybackActivityAndAutoplay } from './player/usePlaybackActivityAndAutoplay';
+import { usePlaybackHistory } from './player/usePlaybackHistory';
+import { usePlaybackTransport } from './player/usePlaybackTransport';
+import { usePlayerPreferences as usePlayerPreferencesState } from './player/usePlayerPreferences';
+import { useProgressSync } from './player/useProgressSync';
+import { useSleepTimer } from './player/useSleepTimer';
+import { useStandbyBook } from './player/useStandbyBook';
+
+const loadOfflineDb = createMemoizedLoader(() => import('../lib/offline-db'), 0);
+const loadWebDownloads = createMemoizedLoader(() => import('../lib/web-downloads'), 0);
+
+export type { PlayerPreferencesPatch, SleepTimerMode };
 
 export {
-  buildPageHideProgressPayload,
   getEffectiveTrackPositionSec,
   type PlaybackSource,
   type PlayerPreferencesContextValue,
   type PlayerStateContextValue,
   type PlayerTimeContextValue,
   resolveActivePositionSec,
-  resolvePlaybackActivityPosition,
   usePlayerStore,
   usePlayerTimeStore,
 };
 
 const EMPTY_BOOKMARKS: Bookmark[] = [];
+
+function readStoredEqPreset(): EqPresetId {
+  try {
+    return normalizeEqPreset(localStorage.getItem('audiobook_eq_preset'));
+  } catch {
+    return 'off';
+  }
+}
+
+function readStoredEqBands(): EqBands {
+  try {
+    const raw = localStorage.getItem('audiobook_eq_bands');
+    return raw ? normalizeEqBands(JSON.parse(raw)) : [...DEFAULT_EQ_BANDS];
+  } catch {
+    return [...DEFAULT_EQ_BANDS];
+  }
+}
 
 interface PlayerPresenceSnapshots {
   state: PlayerStateContextValue;
@@ -217,36 +189,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [hasBookBoostOverride, setHasBookBoostOverride] = useState(false);
   const hasBookBoostOverrideRef = useRef(false);
   hasBookBoostOverrideRef.current = hasBookBoostOverride;
-  const [defaultEqPreset, setDefaultEqPresetState] = useState<EqPresetId>(() => {
-    try {
-      return normalizeEqPreset(localStorage.getItem('audiobook_eq_preset'));
-    } catch {
-      return 'off';
-    }
-  });
-  const [defaultEqBands, setDefaultEqBandsState] = useState<EqBands>(() => {
-    try {
-      const raw = localStorage.getItem('audiobook_eq_bands');
-      return raw ? normalizeEqBands(JSON.parse(raw)) : [...DEFAULT_EQ_BANDS];
-    } catch {
-      return [...DEFAULT_EQ_BANDS];
-    }
-  });
-  const [eqPreset, setEqPresetState] = useState<EqPresetId>(() => {
-    try {
-      return normalizeEqPreset(localStorage.getItem('audiobook_eq_preset'));
-    } catch {
-      return 'off';
-    }
-  });
-  const [eqBands, setEqBandsState] = useState<EqBands>(() => {
-    try {
-      const raw = localStorage.getItem('audiobook_eq_bands');
-      return raw ? normalizeEqBands(JSON.parse(raw)) : [...DEFAULT_EQ_BANDS];
-    } catch {
-      return [...DEFAULT_EQ_BANDS];
-    }
-  });
+  const [defaultEqPreset, setDefaultEqPresetState] = useState<EqPresetId>(readStoredEqPreset);
+  const [defaultEqBands, setDefaultEqBandsState] = useState<EqBands>(readStoredEqBands);
+  const [eqPreset, setEqPresetState] = useState<EqPresetId>(readStoredEqPreset);
+  const [eqBands, setEqBandsState] = useState<EqBands>(readStoredEqBands);
   const [hasBookEqOverride, setHasBookEqOverride] = useState(false);
   const hasBookEqOverrideRef = useRef(false);
   hasBookEqOverrideRef.current = hasBookEqOverride;
@@ -281,6 +227,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const pendingPauseReasonRef = useRef<PlaybackActivityPauseReason | null>(null);
   const sleepWarningFiredKeyRef = useRef<string | null>(null);
   const onServerPrefsHydratedRef = useRef<(normalized: StoredPlayerPreferences) => void>(() => {});
+
   const {
     prefs,
     setPrefsState,
@@ -316,6 +263,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     activeCoverUrl: book?.coverUrl ?? null,
     activeCoverPalette: book?.coverPalette ?? null,
   });
+
   const [autoNormalizeEnabled, setAutoNormalizeEnabledState] = useState(
     () => prefs.autoNormalizeEnabled
   );
@@ -343,23 +291,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [isPreviewOnly, setIsPreviewOnly] = useState(false);
   const previewNativePausePendingRef = useRef<{ untilMs: number } | null>(null);
   const userClosedRef = useRef(Boolean(initialUserClosedRef.current));
-  const setUserClosed = useCallback((closed: boolean) => {
-    userClosedRef.current = closed;
-    writePlayerClosed(closed);
-  }, []);
-  const persistStandbySnapshot = useCallback(() => {
-    if (userClosedRef.current || isPreviewOnlyRef.current) return;
-    const activeBook = bookRef.current;
-    if (!activeBook || activeBook.tracks.length === 0) return;
-    const idx = Math.max(0, Math.min(trackIndexRef.current, activeBook.tracks.length - 1));
-    const trackDuration = activeBook.tracks[idx]?.durationSec || 0;
-    writeCachedPlayerStandby({
-      book: activeBook,
-      trackIndex: idx,
-      currentTime: currentTimeRef.current,
-      duration: trackDuration,
-    });
-  }, []);
   const nativeHadActiveBookRef = useRef(false);
   const pendingNativeBookRef = useRef<{ bookId: string; untilMs: number } | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
@@ -410,54 +341,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     });
   }
   const acquireTimeUpdatePause = useCallback(() => timeGateRef.current!.acquire(), []);
-
-  const clearStallTimer = useCallback(() => {
-    if (stallTimerRef.current !== null) {
-      window.clearTimeout(stallTimerRef.current);
-      stallTimerRef.current = null;
-    }
-  }, []);
-
-  const armStallWatchdog = useCallback(() => {
-    const audio = audioRef.current;
-    if (
-      !audio ||
-      isOfflineBlobAudioSource(activeObjectUrlRef.current, audio.getAttribute('src')) ||
-      !bookRef.current ||
-      audio.paused ||
-      stallTimerRef.current !== null
-    ) {
-      return;
-    }
-    stallTimerRef.current = window.setTimeout(() => {
-      stallTimerRef.current = null;
-      const currentAudio = audioRef.current;
-      if (
-        currentAudio &&
-        !currentAudio.paused &&
-        !isOfflineBlobAudioSource(activeObjectUrlRef.current, currentAudio.getAttribute('src')) &&
-        bookRef.current
-      ) {
-        scheduleRecoverableFailureRef.current(null);
-      }
-    }, 12_000);
-  }, []);
-
-  const cancelStreamRecovery = useCallback(() => {
-    if (recoveryTimerRef.current !== null) {
-      window.clearTimeout(recoveryTimerRef.current);
-      recoveryTimerRef.current = null;
-    }
-    clearStallTimer();
-    streamRecoveryRef.current.reset();
-  }, [clearStallTimer]);
-
-  const revokeActiveObjectUrl = useCallback(() => {
-    if (activeObjectUrlRef.current) {
-      URL.revokeObjectURL(activeObjectUrlRef.current);
-      activeObjectUrlRef.current = null;
-    }
-  }, []);
 
   bookRef.current = book;
   trackIndexRef.current = currentTrackIndex;
@@ -611,32 +494,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     : 0;
   const bookmarks = useMemo(() => book?.bookmarks ?? EMPTY_BOOKMARKS, [book]);
 
-  const notifyProgressListeners = useCallback((p: Progress) => {
-    const activeBook = bookRef.current;
-    const enriched = enrichProgressWithOverallPosition(
-      p,
-      activeBook?.id === p.bookId ? activeBook.tracks : null
-    );
-    if (activeBook && activeBook.id === enriched.bookId) {
-      bookRef.current = { ...activeBook, progress: enriched };
-    }
-    setBook((prev) => {
-      if (!prev || prev.id !== enriched.bookId) return prev;
-      // Only clone book state when completion state changes; routine 10s position heartbeats
-      // are delivered via subscribeProgress and PlayerTimeContext without re-rendering PlayerStateContext.
-      if (
-        prev.progress?.isFinished === enriched.isFinished &&
-        prev.progress?.finishedAt === enriched.finishedAt
-      ) {
-        return prev;
-      }
-      return { ...prev, progress: enriched };
-    });
-    for (const fn of listenersRef.current) {
-      fn(enriched);
-    }
-  }, []);
-
   /**
    * Synchronously unlocks HTMLAudioElement (and any suspended AudioContext) inside a
    * user-gesture handler before async network/IndexedDB awaits expire transient user
@@ -659,404 +516,105 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const subscribeProgress = useCallback((listener: (p: Progress) => void) => {
-    listenersRef.current.add(listener);
-    return () => {
-      listenersRef.current.delete(listener);
-    };
-  }, []);
+  const { setUserClosed, persistStandbySnapshot, loadStandbyBook } = useStandbyBook({
+    book,
+    currentTrackIndex,
+    isPlaying,
+    bookRef,
+    trackIndexRef,
+    currentTimeRef,
+    userClosedRef,
+    isPreviewOnlyRef,
+    isStandbyBookRef,
+    isCachedStandbyRef,
+    hasUnsyncedLocalChangeRef,
+    lastLocalProgressMsRef,
+    timeGateRef,
+    setBook,
+    setCurrentTrackIndex,
+    setCurrentTime,
+    setDuration,
+    setInitialBookHydrated,
+    syncBookmarksForBook,
+    loadOfflineDb,
+  });
 
-  const syncProgressNow = useCallback(
-    async (opts?: {
-      isFinished?: boolean;
-      creditDuration?: boolean;
-      overridePosition?: number;
-      overrideTrackId?: string;
-      requireActiveOrDirty?: boolean;
-      isHeartbeat?: boolean;
-    }) => {
-      const activeBook = bookRef.current;
-      const audio = audioRef.current;
-      if (isPreviewOnlyRef.current) return;
-      if (isProgressSyncPausedForBookmark(bookmarkReturnPositionRef.current, activeBook?.id)) {
-        return;
-      }
-      const pos = resolveSyncableProgressPosition({
-        isNativeAndroid: isNativeAndroid(),
-        isStandby: isStandbyBookRef.current,
-        hasAudioSrc: Boolean(audio?.getAttribute('src')),
-        audioCurrentTime: audio?.currentTime ?? 0,
-        pendingSeekSec: pendingSeekRef.current,
-        overridePosition: opts?.overridePosition,
-        audioReadyState: audio?.readyState,
-        hasAudioError: Boolean(audio?.error),
-        isAudioPaused: audio?.paused ?? true,
-        hasUnsyncedLocalChange: hasUnsyncedLocalChangeRef.current,
-        requireActiveOrDirty: opts?.requireActiveOrDirty,
-      });
-      if (pos === null || !activeBook || !audio) return;
-      if (opts?.isFinished === undefined && finishedBookIdRef.current === activeBook.id) {
-        return;
-      }
+  const { notifyProgressListeners, subscribeProgress, syncProgressNow } = useProgressSync({
+    audioRef,
+    bookRef,
+    trackIndexRef,
+    isPlaying,
+    isPlayingRef,
+    isStandbyBookRef,
+    isPreviewOnlyRef,
+    pendingSeekRef,
+    hasUnsyncedLocalChangeRef,
+    finishedBookIdRef,
+    lastLocalProgressMsRef,
+    bookmarkReturnPositionRef,
+    listenersRef,
+    applyRemoteProgressRef,
+    prefsRef,
+    prefsVersionRef,
+    appearanceSyncModeRef,
+    onServerPrefsHydratedRef,
+    setBook,
+    setPrefsState,
+    setRemotePreferencesSnapshot,
+    hydrateDefaultEqFromServerPrefs,
+    commitListeningDelta,
+    flushListeningSession,
+    persistStandbySnapshot,
+    syncBookmarksForBook,
+    loadOfflineDb,
+  });
 
-      const track = activeBook.tracks[trackIndexRef.current];
-      const trackId = opts?.overrideTrackId ?? track?.id ?? null;
-      const isFinished = opts?.isFinished ?? false;
-      const updatedAt = new Date().toISOString();
-      const roundedPos = Number(pos.toFixed(2));
-      let overallPositionSec: number | undefined;
-      if (trackId) {
-        const idx = activeBook.tracks.findIndex((t) => t.id === trackId);
-        if (idx >= 0) {
-          let priorDur = 0;
-          for (let i = 0; i < idx; i++) {
-            priorDur += Math.max(0, activeBook.tracks[i]?.durationSec ?? 0);
-          }
-          overallPositionSec = Number((priorDur + roundedPos).toFixed(2));
-        }
-      }
-
-      const wasPaused = audio.paused;
-      const updatedAtMs = Date.parse(updatedAt);
-      if (Number.isFinite(updatedAtMs)) {
-        lastLocalProgressMsRef.current = updatedAtMs;
-      }
-
-      void loadOfflineDb()
-        .then(({ updateOfflineBookProgress }) =>
-          updateOfflineBookProgress(activeBook.id, {
-            bookId: activeBook.id,
-            trackId,
-            positionSec: roundedPos,
-            ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
-            isFinished,
-            finishedAt: isFinished ? updatedAt : null,
-            clientUpdatedAt: updatedAt,
-            serverUpdatedAt: updatedAt,
-          })
-        )
-        .catch(() => {});
-
-      try {
-        const prevFinished = Boolean(activeBook.progress?.isFinished);
-        const res = await playerApi.putProgress(activeBook.id, {
-          trackId,
-          positionSec: roundedPos,
-          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
-          isFinished,
-          ...(opts?.creditDuration !== undefined ? { creditDuration: opts.creditDuration } : {}),
-          updatedAt,
-        });
-        notifyProgressListeners(res.progress);
-        const finishedChanged = Boolean(res.progress.isFinished) !== prevFinished;
-        if (opts?.isHeartbeat && !finishedChanged) {
-          invalidateProgressQueries([activeBook.id], {
-            refetchType: 'none',
-            clearSessionCache: false,
-          });
-        } else {
-          invalidateProgressQueries([activeBook.id]);
-        }
-
-        const isSameActiveBook = bookRef.current?.id === activeBook.id;
-        const noNewerLocalChange =
-          !Number.isFinite(updatedAtMs) ||
-          lastLocalProgressMsRef.current === null ||
-          lastLocalProgressMsRef.current <= updatedAtMs;
-
-        if (isSameActiveBook && noNewerLocalChange) {
-          if (wasPaused && audio.paused) {
-            hasUnsyncedLocalChangeRef.current = false;
-          }
-
-          const serverMs = Date.parse(res.progress.clientUpdatedAt || res.progress.serverUpdatedAt);
-          if (Number.isFinite(serverMs)) {
-            lastLocalProgressMsRef.current = serverMs;
-          }
-        }
-
-        // If another device (e.g., phone) had newer progress, adopt it when paused
-        if (isSameActiveBook && !res.applied && audio.paused) {
-          applyRemoteProgressRef.current(res.progress);
-        }
-      } catch (err) {
-        if (
-          err instanceof ApiError &&
-          (err.status === 401 || err.status === 403) &&
-          !err.authRefreshTransient
-        ) {
-          return;
-        }
-        if (bookRef.current?.id === activeBook.id) {
-          hasUnsyncedLocalChangeRef.current = true;
-        }
-        const { savePendingProgress } = await loadOfflineDb();
-        await savePendingProgress({
-          bookId: activeBook.id,
-          trackId,
-          positionSec: roundedPos,
-          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
-          isFinished,
-          creditDuration: opts?.creditDuration,
-          updatedAt,
-        });
-        notifyProgressListeners({
-          bookId: activeBook.id,
-          trackId,
-          positionSec: roundedPos,
-          ...(overallPositionSec !== undefined ? { overallPositionSec } : {}),
-          isFinished,
-          finishedAt: isFinished ? (activeBook.progress?.finishedAt ?? updatedAt) : null,
-          clientUpdatedAt: updatedAt,
-          serverUpdatedAt: updatedAt,
-        });
-        invalidateProgressQueries([activeBook.id], {
-          refetchType: 'none',
-          clearSessionCache: false,
-        });
-        window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
-      }
-    },
-    [notifyProgressListeners]
-  );
-
-  const loadTrackIntoAudio = useCallback(
-    async (
-      targetBook: BookDetail,
-      trackIndex: number,
-      startSec: number,
-      autoplay: boolean,
-      opts?: { forceStream?: boolean; suppressPlayPauseHistory?: boolean }
-    ) => {
-      const audio = audioRef.current;
-      const track = targetBook.tracks[trackIndex];
-      if (!audio || !track) return;
-
-      const loadGen = ++audioLoadGenRef.current;
-      clearStallTimer();
-      setPlaybackError(null);
-      bufferingControllerRef.current!.clear();
-
-      const localBlob =
-        !opts?.forceStream && !isNativeAndroid()
-          ? await loadOfflineDb().then(({ getTrackAudioBlob }) =>
-              getTrackAudioBlob(targetBook.id, track.id)
-            )
-          : null;
-
-      if (!localBlob) {
-        await ensureFreshSession();
-      }
-      if (loadGen !== audioLoadGenRef.current) return;
-
-      if (
-        bookmarkReturnPositionRef.current &&
-        bookmarkReturnPositionRef.current.bookId !== targetBook.id
-      ) {
-        setBookmarkReturnPosition(null);
-      }
-
-      const sameStreamSource =
-        !localBlob &&
-        loadedStreamUrlRef.current === track.streamUrl &&
-        activeObjectUrlRef.current === null &&
-        audio.readyState >= 1 &&
-        !audio.error;
-
-      // Pause the previous <audio> source BEFORE updating bookRef/trackIndexRef/currentTimeRef
-      // so any synchronous or queued pause event cannot be attributed to the new book.
-      if ((localBlob || !sameStreamSource) && !audio.paused) {
-        suppressInternalPauseRef.current = true;
-        suppressNextPauseHistoryRef.current = true;
-        audio.pause();
-      }
-
-      finishedBookIdRef.current = null;
-      setBook(targetBook);
-      bookRef.current = targetBook;
-      setCurrentTrackIndex(trackIndex);
-      trackIndexRef.current = trackIndex;
-      setDuration(track.durationSec);
-      timeGateRef.current!.clearPendingTime();
-      setCurrentTime(startSec);
-      currentTimeRef.current = startSec;
-
-      if (!autoplay) {
-        hasUnsyncedLocalChangeRef.current = false;
-      }
-
-      if (localBlob) {
-        const objectUrl = URL.createObjectURL(localBlob);
-        const prevObjectUrl = activeObjectUrlRef.current;
-        loadedStreamUrlRef.current = null;
-        activeObjectUrlRef.current = objectUrl;
-        setPlaybackSource('local');
-        pendingSeekRef.current = startSec;
-        audio.src = objectUrl;
-        audio.playbackRate = playbackRateRef.current;
-        audio.volume = mutedRef.current ? 0 : volumeRef.current;
-        audio.load();
-        if (prevObjectUrl) {
-          URL.revokeObjectURL(prevObjectUrl);
-        }
-      } else {
-        setPlaybackSource('stream');
-        if (!sameStreamSource) {
-          const prevObjectUrl = activeObjectUrlRef.current;
-          activeObjectUrlRef.current = null;
-          loadedStreamUrlRef.current = track.streamUrl;
-          pendingSeekRef.current = startSec;
-          audio.src = buildStreamLoadUrl(track.streamUrl, loadGen);
-          audio.playbackRate = playbackRateRef.current;
-          audio.volume = mutedRef.current ? 0 : volumeRef.current;
-          audio.load();
-          if (prevObjectUrl) {
-            URL.revokeObjectURL(prevObjectUrl);
-          }
-        } else {
-          pendingSeekRef.current = null;
-          audio.currentTime = startSec;
-        }
-      }
-
-      const ch = findActiveChapter(targetBook, track.id, startSec);
-      lastChapterIdRef.current = ch?.id ?? null;
-
-      if (autoplay) {
-        if (opts?.suppressPlayPauseHistory) {
-          suppressNextPlayHistoryRef.current = true;
-        }
-        try {
-          const playPromise = audio.play();
-          if (!localBlob && audio.readyState < 3) {
-            bufferingControllerRef.current!.schedule();
-            armStallWatchdog();
-          }
-          await playPromise;
-        } catch (err) {
-          suppressNextPlayHistoryRef.current = false;
-          if (loadGen !== audioLoadGenRef.current) return;
-          clearStallTimer();
-          setIsPlaying(false);
-          setIsBuffering(false);
-          if (!audio.error && !isBenignPlayRejection(err)) {
-            setPlaybackError(
-              classifyPlaybackError({ mediaErrorCode: null, isOfflineBlob: Boolean(localBlob) })
-            );
-          }
-        }
-      }
-    },
-    [armStallWatchdog, clearStallTimer]
-  );
-
-  const triggerStreamRecovery = useCallback(
-    (target: WebStreamRecoveryTarget) => {
-      if (isNativeAndroid()) return;
-      const active = bookRef.current;
-      if (!active || active.id !== target.bookId) return;
-      void loadTrackIntoAudio(active, target.trackIndex, target.positionSec, target.shouldPlay, {
-        suppressPlayPauseHistory: true,
-      });
-    },
-    [loadTrackIntoAudio]
-  );
-
-  const scheduleRecoverableFailure = useCallback(
-    (_mediaErrorCode: number | null): boolean => {
-      if (isNativeAndroid()) return false;
-      const activeBook = bookRef.current;
-      const audio = audioRef.current;
-      if (
-        !activeBook ||
-        isOfflineBlobAudioSource(activeObjectUrlRef.current, audio?.getAttribute('src'))
-      ) {
-        return false;
-      }
-      const reportedPos =
-        audio &&
-        audio.readyState >= 1 &&
-        Number.isFinite(audio.currentTime) &&
-        audio.currentTime > 0
-          ? audio.currentTime
-          : currentTimeRef.current;
-
-      const delayMs = streamRecoveryRef.current.onRecoverableError({
-        bookId: activeBook.id,
-        trackIndex: trackIndexRef.current,
-        positionSec: reportedPos,
-        shouldPlay: true,
-      });
-
-      bufferingControllerRef.current!.setImmediate();
-      setPlaybackError('Connection lost — waiting to reconnect...');
-
-      if (recoveryTimerRef.current !== null) {
-        window.clearTimeout(recoveryTimerRef.current);
-        recoveryTimerRef.current = null;
-      }
-      if (delayMs !== null) {
-        recoveryTimerRef.current = window.setTimeout(() => {
-          recoveryTimerRef.current = null;
-          const saved = streamRecoveryRef.current.savedTarget;
-          if (saved && bookRef.current?.id === saved.bookId) {
-            triggerStreamRecovery(saved);
-          }
-        }, delayMs);
-      }
-      return true;
-    },
-    [triggerStreamRecovery]
-  );
-
-  scheduleRecoverableFailureRef.current = scheduleRecoverableFailure;
-
-  useEffect(() => {
-    if (isNativeAndroid()) return;
-    const handleReconnect = () => {
-      const target = streamRecoveryRef.current.consumeReconnectTarget();
-      if (!target) return;
-      if (recoveryTimerRef.current !== null) {
-        window.clearTimeout(recoveryTimerRef.current);
-        recoveryTimerRef.current = null;
-      }
-      triggerStreamRecovery(target);
-    };
-    window.addEventListener('online', handleReconnect);
-    window.addEventListener(SERVER_RECONNECTED_EVENT, handleReconnect);
-    return () => {
-      window.removeEventListener('online', handleReconnect);
-      window.removeEventListener(SERVER_RECONNECTED_EVENT, handleReconnect);
-    };
-  }, [triggerStreamRecovery]);
-
-  useEffect(() => {
-    return () => {
-      cancelStreamRecovery();
-    };
-  }, [cancelStreamRecovery]);
-
-  const stopPreviewAudio = useCallback(() => {
-    previewNativePausePendingRef.current = null;
-    isPreviewOnlyRef.current = false;
-    setIsPreviewOnly(false);
-    audioLoadGenRef.current += 1;
-    clearStallTimer();
-    cancelStreamRecovery();
-    bufferingControllerRef.current?.clear();
-    const audio = audioRef.current;
-    if (audio) {
-      if (!audio.paused) {
-        suppressNextPauseHistoryRef.current = true;
-        audio.pause();
-      }
-      loadedStreamUrlRef.current = null;
-      pendingSeekRef.current = null;
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    revokeActiveObjectUrl();
-  }, [cancelStreamRecovery, clearStallTimer, revokeActiveObjectUrl]);
+  const {
+    clearStallTimer,
+    armStallWatchdog,
+    cancelStreamRecovery,
+    revokeActiveObjectUrl,
+    loadTrackIntoAudio,
+    stopPreviewAudio,
+  } = useAudioTrackLoader({
+    audioRef,
+    bookRef,
+    trackIndexRef,
+    currentTimeRef,
+    playbackRateRef,
+    volumeRef,
+    mutedRef,
+    activeObjectUrlRef,
+    loadedStreamUrlRef,
+    audioLoadGenRef,
+    pendingSeekRef,
+    hasUnsyncedLocalChangeRef,
+    finishedBookIdRef,
+    suppressInternalPauseRef,
+    suppressNextPlayHistoryRef,
+    suppressNextPauseHistoryRef,
+    lastChapterIdRef,
+    isPreviewOnlyRef,
+    previewNativePausePendingRef,
+    bookmarkReturnPositionRef,
+    streamRecoveryRef,
+    recoveryTimerRef,
+    stallTimerRef,
+    scheduleRecoverableFailureRef,
+    timeGateRef,
+    bufferingControllerRef,
+    setBook,
+    setCurrentTrackIndex,
+    setCurrentTime,
+    setDuration,
+    setIsPlaying,
+    setIsBuffering,
+    setIsPreviewOnly,
+    setPlaybackSource,
+    setPlaybackError,
+    setBookmarkReturnPosition,
+    loadOfflineDb,
+  });
 
   const {
     playBook,
@@ -1259,130 +817,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   recordPositionHistoryRef.current = recordPositionHistory;
 
-  const emitPlaybackActivity = useCallback(
-    (
-      event:
-        | 'play_started'
-        | 'play_paused'
-        | 'sleep_timer_set'
-        | 'sleep_timer_cancelled'
-        | 'sleep_timer_expired'
-        | 'sleep_timer_shake_reset'
-        | 'sleep_timer_warning',
-      extra?: {
-        sleepTimerLabel?: string | null;
-        remainingSecBeforeReset?: number | null;
-        pauseReason?: PlaybackActivityPauseReason | null;
-      }
-    ) => {
-      if (isNativeAndroid()) return;
-      const b = bookRef.current;
-      if (!b) return;
-      if (event === 'sleep_timer_warning' && !isPreviewOnlyRef.current) {
-        recordPositionHistoryRef.current('sleep_timer_warning');
-      }
-      const { trackId, positionSec, overallPositionSec, chapterTitle } =
-        resolvePlaybackActivityPosition({
-          book: b,
-          trackIndex: trackIndexRef.current,
-          audio: audioRef.current,
-          pendingSeekSec: pendingSeekRef.current,
-          fallbackCurrentTime: currentTimeRef.current ?? 0,
-        });
-      activityApi.reportPlaybackEvent({
-        event,
-        bookId: b.id,
-        bookTitle: b.title,
-        trackId,
-        positionSec,
-        overallPositionSec,
-        chapterTitle,
-        sleepTimerLabel: extra?.sleepTimerLabel ?? null,
-        remainingSecBeforeReset: extra?.remainingSecBeforeReset ?? null,
-        pauseReason: extra?.pauseReason ?? null,
-        device: 'web',
-      });
-    },
-    []
-  );
+  const { emitPlaybackActivity, handleBookFinished } = usePlaybackActivityAndAutoplay({
+    audioRef,
+    bookRef,
+    trackIndexRef,
+    currentTimeRef,
+    pendingSeekRef,
+    isPreviewOnlyRef,
+    prefsRef,
+    recordPositionHistoryRef,
+    playBook,
+    loadOfflineDb,
+  });
 
   sleepTimerActionsRef.current = {
     updatePreferences,
     emitPlaybackActivity,
   };
-
-  const handleBookFinished = useCallback(
-    (finishedBook: BookDetail) => {
-      if (isNativeAndroid() || isPreviewOnlyRef.current) return;
-      if (!prefsRef.current.autoPlayNextInSeries) return;
-
-      const includeDecimals = prefsRef.current.autoPlayNextIncludeDecimals;
-      void (async () => {
-        let nextBook: { id: string; isFinished: boolean } | null = null;
-        try {
-          const res = await playerApi.getNextInSeries(finishedBook.id, includeDecimals);
-          if (res.book) {
-            nextBook = { id: res.book.id, isFinished: res.book.isFinished };
-          }
-        } catch {
-          // Offline or unreachable: fall back to locally downloaded books in the same series.
-          try {
-            const primary = getBookPrimarySeries(finishedBook);
-            if (primary) {
-              const { listOfflineBooks } = await loadOfflineDb();
-              const offlineBooks = await listOfflineBooks();
-              const targetSeriesName = primary.name?.trim().toLowerCase() ?? null;
-              const candidates = offlineBooks
-                .filter((rec) => Boolean(rec.detail) && rec.detail.tracks.length > 0)
-                .map((rec) => {
-                  const b = rec.detail;
-                  const bPrimary = getBookPrimarySeries(b);
-                  const bSeriesName = bPrimary?.name?.trim().toLowerCase() ?? null;
-                  const matchesSeries =
-                    (primary.id && bPrimary?.id && primary.id === bPrimary.id) ||
-                    (targetSeriesName !== null && bSeriesName === targetSeriesName);
-                  return matchesSeries
-                    ? {
-                        id: b.id,
-                        title: b.title,
-                        sequence: bPrimary?.sequence ?? b.seriesIndex ?? null,
-                        dramatized: Boolean(b.dramatized),
-                        isFinished: Boolean(b.progress?.isFinished),
-                      }
-                    : null;
-                })
-                .filter((item): item is NonNullable<typeof item> => item !== null);
-
-              const found = findNextConsecutiveSeriesBook(
-                finishedBook.id,
-                primary.sequence,
-                candidates,
-                {
-                  includeDecimals,
-                  preferredDramatized: Boolean(finishedBook.dramatized),
-                }
-              );
-              if (found) {
-                nextBook = { id: found.id, isFinished: found.isFinished };
-              }
-            }
-          } catch {
-            // Ignore offline fallback errors
-          }
-        }
-
-        if (!nextBook) return;
-        // Guard: only auto-advance if the user hasn't manually switched books in the meantime.
-        if (bookRef.current?.id !== finishedBook.id) return;
-
-        void playBook(nextBook.id, {
-          autoplay: true,
-          ...(nextBook.isFinished ? { positionSec: 0 } : {}),
-        });
-      })();
-    },
-    [playBook]
-  );
 
   useAudioElementEvents({
     audioRef,
@@ -1436,197 +887,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     syncProgressNow,
     onBookFinished: handleBookFinished,
   });
-  // 10-second heartbeat sync while actively playing (progress + listening session)
-  useEffect(() => {
-    if (!isPlaying) return;
-    const id = window.setInterval(() => {
-      commitListeningDelta(false);
-      void flushListeningSession({ force: false });
-      void syncProgressNow({ isHeartbeat: true });
-    }, 10_000);
-    return () => window.clearInterval(id);
-  }, [commitListeningDelta, flushListeningSession, isPlaying, syncProgressNow]);
-
-  // Flush progress on tab hide / page unload + catch up from phone on tab focus
-  useEffect(() => {
-    let lastVisibilityRefreshMs = 0;
-    const VISIBILITY_REFRESH_COOLDOWN_MS = 30_000;
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        persistStandbySnapshot();
-        if (!isNativeAndroid() && !isStandbyBookRef.current) {
-          void flushListeningSession({ force: true });
-          void syncProgressNow({ requireActiveOrDirty: true });
-        }
-      } else if (document.visibilityState === 'visible') {
-        const now = Date.now();
-        if (now - lastVisibilityRefreshMs < VISIBILITY_REFRESH_COOLDOWN_MS) {
-          return;
-        }
-        lastVisibilityRefreshMs = now;
-        const versionAtStart = prefsVersionRef.current;
-        void playerApi
-          .getPreferences()
-          .then((serverPrefs) => {
-            setRemotePreferencesSnapshot(serverPrefs);
-            if (prefsVersionRef.current !== versionAtStart) return;
-            const normalized = resolveServerPreferencesForClient(
-              serverPrefs,
-              prefsRef.current,
-              isNativeAndroid(),
-              appearanceSyncModeRef.current
-            );
-            prefsRef.current = normalized;
-            setPrefsState(normalized);
-            writeStoredPreferences(normalized);
-            getNativeBridge()?.updatePreferences(
-              JSON.stringify(toNativeBridgePreferencesPayload(normalized))
-            );
-            hydrateDefaultEqFromServerPrefs(serverPrefs);
-            onServerPrefsHydratedRef.current(normalized);
-          })
-          .catch(() => {
-            // ignore
-          });
-
-        const activeBook = bookRef.current;
-        if (isNativeAndroid()) {
-          if (activeBook && isStandbyBookRef.current) {
-            void (async () => {
-              try {
-                await ensureFreshSession();
-                const fresh = await booksApi.getBook(activeBook.id);
-                if (bookRef.current?.id !== activeBook.id || !isStandbyBookRef.current) return;
-                syncBookmarksForBook(activeBook.id, fresh.bookmarks);
-                if (fresh.progress) {
-                  notifyProgressListeners(fresh.progress);
-                  applyRemoteProgress(fresh.progress);
-                }
-              } catch {
-                // ignore
-              }
-            })();
-          } else if (activeBook && !isPlayingRef.current) {
-            nativeSyncRemoteProgress();
-            void playerApi
-              .listBookmarks(activeBook.id)
-              .then((res) => {
-                if (bookRef.current?.id === activeBook.id) {
-                  syncBookmarksForBook(activeBook.id, res.items);
-                }
-              })
-              .catch(() => {
-                // ignore
-              });
-          }
-          return;
-        }
-
-        const audio = audioRef.current;
-        if (activeBook && !isPreviewOnlyRef.current && audio?.paused) {
-          void (async () => {
-            try {
-              await ensureFreshSession();
-              const { getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
-              const [fresh, pendingProg] = await Promise.all([
-                booksApi.getBook(activeBook.id),
-                getPendingProgress(activeBook.id),
-              ]);
-              if (bookRef.current?.id !== activeBook.id || !audio.paused) return;
-              syncBookmarksForBook(activeBook.id, fresh.bookmarks);
-              const effectiveProgress = reconcileBookProgress(fresh.progress, pendingProg);
-              if (effectiveProgress) {
-                notifyProgressListeners(effectiveProgress);
-                applyRemoteProgress(effectiveProgress);
-              }
-            } catch {
-              // ignore
-            }
-          })();
-        }
-      }
-    };
-
-    const onPageHide = () => {
-      persistStandbySnapshot();
-      if (isNativeAndroid() || isStandbyBookRef.current || isPreviewOnlyRef.current) return;
-      void flushListeningSession({ force: true, keepalive: true });
-      const activeBook = bookRef.current;
-      const audio = audioRef.current;
-      if (!activeBook || !audio) return;
-      if (isProgressSyncPausedForBookmark(bookmarkReturnPositionRef.current, activeBook.id)) {
-        return;
-      }
-      const pos = resolveSyncableProgressPosition({
-        isNativeAndroid: false,
-        isStandby: isStandbyBookRef.current,
-        hasAudioSrc: Boolean(audio.getAttribute('src')),
-        audioCurrentTime: audio.currentTime || 0,
-        pendingSeekSec: pendingSeekRef.current,
-        audioReadyState: audio.readyState,
-        hasAudioError: Boolean(audio.error),
-        isAudioPaused: audio.paused,
-        hasUnsyncedLocalChange: hasUnsyncedLocalChangeRef.current,
-        requireActiveOrDirty: true,
-      });
-      if (pos === null) return;
-      if (audio.paused) {
-        hasUnsyncedLocalChangeRef.current = false;
-      }
-      const payload = buildPageHideProgressPayload({
-        book: activeBook,
-        trackIndex: trackIndexRef.current,
-        positionSec: pos,
-      });
-      const queueOfflineFallback = () => {
-        void loadOfflineDb()
-          .then(({ savePendingProgress }) =>
-            savePendingProgress({
-              bookId: activeBook.id,
-              ...payload,
-            })
-          )
-          .then(() => {
-            window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
-          })
-          .catch(() => {});
-      };
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        queueOfflineFallback();
-        return;
-      }
-      void fetch(`/api/books/${activeBook.id}/progress`, {
-        method: 'PUT',
-        credentials: 'include',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-        .then((res) => {
-          if (!res.ok) {
-            queueOfflineFallback();
-          }
-        })
-        .catch(() => {
-          queueOfflineFallback();
-        });
-    };
-
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('pagehide', onPageHide);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pagehide', onPageHide);
-    };
-  }, [
-    applyRemoteProgress,
-    flushListeningSession,
-    notifyProgressListeners,
-    persistStandbySnapshot,
-    syncBookmarksForBook,
-    syncProgressNow,
-  ]);
 
   useMediaSessionAndHotkeys({
     book,
@@ -1643,165 +903,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     pendingPlayReasonRef,
     pendingPauseReasonRef,
   });
-
-  const applyStandbyBookDetail = useCallback(
-    (freshBook: BookDetail) => {
-      let targetTrackIndex = 0;
-      let startSec = 0;
-      if (freshBook.progress && !freshBook.progress.isFinished) {
-        const resolved = resolveProgressForTracks(
-          freshBook.tracks,
-          freshBook.progress,
-          freshBook.durationSec
-        );
-        targetTrackIndex = resolved.trackIndex;
-        startSec = resolved.positionSec;
-      }
-      const targetTrack = freshBook.tracks[targetTrackIndex] ?? freshBook.tracks[0]!;
-      isStandbyBookRef.current = true;
-      isCachedStandbyRef.current = false;
-      hasUnsyncedLocalChangeRef.current = false;
-      const effMs = freshBook.progress
-        ? Date.parse(freshBook.progress.clientUpdatedAt || freshBook.progress.serverUpdatedAt)
-        : Number.NaN;
-      lastLocalProgressMsRef.current = Number.isFinite(effMs) ? effMs : null;
-      bookRef.current = freshBook;
-      setBook(freshBook);
-      syncBookmarksForBook(freshBook.id, freshBook.bookmarks);
-      trackIndexRef.current = targetTrackIndex;
-      setCurrentTrackIndex(targetTrackIndex);
-      currentTimeRef.current = startSec;
-      timeGateRef.current!.clearPendingTime();
-      setCurrentTime(startSec);
-      setDuration(targetTrack.durationSec || 0);
-      writeCachedPlayerStandby({
-        book: freshBook,
-        trackIndex: targetTrackIndex,
-        currentTime: startSec,
-        duration: targetTrack.durationSec || 0,
-      });
-    },
-    [syncBookmarksForBook]
-  );
-
-  const resolveStandbyBookDetail = useCallback(
-    async (freshBook: BookDetail): Promise<BookDetail> => {
-      try {
-        let offlineBook: BookDetail | null = null;
-        if (isNativeAndroid()) {
-          offlineBook = getNativeOfflineBookDetail(freshBook.id);
-          const { detail: resolved } = resolvePlaybackBookDetail(freshBook, offlineBook);
-          return resolved ?? freshBook;
-        }
-        const { getOfflineBook, getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
-        const [offline, pendingProg] = await Promise.all([
-          getOfflineBook(freshBook.id),
-          getPendingProgress(freshBook.id),
-        ]);
-        offlineBook = offline?.detail ?? null;
-        const { detail: resolved } = resolvePlaybackBookDetail(freshBook, offlineBook);
-        const base = resolved ?? freshBook;
-        if (!pendingProg) return base;
-        const reconciled = reconcileBookProgress(base.progress, pendingProg);
-        return reconciled && reconciled !== base.progress
-          ? { ...base, progress: reconciled }
-          : base;
-      } catch {
-        return freshBook;
-      }
-    },
-    []
-  );
-
-  const loadStandbyBook = useCallback(
-    async (bookId: string) => {
-      if (!bookId || (bookRef.current && !isCachedStandbyRef.current)) return;
-      setUserClosed(false);
-      try {
-        const freshBook = await booksApi.getBook(bookId);
-        if ((bookRef.current && !isCachedStandbyRef.current) || freshBook.tracks.length === 0)
-          return;
-        const resolvedBook = await resolveStandbyBookDetail(freshBook);
-        if (bookRef.current && !isCachedStandbyRef.current) return;
-        applyStandbyBookDetail(resolvedBook);
-      } catch {
-        // Ignore transient network errors when hydrating standby book
-      }
-    },
-    [applyStandbyBookDetail, resolveStandbyBookDetail, setUserClosed]
-  );
-
-  // Pre-populate mini-player in standby mode with the most recently played book
-  useEffect(() => {
-    if (userClosedRef.current) {
-      setInitialBookHydrated(true);
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled || userClosedRef.current || (bookRef.current && !isCachedStandbyRef.current)) {
-        if (!cancelled) setInitialBookHydrated(true);
-        return;
-      }
-      void playerApi
-        .getProgressDelta()
-        .then(async (res) => {
-          if (
-            cancelled ||
-            userClosedRef.current ||
-            (bookRef.current && !isCachedStandbyRef.current)
-          ) {
-            return;
-          }
-          const latest = pickMostRecentProgress(res.items);
-          if (!latest) {
-            if (isCachedStandbyRef.current && isStandbyBookRef.current) {
-              isStandbyBookRef.current = false;
-              isCachedStandbyRef.current = false;
-              bookRef.current = null;
-              setBook(null);
-              setCurrentTrackIndex(0);
-              trackIndexRef.current = 0;
-              currentTimeRef.current = 0;
-              setCurrentTime(0);
-              setDuration(0);
-              clearCachedPlayerStandby();
-            }
-            return;
-          }
-          const freshBook = await booksApi.getBook(latest.bookId);
-          if (
-            cancelled ||
-            userClosedRef.current ||
-            (bookRef.current && !isCachedStandbyRef.current) ||
-            freshBook.tracks.length === 0
-          ) {
-            return;
-          }
-          const resolvedBook = await resolveStandbyBookDetail(freshBook);
-          if (
-            cancelled ||
-            userClosedRef.current ||
-            (bookRef.current && !isCachedStandbyRef.current)
-          ) {
-            return;
-          }
-          applyStandbyBookDetail(resolvedBook);
-        })
-        .catch(() => {
-          // Ignore transient network errors on initial standby load
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setInitialBookHydrated(true);
-          }
-        });
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [applyStandbyBookDetail, resolveStandbyBookDetail]);
 
   // Sync state from native Android Media3 service when running inside the Android WebView
   useNativeAndroidSync({
@@ -1855,20 +956,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     syncBookmarksForBook,
   });
 
-  const bookIdForStandby = book?.id ?? null;
-  const bookUpdatedAtForStandby = book?.updatedAt ?? null;
-  useEffect(() => {
-    if (bookIdForStandby && !userClosedRef.current) {
-      persistStandbySnapshot();
-    }
-  }, [
-    bookIdForStandby,
-    bookUpdatedAtForStandby,
-    currentTrackIndex,
-    isPlaying,
-    persistStandbySnapshot,
-  ]);
-
   const jumpToHistoryEntry = useCallback(
     async (entry: PlaybackPositionHistoryEntry) => {
       const activeBook = bookRef.current;
@@ -1900,358 +987,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const stateValue = useMemo<PlayerStateContextValue>(
-    () => ({
-      book,
-      isPreviewOnly,
-      initialBookHydrated,
-      currentTrack,
-      currentTrackIndex,
-      timeline,
-      isPlaying,
-      isBuffering,
-      playbackSource,
-      playbackError,
-      clearPlaybackError,
-      playbackRate,
-      defaultPlaybackRate,
-      hasBookRateOverride,
-      volume,
-      volumeBoostDb,
-      defaultVolumeBoostDb,
-      hasBookBoostOverride,
-      autoNormalizeEnabled,
-      defaultAutoNormalizeEnabled: prefs.autoNormalizeEnabled,
-      hasBookAutoNormalizeOverride,
-      drcEnabled,
-      defaultDrcEnabled: prefs.drcEnabled,
-      hasBookDrcOverride,
-      autoNormalizeGainDb,
-      eqPreset,
-      eqBands,
-      defaultEqPreset,
-      defaultEqBands,
-      hasBookEqOverride,
-      playbackHistory,
-      muted,
-      useChapterTrack: prefs.useChapterTrack,
-      showChapterSkipButtons: prefs.showChapterSkipButtons,
-      rewindSec: prefs.rewindSec,
-      forwardSec: prefs.forwardSec,
-      longRewindSec: prefs.longRewindSec,
-      longForwardSec: prefs.longForwardSec,
-      smartRewindEnabled: prefs.smartRewindEnabled,
-      smartRewindMaxSec: prefs.smartRewindMaxSec,
-      autoPlayNextInSeries: prefs.autoPlayNextInSeries,
-      autoPlayNextIncludeDecimals: prefs.autoPlayNextIncludeDecimals,
-      shakeToResetSleepTimer: prefs.shakeToResetSleepTimer,
-      shakeToResetIntensity: prefs.shakeToResetIntensity,
-      shakeToResetWindowSec: prefs.shakeToResetWindowSec,
-      sleepTimerResetToneEnabled: prefs.sleepTimerResetToneEnabled,
-      sleepTimerResetTonePreset: prefs.sleepTimerResetTonePreset,
-      sleepTimerResetToneLoudness: prefs.sleepTimerResetToneLoudness,
-      sleepTimerResetToneDuckPercent: prefs.sleepTimerResetToneDuckPercent,
-      sleepTimerWarningToneEnabled: prefs.sleepTimerWarningToneEnabled,
-      sleepTimerWarningLeadSec: prefs.sleepTimerWarningLeadSec,
-      sleepTimerWarningTonePreset: prefs.sleepTimerWarningTonePreset,
-      sleepTimerWarningToneLoudness: prefs.sleepTimerWarningToneLoudness,
-      sleepTimerWarningToneDuckPercent: prefs.sleepTimerWarningToneDuckPercent,
-      sleepTimerFadeOutEnabled: prefs.sleepTimerFadeOutEnabled,
-      sleepTimerFadeOutSec: prefs.sleepTimerFadeOutSec,
-      headsetRewindToneEnabled: prefs.headsetRewindToneEnabled,
-      headsetRewindTonePreset: prefs.headsetRewindTonePreset,
-      headsetRewindToneLoudness: prefs.headsetRewindToneLoudness,
-      headsetRewindToneDuckPercent: prefs.headsetRewindToneDuckPercent,
-      pageTransitionMs: prefs.pageTransitionMs,
-      theme: prefs.theme,
-      customThemes: prefs.customThemes,
-      favoriteThemes: prefs.favoriteThemes,
-      themeStyle: prefs.themeStyle,
-      appearanceSyncMode,
-      remotePreferencesSnapshot,
-      customSearchLinks: prefs.customSearchLinks,
-      searchLinksLayout: prefs.searchLinksLayout,
-      searchAllLibraries: prefs.searchAllLibraries,
-      narratorDiscoveryIncludeHardcover: prefs.narratorDiscoveryIncludeHardcover,
-      homeLayout: prefs.homeLayout,
-      uiLocale: prefs.uiLocale,
-      readerSettings: prefs.readerSettings,
-      bookmarks,
-      bookmarkReturnPosition,
-      sleepTimer,
-      coverVersion,
-      acquireTimeUpdatePause,
-      playBook,
-      playPreviewBook,
-      togglePlay,
-      seek,
-      seekOverall,
-      skip,
-      selectTrack,
-      selectChapter,
-      selectTimelineChapter,
-      nextTrack,
-      prevTrack,
-      nextChapter,
-      prevChapter,
-      setPlaybackRate,
-      setDefaultPlaybackRate,
-      resetBookRateToDefault,
-      setVolume,
-      setVolumeBoostDb,
-      setAutoNormalizeEnabled,
-      setDefaultAutoNormalizeEnabled,
-      resetBookAutoNormalizeToDefault,
-      setDrcEnabled,
-      setDefaultDrcEnabled,
-      resetBookDrcToDefault,
-      setDefaultVolumeBoostDb,
-      resetBookBoostToDefault,
-      setEqPreset,
-      setEqBand,
-      setDefaultEqPreset,
-      setDefaultEqBand,
-      resetBookEqToDefault,
-      recordPositionHistory,
-      refreshPlaybackHistory,
-      jumpToHistoryEntry,
-      clearPlaybackHistoryForBook,
-      toggleMute,
-      setUseChapterTrack,
-      setRewindSec,
-      setForwardSec,
-      updatePreferences,
-      setAppearanceSyncMode,
-      previewTone,
-      applyRemotePreferences,
-      createBookmark,
-      updateBookmark,
-      deleteBookmark,
-      jumpToBookmark,
-      returnFromBookmark,
-      stayAtBookmarkPosition,
-      syncBookmarksForBook,
-      handleRemoteBookmarksUpdated,
-      subscribeBookmarks,
-      setSleepMinutes,
-      setSleepDurationSec,
-      setSleepEndOfChapter,
-      loadStandbyBook,
-      closePlayer,
-      dismissBooksWithoutSync,
-      updateActiveBookMetadata,
-      refreshActiveBookMetadata,
-      applyRemoteProgress,
-      subscribeProgress,
-    }),
-    [
-      acquireTimeUpdatePause,
-      applyRemotePreferences,
-      applyRemoteProgress,
-      book,
-      bookmarks,
-      bookmarkReturnPosition,
-      closePlayer,
-      coverVersion,
-      createBookmark,
-      currentTrack,
-      currentTrackIndex,
-      deleteBookmark,
-      dismissBooksWithoutSync,
-      handleRemoteBookmarksUpdated,
-      initialBookHydrated,
-      isBuffering,
-      isPlaying,
-      isPreviewOnly,
-      jumpToBookmark,
-      returnFromBookmark,
-      stayAtBookmarkPosition,
-      loadStandbyBook,
-      muted,
-      nextChapter,
-      nextTrack,
-      playBook,
-      playPreviewBook,
-      playbackSource,
-      playbackError,
-      clearPlaybackError,
-      playbackRate,
-      prefs.forwardSec,
-      prefs.longForwardSec,
-      prefs.longRewindSec,
-      prefs.pageTransitionMs,
-      prefs.theme,
-      prefs.customThemes,
-      prefs.favoriteThemes,
-      prefs.themeStyle,
-      appearanceSyncMode,
-      remotePreferencesSnapshot,
-      prefs.customSearchLinks,
-      prefs.searchLinksLayout,
-      prefs.searchAllLibraries,
-      prefs.homeLayout,
-      prefs.uiLocale,
-      prefs.readerSettings,
-      prefs.rewindSec,
-      prefs.smartRewindEnabled,
-      prefs.smartRewindMaxSec,
-      prefs.autoPlayNextInSeries,
-      prefs.autoPlayNextIncludeDecimals,
-      prefs.autoNormalizeEnabled,
-      prefs.drcEnabled,
-      autoNormalizeEnabled,
-      hasBookAutoNormalizeOverride,
-      drcEnabled,
-      hasBookDrcOverride,
-      autoNormalizeGainDb,
-      prefs.shakeToResetIntensity,
-      prefs.shakeToResetSleepTimer,
-      prefs.shakeToResetWindowSec,
-      prefs.showChapterSkipButtons,
-      prefs.sleepTimerResetToneEnabled,
-      prefs.sleepTimerResetToneLoudness,
-      prefs.sleepTimerResetToneDuckPercent,
-      prefs.sleepTimerResetTonePreset,
-      prefs.sleepTimerWarningLeadSec,
-      prefs.sleepTimerWarningToneEnabled,
-      prefs.sleepTimerWarningToneLoudness,
-      prefs.sleepTimerWarningToneDuckPercent,
-      prefs.sleepTimerWarningTonePreset,
-      prefs.sleepTimerFadeOutEnabled,
-      prefs.sleepTimerFadeOutSec,
-      prefs.headsetRewindToneEnabled,
-      prefs.headsetRewindTonePreset,
-      prefs.headsetRewindToneLoudness,
-      prefs.headsetRewindToneDuckPercent,
-      prefs.useChapterTrack,
-      prevChapter,
-      prevTrack,
-      previewTone,
-      refreshActiveBookMetadata,
-      seek,
-      seekOverall,
-      selectChapter,
-      selectTimelineChapter,
-      selectTrack,
-      setForwardSec,
-      setPlaybackRate,
-      setDefaultPlaybackRate,
-      setRewindSec,
-      setSleepEndOfChapter,
-      setSleepMinutes,
-      setSleepDurationSec,
-      setUseChapterTrack,
-      setVolume,
-      setVolumeBoostDb,
-      setAutoNormalizeEnabled,
-      setDefaultAutoNormalizeEnabled,
-      resetBookAutoNormalizeToDefault,
-      setDrcEnabled,
-      setDefaultDrcEnabled,
-      resetBookDrcToDefault,
-      skip,
-      sleepTimer,
-      subscribeBookmarks,
-      subscribeProgress,
-      syncBookmarksForBook,
-      timeline,
-      toggleMute,
-      togglePlay,
-      updateActiveBookMetadata,
-      updateBookmark,
-      updatePreferences,
-      setAppearanceSyncMode,
-      volume,
-      volumeBoostDb,
-      defaultPlaybackRate,
-      hasBookRateOverride,
-      defaultVolumeBoostDb,
-      hasBookBoostOverride,
-      eqPreset,
-      eqBands,
-      defaultEqPreset,
-      defaultEqBands,
-      hasBookEqOverride,
-      playbackHistory,
-      resetBookRateToDefault,
-      resetBookBoostToDefault,
-      setEqPreset,
-      setEqBand,
-      setDefaultVolumeBoostDb,
-      setDefaultEqPreset,
-      setDefaultEqBand,
-      resetBookEqToDefault,
-      recordPositionHistory,
-      refreshPlaybackHistory,
-      jumpToHistoryEntry,
-      clearPlaybackHistoryForBook,
-    ]
-  );
-
-  const timeValue = useMemo<PlayerTimeContextValue>(
-    () => ({
-      activeChapter,
-      activeTimelineChapter,
-      activeTimelineChapterIndex,
-      currentTime,
-      duration,
-      overallTime,
-      overallDuration,
-      sleepRemainingSec,
-    }),
-    [
-      activeChapter,
-      activeTimelineChapter,
-      activeTimelineChapterIndex,
-      currentTime,
-      duration,
-      overallDuration,
-      overallTime,
-      sleepRemainingSec,
-    ]
-  );
-
-  // Seamlessly switch between streaming and local cache when downloads are completed or deleted
-  useEffect(() => {
-    const handleDownloadDeleted = (e: Event) => {
-      if (isNativeAndroid()) return;
-      const bookId = (e as CustomEvent<{ bookId: string }>).detail?.bookId;
-      const activeBook = bookRef.current;
-      const audio = audioRef.current;
-      if (!bookId || !activeBook || activeBook.id !== bookId || !audio) return;
-      if (activeObjectUrlRef.current === null) return;
-      const posSec = Number.isFinite(audio.currentTime)
-        ? audio.currentTime
-        : currentTimeRef.current;
-      const wasPlaying = !audio.paused;
-      void loadTrackIntoAudio(activeBook, trackIndexRef.current, posSec, wasPlaying, {
-        forceStream: true,
-        suppressPlayPauseHistory: true,
-      });
-    };
-    const handleDownloadCompleted = (e: Event) => {
-      if (isNativeAndroid()) return;
-      const bookId = (e as CustomEvent<{ bookId: string }>).detail?.bookId;
-      const activeBook = bookRef.current;
-      const audio = audioRef.current;
-      if (!bookId || !activeBook || activeBook.id !== bookId || !audio) return;
-      if (activeObjectUrlRef.current !== null) return;
-      const posSec = Number.isFinite(audio.currentTime)
-        ? audio.currentTime
-        : currentTimeRef.current;
-      const wasPlaying = !audio.paused;
-      void loadTrackIntoAudio(activeBook, trackIndexRef.current, posSec, wasPlaying, {
-        suppressPlayPauseHistory: true,
-      });
-    };
-    window.addEventListener(DOWNLOAD_DELETED_EVENT, handleDownloadDeleted);
-    window.addEventListener(DOWNLOAD_COMPLETED_EVENT, handleDownloadCompleted);
-    return () => {
-      window.removeEventListener(DOWNLOAD_DELETED_EVENT, handleDownloadDeleted);
-      window.removeEventListener(DOWNLOAD_COMPLETED_EVENT, handleDownloadCompleted);
-    };
-  }, [loadTrackIntoAudio]);
-
   useEffect(() => {
     return () => {
       playBookGenRef.current += 1;
@@ -2268,33 +1003,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     };
   }, [revokeActiveObjectUrl]);
-
-  const actionsValue = useMemo(
-    () => ({
-      playBook,
-      togglePlay,
-      closePlayer,
-      updateActiveBookMetadata,
-      seek,
-      seekOverall,
-      nextChapter,
-      prevChapter,
-      selectTrack,
-      subscribeProgress,
-    }),
-    [
-      playBook,
-      togglePlay,
-      closePlayer,
-      updateActiveBookMetadata,
-      seek,
-      seekOverall,
-      nextChapter,
-      prevChapter,
-      selectTrack,
-      subscribeProgress,
-    ]
-  );
 
   const preferencesValue = useMemo<PlayerPreferencesContextValue>(
     () => ({
@@ -2357,6 +1065,251 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setRewindSec,
       setUseChapterTrack,
       updatePreferences,
+    ]
+  );
+
+  const stateValue = useMemo<PlayerStateContextValue>(
+    () => ({
+      ...preferencesValue,
+      book,
+      isPreviewOnly,
+      initialBookHydrated,
+      currentTrack,
+      currentTrackIndex,
+      timeline,
+      isPlaying,
+      isBuffering,
+      playbackSource,
+      playbackError,
+      clearPlaybackError,
+      playbackRate,
+      defaultPlaybackRate,
+      hasBookRateOverride,
+      volume,
+      volumeBoostDb,
+      defaultVolumeBoostDb,
+      hasBookBoostOverride,
+      autoNormalizeEnabled,
+      defaultAutoNormalizeEnabled: prefs.autoNormalizeEnabled,
+      hasBookAutoNormalizeOverride,
+      drcEnabled,
+      defaultDrcEnabled: prefs.drcEnabled,
+      hasBookDrcOverride,
+      autoNormalizeGainDb,
+      eqPreset,
+      eqBands,
+      defaultEqPreset,
+      defaultEqBands,
+      hasBookEqOverride,
+      playbackHistory,
+      muted,
+      bookmarks,
+      bookmarkReturnPosition,
+      sleepTimer,
+      coverVersion,
+      acquireTimeUpdatePause,
+      playBook,
+      playPreviewBook,
+      togglePlay,
+      seek,
+      seekOverall,
+      skip,
+      selectTrack,
+      selectChapter,
+      selectTimelineChapter,
+      nextTrack,
+      prevTrack,
+      nextChapter,
+      prevChapter,
+      setPlaybackRate,
+      setDefaultPlaybackRate,
+      resetBookRateToDefault,
+      setVolume,
+      setVolumeBoostDb,
+      setAutoNormalizeEnabled,
+      setDefaultAutoNormalizeEnabled,
+      resetBookAutoNormalizeToDefault,
+      setDrcEnabled,
+      setDefaultDrcEnabled,
+      resetBookDrcToDefault,
+      setDefaultVolumeBoostDb,
+      resetBookBoostToDefault,
+      setEqPreset,
+      setEqBand,
+      setDefaultEqPreset,
+      setDefaultEqBand,
+      resetBookEqToDefault,
+      recordPositionHistory,
+      refreshPlaybackHistory,
+      jumpToHistoryEntry,
+      clearPlaybackHistoryForBook,
+      toggleMute,
+      previewTone,
+      createBookmark,
+      updateBookmark,
+      deleteBookmark,
+      jumpToBookmark,
+      returnFromBookmark,
+      stayAtBookmarkPosition,
+      syncBookmarksForBook,
+      handleRemoteBookmarksUpdated,
+      subscribeBookmarks,
+      setSleepMinutes,
+      setSleepDurationSec,
+      setSleepEndOfChapter,
+      loadStandbyBook,
+      closePlayer,
+      dismissBooksWithoutSync,
+      updateActiveBookMetadata,
+      refreshActiveBookMetadata,
+      applyRemoteProgress,
+      subscribeProgress,
+    }),
+    [
+      acquireTimeUpdatePause,
+      applyRemoteProgress,
+      autoNormalizeEnabled,
+      autoNormalizeGainDb,
+      book,
+      bookmarkReturnPosition,
+      bookmarks,
+      clearPlaybackError,
+      clearPlaybackHistoryForBook,
+      closePlayer,
+      coverVersion,
+      createBookmark,
+      currentTrack,
+      currentTrackIndex,
+      defaultEqBands,
+      defaultEqPreset,
+      defaultPlaybackRate,
+      defaultVolumeBoostDb,
+      deleteBookmark,
+      dismissBooksWithoutSync,
+      drcEnabled,
+      eqBands,
+      eqPreset,
+      handleRemoteBookmarksUpdated,
+      hasBookAutoNormalizeOverride,
+      hasBookBoostOverride,
+      hasBookDrcOverride,
+      hasBookEqOverride,
+      hasBookRateOverride,
+      initialBookHydrated,
+      isBuffering,
+      isPlaying,
+      isPreviewOnly,
+      jumpToBookmark,
+      jumpToHistoryEntry,
+      loadStandbyBook,
+      muted,
+      nextChapter,
+      nextTrack,
+      playBook,
+      playPreviewBook,
+      playbackError,
+      playbackHistory,
+      playbackRate,
+      playbackSource,
+      preferencesValue,
+      prefs.autoNormalizeEnabled,
+      prefs.drcEnabled,
+      prevChapter,
+      prevTrack,
+      previewTone,
+      recordPositionHistory,
+      refreshActiveBookMetadata,
+      refreshPlaybackHistory,
+      resetBookAutoNormalizeToDefault,
+      resetBookBoostToDefault,
+      resetBookDrcToDefault,
+      resetBookEqToDefault,
+      resetBookRateToDefault,
+      returnFromBookmark,
+      seek,
+      seekOverall,
+      selectChapter,
+      selectTimelineChapter,
+      selectTrack,
+      setAutoNormalizeEnabled,
+      setDefaultAutoNormalizeEnabled,
+      setDefaultDrcEnabled,
+      setDefaultEqBand,
+      setDefaultEqPreset,
+      setDefaultPlaybackRate,
+      setDefaultVolumeBoostDb,
+      setDrcEnabled,
+      setEqBand,
+      setEqPreset,
+      setPlaybackRate,
+      setSleepDurationSec,
+      setSleepEndOfChapter,
+      setSleepMinutes,
+      setVolume,
+      setVolumeBoostDb,
+      skip,
+      sleepTimer,
+      stayAtBookmarkPosition,
+      subscribeBookmarks,
+      subscribeProgress,
+      syncBookmarksForBook,
+      timeline,
+      toggleMute,
+      togglePlay,
+      updateActiveBookMetadata,
+      updateBookmark,
+      volume,
+      volumeBoostDb,
+    ]
+  );
+
+  const timeValue = useMemo<PlayerTimeContextValue>(
+    () => ({
+      activeChapter,
+      activeTimelineChapter,
+      activeTimelineChapterIndex,
+      currentTime,
+      duration,
+      overallTime,
+      overallDuration,
+      sleepRemainingSec,
+    }),
+    [
+      activeChapter,
+      activeTimelineChapter,
+      activeTimelineChapterIndex,
+      currentTime,
+      duration,
+      overallDuration,
+      overallTime,
+      sleepRemainingSec,
+    ]
+  );
+
+  const actionsValue = useMemo(
+    () => ({
+      playBook,
+      togglePlay,
+      closePlayer,
+      updateActiveBookMetadata,
+      seek,
+      seekOverall,
+      nextChapter,
+      prevChapter,
+      selectTrack,
+      subscribeProgress,
+    }),
+    [
+      playBook,
+      togglePlay,
+      closePlayer,
+      updateActiveBookMetadata,
+      seek,
+      seekOverall,
+      nextChapter,
+      prevChapter,
+      selectTrack,
+      subscribeProgress,
     ]
   );
 

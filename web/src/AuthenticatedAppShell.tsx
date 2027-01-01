@@ -1,9 +1,6 @@
-import { CloudOff, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import {
-  type ComponentProps,
-  createContext,
   lazy,
-  type ReactNode,
   Suspense,
   useCallback,
   useContext,
@@ -12,11 +9,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import type { SelectionBatchActions } from './components/batch/SelectionManageMenu';
 import { AppHeader } from './components/layout/AppHeader';
-import { HeaderTasksButton } from './components/layout/HeaderTasksButton';
 import { PageAmbientBackdrop } from './components/layout/PageAmbientBackdrop';
 import {
   inferLoadingSkeletonVariant,
@@ -25,86 +21,67 @@ import {
 import { PageTransition } from './components/layout/PageTransition';
 import { Sidebar } from './components/layout/Sidebar';
 import {
-  type AddAccountState,
+  ConnectedBatchJobToast,
+  ConnectedHeaderTasksButton,
+  ConnectedReloadDiagnosticToast,
+  loadBatchJobToast,
+  OfflineBanner,
+  TaskSonnerBridge,
+  TasksTrayActionsContext,
+  TasksTrayProvider,
+} from './components/layout/TasksTrayContext';
+import {
+  clearWorkspaceSessionCaches,
+  useWorkspaceAccounts,
+} from './components/layout/useWorkspaceAccounts';
+import { useWorkspaceJobActions } from './components/layout/useWorkspaceJobActions';
+import {
   type EmbedSeriesTarget,
   type ImportFileMetadataTarget,
   type ManualMatchTarget,
-  type PendingRemoveAccount,
   type QuickMatchTarget,
   WorkspaceModals,
 } from './components/layout/WorkspaceModals';
 import { WorkspaceRoutes } from './components/layout/WorkspaceRoutes';
 import { PlayerBar } from './components/player/PlayerBar';
-import { AppToaster, showFeedbackSonnerToast } from './components/ui/AppToaster';
 import { useAuth } from './context/AuthContext';
-import {
-  DownloadsProvider,
-  useDownloadProgressMap,
-  useDownloads,
-  useDownloadsShallow,
-  useDownloadsStore,
-} from './context/DownloadsContext';
+import { DownloadsProvider, useDownloads } from './context/DownloadsContext';
 import { HeaderBackProvider } from './context/HeaderBackContext';
 import { PageAmbientProvider } from './context/PageAmbientContext';
 import { PlayerProvider, usePlayerActions, usePlayerShallow } from './context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from './context/player/release-audio-handle';
 import { useAppVersionAndInbox } from './hooks/useAppVersionAndInbox';
 import { useJobToastTracker } from './hooks/useJobToastTracker';
-import { useTaskSonnerNotifications } from './hooks/useTaskSonnerNotifications';
 import {
   useLibraryWorkspaceData,
   type WorkspaceExternalBridge,
 } from './hooks/useLibraryWorkspaceData';
-import { adminApi } from './lib/api/admin';
 import { batchApi } from './lib/api/batch';
-import { browseApi } from './lib/api/browse';
-import { ApiError } from './lib/api/client';
 import { buildConvertUrl, type ConvertTarget } from './lib/convert-route';
-import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/download-toast';
 import { readStoredAudibleRegion } from './lib/external-links';
 import { installFloatingPopupScrollContainment } from './lib/floating-scroll-containment';
-import { clearHomeCaches } from './lib/home-cache';
-import { clearCachedLibraries } from './lib/library-cache';
 import {
   computeIsWorkspaceLoading,
   extractLibrarySection,
   libraryPaths,
   readStoredLibraryAllLibraries,
 } from './lib/library-routes';
-import {
-  addNativeAccountForCurrentServer,
-  getNativeCurrentServerAccounts,
-  isNativeAndroid,
-  openNativeServerSettings,
-  removeNativeServerProfile,
-  switchNativeServerProfile,
-} from './lib/native-bridge';
+import { isNativeAndroid, openNativeServerSettings } from './lib/native-bridge';
 import { buildOrganizeUrl, type OrganizeTarget } from './lib/organize-route';
 import { canUserDownload } from './lib/permissions';
-import { clearCachedPlayerStandby } from './lib/player-standby-cache';
-import { clearAppQueryCache, useAppQueryClient } from './lib/query-client';
-import { queryKeys } from './lib/query-keys';
-import { useReloadDiagnosticsEnabled } from './lib/reload-diagnostics';
 import { createMemoizedLoader, loadHomePage } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
 import { resolveEffectiveThemeStyle } from './lib/theme-style';
-import type { TaskNotificationInput } from './lib/task-sonner';
 import { isCustomThemeId, resolveCustomVisualTheme } from './lib/themes';
-import { loadReadTaskKeys, saveReadTaskKeys } from './lib/toast-persistence';
-import {
-  getFinishedToastKeys,
-  getToastTraySummary,
-  type UndoRecycleBatchStatus,
-} from './lib/toast-stack';
+import { getToastTraySummary } from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
 import { useScanActions } from './lib/useScanActions';
-import type { BookSummary, EmbedJob, LibrarySummary, ScanProgress } from './types/api';
+import type { BookSummary, LibrarySummary } from './types/api';
 
 const HomePage = lazy(() => loadHomePage().then((m) => ({ default: m.HomePage })));
 
-const loadBatchJobToast = createMemoizedLoader(() => import('./components/batch/BatchJobToast'));
 const loadSeriesDownloadModal = createMemoizedLoader(
   () => import('./components/library/SeriesDownloadModal')
 );
@@ -112,20 +89,13 @@ const loadScanModeModal = createMemoizedLoader(() => import('./components/admin/
 const loadScanLibrariesModal = createMemoizedLoader(
   () => import('./components/admin/ScanLibrariesModal')
 );
-const loadReloadDiagnosticToast = createMemoizedLoader(
-  () => import('./components/ui/ReloadDiagnosticToast')
-);
 
-const BatchJobToast = lazy(() => loadBatchJobToast().then((m) => ({ default: m.BatchJobToast })));
 const SeriesDownloadModal = lazy(() =>
   loadSeriesDownloadModal().then((m) => ({ default: m.SeriesDownloadModal }))
 );
 const ScanModeModal = lazy(() => loadScanModeModal().then((m) => ({ default: m.ScanModeModal })));
 const ScanLibrariesModal = lazy(() =>
   loadScanLibrariesModal().then((m) => ({ default: m.ScanLibrariesModal }))
-);
-const ReloadDiagnosticToast = lazy(() =>
-  loadReloadDiagnosticToast().then((m) => ({ default: m.ReloadDiagnosticToast }))
 );
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'audiobook_sidebar_collapsed';
@@ -144,209 +114,6 @@ const NOOP_WORKSPACE_BRIDGE: WorkspaceExternalBridge = {
   refreshWebVersion: () => {},
   refreshInboxCount: () => {},
 };
-
-interface TasksTrayFocusRequest {
-  key: string;
-  seq: number;
-}
-
-const TasksTrayOpenContext = createContext(false);
-const TasksTrayFocusContext = createContext<TasksTrayFocusRequest | null>(null);
-const TasksTrayActionsContext = createContext<{
-  open: (expandTaskKey?: string) => void;
-  toggle: () => void;
-  close: () => void;
-}>({
-  open: () => {},
-  toggle: () => {},
-  close: () => {},
-});
-
-function TasksTrayProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [focusTaskRequest, setFocusTaskRequest] = useState<TasksTrayFocusRequest | null>(null);
-  const focusSeqRef = useRef(0);
-  const actions = useMemo(
-    () => ({
-      open: (expandTaskKey?: string) => {
-        if (expandTaskKey) {
-          focusSeqRef.current += 1;
-          setFocusTaskRequest({ key: expandTaskKey, seq: focusSeqRef.current });
-        }
-        setOpen(true);
-      },
-      toggle: () => setOpen((v) => !v),
-      close: () => {
-        setOpen(false);
-        setFocusTaskRequest(null);
-      },
-    }),
-    []
-  );
-  return (
-    <TasksTrayActionsContext.Provider value={actions}>
-      <TasksTrayFocusContext.Provider value={focusTaskRequest}>
-        <TasksTrayOpenContext.Provider value={open}>{children}</TasksTrayOpenContext.Provider>
-      </TasksTrayFocusContext.Provider>
-    </TasksTrayActionsContext.Provider>
-  );
-}
-
-function ConnectedBatchJobToast(
-  props: Omit<ComponentProps<typeof BatchJobToast>, 'focusTaskRequest'>
-) {
-  const focusTaskRequest = useContext(TasksTrayFocusContext);
-  return <BatchJobToast {...props} focusTaskRequest={focusTaskRequest} />;
-}
-
-function TaskSonnerBridge({
-  userId,
-  summaryParams,
-  hasAnyTasks,
-  initialServerJobsHydrated,
-  onUndoRecycleBatch,
-}: {
-  userId: string | null;
-  summaryParams: TaskNotificationInput;
-  hasAnyTasks: boolean;
-  initialServerJobsHydrated: boolean;
-  onUndoRecycleBatch?: (batchId: string) => void;
-}) {
-  const tasksTrayOpen = useContext(TasksTrayOpenContext);
-  const { open: openTasksTray } = useContext(TasksTrayActionsContext);
-  const downloadsInitialHydrated = useDownloadsStore((s) => s.initialHydrated);
-  const hasAnyTasksRef = useRef(hasAnyTasks);
-  hasAnyTasksRef.current = hasAnyTasks;
-
-  const handleOpenTask = useCallback(
-    (taskKey: string) => {
-      if (!hasAnyTasksRef.current) return;
-      openTasksTray(taskKey);
-    },
-    [openTasksTray]
-  );
-
-  useTaskSonnerNotifications({
-    userId,
-    jobs: summaryParams.jobs,
-    scans: summaryParams.scans,
-    embeds: summaryParams.embeds,
-    downloadSummary: summaryParams.downloadSummary,
-    uploadSummary: summaryParams.uploadSummary,
-    tasksTrayOpen,
-    hydrated: initialServerJobsHydrated && downloadsInitialHydrated,
-    onOpenTask: handleOpenTask,
-    onUndoRecycleBatch,
-  });
-
-  return <AppToaster />;
-}
-
-function ConnectedHeaderTasksButton({
-  userId,
-  summaryParams,
-  children,
-}: {
-  userId: string | null;
-  summaryParams: Omit<Parameters<typeof getToastTraySummary>[0], 'downloadSummary'> & {
-    downloadSummary?: DownloadToastSummary | null;
-  };
-  children: ReactNode;
-}) {
-  const open = useContext(TasksTrayOpenContext);
-  const { toggle, close } = useContext(TasksTrayActionsContext);
-  const downloadProgressMap = useDownloadProgressMap();
-  const [readFinishedKeys, setReadFinishedKeys] = useState<Set<string>>(() =>
-    loadReadTaskKeys(userId)
-  );
-  const readKeysUserIdRef = useRef(userId);
-
-  useEffect(() => {
-    if (readKeysUserIdRef.current !== userId) {
-      readKeysUserIdRef.current = userId;
-      setReadFinishedKeys(loadReadTaskKeys(userId));
-    }
-  }, [userId]);
-
-  const finishedKeys = useMemo(() => getFinishedToastKeys(summaryParams), [summaryParams]);
-
-  useEffect(() => {
-    if (!open || finishedKeys.length === 0) return;
-    setReadFinishedKeys((prev) => {
-      let hasNew = false;
-      for (const key of finishedKeys) {
-        if (!prev.has(key)) {
-          hasNew = true;
-          break;
-        }
-      }
-      if (!hasNew) return prev;
-      const next = new Set(prev);
-      for (const key of finishedKeys) {
-        next.add(key);
-      }
-      saveReadTaskKeys(userId, next);
-      return next;
-    });
-  }, [open, finishedKeys, userId]);
-
-  const summary = useMemo(
-    () =>
-      getToastTraySummary({
-        ...summaryParams,
-        downloadSummary: applyDownloadProgressMap(
-          summaryParams.downloadSummary ?? null,
-          downloadProgressMap
-        ),
-        readFinishedKeys,
-      }),
-    [summaryParams, downloadProgressMap, readFinishedKeys]
-  );
-  return (
-    <HeaderTasksButton summary={summary} open={open} onToggle={toggle} onClose={close}>
-      {children}
-    </HeaderTasksButton>
-  );
-}
-
-function ConnectedReloadDiagnosticToast() {
-  const enabled = useReloadDiagnosticsEnabled();
-  if (!enabled) return null;
-  return (
-    <AppErrorBoundary resetKey="reload-diagnostic-toast" fallback={null} suppressReload>
-      <Suspense fallback={null}>
-        <ReloadDiagnosticToast />
-      </Suspense>
-    </AppErrorBoundary>
-  );
-}
-
-function OfflineBanner() {
-  const { isOnline, pendingSyncCount } = useDownloadsShallow((s) => ({
-    isOnline: s.isOnline,
-    pendingSyncCount: s.pendingSyncCount,
-  }));
-  if (isOnline) return null;
-  return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
-      <div className="flex items-center gap-2">
-        <CloudOff className="h-4 w-4 shrink-0 text-amber-400" />
-        <span>
-          You are offline. Downloaded books are still playable
-          {pendingSyncCount > 0
-            ? ` (${pendingSyncCount} pending ${pendingSyncCount === 1 ? 'sync' : 'syncs'}).`
-            : '.'}
-        </span>
-      </div>
-      <Link
-        to="/downloads"
-        className="font-semibold text-amber-300 transition hover:text-amber-200"
-      >
-        Open Downloads
-      </Link>
-    </div>
-  );
-}
 
 function LibraryWorkspace() {
   const { user, sessionId, logout, refreshUser, savedAccounts, switchAccount, removeSavedAccount } =
@@ -585,16 +352,21 @@ function LibraryWorkspace() {
   const [pendingBatchProgressAction, setPendingBatchProgressAction] = useState<
     'mark-finished' | 'reset-progress' | null
   >(null);
-  const [addAccountState, setAddAccountState] = useState<AddAccountState>({ open: false });
-  const [accountSwitchError, setAccountSwitchError] = useState<string | null>(null);
-  const [removedNativeProfileIds, setRemovedNativeProfileIds] = useState<Set<string>>(
-    () => new Set()
-  );
-  const [pendingRemoveAccount, setPendingRemoveAccount] = useState<PendingRemoveAccount | null>(
-    null
-  );
   const [showSelectionDownloadModal, setShowSelectionDownloadModal] = useState(false);
   const hasMountedPageRef = useRef(false);
+
+  const closePlayerSilently = useCallback(() => {
+    player.closePlayer({ silent: true, persistClosed: false });
+  }, [player.closePlayer]);
+
+  const accounts = useWorkspaceAccounts({
+    user,
+    savedAccounts,
+    switchAccount,
+    removeSavedAccount,
+    hasActivePlayerBook: Boolean(player.book),
+    closePlayerSilently,
+  });
 
   // Multi-select & batch action modals
   const [showBatchEdit, setShowBatchEdit] = useState(false);
@@ -654,8 +426,8 @@ function LibraryWorkspace() {
     showSelectionDownloadModal ||
     scanModalLibrary !== null ||
     showScanLibrariesModal ||
-    addAccountState.open ||
-    pendingRemoveAccount !== null;
+    accounts.addAccountState.open ||
+    accounts.pendingRemoveAccount !== null;
 
   const {
     selectedIds,
@@ -689,8 +461,8 @@ function LibraryWorkspace() {
     setPendingBatchProgressAction(null);
     setShowSelectionDownloadModal(false);
     setEmbedSeriesTarget(null);
-    setAccountSwitchError(null);
-  }, [location.pathname, activeLibraryId]);
+    accounts.setAccountSwitchError(null);
+  }, [location.pathname, activeLibraryId, accounts.setAccountSwitchError]);
 
   const handleSelectLibrary = useCallback(
     (libraryId: string) => {
@@ -915,26 +687,6 @@ function LibraryWorkspace() {
     ]
   );
 
-  const switchableAccounts = useMemo(
-    () =>
-      isNativeAndroid()
-        ? getNativeCurrentServerAccounts()
-            .filter((acc) => !acc.isActive && !removedNativeProfileIds.has(acc.id))
-            .map((acc) => ({
-              id: acc.id,
-              username: acc.username,
-              role: acc.role ?? null,
-            }))
-        : savedAccounts
-            .filter((acc) => acc.user.id !== user?.id)
-            .map((acc) => ({
-              id: acc.user.id,
-              username: acc.user.username,
-              role: acc.user.role,
-            })),
-    [removedNativeProfileIds, savedAccounts, user?.id]
-  );
-
   const { close: closeTasksTray } = useContext(TasksTrayActionsContext);
   const tasksUserIdRef = useRef<string | null>(user?.id ?? null);
 
@@ -978,116 +730,23 @@ function LibraryWorkspace() {
     }
   }, [location.pathname, closeTasksTray]);
 
-  const downloadToastSummaryRef = useRef(downloadToastSummary);
-  downloadToastSummaryRef.current = downloadToastSummary;
-
-  const handleCancelJobCallback = useCallback(
-    (jobId: string) => {
-      void handleCancelBatchJob(jobId);
-    },
-    [handleCancelBatchJob]
-  );
-
-  const handleCancelScanCallback = useCallback(
-    (runId: string) => {
-      void handleCancelScan(runId);
-    },
-    [handleCancelScan]
-  );
-
-  const handleCancelEmbedCallback = useCallback(
-    (bookId: string) => {
-      void handleCancelEmbed(bookId);
-    },
-    [handleCancelEmbed]
-  );
-
-  const handleRetryJobCallback = useCallback(
-    (jobId: string) => {
-      void handleRetryBatchJob(jobId);
-    },
-    [handleRetryBatchJob]
-  );
-
-  const handleRetryScanCallback = useCallback(
-    (scan: ScanProgress) => {
-      void handleRetryScan(scan);
-    },
-    [handleRetryScan]
-  );
-
-  const handleRetryEmbedCallback = useCallback(
-    (embed: EmbedJob) => {
-      void handleRetryEmbed(embed);
-    },
-    [handleRetryEmbed]
-  );
-
-  const handleCancelAllDownloadsCallback = useCallback(() => {
-    const summary = downloadToastSummaryRef.current;
-    if (!summary) return;
-    void downloads.cancelDownloads(summary.activeItems.map((i) => i.bookId));
-  }, [downloads]);
-
-  const handleCancelDownloadCallback = useCallback(
-    (bookId: string) => {
-      void downloads.cancelDownload(bookId);
-    },
-    [downloads]
-  );
-
-  const handleRetryDownloadCallback = useCallback(
-    (bookId: string) => {
-      void downloads.downloadBook(bookId);
-    },
-    [downloads]
-  );
-
-  const [undoBatchStatusById, setUndoBatchStatusById] = useState<
-    Record<string, UndoRecycleBatchStatus>
-  >({});
-
-  const handleUndoRecycleBatch = useCallback(
-    async (batchId: string) => {
-      if (!isAdmin) return;
-      setUndoBatchStatusById((prev) => (prev[batchId] ? prev : { ...prev, [batchId]: 'undoing' }));
-      try {
-        const job = await adminApi.startRecycleRestoreByBatch(batchId);
-        upsertBatchJob(job);
-        setUndoBatchStatusById((prev) => ({ ...prev, [batchId]: 'undone' }));
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) {
-          setUndoBatchStatusById((prev) => ({ ...prev, [batchId]: 'unavailable' }));
-          showFeedbackSonnerToast({
-            id: `undo-unavailable:${batchId}`,
-            title: 'Nothing to restore',
-            description: 'Items were already restored or permanently deleted from the Recycle Bin.',
-            tone: 'info',
-          });
-        } else {
-          setUndoBatchStatusById((prev) => {
-            const next = { ...prev };
-            delete next[batchId];
-            return next;
-          });
-          showFeedbackSonnerToast({
-            id: `undo-error:${batchId}`,
-            title: 'Could not restore from Recycle Bin',
-            description: err instanceof Error && err.message ? err.message : 'Please try again.',
-            tone: 'error',
-          });
-        }
-      }
-    },
-    [isAdmin, upsertBatchJob]
-  );
-
-  const handleUndoRecycleBatchCallback = useCallback(
-    (batchId: string) => {
-      void handleUndoRecycleBatch(batchId);
-    },
-    [handleUndoRecycleBatch]
-  );
+  const jobActions = useWorkspaceJobActions({
+    isAdmin,
+    activeLibraryId,
+    downloadToastSummary,
+    upsertBatchJob,
+    handleCancelBatchJob,
+    handleCancelScan,
+    handleCancelEmbed,
+    handleRetryBatchJob,
+    handleRetryScan,
+    handleRetryEmbed,
+    cancelDownloads: downloads.cancelDownloads,
+    cancelDownload: downloads.cancelDownload,
+    downloadBook: downloads.downloadBook,
+    setTrackedBooks,
+    bumpRefreshKey,
+  });
 
   const sharedBatchJobToastProps = {
     jobs: batchJobs,
@@ -1104,22 +763,22 @@ function LibraryWorkspace() {
     retryingScanRunIds,
     retryingEmbedJobIds,
     onDismiss: handleDismissBatchJob,
-    onCancelJob: isAdmin ? handleCancelJobCallback : undefined,
+    onCancelJob: isAdmin ? jobActions.handleCancelJobCallback : undefined,
     onPauseJob: handlePauseBatchJob,
     onResumeJob: handleResumeBatchJob,
-    onRetryJob: handleRetryJobCallback,
-    undoBatchStatusById,
-    onUndoRecycleBatch: isAdmin ? handleUndoRecycleBatchCallback : undefined,
+    onRetryJob: jobActions.handleRetryJobCallback,
+    undoBatchStatusById: jobActions.undoBatchStatusById,
+    onUndoRecycleBatch: isAdmin ? jobActions.handleUndoRecycleBatchCallback : undefined,
     onDismissScan: handleDismissScan,
-    onCancelScan: isAdmin ? handleCancelScanCallback : undefined,
-    onRetryScan: isAdmin ? handleRetryScanCallback : undefined,
+    onCancelScan: isAdmin ? jobActions.handleCancelScanCallback : undefined,
+    onRetryScan: isAdmin ? jobActions.handleRetryScanCallback : undefined,
     onDismissEmbed: dismissEmbedJob,
-    onCancelEmbed: isAdmin ? handleCancelEmbedCallback : undefined,
-    onRetryEmbed: isAdmin ? handleRetryEmbedCallback : undefined,
+    onCancelEmbed: isAdmin ? jobActions.handleCancelEmbedCallback : undefined,
+    onRetryEmbed: isAdmin ? jobActions.handleRetryEmbedCallback : undefined,
     downloadSummary: downloadToastSummary,
-    onCancelAllDownloads: handleCancelAllDownloadsCallback,
-    onCancelDownload: handleCancelDownloadCallback,
-    onRetryDownload: handleRetryDownloadCallback,
+    onCancelAllDownloads: jobActions.handleCancelAllDownloadsCallback,
+    onCancelDownload: jobActions.handleCancelDownloadCallback,
+    onRetryDownload: jobActions.handleRetryDownloadCallback,
     onDismissDownloads: handleDismissDownloads,
     uploadSummary: uploadToastSummary,
     onCancelUpload: handleCancelInboxUpload,
@@ -1127,22 +786,6 @@ function LibraryWorkspace() {
     onDismissAll: handleDismissAllToasts,
     onLoadScanItems: isAdmin ? handleLoadScanItems : undefined,
   };
-
-  const queryClient = useAppQueryClient();
-  const handleRemoveTrackedBook = useCallback(
-    async (trackedBookId: string) => {
-      await browseApi.deleteTrackedBook(trackedBookId);
-      setTrackedBooks((prev) => prev.filter((item) => item.id !== trackedBookId));
-      if (activeLibraryId) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.books.tracked(activeLibraryId) });
-      }
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.books.trackedDetail(trackedBookId),
-      });
-      bumpRefreshKey();
-    },
-    [activeLibraryId, bumpRefreshKey, queryClient, setTrackedBooks]
-  );
 
   const homeElement = (
     <HomePage
@@ -1262,80 +905,10 @@ function LibraryWorkspace() {
               quickScanning={quickScanning}
               onQuickScan={() => setShowScanLibrariesModal(true)}
               user={user}
-              switchableAccounts={switchableAccounts}
-              onSwitchAccount={
-                isNativeAndroid()
-                  ? (profileId) => {
-                      clearAppQueryCache();
-                      clearCachedLibraries();
-                      clearHomeCaches();
-                      clearCachedPlayerStandby();
-                      switchNativeServerProfile(profileId);
-                    }
-                  : async (targetUserId) => {
-                      const target = savedAccounts.find((a) => a.user.id === targetUserId);
-                      setAccountSwitchError(null);
-                      try {
-                        await switchAccount(targetUserId, {
-                          onBeforeReload: () => {
-                            clearAppQueryCache();
-                            clearCachedLibraries();
-                            clearHomeCaches();
-                            clearCachedPlayerStandby();
-                            if (player.book) {
-                              player.closePlayer({ silent: true, persistClosed: false });
-                            }
-                          },
-                        });
-                      } catch (err) {
-                        if (err instanceof ApiError && err.status === 401 && target) {
-                          setAddAccountState({
-                            open: true,
-                            initialUsername: target.user.username,
-                            initialMessage: `Session for ${target.user.username} expired. Please sign in again.`,
-                          });
-                        } else {
-                          setAccountSwitchError(
-                            err instanceof Error && err.message
-                              ? err.message
-                              : 'Unable to switch accounts. Please try again.'
-                          );
-                        }
-                      }
-                    }
-              }
-              onAddAccount={
-                isNativeAndroid()
-                  ? () => {
-                      clearAppQueryCache();
-                      clearCachedLibraries();
-                      clearHomeCaches();
-                      clearCachedPlayerStandby();
-                      if (!addNativeAccountForCurrentServer()) {
-                        openNativeServerSettings();
-                      }
-                    }
-                  : () => setAddAccountState({ open: true })
-              }
-              onRemoveSavedAccount={
-                isNativeAndroid()
-                  ? (profileId) => {
-                      const target = getNativeCurrentServerAccounts().find(
-                        (a) => a.id === profileId
-                      );
-                      setPendingRemoveAccount({
-                        id: profileId,
-                        username: target?.username ?? 'this account',
-                      });
-                    }
-                  : (targetUserId) => {
-                      const target = savedAccounts.find((a) => a.user.id === targetUserId);
-                      setPendingRemoveAccount({
-                        id: targetUserId,
-                        username: target?.user.username ?? 'this account',
-                      });
-                    }
-              }
+              switchableAccounts={accounts.switchableAccounts}
+              onSwitchAccount={accounts.handleSwitchAccount}
+              onAddAccount={accounts.handleAddAccount}
+              onRemoveSavedAccount={accounts.handleRemoveSavedAccount}
               onOpenAdmin={() => navigate('/admin')}
               onOpenChangelog={() => navigate('/changelog')}
               onOpenSettings={() => navigate('/settings')}
@@ -1404,15 +977,15 @@ function LibraryWorkspace() {
               }}
             >
               <OfflineBanner />
-              {accountSwitchError && (
+              {accounts.accountSwitchError && (
                 <div
                   role="alert"
                   className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300"
                 >
-                  <span>{accountSwitchError}</span>
+                  <span>{accounts.accountSwitchError}</span>
                   <button
                     type="button"
-                    onClick={() => setAccountSwitchError(null)}
+                    onClick={() => accounts.setAccountSwitchError(null)}
                     className="rounded-lg p-1 text-rose-300/80 transition hover:bg-rose-500/20 hover:text-rose-200"
                     aria-label="Dismiss account switch error"
                   >
@@ -1463,7 +1036,9 @@ function LibraryWorkspace() {
                         authorsList={authorsList}
                         narratorsList={narratorsList}
                         trackedBooks={trackedBooks}
-                        onRemoveTrackedBook={isAdmin ? handleRemoveTrackedBook : undefined}
+                        onRemoveTrackedBook={
+                          isAdmin ? jobActions.handleRemoveTrackedBook : undefined
+                        }
                         missingBooks={missingBooks}
                         orphanedMissingTracks={orphanedMissingTracks}
                         booksWithMissingTracks={booksWithMissingTracks}
@@ -1659,7 +1234,7 @@ function LibraryWorkspace() {
             summaryParams={toastTraySummaryParams}
             hasAnyTasks={toastTraySummary.hasAny}
             initialServerJobsHydrated={initialServerJobsHydrated}
-            onUndoRecycleBatch={isAdmin ? handleUndoRecycleBatchCallback : undefined}
+            onUndoRecycleBatch={isAdmin ? jobActions.handleUndoRecycleBatchCallback : undefined}
           />
 
           {/* Optional Reload / Blink Diagnostics Toast */}
@@ -1786,12 +1361,9 @@ function LibraryWorkspace() {
               onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
               onConfirmSignOut={async () => {
                 if (player.book) {
-                  player.closePlayer({ silent: true, persistClosed: false });
+                  closePlayerSilently();
                 }
-                clearAppQueryCache();
-                clearCachedLibraries();
-                clearHomeCaches();
-                clearCachedPlayerStandby();
+                clearWorkspaceSessionCaches();
                 await logout();
               }}
               pendingBatchProgressAction={pendingBatchProgressAction}
@@ -1804,30 +1376,17 @@ function LibraryWorkspace() {
               onConfirmBatchProgressAction={() =>
                 handleBatchProgress(pendingBatchProgressAction === 'mark-finished')
               }
-              addAccountState={addAccountState}
+              addAccountState={accounts.addAccountState}
               onBeforeAddAccountSwitch={() => {
-                clearAppQueryCache();
-                clearCachedLibraries();
-                clearHomeCaches();
-                clearCachedPlayerStandby();
+                clearWorkspaceSessionCaches();
                 if (player.book) {
-                  player.closePlayer({ silent: true, persistClosed: false });
+                  closePlayerSilently();
                 }
               }}
-              onCloseAddAccount={() => setAddAccountState({ open: false })}
-              pendingRemoveAccount={pendingRemoveAccount}
-              onCloseRemoveAccount={() => setPendingRemoveAccount(null)}
-              onConfirmRemoveAccount={() => {
-                if (!pendingRemoveAccount) return;
-                const target = pendingRemoveAccount;
-                setPendingRemoveAccount(null);
-                if (isNativeAndroid()) {
-                  setRemovedNativeProfileIds((prev) => new Set(prev).add(target.id));
-                  removeNativeServerProfile(target.id);
-                } else {
-                  removeSavedAccount(target.id);
-                }
-              }}
+              onCloseAddAccount={() => accounts.setAddAccountState({ open: false })}
+              pendingRemoveAccount={accounts.pendingRemoveAccount}
+              onCloseRemoveAccount={() => accounts.setPendingRemoveAccount(null)}
+              onConfirmRemoveAccount={accounts.handleConfirmRemoveAccount}
             />
 
             {scanModalLibrary !== null && (

@@ -140,24 +140,24 @@ describe('awaitWithTimeoutBound', () => {
 });
 
 describe('PlayerContext offline blob lifecycle regression guards', () => {
-  const playerContextSource = readFileSync(
-    resolve(import.meta.dir, '../src/context/PlayerContext.tsx'),
+  const trackLoaderSource = readFileSync(
+    resolve(import.meta.dir, '../src/context/player/useAudioTrackLoader.ts'),
     'utf8'
   );
 
   it('keeps loadTrackIntoAudio decoupled from playbackRate, volume, and muted state deps', () => {
-    const match = playerContextSource.match(
+    const match = trackLoaderSource.match(
       /const loadTrackIntoAudio = useCallback\([\s\S]*?,\s*\[([^\]]*)\]\s*\);/
     );
     expect(match).not.toBeNull();
     const deps = match![1]!;
-    expect(deps).not.toContain('playbackRate');
-    expect(deps).not.toContain('volume');
-    expect(deps).not.toContain('muted');
+    expect(deps).not.toMatch(/\bplaybackRate\b/);
+    expect(deps).not.toMatch(/\bvolume\b/);
+    expect(deps).not.toMatch(/\bmuted\b/);
   });
 
   it('does not revoke active object URLs in the download-event effect cleanup', () => {
-    const match = playerContextSource.match(
+    const match = trackLoaderSource.match(
       /window\.addEventListener\(DOWNLOAD_DELETED_EVENT[\s\S]*?window\.removeEventListener\(DOWNLOAD_COMPLETED_EVENT[\s\S]*?\}\s*,\s*\[([^\]]*)\]\);/
     );
     expect(match).not.toBeNull();
