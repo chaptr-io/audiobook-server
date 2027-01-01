@@ -18,52 +18,58 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 let memoryAllLibrariesSnapshot: FullLibrarySnapshotRecord | null = null;
 const knownSnapshotFingerprints = new Map<string, string>();
 
+function hashMixStr(h1: number, h2: number, str: string): [number, number] {
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ 0x1f, 2654435761);
+  h2 = Math.imul(h2 ^ 0x1f, 1597334677);
+  return [h1, h2];
+}
+
 export function computeFullLibrarySnapshotFingerprint(
   books: readonly BookSummary[],
   seriesList: readonly SeriesSummary[],
   trackedBooks?: readonly TrackedBookSummary[]
 ): string {
-  let maxBookUpdatedAt = '';
-  let maxProgressUpdatedAt = '';
-  let finishedCount = 0;
-  let organizedCount = 0;
-  let syncedMetaCount = 0;
-  let progressTimeSum = 0;
+  let h1 = 0xdeadbeef ^ books.length;
+  let h2 = 0x41c6ce57 ^ seriesList.length;
+
   for (const b of books) {
-    if (b.updatedAt > maxBookUpdatedAt) maxBookUpdatedAt = b.updatedAt;
-    if (b.isOrganized === true) organizedCount++;
-    if (b.fileMetadataSynced === true) syncedMetaCount++;
     const p = b.progress;
-    if (p) {
-      if (p.isFinished) finishedCount++;
-      if (p.serverUpdatedAt && p.serverUpdatedAt > maxProgressUpdatedAt) {
-        maxProgressUpdatedAt = p.serverUpdatedAt;
-      }
-      if (Number.isFinite(p.positionSec)) {
-        progressTimeSum += Math.round(p.positionSec);
-      }
-    }
+    const overallPos = p
+      ? Number.isFinite(p.overallPositionSec)
+        ? Math.round(p.overallPositionSec!)
+        : Number.isFinite(p.positionSec)
+          ? Math.round(p.positionSec)
+          : -1
+      : -1;
+    const pos = p && Number.isFinite(p.positionSec) ? Math.round(p.positionSec) : -1;
+    const row = `${b.id}|${b.libraryId ?? ''}|${b.updatedAt}|${b.userRating ?? ''}|${b.userReview?.length ?? 0}|${b.rating ?? ''}|${b.ratingCount ?? ''}|${b.coverUrl ?? ''}|${b.isOrganized === null ? 'n' : b.isOrganized ? '1' : '0'}|${b.fileMetadataSynced === null ? 'n' : b.fileMetadataSynced ? '1' : '0'}|${p?.serverUpdatedAt ?? ''}|${overallPos}|${pos}|${p?.isFinished ? '1' : '0'}`;
+    [h1, h2] = hashMixStr(h1, h2, row);
   }
 
-  let maxSeriesUpdatedAt = '';
-  let missingCount = 0;
-  let trackedSeriesCount = 0;
   for (const s of seriesList) {
-    if (s.updatedAt > maxSeriesUpdatedAt) maxSeriesUpdatedAt = s.updatedAt;
-    if (s.tracked) trackedSeriesCount++;
-    if (Array.isArray(s.audibleMissingBooks)) missingCount += s.audibleMissingBooks.length;
+    const missingLen = Array.isArray(s.audibleMissingBooks) ? s.audibleMissingBooks.length : 0;
+    const row = `S|${s.id}|${s.updatedAt}|${s.bookCount}|${s.completedCount}|${s.tracked ? '1' : '0'}|${missingLen}`;
+    [h1, h2] = hashMixStr(h1, h2, row);
   }
 
-  let trackedPart = 'none';
   if (trackedBooks) {
-    let maxTrackedUpdatedAt = '';
     for (const tb of trackedBooks) {
-      if (tb.updatedAt > maxTrackedUpdatedAt) maxTrackedUpdatedAt = tb.updatedAt;
+      const row = `T|${tb.id}|${tb.updatedAt}|${tb.libraryId ?? ''}`;
+      [h1, h2] = hashMixStr(h1, h2, row);
     }
-    trackedPart = `${trackedBooks.length}:${maxTrackedUpdatedAt}`;
+  } else {
+    [h1, h2] = hashMixStr(h1, h2, 'T|none');
   }
 
-  return `${books.length}:${maxBookUpdatedAt}:${maxProgressUpdatedAt}:${finishedCount}:${organizedCount}:${syncedMetaCount}:${progressTimeSum}|${seriesList.length}:${maxSeriesUpdatedAt}:${trackedSeriesCount}:${missingCount}|${trackedPart}`;
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hash53 = 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  return `${books.length}:${seriesList.length}:${trackedBooks ? trackedBooks.length : 'n'}:${hash53.toString(36)}`;
 }
 
 export function getMemoryAllLibrariesSnapshot(): FullLibrarySnapshotRecord | null {
@@ -101,6 +107,7 @@ function openCacheDb(): Promise<IDBDatabase> {
     };
     req.onblocked = () => {
       dbPromise = null;
+      reject(new Error('Library cache database open blocked by another tab'));
     };
     req.onerror = () => {
       dbPromise = null;

@@ -111,7 +111,9 @@ export function clearAppQueryCache(): void {
 export function invalidateCatalogQueries(options?: {
   bookId?: string | null;
   includeLibraries?: boolean;
+  refetchType?: 'active' | 'inactive' | 'all' | 'none';
 }): void {
+  const refetchType = options?.refetchType ?? 'active';
   if (options?.bookId) {
     removeSessionDetail(`book:${options.bookId}`);
   } else {
@@ -133,11 +135,12 @@ export function invalidateCatalogQueries(options?: {
     keys.push(queryKeys.libraries.all);
   }
   for (const queryKey of keys) {
-    void appQueryClient.invalidateQueries({ queryKey });
+    void appQueryClient.invalidateQueries({ queryKey, refetchType });
   }
   if (options?.bookId) {
     void appQueryClient.invalidateQueries({
       queryKey: queryKeys.books.detailPrefix(options.bookId),
+      refetchType,
     });
   }
 }

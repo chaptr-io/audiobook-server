@@ -99,8 +99,9 @@ export const BookCover = memo(function BookCover({
 
   // Single retry for transient network errors or expired auth cookies on /api/ covers
   // so covers don't stay stuck on placeholders when the access_token cookie expires.
+  // Skip when a working localCoverUrl is already being served so we don't flash it away.
   useEffect(() => {
-    if (!imgFailed || !isOnline || !networkSrc || retryAttempt >= 1) return;
+    if (!imgFailed || !isOnline || !networkSrc || retryAttempt >= 1 || preferLocal) return;
     let cancelled = false;
     let timer: number | undefined;
 
@@ -135,7 +136,16 @@ export const BookCover = memo(function BookCover({
         window.clearTimeout(timer);
       }
     };
-  }, [imgFailed, isOnline, networkSrc, retryAttempt, localCoverUrl, localImgFailed, onImageError]);
+  }, [
+    imgFailed,
+    isOnline,
+    networkSrc,
+    preferLocal,
+    retryAttempt,
+    localCoverUrl,
+    localImgFailed,
+    onImageError,
+  ]);
 
   const checkAspect = (el: HTMLImageElement | null) => {
     if (!el || el.naturalWidth <= 0 || el.naturalHeight <= 0) {
@@ -196,9 +206,10 @@ export const BookCover = memo(function BookCover({
             return;
           }
           setImgFailed(true);
-          const willRetryApiCover =
-            isOnline && retryAttempt < 1 && Boolean(networkSrc?.startsWith('/api/'));
-          if (!willRetryApiCover && (!localCoverUrl || localImgFailed)) {
+          const hasWorkingLocalFallback = Boolean(localCoverUrl && !localImgFailed);
+          const willRetryCover =
+            isOnline && retryAttempt < 1 && Boolean(networkSrc) && !hasWorkingLocalFallback;
+          if (!willRetryCover && !hasWorkingLocalFallback) {
             onImageError?.();
           }
         }}

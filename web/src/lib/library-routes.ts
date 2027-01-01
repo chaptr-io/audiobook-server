@@ -82,7 +82,7 @@ export function libraryPaths(libraryId: string | null | undefined) {
       addNew: '/add',
       addBook: '/add?tab=books',
       addSeries: '/add?tab=series',
-      trackedBookDetail: (id: string) => `/tracked-books/${id}`,
+      trackedBookDetail: (id: string) => `/tracked-books/${encodeURIComponent(id)}`,
       missingBookDetail: (asin: string) => `/missing-books/${encodeURIComponent(asin)}`,
       missingGapBookDetail: (seriesId: string, sequence: string) =>
         `/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
@@ -90,11 +90,11 @@ export function libraryPaths(libraryId: string | null | undefined) {
         seriesName: string,
         options?: { author?: string | null; region?: string | null }
       ) => buildMissingSeriesUrl('', seriesName, options),
-      seriesDetail: (id: string) => `/series/${id}`,
+      seriesDetail: (id: string) => `/series/${encodeURIComponent(id)}`,
       authors: '/authors',
-      authorDetail: (id: string) => `/authors/${id}`,
+      authorDetail: (id: string) => `/authors/${encodeURIComponent(id)}`,
       narrators: '/narrators',
-      narratorDetail: (id: string) => `/narrators/${id}`,
+      narratorDetail: (id: string) => `/narrators/${encodeURIComponent(id)}`,
       issues: '/issues',
       search: '/search',
     };
@@ -108,7 +108,7 @@ export function libraryPaths(libraryId: string | null | undefined) {
     addNew: `${base}/add`,
     addBook: `${base}/add?tab=books`,
     addSeries: `${base}/add?tab=series`,
-    trackedBookDetail: (id: string) => `/tracked-books/${id}`,
+    trackedBookDetail: (id: string) => `${base}/tracked-books/${encodeURIComponent(id)}`,
     missingBookDetail: (asin: string) => `${base}/missing-books/${encodeURIComponent(asin)}`,
     missingGapBookDetail: (seriesId: string, sequence: string) =>
       `${base}/missing-books/gap/${encodeURIComponent(seriesId)}/${encodeURIComponent(sequence)}`,
@@ -116,11 +116,11 @@ export function libraryPaths(libraryId: string | null | undefined) {
       seriesName: string,
       options?: { author?: string | null; region?: string | null }
     ) => buildMissingSeriesUrl(base, seriesName, options),
-    seriesDetail: (id: string) => `${base}/series/${id}`,
+    seriesDetail: (id: string) => `${base}/series/${encodeURIComponent(id)}`,
     authors: `${base}/authors`,
-    authorDetail: (id: string) => `${base}/authors/${id}`,
+    authorDetail: (id: string) => `${base}/authors/${encodeURIComponent(id)}`,
     narrators: `${base}/narrators`,
-    narratorDetail: (id: string) => `${base}/narrators/${id}`,
+    narratorDetail: (id: string) => `${base}/narrators/${encodeURIComponent(id)}`,
     issues: `${base}/issues`,
     search: `${base}/search`,
   };
@@ -346,7 +346,7 @@ export function computeIsWorkspaceLoading({
     return false;
   }
 
-  if (isLibraryDetailRoute(normalized)) {
+  if (isLibraryDetailRoute(normalized) || /^\/library\/[^/]+\/add$/.test(normalized)) {
     return false;
   }
 

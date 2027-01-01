@@ -52,6 +52,12 @@ export interface LibraryFormPageProps {
   onSaved: (saved: LibrarySummary, isNew: boolean) => void;
 }
 
+function normalizeFolderPathInput(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/\/+$/, '') || '/';
+}
+
 export function LibraryFormPage({
   libraries,
   librariesLoaded = true,
@@ -76,32 +82,55 @@ export function LibraryFormPage({
     }
   }, [navigate]);
 
+  useHeaderBackAction(
+    isEditRoute && !library
+      ? {
+          onClick: handleBack,
+          label: 'Go back',
+        }
+      : null
+  );
+
   if (isEditRoute && !library) {
     if (!librariesLoaded) {
       return (
-        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-          <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-sm text-stone-300">
-            <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-            <span>Loading library…</span>
+        <div className="min-h-full pb-28">
+          <PageHeader
+            singleRow
+            innerClassName="mx-auto max-w-6xl"
+            left={<h1 className="truncate text-lg font-bold text-stone-100">Update Library</h1>}
+          />
+          <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+            <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-sm text-stone-300">
+              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+              <span>Loading library…</span>
+            </div>
           </div>
         </div>
       );
     }
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-center">
-          <p className="text-sm font-medium text-stone-200">Library not found.</p>
-          <p className="mt-1 text-xs text-stone-400">
-            It may have been deleted or you may not have access to it.
-          </p>
-          <button
-            type="button"
-            onClick={handleBack}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Go Back
-          </button>
+      <div className="min-h-full pb-28">
+        <PageHeader
+          singleRow
+          innerClassName="mx-auto max-w-6xl"
+          left={<h1 className="truncate text-lg font-bold text-stone-100">Update Library</h1>}
+        />
+        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+          <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 text-center">
+            <p className="text-sm font-medium text-stone-200">Library not found.</p>
+            <p className="mt-1 text-xs text-stone-400">
+              It may have been deleted or you may not have access to it.
+            </p>
+            <button
+              type="button"
+              onClick={handleBack}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Go Back
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -323,9 +352,8 @@ function LibraryFormContent({
   };
 
   const addFolderPath = (rawPath: string) => {
-    const trimmed = rawPath.trim();
-    if (!trimmed) return;
-    const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, '') : trimmed;
+    const normalized = normalizeFolderPathInput(rawPath);
+    if (!normalized) return;
     if (folders.some((f) => f.fullPath === normalized)) {
       setError(`Folder already added: ${normalized}`);
       return;
@@ -357,11 +385,10 @@ function LibraryFormContent({
     }
 
     const finalFolderPaths = folders.map((f) => f.fullPath);
-    const pendingPath = newFolderInput.trim();
-    if (pendingPath) {
-      const normalized = pendingPath.length > 1 ? pendingPath.replace(/\/+$/, '') : pendingPath;
-      if (!finalFolderPaths.includes(normalized)) {
-        finalFolderPaths.push(normalized);
+    const normalizedPending = normalizeFolderPathInput(newFolderInput);
+    if (normalizedPending) {
+      if (!finalFolderPaths.includes(normalizedPending)) {
+        finalFolderPaths.push(normalizedPending);
       }
     }
     const initialFolderPaths = library.folders.map((f) => f.fullPath);
@@ -392,11 +419,10 @@ function LibraryFormContent({
 
     // Include any unsaved path typed in the newFolderInput box
     const finalFolders: EditableFolder[] = [...folders];
-    const pendingPath = newFolderInput.trim();
-    if (pendingPath) {
-      const normalized = pendingPath.length > 1 ? pendingPath.replace(/\/+$/, '') : pendingPath;
-      if (!finalFolders.some((f) => f.fullPath === normalized)) {
-        finalFolders.push({ fullPath: normalized });
+    const normalizedPending = normalizeFolderPathInput(newFolderInput);
+    if (normalizedPending) {
+      if (!finalFolders.some((f) => f.fullPath === normalizedPending)) {
+        finalFolders.push({ fullPath: normalizedPending });
       }
     }
 

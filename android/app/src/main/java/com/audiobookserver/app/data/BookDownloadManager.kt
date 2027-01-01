@@ -637,6 +637,7 @@ class BookDownloadManager(
                 totalBytes = rec.totalBytes,
                 downloadedAt = rec.downloadedAt,
                 progress = rec.book.progress,
+                readingProgress = rec.book.readingProgress,
                 tracks = rec.book.tracks.map { it.toDownloadDigest() },
                 libraryId = rec.book.libraryId?.takeIf { it.isNotBlank() },
                 series = resolvedSeries,

@@ -3,6 +3,7 @@ package com.audiobookserver.app.ui
 import com.audiobookserver.app.data.BookDownloadStateDto
 import com.audiobookserver.app.data.DownloadTrackDigestDto
 import com.audiobookserver.app.data.ProgressDto
+import com.audiobookserver.app.data.ReadingProgressDto
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -71,5 +72,23 @@ class OfflineLibraryScreenTest {
 
         assertEquals(1f, computeOfflineBookProgress(finished), 0.0001f)
         assertEquals(0f, computeOfflineBookProgress(unstarted), 0.0001f)
+    }
+
+    @Test
+    fun `computes reading progress for ebook-only offline downloads`() {
+        val ebookOnly = BookDownloadStateDto(
+            bookId = "book-5",
+            title = "Offline EPUB",
+            status = "downloaded",
+            durationSec = 0.0,
+            hasAudio = false,
+            hasEbook = true,
+            readingProgress = ReadingProgressDto(
+                bookId = "book-5",
+                fraction = 0.42,
+            ),
+        )
+
+        assertEquals(0.42f, computeOfflineBookProgress(ebookOnly), 0.0001f)
     }
 }

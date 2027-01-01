@@ -1,3 +1,4 @@
+import { clearStoredActiveLibraryId } from '../hooks/useLibraryWorkspaceData';
 import { clearHardcoverEnabledCache } from '../components/books/hardcover-row-utils';
 import { resetDownloadsStore } from '../stores/downloads-store';
 import { resetPlayerStores } from '../stores/player-store';
@@ -6,6 +7,7 @@ import { clearAudioIdentifyLibraryNamesCache } from './audio-identify-cache';
 import { clearBookPlaybackOverrides } from './book-playback-overrides';
 import { clearHomeCaches } from './home-cache';
 import { clearCachedLibraries } from './library-cache';
+import { clearSharedLibraryFilters } from './library-filters';
 import { clearCachedFullLibrarySnapshots } from './library-snapshot-idb';
 import { clearCachedUserNotes } from './notes-cache';
 import { bumpOfflineDataEpoch, clearAllOfflineData } from './offline-db';
@@ -42,6 +44,8 @@ export async function runCrossUserOfflineCacheCleanup(): Promise<void> {
   resetDownloadsStore({ preserveMounted: true });
   resetPlayerStores({ preserveMounted: true });
   clearCachedLibraries();
+  clearStoredActiveLibraryId();
+  clearSharedLibraryFilters();
   clearHomeCaches();
   clearCachedPlayerStandby();
   clearAllLocalPlaybackHistory();

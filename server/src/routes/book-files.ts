@@ -1,7 +1,7 @@
 import { rm, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import {
   bookEbooks,
   books,
@@ -14,6 +14,7 @@ import {
 } from '../db/schema';
 import { parseCachedFileMetadataSnapshot } from '../lib/file-metadata-sync';
 import {
+  type BookLibraryFileScopeOptions,
   listBookLibraryFiles,
   listBookParentDirectories,
   listBookScopedDirectory,
@@ -179,6 +180,37 @@ const deleteBookFileRoute = createRoute({
   },
 });
 
+function loadBookFileScopeOptions(
+  db: AppDependencies['db'],
+  book: { id: string; folderId: string | null; libraryId: string | null; relativePath: string }
+): BookLibraryFileScopeOptions {
+  const siblingConds = [ne(books.id, book.id), isNull(books.trashedAt)];
+  if (book.folderId) {
+    siblingConds.push(eq(books.folderId, book.folderId));
+  } else if (book.libraryId) {
+    siblingConds.push(eq(books.libraryId, book.libraryId));
+  }
+  const siblingBookRelativePaths = db
+    .select({ relativePath: books.relativePath })
+    .from(books)
+    .where(and(...siblingConds))
+    .all()
+    .map((row) => row.relativePath);
+
+  const normalizedBookRel = book.relativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const ownedTrackRelativePaths =
+    normalizedBookRel === ''
+      ? db
+          .select({ relativePath: tracks.relativePath })
+          .from(tracks)
+          .where(eq(tracks.bookId, book.id))
+          .all()
+          .map((row) => row.relativePath)
+      : undefined;
+
+  return { siblingBookRelativePaths, ownedTrackRelativePaths };
+}
+
 export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies): void {
   router.openapi(downloadBookFileRoute, async (c) => {
     const auth = c.get('auth');
@@ -194,7 +226,14 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     }
 
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-    const resolved = await resolveBookOwnedFile(bookRootDir, book.id, book.relativePath, reqPath);
+    const scopeOptions = loadBookFileScopeOptions(deps.db, book);
+    const resolved = await resolveBookOwnedFile(
+      bookRootDir,
+      book.id,
+      book.relativePath,
+      reqPath,
+      scopeOptions
+    );
     if (!resolved) {
       return c.json({ error: 'File not found' }, 404);
     }
@@ -250,6 +289,7 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     }
 
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const scopeOptions = loadBookFileScopeOptions(deps.db, book);
     const absBookPath = resolve(bookRootDir, book.relativePath);
     const fallbackKind: 'folder' | 'file' = isStandaloneAudioRelativePath(book.relativePath)
       ? 'file'
@@ -259,7 +299,7 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       stat(absBookPath)
         .then((st): 'folder' | 'file' => (st.isFile() ? 'file' : 'folder'))
         .catch(() => fallbackKind),
-      listBookLibraryFiles(bookRootDir, book.id, book.relativePath),
+      listBookLibraryFiles(bookRootDir, book.id, book.relativePath, scopeOptions),
       isAdmin ? listBookParentDirectories(bookRootDir, book.relativePath) : Promise.resolve([]),
     ]);
 
@@ -295,7 +335,14 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
 
     try {
       const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-      const resolved = await resolveBookOwnedFile(bookRootDir, book.id, book.relativePath, reqPath);
+      const scopeOptions = loadBookFileScopeOptions(deps.db, book);
+      const resolved = await resolveBookOwnedFile(
+        bookRootDir,
+        book.id,
+        book.relativePath,
+        reqPath,
+        scopeOptions
+      );
       if (!resolved) {
         return c.json({ error: 'File not found' }, 404);
       }

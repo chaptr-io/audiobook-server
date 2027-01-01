@@ -12,7 +12,7 @@ import {
   Minus,
   Trash2,
 } from 'lucide-react';
-import type { RefObject } from 'react';
+import { memo, type RefObject, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatBytes, formatDuration } from '../../lib/format';
@@ -70,7 +70,7 @@ interface LibraryListTableProps {
   onRemoveTrackedBook?: (id: string) => void;
 }
 
-function LibraryListBookRow({
+const LibraryListBookRow = memo(function LibraryListBookRow({
   book,
   filteredBooks,
   sort,
@@ -328,9 +328,9 @@ function LibraryListBookRow({
       </td>
     </tr>
   );
-}
+});
 
-function LibraryListMissingBookRow({
+const LibraryListMissingBookRow = memo(function LibraryListMissingBookRow({
   entry,
   sort,
   checkboxCellClass,
@@ -565,9 +565,9 @@ function LibraryListMissingBookRow({
       </td>
     </tr>
   );
-}
+});
 
-function LibraryListSeriesRow({
+const LibraryListSeriesRow = memo(function LibraryListSeriesRow({
   entry,
   isExpanded,
   sort,
@@ -823,13 +823,13 @@ function LibraryListSeriesRow({
       </td>
     </tr>
   );
-}
+});
 
 export function LibraryListTable({
   listContainerRef,
   listVirtual,
   listRows,
-  filteredBooks,
+  filteredBooks: _filteredBooks,
   sort,
   sortDir,
   hideAuthorFilter,
@@ -853,6 +853,25 @@ export function LibraryListTable({
   const checkboxCellClass = selectionMode
     ? 'w-10 py-2.5 pl-3 pr-1'
     : 'hidden w-10 py-2.5 pl-3 pr-1 sm:table-cell';
+
+  const orderedListBooks = useMemo(() => {
+    const out: BookSummary[] = [];
+    for (const row of listRows) {
+      if (row.kind === 'book') out.push(row.book);
+    }
+    return out;
+  }, [listRows]);
+
+  const libraryPathsCache = useMemo(() => new Map<string, ReturnType<typeof libraryPaths>>(), []);
+  const getCachedPaths = (targetLibId: string | null | undefined) => {
+    if (!targetLibId || targetLibId === libraryId) return paths;
+    let cached = libraryPathsCache.get(targetLibId);
+    if (!cached) {
+      cached = libraryPaths(targetLibId);
+      libraryPathsCache.set(targetLibId, cached);
+    }
+    return cached;
+  };
 
   const renderSortIcon = (field: LibrarySort) => {
     const matches = sort === field || (field === 'author' && sort === 'author_last_first');
@@ -948,17 +967,18 @@ export function LibraryListTable({
               const libraryLabel = row.book.libraryId
                 ? libraryNameMap?.get(row.book.libraryId)
                 : undefined;
+              const bookPaths = getCachedPaths(row.book.libraryId);
               return (
                 <LibraryListBookRow
                   key={row.key}
                   book={row.book}
-                  filteredBooks={filteredBooks}
+                  filteredBooks={orderedListBooks}
                   sort={sort}
                   isSelected={selectedIds.has(row.book.id)}
                   selectionMode={selectionMode}
                   checkboxCellClass={checkboxCellClass}
                   coverVersion={coverVersions[row.book.id] ?? 0}
-                  paths={paths}
+                  paths={bookPaths}
                   libraryLabel={libraryLabel}
                   onToggleSelect={onToggleSelect}
                   indented={row.indented}
@@ -994,7 +1014,7 @@ export function LibraryListTable({
               activeBookId && entry.books.some((b) => b.id === activeBookId)
             );
             const seriesPaths = entry.seriesId
-              ? libraryPaths(resolveSeriesLibraryId?.(entry.seriesId) ?? libraryId)
+              ? getCachedPaths(resolveSeriesLibraryId?.(entry.seriesId) ?? libraryId)
               : paths;
 
             return (

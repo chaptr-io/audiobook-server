@@ -1,5 +1,6 @@
 import {
   and,
+  asc,
   desc,
   eq,
   getTableColumns,
@@ -12,7 +13,18 @@ import {
 } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { searchBookIdsFts } from '../../db/fts';
-import { books, libraries, libraryFolders, progress } from '../../db/schema';
+import {
+  authors,
+  bookAuthors,
+  bookNarrators,
+  bookSeries,
+  books,
+  libraries,
+  libraryFolders,
+  narrators,
+  progress,
+  series,
+} from '../../db/schema';
 import { canAccessLibrary } from '../../lib/permissions';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
@@ -181,6 +193,14 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     if (!canAccessLibrary(auth, libId)) {
       return c.json({ error: 'Library not found' }, 404);
     }
+    const libExists = deps.db
+      .select({ id: libraries.id })
+      .from(libraries)
+      .where(eq(libraries.id, libId))
+      .get();
+    if (!libExists) {
+      return c.json({ error: 'Library not found' }, 404);
+    }
 
     const rawLimit = Number(c.req.query('limit') ?? 0);
     const limit =
@@ -193,132 +213,232 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     const isDesc = c.req.query('desc') === '1' || c.req.query('desc') === 'true';
     const filterParam = c.req.query('filter')?.trim() ?? '';
 
-    const rawBooks = deps.db
-      .select(absLightBookColumns)
-      .from(books)
-      .where(and(eq(books.libraryId, libId), isNull(books.trashedAt), isNull(books.missingAt)))
-      .all();
+    const baseConds = [
+      eq(books.libraryId, libId),
+      isNull(books.trashedAt),
+      isNull(books.missingAt),
+      ...(auth.role !== 'admin' && !auth.permissions.canAccessExplicit
+        ? [eq(books.explicit, false)]
+        : []),
+    ];
 
-    let accessible = filterAccessibleBooks(auth, rawBooks);
+    // SQL-level pagination fast path when no JS-only filter or progress/random sort is active
+    const sqlOrderExpr =
+      sort === 'addedAt' || sort === 'birthtimeMs'
+        ? isDesc
+          ? desc(books.createdAt)
+          : asc(books.createdAt)
+        : sort === 'mtimeMs'
+          ? isDesc
+            ? desc(books.updatedAt)
+            : asc(books.updatedAt)
+          : sort === 'media.metadata.publishedYear'
+            ? isDesc
+              ? desc(books.publishedYear)
+              : asc(books.publishedYear)
+            : sort === 'media.metadata.authorName' || sort === 'media.metadata.authorNameLF'
+              ? isDesc
+                ? desc(books.author)
+                : asc(books.author)
+              : sort === 'media.duration'
+                ? isDesc
+                  ? desc(books.durationSec)
+                  : asc(books.durationSec)
+                : sort === 'media.metadata.title'
+                  ? isDesc
+                    ? desc(books.title)
+                    : asc(books.title)
+                  : null;
 
-    if (filterParam) {
-      const dotIdx = filterParam.indexOf('.');
-      const group = dotIdx >= 0 ? filterParam.slice(0, dotIdx) : filterParam;
-      const encodedVal = dotIdx >= 0 ? filterParam.slice(dotIdx + 1) : '';
-      const filterVal = encodedVal ? decodeAbsFilterValue(encodedVal) : '';
-      const filterLower = filterVal.toLowerCase();
+    let total: number;
+    let paged: Array<typeof books.$inferSelect>;
 
-      if (filterVal) {
-        if (group === 'genres') {
-          accessible = accessible.filter((b) =>
-            parseJsonStringArray(b.genresJson).some((g) => g.toLowerCase() === filterLower)
-          );
-        } else if (group === 'tags') {
-          accessible = accessible.filter((b) =>
-            parseJsonStringArray(b.tagsJson).some((t) => t.toLowerCase() === filterLower)
-          );
-        } else if (group === 'languages') {
-          accessible = accessible.filter((b) => (b.language ?? '').toLowerCase() === filterLower);
-        } else if (group === 'authors' || group === 'series' || group === 'narrators') {
-          const allIds = accessible.map((b) => b.id);
-          const filterRels = loadBookRelations(deps, allIds, { includeTracksAndChapters: false });
-          if (group === 'authors') {
-            accessible = accessible.filter((b) =>
-              (filterRels.authorsByBook.get(b.id) ?? []).some(
-                (a) => a.id === filterVal || a.name.toLowerCase() === filterLower
-              )
-            );
-          } else if (group === 'series') {
-            accessible = accessible.filter((b) =>
-              (filterRels.seriesByBook.get(b.id) ?? []).some(
-                (s) => s.id === filterVal || s.name.toLowerCase() === filterLower
-              )
-            );
-          } else if (group === 'narrators') {
-            accessible = accessible.filter(
-              (b) =>
-                (b.narrator ?? '').toLowerCase() === filterLower ||
-                (filterRels.narratorsByBook.get(b.id) ?? []).some(
-                  (n) => n.toLowerCase() === filterLower
-                )
-            );
-          }
-        } else if (group === 'progress') {
-          const progRows = deps.db
+    if (!filterParam && sqlOrderExpr !== null) {
+      const whereClause = and(...baseConds);
+      total =
+        deps.db
+          .select({ count: sql<number>`count(*)` })
+          .from(books)
+          .where(whereClause)
+          .get()?.count ?? 0;
+      paged =
+        total === 0 || page * limit >= total
+          ? []
+          : deps.db
+              .select(absLightBookColumns)
+              .from(books)
+              .where(whereClause)
+              .orderBy(sqlOrderExpr, asc(books.title))
+              .limit(limit)
+              .offset(page * limit)
+              .all();
+    } else {
+      const rawBooks = deps.db
+        .select(absLightBookColumns)
+        .from(books)
+        .where(and(...baseConds))
+        .all();
+
+      let accessible = filterAccessibleBooks(auth, rawBooks);
+      let cachedLibProgByBook: Map<string, typeof progress.$inferSelect> | null = null;
+      const getLibProgByBook = () => {
+        if (cachedLibProgByBook) return cachedLibProgByBook;
+        const accessibleIds = accessible.map((b) => b.id);
+        const rows = queryInChunks(accessibleIds, (chunk) =>
+          deps.db
             .select()
             .from(progress)
-            .where(eq(progress.userId, auth.userId))
-            .all();
-          const progByBook = new Map(progRows.map((p) => [p.bookId, p]));
-          const overallPosByBook =
-            filterLower === 'in-progress' || filterLower === 'not-started'
-              ? computeAbsOverallPositionsByBook(
-                  deps,
-                  progRows.filter((p) => !p.isFinished)
-                )
-              : null;
-          accessible = accessible.filter((b) => {
-            const p = progByBook.get(b.id);
-            if (filterLower === 'finished') return Boolean(p?.isFinished);
-            if (filterLower === 'not-finished') return !p?.isFinished;
-            const overallSec = p ? (overallPosByBook?.get(b.id) ?? 0) : 0;
-            if (filterLower === 'in-progress') return Boolean(p && !p.isFinished && overallSec > 0);
-            if (filterLower === 'not-started') return !p || (!p.isFinished && overallSec <= 0);
-            return true;
-          });
+            .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
+            .all()
+        );
+        cachedLibProgByBook = new Map(rows.map((p) => [p.bookId, p]));
+        return cachedLibProgByBook;
+      };
+
+      if (filterParam) {
+        const dotIdx = filterParam.indexOf('.');
+        const group = dotIdx >= 0 ? filterParam.slice(0, dotIdx) : filterParam;
+        const encodedVal = dotIdx >= 0 ? filterParam.slice(dotIdx + 1) : '';
+        const filterVal = encodedVal ? decodeAbsFilterValue(encodedVal) : '';
+        const filterLower = filterVal.toLowerCase();
+
+        if (filterVal) {
+          if (group === 'genres') {
+            accessible = accessible.filter((b) =>
+              parseJsonStringArray(b.genresJson).some((g) => g.toLowerCase() === filterLower)
+            );
+          } else if (group === 'tags') {
+            accessible = accessible.filter((b) =>
+              parseJsonStringArray(b.tagsJson).some((t) => t.toLowerCase() === filterLower)
+            );
+          } else if (group === 'languages') {
+            accessible = accessible.filter((b) => (b.language ?? '').toLowerCase() === filterLower);
+          } else if (group === 'authors') {
+            const matchedAuthorIds = deps.db
+              .select({ id: authors.id })
+              .from(authors)
+              .where(or(eq(authors.id, filterVal), eq(authors.nameLower, filterLower)))
+              .all()
+              .map((a) => a.id);
+            const matchedBookIds = new Set(
+              matchedAuthorIds.length > 0
+                ? deps.db
+                    .select({ bookId: bookAuthors.bookId })
+                    .from(bookAuthors)
+                    .where(inArray(bookAuthors.authorId, matchedAuthorIds))
+                    .all()
+                    .map((r) => r.bookId)
+                : []
+            );
+            accessible = accessible.filter((b) => matchedBookIds.has(b.id));
+          } else if (group === 'series') {
+            const matchedSeriesIds = deps.db
+              .select({ id: series.id })
+              .from(series)
+              .where(or(eq(series.id, filterVal), eq(series.nameLower, filterLower)))
+              .all()
+              .map((s) => s.id);
+            const matchedBookIds = new Set(
+              matchedSeriesIds.length > 0
+                ? deps.db
+                    .select({ bookId: bookSeries.bookId })
+                    .from(bookSeries)
+                    .where(inArray(bookSeries.seriesId, matchedSeriesIds))
+                    .all()
+                    .map((r) => r.bookId)
+                : []
+            );
+            accessible = accessible.filter((b) => matchedBookIds.has(b.id));
+          } else if (group === 'narrators') {
+            const matchedNarratorIds = deps.db
+              .select({ id: narrators.id })
+              .from(narrators)
+              .where(or(eq(narrators.id, filterVal), eq(narrators.nameLower, filterLower)))
+              .all()
+              .map((n) => n.id);
+            const matchedBookIds = new Set(
+              matchedNarratorIds.length > 0
+                ? deps.db
+                    .select({ bookId: bookNarrators.bookId })
+                    .from(bookNarrators)
+                    .where(inArray(bookNarrators.narratorId, matchedNarratorIds))
+                    .all()
+                    .map((r) => r.bookId)
+                : []
+            );
+            accessible = accessible.filter(
+              (b) => (b.narrator ?? '').toLowerCase() === filterLower || matchedBookIds.has(b.id)
+            );
+          } else if (group === 'progress') {
+            const progByBook = getLibProgByBook();
+            const progRows = Array.from(progByBook.values());
+            const overallPosByBook =
+              filterLower === 'in-progress' || filterLower === 'not-started'
+                ? computeAbsOverallPositionsByBook(
+                    deps,
+                    progRows.filter((p) => !p.isFinished)
+                  )
+                : null;
+            accessible = accessible.filter((b) => {
+              const p = progByBook.get(b.id);
+              if (filterLower === 'finished') return Boolean(p?.isFinished);
+              if (filterLower === 'not-finished') return !p?.isFinished;
+              const overallSec = p ? (overallPosByBook?.get(b.id) ?? 0) : 0;
+              if (filterLower === 'in-progress')
+                return Boolean(p && !p.isFinished && overallSec > 0);
+              if (filterLower === 'not-started') return !p || (!p.isFinished && overallSec <= 0);
+              return true;
+            });
+          }
         }
       }
-    }
 
-    if (sort === 'random') {
-      for (let i = accessible.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = accessible[i]!;
-        accessible[i] = accessible[j]!;
-        accessible[j] = tmp;
-      }
-    } else {
-      const progByBook =
-        sort === 'progress' || sort === 'progress.createdAt' || sort === 'progress.finishedAt'
-          ? new Map(
-              deps.db
-                .select()
-                .from(progress)
-                .where(eq(progress.userId, auth.userId))
-                .all()
-                .map((p) => [p.bookId, p])
-            )
-          : null;
-
-      accessible.sort((a, b) => {
-        let cmp = 0;
-        if (sort === 'addedAt' || sort === 'birthtimeMs') {
-          cmp = toUnixMs(a.createdAt) - toUnixMs(b.createdAt);
-        } else if (sort === 'mtimeMs') {
-          cmp = toUnixMs(a.updatedAt) - toUnixMs(b.updatedAt);
-        } else if (sort === 'media.metadata.publishedYear') {
-          cmp = (a.publishedYear ?? 0) - (b.publishedYear ?? 0);
-        } else if (sort === 'media.metadata.authorName' || sort === 'media.metadata.authorNameLF') {
-          cmp = (a.author ?? '').localeCompare(b.author ?? '');
-        } else if (sort === 'media.duration') {
-          cmp = (a.durationSec ?? 0) - (b.durationSec ?? 0);
-        } else if (sort === 'progress' || sort === 'progress.createdAt') {
-          cmp =
-            toUnixMs(progByBook?.get(a.id)?.serverUpdatedAt) -
-            toUnixMs(progByBook?.get(b.id)?.serverUpdatedAt);
-        } else if (sort === 'progress.finishedAt') {
-          cmp =
-            toUnixMs(progByBook?.get(a.id)?.finishedAt) -
-            toUnixMs(progByBook?.get(b.id)?.finishedAt);
-        } else {
-          cmp = a.title.localeCompare(b.title);
+      if (sort === 'random') {
+        for (let i = accessible.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = accessible[i]!;
+          accessible[i] = accessible[j]!;
+          accessible[j] = tmp;
         }
-        return isDesc ? -cmp : cmp;
-      });
-    }
+      } else {
+        const progByBook =
+          sort === 'progress' || sort === 'progress.createdAt' || sort === 'progress.finishedAt'
+            ? getLibProgByBook()
+            : null;
 
-    const total = accessible.length;
-    const paged = accessible.slice(page * limit, (page + 1) * limit);
+        accessible.sort((a, b) => {
+          let cmp = 0;
+          if (sort === 'addedAt' || sort === 'birthtimeMs') {
+            cmp = toUnixMs(a.createdAt) - toUnixMs(b.createdAt);
+          } else if (sort === 'mtimeMs') {
+            cmp = toUnixMs(a.updatedAt) - toUnixMs(b.updatedAt);
+          } else if (sort === 'media.metadata.publishedYear') {
+            cmp = (a.publishedYear ?? 0) - (b.publishedYear ?? 0);
+          } else if (
+            sort === 'media.metadata.authorName' ||
+            sort === 'media.metadata.authorNameLF'
+          ) {
+            cmp = (a.author ?? '').localeCompare(b.author ?? '');
+          } else if (sort === 'media.duration') {
+            cmp = (a.durationSec ?? 0) - (b.durationSec ?? 0);
+          } else if (sort === 'progress' || sort === 'progress.createdAt') {
+            cmp =
+              toUnixMs(progByBook?.get(a.id)?.serverUpdatedAt) -
+              toUnixMs(progByBook?.get(b.id)?.serverUpdatedAt);
+          } else if (sort === 'progress.finishedAt') {
+            cmp =
+              toUnixMs(progByBook?.get(a.id)?.finishedAt) -
+              toUnixMs(progByBook?.get(b.id)?.finishedAt);
+          } else {
+            cmp = a.title.localeCompare(b.title);
+          }
+          return isDesc ? -cmp : cmp;
+        });
+      }
+
+      total = accessible.length;
+      paged = accessible.slice(page * limit, (page + 1) * limit);
+    }
     const bookIds = paged.map((b) => b.id);
     const rels = loadBookRelations(deps, bookIds, { includeTracksAndChapters: false });
     const counts = loadBookCounts(deps, bookIds);
@@ -357,6 +477,14 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     const auth = c.get('auth');
     const libId = c.req.param('id');
     if (!canAccessLibrary(auth, libId)) {
+      return c.json({ error: 'Library not found' }, 404);
+    }
+    const libExists = deps.db
+      .select({ id: libraries.id })
+      .from(libraries)
+      .where(eq(libraries.id, libId))
+      .get();
+    if (!libExists) {
       return c.json({ error: 'Library not found' }, 404);
     }
 
@@ -455,6 +583,14 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
     const auth = c.get('auth');
     const libId = c.req.param('id');
     if (!canAccessLibrary(auth, libId)) {
+      return c.json({ error: 'Library not found' }, 404);
+    }
+    const libExists = deps.db
+      .select({ id: libraries.id })
+      .from(libraries)
+      .where(eq(libraries.id, libId))
+      .get();
+    if (!libExists) {
       return c.json({ error: 'Library not found' }, 404);
     }
 

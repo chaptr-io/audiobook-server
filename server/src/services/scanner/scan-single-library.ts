@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
@@ -67,7 +67,7 @@ import type {
   ScanProgressState,
   ScanRecentBookState,
 } from '../events';
-import { getTrackRootDir } from '../libraries';
+import { getBookRootDir, getTrackRootDir } from '../libraries';
 import { restoreArchivedUserDataForBook } from '../progress-archive';
 import {
   type BookRelationsDTO,
@@ -297,7 +297,12 @@ export async function runScanSingleLibrary(
         deps.db
           .select({ bookId: progress.bookId })
           .from(progress)
-          .where(inArray(progress.bookId, chunk))
+          .where(
+            and(
+              inArray(progress.bookId, chunk),
+              or(eq(progress.isFinished, true), gt(progress.positionSec, 0))
+            )
+          )
           .all()
           .map((r) => r.bookId)
       ),
@@ -305,7 +310,7 @@ export async function runScanSingleLibrary(
         deps.db
           .select({ bookId: readingProgress.bookId })
           .from(readingProgress)
-          .where(inArray(readingProgress.bookId, chunk))
+          .where(and(inArray(readingProgress.bookId, chunk), gt(readingProgress.fraction, 0)))
           .all()
           .map((r) => r.bookId)
       ),
@@ -539,14 +544,42 @@ export async function runScanSingleLibrary(
         ) {
           continue;
         }
-        if (row.track.missingAt !== null) {
-          return { track: row.track, book: row.book };
+        const trackGoneFromSource =
+          row.track.missingAt !== null ||
+          (() => {
+            const oldRootDir = getTrackRootDir(deps.db, deps.config, row.track);
+            const oldAbsPath = resolve(oldRootDir, row.track.relativePath);
+            return existsSync(oldRootDir) && !existsSync(oldAbsPath);
+          })();
+        if (!trackGoneFromSource) continue;
+
+        // Avoid stealing a book across libraries when other tracks or a library ebook
+        // still exist on disk in the source library (prevents cross-library scan ping-pong).
+        const siblingTracks = deps.db
+          .select()
+          .from(tracks)
+          .where(and(eq(tracks.bookId, row.book.id), ne(tracks.id, row.track.id)))
+          .all();
+        const hasRemainingSourceTrack = siblingTracks.some((st) => {
+          if (st.missingAt !== null) return false;
+          const root = getTrackRootDir(deps.db, deps.config, st);
+          return existsSync(root) && existsSync(resolve(root, st.relativePath));
+        });
+        if (hasRemainingSourceTrack) continue;
+
+        const sourceEbook = deps.db
+          .select()
+          .from(bookEbooks)
+          .where(eq(bookEbooks.bookId, row.book.id))
+          .get();
+        if (sourceEbook && sourceEbook.storageKind === 'library') {
+          const ebookRoot = getBookRootDir(deps.db, deps.config, row.book);
+          if (existsSync(ebookRoot) && existsSync(resolve(ebookRoot, sourceEbook.relativePath))) {
+            continue;
+          }
         }
-        const oldRootDir = getTrackRootDir(deps.db, deps.config, row.track);
-        const oldAbsPath = resolve(oldRootDir, row.track.relativePath);
-        if (existsSync(oldRootDir) && !existsSync(oldAbsPath)) {
-          return { track: row.track, book: row.book };
-        }
+
+        return { track: row.track, book: row.book };
       }
       return null;
     };
@@ -603,13 +636,20 @@ export async function runScanSingleLibrary(
           deps.db
             .select({ bookId: progress.bookId })
             .from(progress)
-            .where(eq(progress.bookId, crossMatch.book.id))
+            .where(
+              and(
+                eq(progress.bookId, crossMatch.book.id),
+                or(eq(progress.isFinished, true), gt(progress.positionSec, 0))
+              )
+            )
             .limit(1)
             .get() ??
           deps.db
             .select({ bookId: readingProgress.bookId })
             .from(readingProgress)
-            .where(eq(readingProgress.bookId, crossMatch.book.id))
+            .where(
+              and(eq(readingProgress.bookId, crossMatch.book.id), gt(readingProgress.fraction, 0))
+            )
             .limit(1)
             .get();
         if (hasProg) {
@@ -1034,6 +1074,8 @@ export async function runScanSingleLibrary(
         firstTrack.durationSec = probed.durationSec;
         firstTrack.codec = probed.codec;
         firstTrack.bitrate = probed.bitrate;
+        firstTrack.sampleRate = probed.sampleRate ?? null;
+        firstTrack.channels = probed.channels ?? null;
         anyProbed = true;
       }
 
@@ -1935,6 +1977,14 @@ export async function runScanSingleLibrary(
       }
       if (movedFromOtherLibrary && sourceLibraryId) {
         movedFromLibraryIds.add(sourceLibraryId);
+      }
+      for (const prep of preparedTracks) {
+        const movedTrackBookId = prep.existingTrack?.bookId;
+        if (!movedTrackBookId) continue;
+        const srcLib = crossLibraryBookSourceLib.get(movedTrackBookId);
+        if (srcLib && srcLib !== library.id) {
+          movedFromLibraryIds.add(srcLib);
+        }
       }
 
       // Sync companion or standalone EPUB into book_ebooks (fixing full-scan gap)

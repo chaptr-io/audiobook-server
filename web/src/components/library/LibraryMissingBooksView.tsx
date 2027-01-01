@@ -28,6 +28,7 @@ type MissingGridItem =
 
 export interface LibraryMissingBooksViewProps {
   libraryId: string | null;
+  resolveSeriesLibraryId?: (seriesId: string) => string | null;
   isAdmin: boolean;
   viewMode: 'grid' | 'list';
   groupSeries: boolean;
@@ -57,6 +58,7 @@ export interface LibraryMissingBooksViewProps {
 
 export function LibraryMissingBooksView({
   libraryId,
+  resolveSeriesLibraryId,
   isAdmin,
   viewMode,
   groupSeries,
@@ -237,11 +239,14 @@ export function LibraryMissingBooksView({
                   {rowEntries.map((gridItem, colIdx) => {
                     if (gridItem.kind === 'series') {
                       const item = gridItem.item;
+                      const seriesLibId = item.seriesId
+                        ? (resolveSeriesLibraryId?.(item.seriesId) ?? libraryId)
+                        : libraryId;
                       return (
                         <CollapsedSeriesGridCard
                           key={item.seriesGroup.key}
                           group={item.seriesGroup}
-                          libraryId={libraryId}
+                          libraryId={seriesLibId}
                           coverVersions={coverVersions}
                           compact={compactCards}
                           metaLine={getMissingSeriesMetaLine(item, sort, sortDir, false)}
@@ -262,17 +267,25 @@ export function LibraryMissingBooksView({
                     }
 
                     const entry = gridItem.entry;
+                    const entryLibId = entry.seriesId
+                      ? (resolveSeriesLibraryId?.(entry.seriesId) ?? libraryId)
+                      : libraryId;
+                    const detailHref = buildMissingBookDetailHref({
+                      trackedBookId: entry.trackedBookId,
+                      asin: entry.missing.asin,
+                      seriesId: entry.seriesId,
+                      sequence: entry.missing.sequence,
+                      libraryId: entryLibId,
+                    });
                     return (
                       <MissingSeriesBookCard
                         key={entry.key}
                         item={entry.missing}
-                        bookHref={
-                          entry.trackedBookId ? `/tracked-books/${entry.trackedBookId}` : undefined
-                        }
+                        bookHref={detailHref ?? undefined}
                         seriesId={entry.seriesId}
                         seriesName={entry.seriesName ?? undefined}
                         seriesHref={entry.seriesHref ?? undefined}
-                        libraryId={libraryId}
+                        libraryId={entryLibId}
                         trackedBookId={entry.trackedBookId ?? null}
                         isUnmonitored={Boolean(entry.missing.isUnmonitored)}
                       />
@@ -362,9 +375,16 @@ export function LibraryMissingBooksView({
                       entry.missing.publishedDate,
                       entry.missing.publishedYear
                     );
-                    const href = entry.trackedBookId
-                      ? `/tracked-books/${entry.trackedBookId}`
-                      : undefined;
+                    const entryLibId = entry.seriesId
+                      ? (resolveSeriesLibraryId?.(entry.seriesId) ?? libraryId)
+                      : libraryId;
+                    const href = buildMissingBookDetailHref({
+                      trackedBookId: entry.trackedBookId,
+                      asin: entry.missing.asin,
+                      seriesId: entry.seriesId,
+                      sequence: entry.missing.sequence,
+                      libraryId: entryLibId,
+                    });
                     return (
                       <tr
                         key={entry.key}
@@ -430,12 +450,15 @@ export function LibraryMissingBooksView({
               .slice(flatListVirtual.startIndex, flatListVirtual.endIndex + 1)
               .map((entry) => {
                 const { missing } = entry;
+                const entryLibId = entry.seriesId
+                  ? (resolveSeriesLibraryId?.(entry.seriesId) ?? libraryId)
+                  : libraryId;
                 const detailHref = buildMissingBookDetailHref({
                   trackedBookId: entry.trackedBookId,
                   asin: missing.asin,
                   seriesId: entry.seriesId,
                   sequence: missing.sequence,
-                  libraryId,
+                  libraryId: entryLibId,
                 });
                 const detailState =
                   detailHref && !entry.trackedBookId

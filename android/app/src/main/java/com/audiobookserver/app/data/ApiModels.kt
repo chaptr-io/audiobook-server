@@ -665,6 +665,7 @@ data class BookDownloadStateDto(
     val error: String? = null,
     val downloadedAt: String? = null,
     val progress: ProgressDto? = null,
+    val readingProgress: ReadingProgressDto? = null,
     val hasAudio: Boolean = true,
     val hasEbook: Boolean = false,
     val tracks: List<DownloadTrackDigestDto> = emptyList(),

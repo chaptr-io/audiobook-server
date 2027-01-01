@@ -59,6 +59,7 @@ export interface NativeDownloadItem {
   error: string | null;
   downloadedAt: string | null;
   progress: Progress | null;
+  readingProgress?: BookDetail['readingProgress'];
   tracks?: TrackDigest[];
   hasAudio?: boolean;
   hasEbook?: boolean;

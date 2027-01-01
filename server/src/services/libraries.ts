@@ -60,6 +60,7 @@ export interface LibraryFolderDTO {
 
 export interface LibraryListOptions {
   includeClientPaths?: boolean;
+  includeFullPaths?: boolean;
   allowedLibraryIds?: string[] | null;
   excludeExplicit?: boolean;
 }
@@ -134,8 +135,11 @@ export function validateLibraryFolderSafety(
   }
   for (const sysDir of FORBIDDEN_SYSTEM_LIBRARY_DIRS) {
     const sysResolved = resolveCanonicalPath(sysDir);
-    if (pathIsSameOrInsideCaseInsensitive(canon, sysResolved)) {
-      return `Library folder cannot be inside system directory "${sysDir}"`;
+    if (
+      pathIsSameOrInsideCaseInsensitive(canon, sysResolved) ||
+      pathIsSameOrInsideCaseInsensitive(sysResolved, canon)
+    ) {
+      return `Library folder cannot overlap with system directory "${sysDir}"`;
     }
   }
   for (const rawProtected of protectedDirs) {
@@ -357,7 +361,21 @@ export function ensureDefaultLibrary(
   if (orphanBooks.length > 0 || orphanFolderBooks.length > 0) {
     const tx = sqlite.transaction(() => {
       db.update(books).set({ libraryId: defaultLib!.id }).where(isNull(books.libraryId)).run();
-      db.update(books).set({ folderId: defaultFolder!.id }).where(isNull(books.folderId)).run();
+      db.update(books)
+        .set({ folderId: defaultFolder!.id })
+        .where(and(isNull(books.folderId), eq(books.libraryId, defaultLib!.id)))
+        .run();
+      // Backfill any remaining folderId IS NULL books in other libraries using a folder from their own library
+      sqlite.exec(
+        `UPDATE books
+         SET folder_id = (
+           SELECT lf.id FROM library_folders lf
+           WHERE lf.library_id = books.library_id
+           ORDER BY lf.created_at ASC
+           LIMIT 1
+         )
+         WHERE folder_id IS NULL AND library_id IS NOT NULL`
+      );
     });
     tx();
   }
@@ -467,6 +485,7 @@ export function listLibrariesWithStats(
   options: LibraryListOptions = {}
 ): LibrarySummaryDTO[] {
   const includeClientPaths = options.includeClientPaths === true;
+  const includeFullPaths = options.includeFullPaths !== false;
   const allowedSet =
     options.allowedLibraryIds !== undefined && options.allowedLibraryIds !== null
       ? new Set(options.allowedLibraryIds)
@@ -504,7 +523,7 @@ export function listLibrariesWithStats(
     const list = foldersByLib.get(f.libraryId) ?? [];
     list.push({
       id: f.id,
-      fullPath: f.fullPath,
+      fullPath: includeFullPaths ? f.fullPath : '',
       clientPath: includeClientPaths ? (f.clientPath ?? null) : null,
       createdAt: f.createdAt,
     });
@@ -544,6 +563,7 @@ export function getLibraryWithStats(
   options: LibraryListOptions = {}
 ): LibrarySummaryDTO | null {
   const includeClientPaths = options.includeClientPaths === true;
+  const includeFullPaths = options.includeFullPaths !== false;
   const lib = db.select().from(libraries).where(eq(libraries.id, libraryId)).get();
   if (!lib) return null;
 
@@ -584,7 +604,7 @@ export function getLibraryWithStats(
     isScanning: runningLibraryIds.has(lib.id),
     folders: folders.map((f) => ({
       id: f.id,
-      fullPath: f.fullPath,
+      fullPath: includeFullPaths ? f.fullPath : '',
       clientPath: includeClientPaths ? (f.clientPath ?? null) : null,
       createdAt: f.createdAt,
     })),

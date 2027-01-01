@@ -277,8 +277,8 @@ export function InboxToolbar({
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
-          <div className="flex min-w-0 items-center gap-2 md:gap-3">
+        <div className="flex flex-col gap-2 md:flex-row md:flex-nowrap md:items-center md:justify-between md:gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
             <button
               type="button"
               onClick={onToggleAll}
@@ -301,13 +301,13 @@ export function InboxToolbar({
             </span>
           </div>
 
-          {selectedCount > 0 && libraries.length > 1 && (
-            <div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
+          {libraries.length > 1 && (
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 md:gap-2.5">
               <Select
                 id="inbox-bulk-library"
                 value=""
                 placeholder="Assign library…"
-                disabled={isInboxLocked}
+                disabled={isInboxLocked || selectedCount === 0}
                 onChange={onBulkAssignLibrary}
                 ariaLabel="Set library for selected items"
                 variant="surface"

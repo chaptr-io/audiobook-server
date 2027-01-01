@@ -158,6 +158,8 @@ export const BookCard = memo(function BookCard({
         <Link
           to={bookPath}
           state={linkState}
+          tabIndex={-1}
+          aria-hidden="true"
           onClick={handleLinkClick}
           onPointerDown={handleImmediatePrefetch}
           onFocus={handleImmediatePrefetch}

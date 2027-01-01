@@ -52,12 +52,14 @@ import {
 } from '../../lib/series-missing';
 import {
   buildSeriesBookCountMap,
+  compareBayesianRatings,
   compareBooks,
   computeRatingSortPrior,
   computeUserRatingSortPrior,
   detectSeriesSequenceGaps,
   getAuthorLastFirstKey,
   getBookPrimarySeries,
+  getBookRatingValue,
   isValidLibrarySort,
   LIBRARY_SORT_DEFAULTS,
   type LibrarySort,
@@ -171,25 +173,99 @@ export function useLibraryFiltering({
   const stableCatalogBooks = catalogBooks ?? books;
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const sortFieldStorageKey = `${storageKeyPrefix}_sort_field`;
+  const sortDirStorageKey = `${storageKeyPrefix}_sort_dir`;
+
+  const readSavedSort = (fieldKey: string, hideAuthor: boolean): LibrarySort => {
+    try {
+      const saved = localStorage.getItem(fieldKey);
+      const resolved =
+        saved === 'duration_asc' ? 'duration' : isValidLibrarySort(saved) ? saved : 'title';
+      if (hideAuthor && (resolved === 'author' || resolved === 'author_last_first')) {
+        return 'title';
+      }
+      return resolved;
+    } catch {
+      return 'title';
+    }
+  };
+
+  const readSavedSortDir = (
+    fieldKey: string,
+    dirKey: string,
+    hideAuthor: boolean
+  ): SortDirection => {
+    try {
+      const savedField = localStorage.getItem(fieldKey);
+      if (savedField === 'duration_asc') return 'asc';
+      const field = isValidLibrarySort(savedField) ? savedField : 'title';
+      if (hideAuthor && (field === 'author' || field === 'author_last_first')) {
+        return LIBRARY_SORT_DEFAULTS.title;
+      }
+      const savedDir = localStorage.getItem(dirKey);
+      if (savedDir === 'asc' || savedDir === 'desc') return savedDir;
+      return LIBRARY_SORT_DEFAULTS[field];
+    } catch {
+      return 'asc';
+    }
+  };
+
+  const [savedSort, setSavedSort] = useState<LibrarySort>(() =>
+    readSavedSort(sortFieldStorageKey, hideAuthorFilter)
+  );
+
+  const [savedSortDir, setSavedSortDir] = useState<SortDirection>(() =>
+    readSavedSortDir(sortFieldStorageKey, sortDirStorageKey, hideAuthorFilter)
+  );
+
+  useEffect(() => {
+    setSavedSort(readSavedSort(sortFieldStorageKey, hideAuthorFilter));
+    setSavedSortDir(readSavedSortDir(sortFieldStorageKey, sortDirStorageKey, hideAuthorFilter));
+  }, [hideAuthorFilter, sortDirStorageKey, sortFieldStorageKey]);
+
   // Compute effective search params synchronously on initial entry for a library scope
-  // so persisted filters apply immediately without flashing the unfiltered library,
-  // while allowing subsequent Back/POP navigation to an empty URL to stay unfiltered.
+  // so persisted filters (and persisted non-default sort) apply immediately without flashing,
+  // while allowing subsequent Back/POP navigation to an empty URL to stay unfiltered / default title asc.
   const restoredScopeRef = useRef<string | null>(null);
   const scopeKey = libraryId ?? '__default__';
+  const isInitialScopeEntry = restoredScopeRef.current !== scopeKey;
   const effectiveSearchParams = useMemo(() => {
-    if (
-      !persistFilters ||
-      restoredScopeRef.current === scopeKey ||
-      hasExplicitLibraryFilterParams(searchParams)
-    ) {
+    if (!isInitialScopeEntry) {
       return searchParams;
     }
-    const saved = loadPersistedLibraryFilters(libraryId, isAdmin);
-    if (!hasAnyPersistedLibraryFilters(saved)) {
-      return searchParams;
+    let next = searchParams;
+    if (persistFilters && !hasExplicitLibraryFilterParams(next)) {
+      const saved = loadPersistedLibraryFilters(libraryId, isAdmin);
+      if (hasAnyPersistedLibraryFilters(saved)) {
+        next = applyLibraryFiltersToSearchParams(next, saved, isAdmin);
+      }
     }
-    return applyLibraryFiltersToSearchParams(searchParams, saved, isAdmin);
-  }, [isAdmin, libraryId, persistFilters, scopeKey, searchParams]);
+    if (!next.get('sort') && !next.get('dir')) {
+      const effectiveSavedSort =
+        hideAuthorFilter && (savedSort === 'author' || savedSort === 'author_last_first')
+          ? 'title'
+          : savedSort;
+      if (effectiveSavedSort !== 'title' || savedSortDir !== LIBRARY_SORT_DEFAULTS.title) {
+        next = new URLSearchParams(next);
+        if (effectiveSavedSort !== 'title') {
+          next.set('sort', effectiveSavedSort);
+        }
+        if (savedSortDir !== LIBRARY_SORT_DEFAULTS[effectiveSavedSort]) {
+          next.set('dir', savedSortDir);
+        }
+      }
+    }
+    return next;
+  }, [
+    hideAuthorFilter,
+    isAdmin,
+    isInitialScopeEntry,
+    libraryId,
+    persistFilters,
+    savedSort,
+    savedSortDir,
+    searchParams,
+  ]);
 
   const includeUnmonitoredInPool =
     showUnmonitoredMissing || effectiveSearchParams.get('issue') === 'recent_upcoming';
@@ -424,56 +500,6 @@ export function useLibraryFiltering({
     includeUnmonitoredInPool,
   ]);
 
-  const sortFieldStorageKey = `${storageKeyPrefix}_sort_field`;
-  const sortDirStorageKey = `${storageKeyPrefix}_sort_dir`;
-
-  const readSavedSort = (fieldKey: string, hideAuthor: boolean): LibrarySort => {
-    try {
-      const saved = localStorage.getItem(fieldKey);
-      const resolved =
-        saved === 'duration_asc' ? 'duration' : isValidLibrarySort(saved) ? saved : 'title';
-      if (hideAuthor && (resolved === 'author' || resolved === 'author_last_first')) {
-        return 'title';
-      }
-      return resolved;
-    } catch {
-      return 'title';
-    }
-  };
-
-  const readSavedSortDir = (
-    fieldKey: string,
-    dirKey: string,
-    hideAuthor: boolean
-  ): SortDirection => {
-    try {
-      const savedField = localStorage.getItem(fieldKey);
-      if (savedField === 'duration_asc') return 'asc';
-      const field = isValidLibrarySort(savedField) ? savedField : 'title';
-      if (hideAuthor && (field === 'author' || field === 'author_last_first')) {
-        return LIBRARY_SORT_DEFAULTS.title;
-      }
-      const savedDir = localStorage.getItem(dirKey);
-      if (savedDir === 'asc' || savedDir === 'desc') return savedDir;
-      return LIBRARY_SORT_DEFAULTS[field];
-    } catch {
-      return 'asc';
-    }
-  };
-
-  const [savedSort, setSavedSort] = useState<LibrarySort>(() =>
-    readSavedSort(sortFieldStorageKey, hideAuthorFilter)
-  );
-
-  const [savedSortDir, setSavedSortDir] = useState<SortDirection>(() =>
-    readSavedSortDir(sortFieldStorageKey, sortDirStorageKey, hideAuthorFilter)
-  );
-
-  useEffect(() => {
-    setSavedSort(readSavedSort(sortFieldStorageKey, hideAuthorFilter));
-    setSavedSortDir(readSavedSortDir(sortFieldStorageKey, sortDirStorageKey, hideAuthorFilter));
-  }, [hideAuthorFilter, sortDirStorageKey, sortFieldStorageKey]);
-
   // URL-synced filters & sort
   const typeParam = effectiveSearchParams.get('type');
   const selectedType: LibraryTypeFilter = isValidLibraryTypeFilter(typeParam) ? typeParam : 'all';
@@ -534,8 +560,9 @@ export function useLibraryFiltering({
     sort = 'title';
     sortDir = explicitDir;
   } else {
-    sort = savedSort;
-    sortDir = savedSortDir;
+    // Empty URL after initial scope entry means default title/asc so Browser Back pops cleanly
+    sort = 'title';
+    sortDir = LIBRARY_SORT_DEFAULTS.title;
   }
 
   if (hideAuthorFilter && (sort === 'author' || sort === 'author_last_first')) {
@@ -543,7 +570,7 @@ export function useLibraryFiltering({
     sortDir = explicitDir ?? LIBRARY_SORT_DEFAULTS.title;
   }
 
-  // Sync restored persisted library filters into the URL on initial entry for a scope;
+  // Sync restored persisted library filters/sort into the URL on initial entry for a scope;
   // on subsequent searchParams changes (including Back/POP), keep localStorage in sync with URL.
   useEffect(() => {
     const isInitialScope = restoredScopeRef.current !== scopeKey;
@@ -552,11 +579,21 @@ export function useLibraryFiltering({
       setSearchParams(effectiveSearchParams, { replace: true });
       return;
     }
-    if (!isInitialScope && persistFilters) {
-      savePersistedLibraryFilters(
-        libraryId,
-        extractLibraryFiltersFromSearchParams(searchParams, isAdmin)
-      );
+    if (!isInitialScope) {
+      if (persistFilters) {
+        savePersistedLibraryFilters(
+          libraryId,
+          extractLibraryFiltersFromSearchParams(searchParams, isAdmin)
+        );
+      }
+      setSavedSort(sort);
+      setSavedSortDir(sortDir);
+      try {
+        localStorage.setItem(sortFieldStorageKey, sort);
+        localStorage.setItem(sortDirStorageKey, sortDir);
+      } catch {
+        // ignore storage errors
+      }
     }
   }, [
     effectiveSearchParams,
@@ -566,34 +603,40 @@ export function useLibraryFiltering({
     scopeKey,
     searchParams,
     setSearchParams,
+    sort,
+    sortDir,
+    sortDirStorageKey,
+    sortFieldStorageKey,
   ]);
 
   const updateQueryParams = useCallback(
     (updates: Record<string, string | null>) => {
-      const next = new URLSearchParams(searchParams);
-      let hasFilterKey = false;
-      for (const [key, value] of Object.entries(updates)) {
-        if (
-          !value ||
-          ((key === 'filter' || key === 'type' || key === 'format') && value === 'all')
-        ) {
-          next.delete(key);
-        } else {
-          next.set(key, value);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        let hasFilterKey = false;
+        for (const [key, value] of Object.entries(updates)) {
+          if (
+            !value ||
+            ((key === 'filter' || key === 'type' || key === 'format') && value === 'all')
+          ) {
+            next.delete(key);
+          } else {
+            next.set(key, value);
+          }
+          if (isLibraryFilterQueryKey(key)) {
+            hasFilterKey = true;
+          }
         }
-        if (isLibraryFilterQueryKey(key)) {
-          hasFilterKey = true;
+        if (persistFilters && hasFilterKey) {
+          savePersistedLibraryFilters(
+            libraryId,
+            extractLibraryFiltersFromSearchParams(next, isAdmin)
+          );
         }
-      }
-      if (persistFilters && hasFilterKey) {
-        savePersistedLibraryFilters(
-          libraryId,
-          extractLibraryFiltersFromSearchParams(next, isAdmin)
-        );
-      }
-      setSearchParams(next);
+        return next;
+      });
     },
-    [isAdmin, libraryId, persistFilters, searchParams, setSearchParams]
+    [isAdmin, libraryId, persistFilters, setSearchParams]
   );
 
   const updateQueryParam = useCallback(
@@ -620,14 +663,33 @@ export function useLibraryFiltering({
 
   const applyExclusiveManageFilters = useCallback(
     (updates: Record<string, string>) => {
-      const next = new URLSearchParams(searchParams);
-      next.delete('filter');
-      next.delete('q');
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('filter');
+        next.delete('q');
+        for (const key of SECONDARY_FILTER_QUERY_KEYS) {
+          next.delete(key);
+        }
+        for (const [key, value] of Object.entries(updates)) {
+          next.set(key, value);
+        }
+        if (persistFilters) {
+          savePersistedLibraryFilters(
+            libraryId,
+            extractLibraryFiltersFromSearchParams(next, isAdmin)
+          );
+        }
+        return next;
+      });
+    },
+    [isAdmin, libraryId, persistFilters, setSearchParams]
+  );
+
+  const handleClearSecondaryFilters = useCallback(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
       for (const key of SECONDARY_FILTER_QUERY_KEYS) {
         next.delete(key);
-      }
-      for (const [key, value] of Object.entries(updates)) {
-        next.set(key, value);
       }
       if (persistFilters) {
         savePersistedLibraryFilters(
@@ -635,33 +697,26 @@ export function useLibraryFiltering({
           extractLibraryFiltersFromSearchParams(next, isAdmin)
         );
       }
-      setSearchParams(next);
-    },
-    [isAdmin, libraryId, persistFilters, searchParams, setSearchParams]
-  );
-
-  const handleClearSecondaryFilters = useCallback(() => {
-    const next = new URLSearchParams(searchParams);
-    for (const key of SECONDARY_FILTER_QUERY_KEYS) {
-      next.delete(key);
-    }
-    if (persistFilters) {
-      savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
-    }
-    setSearchParams(next);
-  }, [isAdmin, libraryId, persistFilters, searchParams, setSearchParams]);
+      return next;
+    });
+  }, [isAdmin, libraryId, persistFilters, setSearchParams]);
 
   const clearAllFilters = useCallback(() => {
-    const next = new URLSearchParams(searchParams);
-    next.delete('filter');
-    for (const key of SECONDARY_FILTER_QUERY_KEYS) {
-      next.delete(key);
-    }
-    if (persistFilters) {
-      savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
-    }
-    setSearchParams(next);
-  }, [isAdmin, libraryId, persistFilters, searchParams, setSearchParams]);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('filter');
+      for (const key of SECONDARY_FILTER_QUERY_KEYS) {
+        next.delete(key);
+      }
+      if (persistFilters) {
+        savePersistedLibraryFilters(
+          libraryId,
+          extractLibraryFiltersFromSearchParams(next, isAdmin)
+        );
+      }
+      return next;
+    });
+  }, [isAdmin, libraryId, persistFilters, setSearchParams]);
 
   const handleSortChange = useCallback(
     (nextSort: LibrarySort, nextDir: SortDirection) => {
@@ -674,20 +729,22 @@ export function useLibraryFiltering({
         // ignore storage errors
       }
 
-      const next = new URLSearchParams(searchParams);
-      if (nextSort === 'title' && nextDir === LIBRARY_SORT_DEFAULTS.title) {
-        next.delete('sort');
-        next.delete('dir');
-      } else if (nextDir === LIBRARY_SORT_DEFAULTS[nextSort]) {
-        next.set('sort', nextSort);
-        next.delete('dir');
-      } else {
-        next.set('sort', nextSort);
-        next.set('dir', nextDir);
-      }
-      setSearchParams(next);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextSort === 'title' && nextDir === LIBRARY_SORT_DEFAULTS.title) {
+          next.delete('sort');
+          next.delete('dir');
+        } else if (nextDir === LIBRARY_SORT_DEFAULTS[nextSort]) {
+          next.set('sort', nextSort);
+          next.delete('dir');
+        } else {
+          next.set('sort', nextSort);
+          next.set('dir', nextDir);
+        }
+        return next;
+      });
     },
-    [searchParams, setSearchParams, sortDirStorageKey, sortFieldStorageKey]
+    [setSearchParams, sortDirStorageKey, sortFieldStorageKey]
   );
 
   const handleColumnSort = useCallback(
@@ -1044,7 +1101,9 @@ export function useLibraryFiltering({
         {
           value: 'missing_released' as const,
           label: LIBRARY_ISSUE_LABELS.missing_released,
-          count: allMissingReleasedBooks.length,
+          count: showUnmonitoredMissing
+            ? allMissingReleasedBooks.length
+            : allMissingReleasedBooks.filter((e) => !e.missing.isUnmonitored).length,
         },
         {
           value: 'split_folders' as const,
@@ -1107,8 +1166,11 @@ export function useLibraryFiltering({
 
     const list = activeMissingPool.filter((entry) => {
       if (targetAuthor) {
-        const author = (entry.missing.authorLabel ?? '').toLowerCase();
-        if (!author.includes(targetAuthor)) return false;
+        const authors = (entry.missing.authorLabel ?? '')
+          .split(/,\s*/)
+          .map((a) => a.trim().toLowerCase())
+          .filter(Boolean);
+        if (!authors.includes(targetAuthor)) return false;
       }
       if (targetNarrator) {
         const narrators = entry.missing.narrators ?? [];
@@ -1121,8 +1183,9 @@ export function useLibraryFiltering({
         return false;
       }
       if (!q) return true;
+      const narratorsStr = (entry.missing.narrators ?? []).join(' ');
       const haystack =
-        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName ?? ''} ${entry.missing.asin ?? ''}`.toLowerCase();
+        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName ?? ''} ${entry.missing.asin ?? ''} ${narratorsStr}`.toLowerCase();
       return haystack.includes(q);
     });
 
@@ -1160,12 +1223,15 @@ export function useLibraryFiltering({
         const dB = b.missing.durationSec ?? 0;
         if (dA !== dB) return (dA - dB) * mult;
       } else if (sort === 'rating') {
-        const rA = a.missing.rating;
-        const rB = b.missing.rating;
-        if (rA == null && rB == null) return naturalCompare(a.missing.title, b.missing.title);
-        if (rA == null) return 1;
-        if (rB == null) return -1;
-        if (rA !== rB) return (rA - rB) * mult;
+        const cmp = compareBayesianRatings(
+          getBookRatingValue({ rating: a.missing.rating ?? null }),
+          a.missing.ratingCount,
+          getBookRatingValue({ rating: b.missing.rating ?? null }),
+          b.missing.ratingCount,
+          sortDir,
+          ratingPrior
+        );
+        if (cmp !== 0) return cmp;
       } else if (sort === 'recent') {
         const cA = a.createdAt ?? '';
         const cB = b.createdAt ?? '';
@@ -1572,7 +1638,8 @@ export function useLibraryFiltering({
     selectedCodecs.length > 0 ||
     selectedIssue
   );
-  const isFiltered = statusFilter !== 'all' || hasSecondaryFilters || search.trim().length > 0;
+  const isFiltered =
+    statusFilter !== 'all' || hasSecondaryFilters || deferredSearch.trim().length > 0;
 
   const statusPills = useMemo<Array<{ key: LibraryStatusFilter; label: string; count: number }>>(
     () => [

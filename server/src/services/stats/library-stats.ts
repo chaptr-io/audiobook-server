@@ -12,9 +12,10 @@ import {
   users,
 } from '../../db/schema';
 import { isBookMatched } from '../../lib/match-status';
-import { buildAccessibleBooksConditions } from '../../lib/permissions';
+import { buildAccessibleBooksConditions, canAccessTrackedSeries } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { queryInChunks } from '../../lib/sql-chunks';
+import { evaluateBooksOrganizationStatus } from '../organizer';
 import type { AuthContext } from '../../types';
 import { bucketBookLengths } from './aggregations';
 import { safeParseStringArray } from './date-utils';
@@ -204,6 +205,31 @@ export function buildLibraryStats(
     }
   }
 
+  // Include tracked 0-book series scoped to this library in totalSeries / totalMissingAudibleBooks
+  const trackedSeriesRows = db
+    .select({
+      id: series.id,
+      name: series.name,
+      trackedLibraryId: series.trackedLibraryId,
+      audibleMissingCount: series.audibleMissingCount,
+      ignoreMissingReleased: series.ignoreMissingReleased,
+    })
+    .from(series)
+    .where(eq(series.tracked, true))
+    .all();
+  for (const ts of trackedSeriesRows) {
+    if (seriesAcc.has(ts.id)) continue;
+    if (!canAccessTrackedSeries(auth, ts.trackedLibraryId, libraryId)) continue;
+    seriesAcc.set(ts.id, {
+      id: ts.id,
+      name: ts.name,
+      bookCount: 0,
+      finishedCount: 0,
+      inProgressBookCount: 0,
+      missingCount: ts.ignoreMissingReleased ? 0 : Math.max(0, ts.audibleMissingCount ?? 0),
+    });
+  }
+
   let completedSeries = 0;
   let inProgressSeries = 0;
   let unstartedSeries = 0;
@@ -295,6 +321,10 @@ export function buildLibraryStats(
 
     let metadataMatchedCount = 0;
     let loudnessAnalyzedCount = 0;
+    const fullBooksForOrg = queryInChunks(bookIds, (chunk) =>
+      db.select().from(books).where(inArray(books.id, chunk)).all()
+    );
+    const orgStatusMap = evaluateBooksOrganizationStatus(db, fullBooksForOrg);
     let organizedCount = 0;
     const sourceCounts = new Map<string, number>();
 
@@ -305,7 +335,7 @@ export function buildLibraryStats(
         sourceCounts.set(src, (sourceCounts.get(src) ?? 0) + 1);
       }
       if (b.loudnessAnalyzedAt) loudnessAnalyzedCount++;
-      if (b.organizedAt) organizedCount++;
+      if (orgStatusMap.get(b.id) === true) organizedCount++;
     }
 
     const metadataSources = Array.from(sourceCounts.entries())

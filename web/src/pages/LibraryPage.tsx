@@ -32,9 +32,11 @@ import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCa
 import { useLibraryFiltering } from '../components/library/useLibraryFiltering';
 import { useIsOnline } from '../context/DownloadsContext';
 import { usePlayerPreferences } from '../context/PlayerContext';
+import { ApiError } from '../lib/api/client';
 import { batchApi } from '../lib/api/batch';
 import { booksApi } from '../lib/api/books';
 import { browseApi } from '../lib/api/browse';
+import { showFeedbackSonnerToast } from '../components/ui/AppToaster';
 import {
   CARD_SIZE_STEPS,
   COMPACT_CARD_SIZE_THRESHOLD,
@@ -201,6 +203,10 @@ interface LibraryPageProps {
   libraryScopeControl?: LibraryScopeControlConfig;
   libraryNameMap?: ReadonlyMap<string, string>;
 }
+
+const EMPTY_BOOKS: BookSummary[] = [];
+const EMPTY_SERIES: SeriesSummary[] = [];
+const EMPTY_TRACKED: TrackedBookSummary[] = [];
 
 export function LibraryPage({
   books,
@@ -430,10 +436,11 @@ export function LibraryPage({
   const isWaitingForInitialAllLibraries =
     effectiveShowAllLibraries &&
     !hasAllLibrariesData &&
-    !hasAllLibrariesError &&
     (!allLibrariesIdbChecked ||
-      allLibrariesBooksQuery.isLoading ||
-      allLibrariesSeriesQuery.isLoading);
+      (!hasAllLibrariesError &&
+        (allLibrariesBooksQuery.isLoading || allLibrariesSeriesQuery.isLoading)));
+  const isShowingAllLibrariesEffective =
+    effectiveShowAllLibraries && (!hasAllLibrariesError || hasAllLibrariesData);
 
   const effectiveBooks = useMemo(() => {
     if (isWaitingForInitialAllLibraries) return [];
@@ -473,34 +480,39 @@ export function LibraryPage({
   ]);
 
   const effectiveCatalogBooks = isWaitingForInitialAllLibraries
-    ? []
+    ? EMPTY_BOOKS
     : hasAllLibrariesData && rawAllLibrariesBooks
       ? rawAllLibrariesBooks
       : catalogBooks;
   const effectiveSeriesList = isWaitingForInitialAllLibraries
-    ? []
+    ? EMPTY_SERIES
     : hasAllLibrariesData && rawAllLibrariesSeries
       ? rawAllLibrariesSeries
       : seriesList;
   const effectiveTrackedBooks = isWaitingForInitialAllLibraries
-    ? []
+    ? EMPTY_TRACKED
     : hasAllLibrariesData
-      ? (rawAllLibrariesTracked ?? [])
+      ? (rawAllLibrariesTracked ?? EMPTY_TRACKED)
       : trackedBooks;
   const effectiveLibraryNameMap = useMemo(
     () =>
       libraryNameMap ??
-      (effectiveShowAllLibraries && libraries ? buildLibraryNameMap(libraries) : undefined),
-    [libraryNameMap, effectiveShowAllLibraries, libraries]
+      (isShowingAllLibrariesEffective && libraries ? buildLibraryNameMap(libraries) : undefined),
+    [libraryNameMap, isShowingAllLibrariesEffective, libraries]
   );
 
   useEffect(() => {
     const paramValue = parseGroupSeriesParam(searchParams);
     if (paramValue === null) return;
     setGroupSeries(paramValue);
-    const next = new URLSearchParams(searchParams);
-    next.delete('groupSeries');
-    setSearchParams(next, { replace: true });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('groupSeries');
+        return next;
+      },
+      { replace: true }
+    );
   }, [searchParams, setSearchParams]);
 
   const [expandedSeriesKeys, setExpandedSeriesKeys] = useState<Set<string>>(() => new Set());
@@ -529,10 +541,11 @@ export function LibraryPage({
     writeStoredCardSize(CARD_SIZE_STORAGE_KEY, cardSizePx);
   }, [cardSizePx]);
 
+  const catalogBooksForSeriesLookup = effectiveCatalogBooks ?? books;
   const seriesLibraryIdById = useMemo(() => {
     const map = new Map<string, string>();
     const bookLibById = new Map<string, string>();
-    for (const b of effectiveBooks) {
+    for (const b of catalogBooksForSeriesLookup) {
       if (b.libraryId) bookLibById.set(b.id, b.libraryId);
     }
     for (const s of effectiveSeriesList) {
@@ -548,7 +561,7 @@ export function LibraryPage({
       }
     }
     return map;
-  }, [effectiveBooks, effectiveSeriesList, libraryId]);
+  }, [catalogBooksForSeriesLookup, effectiveSeriesList, libraryId]);
 
   const resolveSeriesLibraryId = useCallback(
     (seriesId: string): string | null => {
@@ -695,15 +708,7 @@ export function LibraryPage({
   });
   const allLibrariesReleaseWindow: ReleaseWindowApiResponse | null =
     isShowingRecentUpcoming && releaseLibraryScope === 'all'
-      ? (allLibrariesReleaseQuery.data ??
-        (allLibrariesReleaseQuery.isError
-          ? {
-              books: [],
-              seriesMissing: [],
-              authorMissing: [],
-              libraryNames: {},
-            }
-          : null))
+      ? (allLibrariesReleaseQuery.data ?? null)
       : null;
 
   const allLibrariesReleaseInputs = useMemo(() => {
@@ -724,9 +729,12 @@ export function LibraryPage({
     customSearchLinks,
   ]);
 
+  const useLocalReleaseFallback =
+    releaseLibraryScope === 'all' && allLibrariesReleaseQuery.isError && !allLibrariesReleaseWindow;
+
   const seriesReleaseInputs = useMemo<SeriesMissingReleaseInput[]>(() => {
     if (!isShowingRecentUpcoming) return [];
-    if (releaseLibraryScope === 'all') {
+    if (releaseLibraryScope === 'all' && !useLocalReleaseFallback) {
       return allLibrariesReleaseInputs?.seriesMissing ?? [];
     }
     const out: SeriesMissingReleaseInput[] = [];
@@ -734,7 +742,7 @@ export function LibraryPage({
       if (entry.trackedBookId || !entry.seriesId || !entry.seriesName || !entry.seriesHref) {
         continue;
       }
-      if (libraryId && effectiveShowAllLibraries) {
+      if (libraryId && effectiveShowAllLibraries && !useLocalReleaseFallback) {
         const ownerLib = seriesLibraryIdById.get(entry.seriesId);
         if (ownerLib && ownerLib !== libraryId) continue;
       }
@@ -750,6 +758,7 @@ export function LibraryPage({
   }, [
     isShowingRecentUpcoming,
     releaseLibraryScope,
+    useLocalReleaseFallback,
     allLibrariesReleaseInputs,
     allMissingReleasedBooks,
     allUpcomingBooks,
@@ -1151,7 +1160,12 @@ export function LibraryPage({
             region: readStoredAudibleRegion(),
           })
           .then((job) => onBatchJobStarted?.(job))
-          .catch(() => {});
+          .catch((err) => {
+            showFeedbackSonnerToast({
+              title: err instanceof ApiError ? err.message : 'Failed to check providers',
+              tone: 'error',
+            });
+          });
       },
     };
   }, [onBatchJobStarted, selectedGroupedSeriesIds, selectedIds, selectionBatchActions]);
@@ -1188,7 +1202,7 @@ export function LibraryPage({
         onToggleShowMissing={
           allowMissingInLibrary ? () => setShowMissingInLibrary((prev) => !prev) : undefined
         }
-        showAllLibraries={effectiveShowAllLibraries}
+        showAllLibraries={isShowingAllLibrariesEffective}
         isLoadingAllLibraries={
           effectiveShowAllLibraries &&
           (allLibrariesBooksQuery.isFetching || allLibrariesSeriesQuery.isFetching)
@@ -1260,12 +1274,20 @@ export function LibraryPage({
       {isShowingRecentUpcoming ? (
         <Suspense fallback={<PageLoadingPlaceholder active={true} variant="grid" />}>
           <LazyRecentUpcomingReleasesView
-            books={releaseLibraryScope === 'all' ? (allLibrariesReleaseWindow?.books ?? []) : books}
+            books={
+              releaseLibraryScope === 'all' && !useLocalReleaseFallback
+                ? (allLibrariesReleaseWindow?.books ?? [])
+                : useLocalReleaseFallback
+                  ? effectiveBooks
+                  : books
+            }
             seriesMissing={seriesReleaseInputs}
             trackedBooks={
-              releaseLibraryScope === 'all'
+              releaseLibraryScope === 'all' && !useLocalReleaseFallback
                 ? (allLibrariesReleaseWindow?.trackedBooks ?? [])
-                : trackedBooks
+                : useLocalReleaseFallback
+                  ? effectiveTrackedBooks
+                  : trackedBooks
             }
             libraryId={libraryId}
             customSearchLinks={customSearchLinks}
@@ -1298,6 +1320,7 @@ export function LibraryPage({
         <Suspense fallback={<PageLoadingPlaceholder active={true} variant="grid" />}>
           <LazyLibraryMissingBooksView
             libraryId={libraryId}
+            resolveSeriesLibraryId={resolveSeriesLibraryId}
             isAdmin={isAdmin}
             viewMode={viewMode}
             groupSeries={groupSeries}
@@ -1410,7 +1433,7 @@ export function LibraryPage({
                                 item={entry.missing}
                                 bookHref={
                                   entry.trackedBookId
-                                    ? `/tracked-books/${entry.trackedBookId}`
+                                    ? paths.trackedBookDetail(entry.trackedBookId)
                                     : undefined
                                 }
                                 seriesId={entry.seriesId}

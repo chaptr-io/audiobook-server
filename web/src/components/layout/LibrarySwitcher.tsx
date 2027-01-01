@@ -64,7 +64,6 @@ export function LibrarySwitcher({
               className="z-[64]"
             >
               <Popover.Popup
-                role="listbox"
                 aria-label="Switch library"
                 className="ambient-glass-popover animate-popover-in flex max-h-[var(--available-height)] w-60 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-950/98 py-1 theme-popover-shadow backdrop-blur-xl outline-none"
               >
@@ -74,47 +73,49 @@ export function LibrarySwitcher({
                   </div>
                 ) : (
                   <ScrollableMenuArea surface="950" className="max-h-72 py-0.5">
-                    {libraries.map((lib) => {
-                      const isSelected = activeLibrary?.id === lib.id;
-                      const isScanning = lib.isScanning || scanningLibraryIds.has(lib.id);
-                      return (
-                        <button
-                          key={lib.id}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          onClick={() => {
-                            onSelect(lib.id);
-                            setOpen(false);
-                          }}
-                          className={`relative flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                            isSelected
-                              ? 'bg-amber-500/15 font-semibold text-amber-200'
-                              : 'text-stone-300 hover:bg-stone-800/50 hover:text-stone-100'
-                          }`}
-                        >
-                          {isSelected && (
-                            <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
-                          )}
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            <LibraryIcon
-                              name={lib.icon}
-                              className={`h-4 w-4 shrink-0 ${
-                                isSelected ? 'text-amber-400' : 'text-stone-400'
-                              }`}
-                            />
-                            <span className="truncate">{lib.name}</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-stone-500">
-                            {isScanning && (
-                              <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
+                    <div role="listbox" aria-label="Libraries">
+                      {libraries.map((lib) => {
+                        const isSelected = activeLibrary?.id === lib.id;
+                        const isScanning = lib.isScanning || scanningLibraryIds.has(lib.id);
+                        return (
+                          <button
+                            key={lib.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => {
+                              onSelect(lib.id);
+                              setOpen(false);
+                            }}
+                            className={`relative flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                              isSelected
+                                ? 'bg-amber-500/15 font-semibold text-amber-200'
+                                : 'text-stone-300 hover:bg-stone-800/50 hover:text-stone-100'
+                            }`}
+                          >
+                            {isSelected && (
+                              <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
                             )}
-                            <span>{lib.bookCount}</span>
-                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              <LibraryIcon
+                                name={lib.icon}
+                                className={`h-4 w-4 shrink-0 ${
+                                  isSelected ? 'text-amber-400' : 'text-stone-400'
+                                }`}
+                              />
+                              <span className="truncate">{lib.name}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-stone-500">
+                              {isScanning && (
+                                <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
+                              )}
+                              <span>{lib.bookCount}</span>
+                              {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </ScrollableMenuArea>
                 )}
 

@@ -29,6 +29,7 @@ import {
   userBookRatings,
   userHardcoverBooks,
 } from '../../db/schema';
+import { getDefaultOrganizationConfig } from '../../lib/app-settings';
 import { compareSemver, extractAndroidAppVersion } from '../../lib/android-client-version';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { evaluateBookFileMetadataStatus } from '../../lib/file-metadata-sync';
@@ -172,6 +173,9 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       .where(eq(progress.userId, auth.userId))
       .get();
 
+    const effectiveOrganized = auth.role === 'admin' ? query.organized : undefined;
+    const effectiveFileMetadataSync = auth.role === 'admin' ? query.fileMetadataSync : undefined;
+
     const libStamp =
       auth.role === 'admin'
         ? deps.db
@@ -182,6 +186,8 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
             .from(libraries)
             .get()
         : null;
+    const defaultOrgConfigStamp =
+      auth.role === 'admin' ? JSON.stringify(getDefaultOrganizationConfig(deps.db)) : '';
 
     const hardcoverSettings = deps.hardcoverSync?.getUserSyncConfig(auth.userId);
     const hardcoverEnabled = Boolean(hardcoverSettings?.enabled && hardcoverSettings?.hasToken);
@@ -254,10 +260,10 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       query.tag,
       query.genre,
       query.matched,
-      query.organized,
+      effectiveOrganized,
       query.inProgress,
       effectiveFormat,
-      query.fileMetadataSync,
+      effectiveFileMetadataSync,
       query.sort,
       includeMissing,
       omitDescription,
@@ -278,6 +284,7 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       readingProgressStamp?.maxUpdatedAt ?? '',
       libStamp?.count ?? 0,
       libStamp?.maxUpdatedAt ?? '',
+      defaultOrgConfigStamp,
       hardcoverEnabled,
       hardcoverMinProgressPercent,
       hardcoverStamp?.count ?? 0,
@@ -325,12 +332,14 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         .all();
       intersectIds(rows.map((r) => r.bookId));
     }
+    let requestedSeriesSequenceByBookId: Map<string, string | null> | null = null;
     if (query.seriesId) {
       const rows = deps.db
-        .select({ bookId: bookSeries.bookId })
+        .select({ bookId: bookSeries.bookId, sequence: bookSeries.sequence })
         .from(bookSeries)
         .where(eq(bookSeries.seriesId, query.seriesId))
         .all();
+      requestedSeriesSequenceByBookId = new Map(rows.map((r) => [r.bookId, r.sequence]));
       intersectIds(rows.map((r) => r.bookId));
     }
     const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
@@ -500,8 +509,8 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     const hasPostSqlFilters =
       Boolean(query.tag) ||
       Boolean(query.genre) ||
-      query.organized !== undefined ||
-      query.fileMetadataSync !== undefined;
+      effectiveOrganized !== undefined ||
+      effectiveFileMetadataSync !== undefined;
 
     const canPaginateInSql =
       effectiveSort !== 'relevance' &&
@@ -571,6 +580,9 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
           .where(whereClause)
           .all()
           .map((r) => r.id);
+        if (largeAllowedIdSet !== null) {
+          matchingIds = matchingIds.filter((id) => largeAllowedIdSet!.has(id));
+        }
         if (largeExcludedIdSet !== null) {
           matchingIds = matchingIds.filter((id) => !largeExcludedIdSet!.has(id));
         }
@@ -652,18 +664,29 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
             (ftsRankMap!.get(b.id) ?? Number.MAX_SAFE_INTEGER)
         );
       } else if (effectiveSort === 'series') {
-        allMatched.sort((a, b) => {
-          const seriesA = a.series?.trim() || null;
-          const seriesB = b.series?.trim() || null;
-          if (!seriesA && !seriesB) return naturalCompare(a.title, b.title);
-          if (!seriesA) return 1;
-          if (!seriesB) return -1;
+        if (requestedSeriesSequenceByBookId) {
+          allMatched.sort((a, b) =>
+            compareSeriesSequence(
+              requestedSeriesSequenceByBookId!.get(a.id) ?? a.seriesIndex,
+              requestedSeriesSequenceByBookId!.get(b.id) ?? b.seriesIndex,
+              a.title,
+              b.title
+            )
+          );
+        } else {
+          allMatched.sort((a, b) => {
+            const seriesA = a.series?.trim() || null;
+            const seriesB = b.series?.trim() || null;
+            if (!seriesA && !seriesB) return naturalCompare(a.title, b.title);
+            if (!seriesA) return 1;
+            if (!seriesB) return -1;
 
-          const seriesCmp = naturalCompare(seriesA, seriesB);
-          if (seriesCmp !== 0) return seriesCmp;
+            const seriesCmp = naturalCompare(seriesA, seriesB);
+            if (seriesCmp !== 0) return seriesCmp;
 
-          return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
-        });
+            return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
+          });
+        }
       }
 
       if (query.tag) {
@@ -679,9 +702,9 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         );
       }
 
-      if (query.organized !== undefined) {
-        const wantOrganized = query.organized === 'true';
-        if (query.fileMetadataSync !== undefined) {
+      if (effectiveOrganized !== undefined) {
+        const wantOrganized = effectiveOrganized === 'true';
+        if (effectiveFileMetadataSync !== undefined) {
           preloadedRelMap = loadBookRelationsMap(
             deps.db,
             allMatched.map((b) => b.id)
@@ -695,7 +718,7 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         allMatched = allMatched.filter((b) => (orgStatusMap!.get(b.id) ?? false) === wantOrganized);
       }
 
-      if (query.fileMetadataSync !== undefined) {
+      if (effectiveFileMetadataSync !== undefined) {
         preloadedRelMap =
           preloadedRelMap ??
           loadBookRelationsMap(
@@ -704,8 +727,8 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
           );
         allMatched = allMatched.filter((b) => {
           const status = evaluateBookFileMetadataStatus(b, preloadedRelMap!.get(b.id));
-          if (query.fileMetadataSync === 'synced') return status.synced === true;
-          if (query.fileMetadataSync === 'out_of_sync') return status.synced === false;
+          if (effectiveFileMetadataSync === 'synced') return status.synced === true;
+          if (effectiveFileMetadataSync === 'out_of_sync') return status.synced === false;
           return status.synced === null;
         });
       }

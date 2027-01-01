@@ -388,6 +388,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
     const auth = c.get('auth');
     const items = listLibrariesWithStats(deps.db, deps.scanner.getRunningLibraryIds(), {
       includeClientPaths: auth.role === 'admin',
+      includeFullPaths: auth.role === 'admin',
       allowedLibraryIds: auth.permissions.allowedLibraryIds,
       excludeExplicit: auth.role !== 'admin' && !auth.permissions.canAccessExplicit,
     });
@@ -554,6 +555,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
     }
     const lib = getLibraryWithStats(deps.db, id, deps.scanner.getRunningLibraryIds(), {
       includeClientPaths: auth.role === 'admin',
+      includeFullPaths: auth.role === 'admin',
       excludeExplicit: auth.role !== 'admin' && !auth.permissions.canAccessExplicit,
     });
     if (!lib) {

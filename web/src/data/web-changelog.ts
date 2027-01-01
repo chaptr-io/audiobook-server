@@ -7,6 +7,23 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.103.29',
+    date: '2027-01-01',
+    title: 'Library Audit Hardening & Offline Polish',
+    changes: [
+      'Hardened library file isolation, scanner cross-library move handling, FTS/admin filtering, and ABS pagination',
+      'Improved offline workspace browsing, IndexedDB snapshot accuracy, SSE coalescing, and library filter/sort/selection UX',
+    ],
+  },
+  {
+    version: '1.103.28',
+    date: '2027-01-01',
+    title: 'Inbox Selection Scroll Stability',
+    changes: [
+      'Keep the bulk Assign library selector mounted (disabled when nothing is selected) so the Inbox toolbar height no longer shifts the list when toggling selections.',
+    ],
+  },
+  {
     version: '1.103.27',
     date: '2027-01-01',
     title: 'Web Library Display, Selection & Theme Polish',

@@ -27,8 +27,18 @@ export function createThrottledLibraryNotifier(
   let pendingBookId: string | undefined;
   let pendingLibraryId: string | undefined;
   let mixedLibraries = false;
+  let trailingTimer: ReturnType<typeof setTimeout> | null = null;
+  const useTrailingTimer = options?.now === undefined;
+
+  const clearTrailingTimer = () => {
+    if (trailingTimer !== null) {
+      clearTimeout(trailingTimer);
+      trailingTimer = null;
+    }
+  };
 
   const emitPending = (timestampMs: number) => {
+    clearTrailingTimer();
     if (pendingCount === 0 || pendingReason === null) return;
     const reason = pendingReason;
     const bookId = pendingCount === 1 ? pendingBookId : undefined;
@@ -60,12 +70,25 @@ export function createThrottledLibraryNotifier(
       pendingCount++;
 
       const currentMs = now();
-      if (currentMs - lastEmitMs >= intervalMs) {
+      const elapsed = currentMs - lastEmitMs;
+      if (elapsed >= intervalMs) {
         emitPending(currentMs);
+      } else if (useTrailingTimer && trailingTimer === null) {
+        const delayMs = Math.max(0, intervalMs - elapsed);
+        trailingTimer = setTimeout(() => {
+          trailingTimer = null;
+          if (pendingCount > 0) {
+            emitPending(now());
+          }
+        }, delayMs);
+        if (typeof trailingTimer === 'object' && typeof trailingTimer.unref === 'function') {
+          trailingTimer.unref();
+        }
       }
     },
 
     flush() {
+      clearTrailingTimer();
       if (pendingCount > 0) {
         emitPending(now());
       }

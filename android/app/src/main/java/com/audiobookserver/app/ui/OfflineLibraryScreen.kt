@@ -101,10 +101,7 @@ fun OfflineLibraryScreen(
         snapshot.items.filter { it.status == "downloaded" }
     }
     val failedOrIncomplete = remember(snapshot.items) {
-        snapshot.items.filter {
-            it.status != "downloaded" &&
-                (it.status == "error" || it.status == "failed" || it.bytesDownloaded > 0L)
-        }
+        snapshot.items.filter { it.status != "downloaded" }
     }
     var pendingDeleteBook by remember { mutableStateOf<BookDownloadStateDto?>(null) }
     val activeBookId by remember(playerStateProvider) {
@@ -550,8 +547,14 @@ private fun OfflineDownloadedBooksList(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val statusLabel = when (item.status) {
+                                "error", "failed" -> "Download failed"
+                                "queued" -> "Queued"
+                                "paused" -> "Paused"
+                                else -> "Incomplete"
+                            }
                             val detailText = buildString {
-                                append(if (item.status == "error" || item.status == "failed") "Download failed" else "Incomplete")
+                                append(statusLabel)
                                 if (item.bytesDownloaded > 0L) {
                                     append(" • ")
                                     append(formatBytes(item.bytesDownloaded))
@@ -672,7 +675,8 @@ private fun OfflineBookRow(
                     color = theme.muted,
                     style = MaterialTheme.typography.labelSmall,
                 )
-                val isFinished = item.progress?.isFinished == true
+                val isFinished = item.progress?.isFinished == true ||
+                    (!item.hasAudio && item.hasEbook && (item.readingProgress?.fraction ?: 0.0) >= 0.999)
                 val pct = computeOfflineBookProgress(item)
                 if (pct > 0f) {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -825,13 +829,9 @@ private fun rememberOfflineCoverBitmap(
     val cached = remember(serverId, bookId, maxSizePx, coverFileProvider) {
         OfflineCoverCache.getCached(bookId, maxSizePx, serverId)
     }
-    val bitmap by produceState(
-        initialValue = cached,
-        key1 = serverId,
-        key2 = bookId,
-        key3 = Pair(maxSizePx, coverFileProvider),
-    ) {
-        value = withContext(Dispatchers.IO) {
+    var bitmap by remember(serverId, bookId, maxSizePx) { mutableStateOf(cached) }
+    LaunchedEffect(serverId, bookId, maxSizePx, coverFileProvider) {
+        bitmap = cached ?: withContext(Dispatchers.IO) {
             OfflineCoverCache.load(bookId, maxSizePx, serverId, coverFileProvider)
         }
     }
@@ -855,6 +855,13 @@ private fun rememberOfflineCoverImage(
 }
 
 internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
+    if (!item.hasAudio && item.hasEbook) {
+        val fraction = item.readingProgress?.fraction
+        if (fraction != null && fraction.isFinite()) {
+            return fraction.toFloat().coerceIn(0f, 1f)
+        }
+        return 0f
+    }
     val progress = item.progress ?: return 0f
     if (progress.isFinished) return 1f
     val totalDurationSec = item.durationSec.takeIf { it > 0.0 }

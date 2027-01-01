@@ -266,7 +266,12 @@ export function buildLibraryDisplayEntries({
     if (searchLower) {
       const hayParts = [s.name, derivedAuthor ?? ''];
       for (const m of seriesMissingEntries) {
-        hayParts.push(m.missing.title, m.missing.authorLabel ?? '');
+        hayParts.push(
+          m.missing.title,
+          m.missing.authorLabel ?? '',
+          m.missing.asin ?? '',
+          ...(m.missing.narrators ?? [])
+        );
       }
       if (!hayParts.join(' ').toLowerCase().includes(searchLower)) return null;
     }
@@ -551,7 +556,17 @@ export function buildLibraryDisplayEntries({
     if (selectedType !== 'standalone') {
       for (const s of seriesList) {
         if (!s.tracked || s.bookCount > 0 || representedSeriesIds.has(s.id)) continue;
-        const seriesMissing = monitoredMissingBySeriesId.get(s.id) ?? [];
+        const rawSeriesMissing = monitoredMissingBySeriesId.get(s.id) ?? [];
+        const seriesMissing = hasMissingFacetOrSearchFilter
+          ? rawSeriesMissing.filter(matchesMissingEntryFilters)
+          : rawSeriesMissing;
+        if (
+          hasMissingFacetOrSearchFilter &&
+          rawSeriesMissing.length > 0 &&
+          seriesMissing.length === 0
+        ) {
+          continue;
+        }
         const emptyEntry = buildEmptyTrackedSeriesEntry(s, seriesMissing);
         if (emptyEntry) {
           combined.push(emptyEntry);

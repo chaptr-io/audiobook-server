@@ -681,18 +681,17 @@ export function getBatchJobItemHref(
   if (kind === 'identify_audio' && itemId.startsWith('inbox:')) {
     return null;
   }
-  const encodedId = encodeURIComponent(itemId);
   const paths = libraryPaths(libraryId);
   if (kind === 'match_authors' || kind === 'check_authors_audible' || kind === 'merge_authors') {
-    return paths.authorDetail(encodedId);
+    return paths.authorDetail(itemId);
   }
   if (kind === 'merge_narrators' || kind === 'check_narrators_audible') {
-    return paths.narratorDetail(encodedId);
+    return paths.narratorDetail(itemId);
   }
   if (kind === 'check_series_audible') {
-    return paths.seriesDetail(encodedId);
+    return paths.seriesDetail(itemId);
   }
-  return `/books/${encodedId}`;
+  return `/books/${encodeURIComponent(itemId)}`;
 }
 
 export function getBatchJobResultHref(

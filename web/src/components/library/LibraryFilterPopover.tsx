@@ -367,13 +367,13 @@ export function LibraryFilterPopover({
     };
 
     // Type
-    if (typeOptions && typeOptions.length > 0 && onSelectType) {
+    if (onSelectType && ((typeOptions && typeOptions.length > 0) || selectedType !== 'all')) {
       const activeLabel = selectedType !== 'all' ? LIBRARY_TYPE_LABELS[selectedType] : null;
       addSingleBucket({
         key: 'type',
         label: 'Type',
         pluralLabel: 'types',
-        options: typeOptions,
+        options: typeOptions ?? [],
         selected: selectedType,
         inactiveValue: 'all',
         activeLabel,
@@ -383,13 +383,16 @@ export function LibraryFilterPopover({
     }
 
     // Format (Audio / Ebook / Hybrid)
-    if (formatOptions && formatOptions.length > 1 && onSelectFormat) {
+    if (
+      onSelectFormat &&
+      ((formatOptions && formatOptions.length > 1) || selectedFormat !== 'all')
+    ) {
       const activeLabel = selectedFormat !== 'all' ? LIBRARY_FORMAT_LABELS[selectedFormat] : null;
       addSingleBucket({
         key: 'format',
         label: 'Format',
         pluralLabel: 'formats',
-        options: formatOptions,
+        options: formatOptions ?? [],
         selected: selectedFormat,
         inactiveValue: 'all',
         activeLabel,
@@ -399,10 +402,13 @@ export function LibraryFilterPopover({
     }
 
     // Status
-    if (statusOptions && statusOptions.length > 0 && onSelectStatus) {
+    if (
+      onSelectStatus &&
+      ((statusOptions && statusOptions.length > 0) || (selectedStatus && selectedStatus !== 'all'))
+    ) {
       const activeStatusOpt =
         selectedStatus && selectedStatus !== 'all'
-          ? statusOptions.find((o) => o.value === selectedStatus)
+          ? statusOptions?.find((o) => o.value === selectedStatus)
           : null;
       const activeLabel =
         activeStatusOpt?.label ??
@@ -411,7 +417,7 @@ export function LibraryFilterPopover({
         key: 'status',
         label: 'Status',
         pluralLabel: 'statuses',
-        options: statusOptions,
+        options: statusOptions ?? [],
         selected: selectedStatus,
         inactiveValue: 'all',
         activeLabel,
@@ -422,13 +428,16 @@ export function LibraryFilterPopover({
     }
 
     // Rating
-    if (ratingOptions && ratingOptions.length > 0 && onSelectRating) {
+    if (
+      onSelectRating &&
+      ((ratingOptions && ratingOptions.length > 0) || Boolean(selectedRating))
+    ) {
       const activeLabel = selectedRating ? LIBRARY_RATING_LABELS[selectedRating] : null;
       addSingleBucket({
         key: 'rating',
         label: 'Rating',
         pluralLabel: 'ratings',
-        options: ratingOptions,
+        options: ratingOptions ?? [],
         selected: selectedRating,
         activeLabel,
         chipLabel: activeLabel ? `Rating: ${activeLabel}` : null,
@@ -438,13 +447,16 @@ export function LibraryFilterPopover({
     }
 
     // My Rating
-    if (myRatingOptions && myRatingOptions.length > 0 && onSelectMyRating) {
+    if (
+      onSelectMyRating &&
+      ((myRatingOptions && myRatingOptions.length > 0) || Boolean(selectedMyRating))
+    ) {
       const activeLabel = selectedMyRating ? LIBRARY_MY_RATING_LABELS[selectedMyRating] : null;
       addSingleBucket({
         key: 'myRating',
         label: 'My Rating',
         pluralLabel: 'my ratings',
-        options: myRatingOptions,
+        options: myRatingOptions ?? [],
         selected: selectedMyRating,
         activeLabel,
         chipLabel: activeLabel ? `My Rating: ${activeLabel}` : null,
@@ -746,6 +758,10 @@ export function LibraryFilterPopover({
           setFilterQuery('');
           return;
         }
+        if (isSearchableCategory && query.length > 0) {
+          setQuery('');
+          return;
+        }
         if (activeCategory !== null) {
           if (hasViewControls && activeCategory !== 'sort' && activeCategory !== 'filters') {
             setActiveCategory('filters');
@@ -765,7 +781,15 @@ export function LibraryFilterPopover({
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [activeCategory, filterQuery, hasViewControls, isFilterMenuOpen, open]);
+  }, [
+    activeCategory,
+    filterQuery,
+    hasViewControls,
+    isFilterMenuOpen,
+    isSearchableCategory,
+    open,
+    query,
+  ]);
 
   // Auto-focus search input on pointer-fine (desktop) devices when opening a searchable view.
   // Skip on coarse-pointer (touch/mobile) devices so tapping a category doesn't immediately pop up
@@ -830,7 +854,7 @@ export function LibraryFilterPopover({
     }
 
     return (
-      <div className="min-h-0 max-h-72 overflow-y-auto overscroll-contain py-1">
+      <div className="py-1">
         {filtered.map((item) => (
           <button
             key={item.value}
@@ -916,35 +940,37 @@ export function LibraryFilterPopover({
     </div>
   );
 
+  const renderFilterCategoriesSearchBar = () => (
+    <div className="shrink-0 border-b border-stone-800/80 p-2">
+      <ClearableInput
+        ref={filterSearchInputRef}
+        id="library-filter-categories-search"
+        name="filterCategorySearch"
+        aria-label="Search filters"
+        type="text"
+        clearSize="sm"
+        value={filterQuery}
+        onChange={(e) => setFilterQuery(e.target.value)}
+        onClear={() => setFilterQuery('')}
+        clearLabel="Clear filter search"
+        placeholder="Search filters…"
+        leftAdornment={
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+        }
+        className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+      />
+    </div>
+  );
+
   const renderFilterCategoriesList = () => {
     const hasFilterQuery = filterQuery.trim().length > 0;
     return (
       <>
-        <div className="shrink-0 border-b border-stone-800/80 p-2">
-          <ClearableInput
-            ref={filterSearchInputRef}
-            id="library-filter-categories-search"
-            name="filterCategorySearch"
-            aria-label="Search filters"
-            type="text"
-            clearSize="sm"
-            value={filterQuery}
-            onChange={(e) => setFilterQuery(e.target.value)}
-            onClear={() => setFilterQuery('')}
-            clearLabel="Clear filter search"
-            placeholder="Search filters…"
-            leftAdornment={
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-            }
-            className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
-          />
-        </div>
-
         {hasFilterQuery ? (
           filterSearchGroups.length === 0 ? (
             <p className="px-3 py-6 text-center text-xs text-stone-500">No matching filters.</p>
           ) : (
-            <div className="min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1">
+            <div className="py-1">
               {filterSearchGroups.map((group) => (
                 <div
                   key={group.key}
@@ -1250,9 +1276,115 @@ export function LibraryFilterPopover({
                 ref={panelRef}
                 aria-label={hasViewControls ? 'View, sort, and filter library' : 'Filter library'}
                 initialFocus={false}
-                className="animate-popover-in flex max-h-[max(120px,var(--available-height))] w-72 flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none sm:w-80"
+                className="animate-popover-in flex max-h-[var(--available-height)] w-72 flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl outline-none sm:w-80"
               >
-                <ScrollableMenuArea>
+                {/* Sticky top chrome outside ScrollableMenuArea so keyboard height never scrolls controls off-screen */}
+                {activeCategory !== null && (
+                  <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-950/60 px-2 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          hasViewControls &&
+                          activeCategory !== 'sort' &&
+                          activeCategory !== 'filters'
+                        ) {
+                          setActiveCategory('filters');
+                        } else {
+                          setActiveCategory(null);
+                          setFilterQuery('');
+                        }
+                        setQuery('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Back</span>
+                    </button>
+                    <span className="text-xs font-semibold text-stone-200">
+                      {activeCategory === 'sort'
+                        ? 'Sort'
+                        : activeCategory === 'filters'
+                          ? 'Filter'
+                          : activeDescriptor?.label}
+                    </span>
+                    <div className="min-w-[44px] text-right">
+                      {activeCategory === 'sort' && sort ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sort.onChange(sort.value, sort.direction === 'asc' ? 'desc' : 'asc');
+                            setOpen(false);
+                          }}
+                          aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                          title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
+                        >
+                          {sort.direction === 'asc' ? (
+                            <>
+                              <ArrowUp className="h-3 w-3 shrink-0" />
+                              <span>Asc</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArrowDown className="h-3 w-3 shrink-0" />
+                              <span>Desc</span>
+                            </>
+                          )}
+                        </button>
+                      ) : activeCategory === 'filters' ? (
+                        activeCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClearAll();
+                              setOpen(false);
+                            }}
+                            className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                          >
+                            Clear
+                          </button>
+                        )
+                      ) : (
+                        activeDescriptor?.activeValue && (
+                          <button
+                            type="button"
+                            onClick={() => activeDescriptor.onClearCategory()}
+                            className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                          >
+                            Clear
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {isFilterMenuOpen && categories.length > 0 && renderFilterCategoriesSearchBar()}
+
+                {activeCategory !== null && activeDescriptor?.searchableSubmenu && (
+                  <div className="shrink-0 border-b border-stone-800/80 p-2">
+                    <ClearableInput
+                      ref={searchInputRef}
+                      id="library-filter-facet-search"
+                      name="filterFacetSearch"
+                      aria-label={`Search ${activeDescriptor.pluralLabel}`}
+                      type="text"
+                      clearSize="sm"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      onClear={() => setQuery('')}
+                      clearLabel="Clear filter search"
+                      placeholder={`Search ${activeDescriptor.pluralLabel}…`}
+                      leftAdornment={
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                      }
+                      className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                )}
+
+                <ScrollableMenuArea className="min-h-0 flex-1">
                   {activeCategory === null ? (
                     hasViewControls ? (
                       /* Level 1: Display, Sort & Filter Menu */
@@ -1344,111 +1476,6 @@ export function LibraryFilterPopover({
                   ) : (
                     /* Level 2 / 3: Sort, Filter categories, or Category Drill-down */
                     <>
-                      <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-950/60 px-2 py-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (
-                              hasViewControls &&
-                              activeCategory !== 'sort' &&
-                              activeCategory !== 'filters'
-                            ) {
-                              setActiveCategory('filters');
-                            } else {
-                              setActiveCategory(null);
-                              setFilterQuery('');
-                            }
-                            setQuery('');
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
-                        >
-                          <ChevronLeft className="h-3.5 w-3.5" />
-                          <span>Back</span>
-                        </button>
-                        <span className="text-xs font-semibold text-stone-200">
-                          {activeCategory === 'sort'
-                            ? 'Sort'
-                            : activeCategory === 'filters'
-                              ? 'Filter'
-                              : activeDescriptor?.label}
-                        </span>
-                        <div className="min-w-[44px] text-right">
-                          {activeCategory === 'sort' && sort ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sort.onChange(
-                                  sort.value,
-                                  sort.direction === 'asc' ? 'desc' : 'asc'
-                                );
-                                setOpen(false);
-                              }}
-                              aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
-                              title={`Switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
-                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-amber-400 transition hover:bg-stone-800 hover:text-amber-300"
-                            >
-                              {sort.direction === 'asc' ? (
-                                <>
-                                  <ArrowUp className="h-3 w-3 shrink-0" />
-                                  <span>Asc</span>
-                                </>
-                              ) : (
-                                <>
-                                  <ArrowDown className="h-3 w-3 shrink-0" />
-                                  <span>Desc</span>
-                                </>
-                              )}
-                            </button>
-                          ) : activeCategory === 'filters' ? (
-                            activeCount > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClearAll();
-                                  setOpen(false);
-                                }}
-                                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
-                              >
-                                Clear
-                              </button>
-                            )
-                          ) : (
-                            activeDescriptor?.activeValue && (
-                              <button
-                                type="button"
-                                onClick={() => activeDescriptor.onClearCategory()}
-                                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
-                              >
-                                Clear
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Search input only for searchable facet categories */}
-                      {activeDescriptor?.searchableSubmenu && (
-                        <div className="shrink-0 border-b border-stone-800/80 p-2">
-                          <ClearableInput
-                            ref={searchInputRef}
-                            id="library-filter-facet-search"
-                            name="filterFacetSearch"
-                            aria-label={`Search ${activeDescriptor.pluralLabel}`}
-                            type="text"
-                            clearSize="sm"
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            onClear={() => setQuery('')}
-                            clearLabel="Clear filter search"
-                            placeholder={`Search ${activeDescriptor.pluralLabel}…`}
-                            leftAdornment={
-                              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-                            }
-                            className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
-                          />
-                        </div>
-                      )}
-
                       {/* Filter categories submenu */}
                       {activeCategory === 'filters' && renderFilterCategoriesList()}
 
@@ -1519,26 +1546,26 @@ export function LibraryFilterPopover({
                         ))}
                     </>
                   )}
-
-                  {/* Footer */}
-                  {activeCount > 0 && (
-                    <div className="flex shrink-0 items-center justify-between border-t border-stone-800 bg-stone-950/50 px-3 py-2">
-                      <span className="text-[11px] text-stone-400">
-                        {activeCount} {activeCount === 1 ? 'filter' : 'filters'} active
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClearAll();
-                          setOpen(false);
-                        }}
-                        className="text-[11px] font-medium text-amber-400 hover:text-amber-300"
-                      >
-                        Clear all
-                      </button>
-                    </div>
-                  )}
                 </ScrollableMenuArea>
+
+                {/* Sticky Footer outside ScrollableMenuArea */}
+                {activeCount > 0 && (
+                  <div className="flex shrink-0 items-center justify-between border-t border-stone-800 bg-stone-950/50 px-3 py-2">
+                    <span className="text-[11px] text-stone-400">
+                      {activeCount} {activeCount === 1 ? 'filter' : 'filters'} active
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearAll();
+                        setOpen(false);
+                      }}
+                      className="text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                )}
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>

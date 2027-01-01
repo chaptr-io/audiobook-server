@@ -141,6 +141,30 @@ export function useBookSelection({
     return map;
   }, [books, detailVisibleBooks]);
 
+  // Prune ghost selectedIds when books are removed or scope narrows (e.g. toggling All Libraries off)
+  useEffect(() => {
+    if (selectedIds.size === 0 || booksById.size === 0) return;
+    let hasGhost = false;
+    for (const id of selectedIds) {
+      if (!booksById.has(id)) {
+        hasGhost = true;
+        break;
+      }
+    }
+    if (!hasGhost) return;
+    setSelectedIds((prev) => {
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (booksById.has(id)) next.add(id);
+      }
+      if (next.size === 0) {
+        setSelectionModeActive(false);
+        lastSelectedIdRef.current = null;
+      }
+      return next;
+    });
+  }, [booksById, selectedIds]);
+
   const lookupBookSummary = useCallback((id: string) => booksById.get(id) ?? null, [booksById]);
 
   const selectedBooks = useMemo(() => {

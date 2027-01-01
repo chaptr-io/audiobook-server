@@ -115,10 +115,56 @@ async function buildItem(
  * - Folder-based book: recursively lists all files inside the book's folder (excluding hidden dotfiles and @eaDir).
  * - Standalone file book: lists the audio file itself plus matching `<stem>.metadata.json` / `<stem>.{jpg,png,webp}` sidecars.
  */
+export interface BookLibraryFileScopeOptions {
+  /** Other books' relativePaths in the same library folder so parent-folder books never cross into nested book folders. */
+  siblingBookRelativePaths?: readonly string[];
+  /** Indexed track relativePaths for this book (used when bookFolderPath === "" to avoid scanning the entire library root). */
+  ownedTrackRelativePaths?: readonly string[];
+}
+
+function normalizeRelPath(p: string): string {
+  return p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+}
+
+function buildExcludedPathSet(
+  bookFolderPath: string,
+  siblingBookRelativePaths?: readonly string[]
+): Set<string> {
+  const out = new Set<string>();
+  if (!siblingBookRelativePaths) return out;
+  const selfNorm = normalizeRelPath(bookFolderPath);
+  for (const raw of siblingBookRelativePaths) {
+    const norm = normalizeRelPath(raw);
+    if (!norm || norm === selfNorm) continue;
+    out.add(norm);
+  }
+  return out;
+}
+
+function isPathInsideAnyExcluded(relPath: string, excluded: ReadonlySet<string>): boolean {
+  if (excluded.size === 0) return false;
+  if (excluded.has(relPath)) return true;
+  for (const ex of excluded) {
+    if (relPath.startsWith(`${ex}/`)) return true;
+  }
+  return false;
+}
+
+function buildStandaloneSidecarAbsPaths(absFilePath: string): string[] {
+  const dir = dirname(absFilePath);
+  const stem = stripBookFileExtension(absFilePath);
+  return [
+    join(dir, `${stem}.metadata.json`),
+    join(dir, `${stem}.cue`),
+    ...STANDALONE_COVER_EXTS.map((imgExt) => join(dir, `${stem}${imgExt}`)),
+  ];
+}
+
 export async function listBookLibraryFiles(
   audiobooksDir: string,
   bookId: string,
-  bookFolderPath: string
+  bookFolderPath: string,
+  options?: BookLibraryFileScopeOptions
 ): Promise<LibraryFileItem[]> {
   const absBookPath = resolve(audiobooksDir, bookFolderPath);
   if (!isRealPathInsideAnyRoot([audiobooksDir], absBookPath)) {
@@ -133,57 +179,92 @@ export async function listBookLibraryFiles(
   }
 
   const items: LibraryFileItem[] = [];
+  const excludedPaths = buildExcludedPathSet(bookFolderPath, options?.siblingBookRelativePaths);
+  const isRootFolderBook =
+    normalizeRelPath(bookFolderPath) === '' || absBookPath === resolve(audiobooksDir);
 
   if (bookStat.isDirectory()) {
-    const visit = async (dir: string) => {
-      let entries;
-      try {
-        entries = await readdir(dir, { withFileTypes: true });
-      } catch {
-        return;
-      }
-      for (const entry of entries) {
-        // Skip hidden dotfiles (e.g. temp files) and Synology @eaDir
-        if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
-          continue;
-        const abs = join(dir, entry.name);
-        if (!isRealPathInsideAnyRoot([audiobooksDir], abs)) {
-          continue;
+    if (isRootFolderBook) {
+      // Never recurse into subdirectories when a book sits at the library root;
+      // restrict to this book's indexed tracks (+ matching sidecars), or top-level
+      // non-sibling files if ownedTrackRelativePaths is unavailable.
+      if (options?.ownedTrackRelativePaths && options.ownedTrackRelativePaths.length > 0) {
+        const seenAbs = new Set<string>();
+        const candidates: string[] = [];
+        for (const rawTrackRel of options.ownedTrackRelativePaths) {
+          const trackRel = normalizeRelPath(rawTrackRel);
+          if (!trackRel || trackRel.includes('/')) continue;
+          const absTrack = resolve(audiobooksDir, trackRel);
+          candidates.push(absTrack, ...buildStandaloneSidecarAbsPaths(absTrack));
         }
-        if (entry.isDirectory()) {
-          await visit(abs);
-        } else if (entry.isFile()) {
-          const relInBook = toPosix(relative(absBookPath, abs));
-          const item = await buildItem(audiobooksDir, bookId, abs, relInBook);
+        for (const candidateAbs of candidates) {
+          if (seenAbs.has(candidateAbs)) continue;
+          seenAbs.add(candidateAbs);
+          if (!isInsideRoot(audiobooksDir, candidateAbs)) continue;
+          const item = await buildItem(audiobooksDir, bookId, candidateAbs);
+          if (item) items.push(item);
+        }
+      } else {
+        const entries = await readdir(absBookPath, { withFileTypes: true }).catch(() => []);
+        for (const entry of entries) {
+          if (
+            entry.name.startsWith('.') ||
+            entry.name === '@eaDir' ||
+            isInternalTempName(entry.name)
+          )
+            continue;
+          if (!entry.isFile()) continue;
+          const abs = join(absBookPath, entry.name);
+          if (!isRealPathInsideAnyRoot([audiobooksDir], abs)) continue;
+          const relFromRoot = toPosix(relative(audiobooksDir, abs));
+          if (isPathInsideAnyExcluded(relFromRoot, excludedPaths)) continue;
+          const item = await buildItem(audiobooksDir, bookId, abs, entry.name);
           if (item) items.push(item);
         }
       }
-    };
-    await visit(absBookPath);
+    } else {
+      const visit = async (dir: string) => {
+        let entries;
+        try {
+          entries = await readdir(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          // Skip hidden dotfiles (e.g. temp files) and Synology @eaDir
+          if (
+            entry.name.startsWith('.') ||
+            entry.name === '@eaDir' ||
+            isInternalTempName(entry.name)
+          )
+            continue;
+          const abs = join(dir, entry.name);
+          if (!isRealPathInsideAnyRoot([audiobooksDir], abs)) {
+            continue;
+          }
+          const relFromRoot = toPosix(relative(audiobooksDir, abs));
+          if (isPathInsideAnyExcluded(relFromRoot, excludedPaths)) {
+            continue;
+          }
+          if (entry.isDirectory()) {
+            await visit(abs);
+          } else if (entry.isFile()) {
+            const relInBook = toPosix(relative(absBookPath, abs));
+            const item = await buildItem(audiobooksDir, bookId, abs, relInBook);
+            if (item) items.push(item);
+          }
+        }
+      };
+      await visit(absBookPath);
+    }
   } else if (bookStat.isFile()) {
     const mainItem = await buildItem(audiobooksDir, bookId, absBookPath);
     if (mainItem) items.push(mainItem);
 
-    const dir = dirname(absBookPath);
-    const stem = stripBookFileExtension(absBookPath);
-
-    const sidecarMeta = join(dir, `${stem}.metadata.json`);
-    if (isInsideRoot(audiobooksDir, sidecarMeta)) {
-      const metaItem = await buildItem(audiobooksDir, bookId, sidecarMeta);
-      if (metaItem) items.push(metaItem);
-    }
-
-    const sidecarCue = join(dir, `${stem}.cue`);
-    if (isInsideRoot(audiobooksDir, sidecarCue)) {
-      const cueItem = await buildItem(audiobooksDir, bookId, sidecarCue);
-      if (cueItem) items.push(cueItem);
-    }
-
-    for (const imgExt of STANDALONE_COVER_EXTS) {
-      const sidecarCover = join(dir, `${stem}${imgExt}`);
-      if (isInsideRoot(audiobooksDir, sidecarCover)) {
-        const coverItem = await buildItem(audiobooksDir, bookId, sidecarCover);
-        if (coverItem) items.push(coverItem);
+    for (const sidecarAbs of buildStandaloneSidecarAbsPaths(absBookPath)) {
+      if (isInsideRoot(audiobooksDir, sidecarAbs)) {
+        const sidecarItem = await buildItem(audiobooksDir, bookId, sidecarAbs);
+        if (sidecarItem) items.push(sidecarItem);
       }
     }
   }
@@ -366,26 +447,94 @@ export async function resolveBookOwnedFile(
   audiobooksDir: string,
   bookId: string,
   bookFolderPath: string,
-  requestedRelativePath: string
+  requestedRelativePath: string,
+  options?: BookLibraryFileScopeOptions
 ): Promise<{ item: LibraryFileItem; absPath: string } | null> {
   const normalized = requestedRelativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!normalized || normalized.split('/').some((seg) => seg === '.' || seg === '..')) {
+  const segments = normalized.split('/');
+  if (
+    !normalized ||
+    segments.some(
+      (seg) =>
+        !seg ||
+        seg === '.' ||
+        seg === '..' ||
+        seg.startsWith('.') ||
+        seg === '@eaDir' ||
+        isInternalTempName(seg)
+    )
+  ) {
     return null;
   }
 
-  const owned = await listBookLibraryFiles(audiobooksDir, bookId, bookFolderPath);
-  const match = owned.find((f) => f.relativePath === normalized);
-  if (!match) return null;
-
-  const absPath = resolve(audiobooksDir, match.relativePath);
-  if (!isRealPathInsideAnyRoot([audiobooksDir], absPath)) {
+  const absBookPath = resolve(audiobooksDir, bookFolderPath);
+  const absPath = resolve(audiobooksDir, normalized);
+  if (
+    !isRealPathInsideAnyRoot([audiobooksDir], absBookPath) ||
+    !isRealPathInsideAnyRoot([audiobooksDir], absPath)
+  ) {
     return null;
   }
+
+  let bookStat;
+  let targetStat;
   try {
-    await stat(absPath);
+    [bookStat, targetStat] = await Promise.all([stat(absBookPath), stat(absPath)]);
   } catch {
     return null;
   }
+  if (!targetStat.isFile()) return null;
 
-  return { item: match, absPath };
+  const excludedPaths = buildExcludedPathSet(bookFolderPath, options?.siblingBookRelativePaths);
+  const isRootFolderBook =
+    normalizeRelPath(bookFolderPath) === '' || absBookPath === resolve(audiobooksDir);
+
+  let relInBook: string | undefined;
+  if (bookStat.isDirectory()) {
+    if (!isInsideRoot(absBookPath, absPath) || absPath === absBookPath) {
+      return null;
+    }
+    if (isRootFolderBook) {
+      // Root-level books may only access top-level files they own, never subdirectories.
+      if (normalized.includes('/')) {
+        return null;
+      }
+      if (options?.ownedTrackRelativePaths && options.ownedTrackRelativePaths.length > 0) {
+        const allowedAbs = new Set<string>();
+        for (const rawTrackRel of options.ownedTrackRelativePaths) {
+          const trackRel = normalizeRelPath(rawTrackRel);
+          if (!trackRel || trackRel.includes('/')) continue;
+          const absTrack = resolve(audiobooksDir, trackRel);
+          allowedAbs.add(absTrack);
+          for (const sidecarAbs of buildStandaloneSidecarAbsPaths(absTrack)) {
+            allowedAbs.add(sidecarAbs);
+          }
+        }
+        if (!allowedAbs.has(absPath)) return null;
+      } else if (isPathInsideAnyExcluded(normalized, excludedPaths)) {
+        return null;
+      }
+      relInBook = normalized;
+    } else {
+      if (isPathInsideAnyExcluded(normalized, excludedPaths)) {
+        return null;
+      }
+      relInBook = toPosix(relative(absBookPath, absPath));
+    }
+  } else if (bookStat.isFile()) {
+    const allowedAbs = new Set<string>([
+      absBookPath,
+      ...buildStandaloneSidecarAbsPaths(absBookPath),
+    ]);
+    if (!allowedAbs.has(absPath)) {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  const item = await buildItem(audiobooksDir, bookId, absPath, relInBook);
+  if (!item || item.relativePath !== normalized) return null;
+
+  return { item, absPath };
 }

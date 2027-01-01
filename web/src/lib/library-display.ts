@@ -1046,8 +1046,9 @@ export function groupAndSortMissingBooksBySeries(
   >();
 
   for (const entry of entries) {
-    const date = entry.missing.publishedDate?.trim() || null;
+    const rawDate = entry.missing.publishedDate?.trim() || null;
     const year = entry.missing.publishedYear;
+    const normalizedPubKey = normalizeMissingPublishedSortKey(rawDate, year);
     const duration = entry.missing.durationSec ?? 0;
     const author = entry.missing.authorLabel?.trim() || null;
     const coverTile: SeriesCoverTile | null = entry.missing.coverUrl
@@ -1068,8 +1069,8 @@ export function groupAndSortMissingBooksBySeries(
         seriesHref: entry.seriesHref,
         author,
         missingCount: 1,
-        earliestReleaseDate: date,
-        latestReleaseDate: date,
+        earliestReleaseDate: normalizedPubKey,
+        latestReleaseDate: normalizedPubKey,
         earliestYear: year,
         latestYear: year,
         totalMissingDurationSec: duration,
@@ -1083,12 +1084,12 @@ export function groupAndSortMissingBooksBySeries(
         existing.missingCoverTiles.push(coverTile);
       }
       if (!existing.author && author) existing.author = author;
-      if (date) {
-        if (!existing.earliestReleaseDate || date < existing.earliestReleaseDate) {
-          existing.earliestReleaseDate = date;
+      if (normalizedPubKey) {
+        if (!existing.earliestReleaseDate || normalizedPubKey < existing.earliestReleaseDate) {
+          existing.earliestReleaseDate = normalizedPubKey;
         }
-        if (!existing.latestReleaseDate || date > existing.latestReleaseDate) {
-          existing.latestReleaseDate = date;
+        if (!existing.latestReleaseDate || normalizedPubKey > existing.latestReleaseDate) {
+          existing.latestReleaseDate = normalizedPubKey;
         }
       }
       if (year !== null) {

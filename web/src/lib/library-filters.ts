@@ -307,6 +307,14 @@ const LIBRARY_FILTER_KEY_SET = new Set<string>(LIBRARY_FILTER_QUERY_KEYS);
 const LIBRARY_FILTERS_STORAGE_PREFIX = 'audiobook_library_filters:';
 export const SHARED_LIBRARY_FILTERS_STORAGE_KEY = 'audiobook_library_filters:shared';
 
+export function clearSharedLibraryFilters(): void {
+  try {
+    localStorage.removeItem(SHARED_LIBRARY_FILTERS_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function getLegacyLibraryFiltersStorageKey(libraryId: string | null | undefined): string | null {
   const trimmed = libraryId?.trim();
   return trimmed ? `${LIBRARY_FILTERS_STORAGE_PREFIX}${trimmed}` : null;

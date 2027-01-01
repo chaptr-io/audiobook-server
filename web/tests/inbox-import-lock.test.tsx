@@ -825,10 +825,17 @@ describe('InboxPage import, delete, & scan lockdown', () => {
     fireEvent.click(getByRole('button', { name: /Deselect All/i }));
     expect(queryByRole('button', { name: /Delete Selected/i })).toBeNull();
 
-    // Select a single item: Delete Selected (1) appears in PageHeader controls
+    // Bulk library select remains mounted (disabled) so toolbar height does not shift on selection changes
+    const bulkLibrarySelect = getByRole('combobox', {
+      name: /Set library for selected items/i,
+    }) as HTMLButtonElement;
+    expect(bulkLibrarySelect.disabled).toBe(true);
+
+    // Select a single item: Delete Selected (1) appears in PageHeader controls and bulk library select enables
     fireEvent.click(getByLabelText('Select Warbreaker'));
     const singleDeleteBtn = getByRole('button', { name: /Delete Selected \(1\)/i });
     expect(headerControls!.contains(singleDeleteBtn)).toBe(true);
+    expect(bulkLibrarySelect.disabled).toBe(false);
   });
 
   it('opens a confirmation modal before starting inbox import', async () => {

@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.22.3',
+    date: '2027-01-01',
+    title: 'Offline Library Cover & Ebook Progress Fixes',
+    changes: [
+      'Eliminated stale cover flash when switching offline books and surfaced 0-byte queued/paused downloads',
+      'Added offline ebook-only reading progress display on OfflineLibraryScreen',
+    ],
+  },
+  {
     version: '1.22.2',
     date: '2027-01-01',
     title: 'Offline Library & Player Accessibility Polish',

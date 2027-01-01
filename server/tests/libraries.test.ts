@@ -33,7 +33,13 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     };
     expect(listBody.items.length).toBe(1);
     expect(listBody.items[0]!.name).toBe('Audiobooks');
-    expect(listBody.items[0]!.folders[0]!.fullPath).toBe(ctx.audiobooksDir);
+    // Non-admins do not receive raw server filesystem paths
+    expect(listBody.items[0]!.folders[0]!.fullPath).toBe('');
+
+    const adminListRes = await ctx.app.request('/api/libraries', { headers: adminHeaders });
+    expect(adminListRes.status).toBe(200);
+    const adminListBody = (await adminListRes.json()) as typeof listBody;
+    expect(adminListBody.items[0]!.folders[0]!.fullPath).toBe(ctx.audiobooksDir);
 
     const subDir = join(ctx.audiobooksDir, 'scifi');
     mkdirSync(subDir, { recursive: true });
