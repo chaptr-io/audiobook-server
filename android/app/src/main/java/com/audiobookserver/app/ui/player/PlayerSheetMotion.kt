@@ -107,12 +107,6 @@ internal object PlayerSheetVisuals {
         return (clamped * 0.55f).coerceIn(0f, 0.55f)
     }
 
-    fun topCornerRadiusDp(progress: Float): Float {
-        val clamped = progress.coerceIn(0f, 1f)
-        val cornerFactor = 1f - smoothstep(0.84f, 1.0f, clamped)
-        return 18f * cornerFactor
-    }
-
     fun miniPlayerAlpha(progress: Float): Float {
         return 1f - smoothstep(0.0f, 0.10f, progress.coerceIn(0f, 1f))
     }

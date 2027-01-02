@@ -9,12 +9,9 @@ import {
   findSameFolderItemIds,
   findSameNarratorStandaloneItemIds,
   getDefaultInboxCardExpansion,
-  getInboxItemPage,
-  getInboxParentFolder,
   getInboxPreviewEbookPath,
   getInboxSelectionState,
   groupInboxItems,
-  groupInboxItemsBySeries,
   paginateInboxItems,
   parseCommaSeparatedNames,
   reconcileInboxPreviewItems,
@@ -79,35 +76,6 @@ function makeStagedItem(overrides: Partial<InboxStagedItem> = {}): InboxStagedIt
 }
 
 describe('inbox series helpers', () => {
-  test('groupInboxItemsBySeries groups consecutive same-series items and leaves standalones ungrouped', () => {
-    const items = [
-      makeStagedItem({ id: '1', series: 'The Cosmere' }),
-      makeStagedItem({ id: '2', series: 'the cosmere' }),
-      makeStagedItem({ id: '3', series: null }),
-      makeStagedItem({ id: '4', series: 'Mistborn' }),
-    ];
-
-    const groups = groupInboxItemsBySeries(items);
-    expect(groups).toHaveLength(3);
-    expect(groups[0]).toEqual({
-      kind: 'series',
-      key: 'the cosmere',
-      seriesName: 'The Cosmere',
-      items: [items[0]!, items[1]!],
-    });
-    expect(groups[1]).toEqual({
-      kind: 'standalone',
-      key: '3',
-      item: items[2]!,
-    });
-    expect(groups[2]).toEqual({
-      kind: 'series',
-      key: 'mistborn',
-      seriesName: 'Mistborn',
-      items: [items[3]!],
-    });
-  });
-
   test('applyLibraryToItems and applyFolderToItems only update target item IDs', () => {
     const items = [
       makeStagedItem({ id: '1', targetLibraryId: 'lib-1', targetFolderId: 'f-1' }),
@@ -241,12 +209,6 @@ describe('series-aware inbox pagination', () => {
     expect(pages[1]!.items.map((it) => it.id)).toEqual(['m1', 'm2', 'm3', 's4']);
     expect(pages[1]!.startIndex).toBe(4);
     expect(pages[1]!.endIndex).toBe(7);
-
-    // Jump-to-item resolves shifted series items to page 2
-    expect(getInboxItemPage(items, 's3', 5)).toBe(1);
-    expect(getInboxItemPage(items, 'm1', 5)).toBe(2);
-    expect(getInboxItemPage(items, 'm3', 5)).toBe(2);
-    expect(getInboxItemPage(items, 'missing', 5)).toBeNull();
   });
 
   test('keeps a series larger than pageSize intact on its own page', () => {
@@ -272,9 +234,6 @@ describe('series-aware inbox pagination', () => {
     expect(pages[2]!.items.map((it) => it.id)).toEqual(['s2']);
     expect(pages[2]!.startIndex).toBe(6);
     expect(pages[2]!.endIndex).toBe(6);
-
-    expect(getInboxItemPage(items, 'w4', 3)).toBe(2);
-    expect(getInboxItemPage(items, 's2', 3)).toBe(3);
   });
 
   test('paginates standalone items identically to fixed-size pages', () => {
@@ -304,8 +263,6 @@ describe('series-aware inbox pagination', () => {
     expect(pages).toHaveLength(2);
     expect(pages[0]!.items.map((it) => it.id)).toEqual(['m1', 'm2']);
     expect(pages[1]!.items.map((it) => it.id)).toEqual(['r1', 'r2', 'r3', 's1']);
-    expect(getInboxItemPage(items, 'r1', 4, 'series_narrator')).toBe(2);
-    expect(getInboxItemPage(items, 'r3', 4, 'series_narrator')).toBe(2);
   });
 });
 
@@ -610,17 +567,6 @@ describe('filterInboxStagedItems', () => {
 });
 
 describe('inbox folder grouping helpers', () => {
-  test('getInboxParentFolder extracts direct parent folder for nested items, keeps top-level book folders, and returns empty for root files', () => {
-    expect(getInboxParentFolder('Author/Series/Book 1', 'folder')).toBe('Author/Series');
-    expect(getInboxParentFolder('Author/Series/Book 1.m4b', 'file')).toBe('Author/Series');
-    expect(getInboxParentFolder('/Author/Book 1/', 'folder')).toBe('Author');
-    expect(getInboxParentFolder('Author\\Series\\Book 2.m4b', 'file')).toBe('Author/Series');
-    expect(getInboxParentFolder('Loose Folder', 'folder')).toBe('Loose Folder');
-    expect(getInboxParentFolder('Loose Book.m4b', 'file')).toBe('');
-    expect(getInboxParentFolder('Loose Book.m4b')).toBe('');
-    expect(getInboxParentFolder('')).toBe('');
-  });
-
   test('sortInboxStagedItems and groupInboxItems in folder mode keep individual book folders inside container directories separate while grouping nested series folders together', () => {
     const items = [
       makeStagedItem({ id: 'root-2', sourceRelativePath: 'Zebra.m4b', title: 'Zebra' }),
@@ -742,7 +688,7 @@ describe('inbox folder grouping helpers', () => {
     ]);
   });
 
-  test('paginateInboxItems and getInboxItemPage keep folder groups intact across pages', () => {
+  test('paginateInboxItems keeps folder groups intact across pages', () => {
     const items = sortInboxStagedItems(
       [
         makeStagedItem({ id: 'a1', sourceRelativePath: 'A/01.m4b' }),
@@ -758,8 +704,6 @@ describe('inbox folder grouping helpers', () => {
     expect(pages).toHaveLength(2);
     expect(pages[0]!.items.map((it) => it.id)).toEqual(['a1', 'a2']);
     expect(pages[1]!.items.map((it) => it.id)).toEqual(['b1', 'b2', 'b3']);
-    expect(getInboxItemPage(items, 'b1', 3, 'folder')).toBe(2);
-    expect(getInboxItemPage(items, 'b3', 3, 'folder')).toBe(2);
   });
 
   test('findSameFolderItemIds matches items in the same parent folder case-insensitively and isolates root items', () => {
@@ -850,7 +794,7 @@ describe('inbox folder grouping helpers', () => {
   });
 
   test('sortInboxDisplayGroups orders groups by author, title/series, match confidence, and direction', () => {
-    const groups = groupInboxItemsBySeries([
+    const groups = groupInboxItems([
       makeStagedItem({
         id: 'standalone-z',
         authors: ['Zelda Author'],

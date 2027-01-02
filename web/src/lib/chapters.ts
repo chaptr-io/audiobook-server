@@ -1,4 +1,4 @@
-import type { BookDetail, Bookmark, Progress, Track } from '../types/api';
+import type { BookDetail, Progress, Track } from '../types/api';
 
 export interface TimelineChapter {
   id: string;
@@ -40,11 +40,6 @@ export interface ResolvedProgressTarget {
 export interface ScrubberTick {
   id: string;
   title: string;
-  pct: number;
-}
-
-export interface ScrubberBookmarkMarker {
-  bookmark: Bookmark;
   pct: number;
 }
 
@@ -685,27 +680,6 @@ export function computeScrubberState(params: {
     toTargetOverallSec: (sliderValue: number) =>
       max > 0 ? Math.max(0, Math.min(sliderValue, max)) : Math.max(0, sliderValue),
   };
-}
-
-/**
- * Projects a book's bookmarks onto the currently visible scrubber range (whole book or active chapter).
- */
-export function computeScrubberBookmarkMarkers(
-  bookmarks: readonly Bookmark[],
-  scrubber: Pick<ScrubberState, 'max' | 'rangeStartSec' | 'rangeEndSec'>
-): ScrubberBookmarkMarker[] {
-  if (scrubber.max <= 0 || bookmarks.length === 0) return [];
-  const markers: ScrubberBookmarkMarker[] = [];
-  for (const bm of bookmarks) {
-    if (bm.timeSec >= scrubber.rangeStartSec - 0.01 && bm.timeSec <= scrubber.rangeEndSec + 0.01) {
-      const pct = Math.min(
-        100,
-        Math.max(0, ((bm.timeSec - scrubber.rangeStartSec) / scrubber.max) * 100)
-      );
-      markers.push({ bookmark: bm, pct });
-    }
-  }
-  return markers;
 }
 
 /**

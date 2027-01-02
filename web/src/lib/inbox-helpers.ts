@@ -131,17 +131,6 @@ function normalizeSourceRelativePath(sourceRelativePath: string | null | undefin
     .trim();
 }
 
-export function getInboxParentFolder(
-  sourceRelativePath: string | null | undefined,
-  sourceKind?: InboxStagedItem['sourceKind']
-): string {
-  const normalized = normalizeSourceRelativePath(sourceRelativePath);
-  if (!normalized) return '';
-  const lastSlash = normalized.lastIndexOf('/');
-  if (lastSlash > 0) return normalized.slice(0, lastSlash);
-  return sourceKind === 'folder' ? normalized : '';
-}
-
 export function normalizeInboxFolderKey(folderPath: string | null | undefined): string {
   return (folderPath ?? '').trim().toLowerCase();
 }
@@ -638,12 +627,6 @@ export function groupInboxItems<
   });
 }
 
-export function groupInboxItemsBySeries<T extends Pick<InboxStagedItem, 'id' | 'series'>>(
-  items: ReadonlyArray<T>
-): InboxDisplayGroup<T>[] {
-  return groupInboxItems(items, 'author_series');
-}
-
 type SortableInboxGroupItem = Pick<InboxStagedItem, 'id' | 'authors' | 'series' | 'title'> & {
   matchConfidence?: number | null;
   matchStatus?: InboxStagedItem['matchStatus'];
@@ -1033,29 +1016,6 @@ export function paginateInboxItems<
 
   flushPage();
   return pages;
-}
-
-export function getInboxItemPage(
-  items: ReadonlyArray<
-    Pick<InboxStagedItem, 'id'> & {
-      series?: string | null;
-      narrators?: ReadonlyArray<string>;
-      sourceRelativePath?: string;
-      sourceKind?: InboxStagedItem['sourceKind'];
-    }
-  >,
-  targetItemId: string,
-  pageSize: number,
-  mode: InboxGroupMode = 'author_series'
-): number | null {
-  if (pageSize <= 0) return null;
-  const pages = paginateInboxItems(items, pageSize, mode);
-  for (let i = 0; i < pages.length; i++) {
-    if (pages[i]!.items.some((item) => item.id === targetItemId)) {
-      return i + 1;
-    }
-  }
-  return null;
 }
 
 export function getInboxItemFormatLabel(

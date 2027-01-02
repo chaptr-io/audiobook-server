@@ -22,10 +22,6 @@ const PADDING_OPTIONS: Array<{ value: BookNumberPadding; label: string; hint: st
   { value: 'none', label: 'None', hint: '1, 1.5, 10' },
 ];
 
-export function hasCustomTemplates(organization: LibraryOrganizationConfig): boolean {
-  return detectMatchingPresetId(organization) === 'custom';
-}
-
 export function getSchemaSummarySubtitle(
   organization: LibraryOrganizationConfig,
   activePresetId: string,

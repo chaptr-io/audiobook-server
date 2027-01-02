@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { act, cleanup, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  useOptionalPlayerPreferences,
-  useOptionalPlayerState,
   usePlayerSelector,
   usePlayerShallow,
   usePlayerTimeSelector,
@@ -115,21 +113,18 @@ describe('player Zustand stores & selector isolation', () => {
     expect(usePlayerTimeStore.getState().currentTime).toBe(0);
 
     function SsrProbe() {
-      const optState = useOptionalPlayerState();
-      const optPrefs = useOptionalPlayerPreferences();
       const { mounted, isPlaying } = usePlayerShallow((s) => ({
         mounted: s.mounted,
         isPlaying: s.isPlaying,
       }));
       return (
         <div>
-          {String(optState === null)}:{String(optPrefs === null)}:{String(mounted)}:
-          {String(isPlaying)}
+          {String(mounted)}:{String(isPlaying)}
         </div>
       );
     }
 
     const html = renderToStaticMarkup(<SsrProbe />);
-    expect(html).toContain('true:true:false:false');
+    expect(html).toContain('false:false');
   });
 });

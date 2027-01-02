@@ -4,7 +4,6 @@ import {
   configureBoostLeveler,
   configureHighPassFilter,
   configurePeakLimiter,
-  createSoftLimiterCurve,
   HPF_CUTOFF_HZ,
   LEVELER_KNEE_DB,
   LEVELER_RATIO,
@@ -14,7 +13,6 @@ import {
   LIMITER_THRESHOLD_DB,
   reconnectAudioGraph,
   routingFlagsEqual,
-  SOFT_LIMITER_THRESHOLD,
 } from '../src/lib/web-audio-graph';
 
 class MockAudioNode implements AudioNodeLike {
@@ -58,44 +56,6 @@ function traceChain(start: MockAudioNode): string[] {
   }
   return path;
 }
-
-describe('createSoftLimiterCurve', () => {
-  test('is strictly linear below -1 dBFS, odd-symmetric, monotonic, and bounded in [-1, 1]', () => {
-    const curve = createSoftLimiterCurve(4097);
-    expect(curve.length).toBe(4097);
-    const mid = (curve.length - 1) / 2;
-
-    // Exact zero at center
-    expect(curve[mid]).toBe(0);
-
-    for (let i = 0; i < curve.length; i++) {
-      const x = (i - mid) / mid;
-      const y = curve[i]!;
-
-      // Bounded within [-1, 1]
-      expect(y).toBeGreaterThanOrEqual(-1);
-      expect(y).toBeLessThanOrEqual(1);
-
-      // Odd symmetry
-      const mirrored = curve[curve.length - 1 - i]!;
-      expect(Math.abs(y + mirrored)).toBeLessThan(1e-6);
-
-      // Strictly linear below threshold
-      if (Math.abs(x) <= SOFT_LIMITER_THRESHOLD) {
-        expect(Math.abs(y - x)).toBeLessThan(1e-6);
-      } else {
-        // Soft-clipped above threshold (compressed toward ±1, never exceeding |x|)
-        expect(Math.abs(y)).toBeLessThanOrEqual(Math.abs(x));
-        expect(Math.abs(y)).toBeGreaterThan(SOFT_LIMITER_THRESHOLD);
-      }
-
-      // Monotonically non-decreasing
-      if (i > 0) {
-        expect(y).toBeGreaterThanOrEqual(curve[i - 1]!);
-      }
-    }
-  });
-});
 
 describe('reconnectAudioGraph', () => {
   test('bypasses EQ, compressor, and limiter when all are inactive', () => {

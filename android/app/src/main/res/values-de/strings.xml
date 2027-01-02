@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">Downloads</string>
     <string name="auto_tab_libraries">Bibliotheken</string>
     <string name="auto_tab_browse">Stöbern</string>
+    <string name="auto_tab_browse_subtitle">Reihen &amp; Autoren</string>
     <string name="auto_tab_series">Reihen</string>
     <string name="auto_tab_authors">Autoren</string>
     <string name="auto_fallback_library">Bibliothek</string>

@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">הורדות</string>
     <string name="auto_tab_libraries">ספריות</string>
     <string name="auto_tab_browse">עיון</string>
+    <string name="auto_tab_browse_subtitle">סדרות ומחברים</string>
     <string name="auto_tab_series">סדרות</string>
     <string name="auto_tab_authors">מחברים</string>
     <string name="auto_fallback_library">ספרייה</string>

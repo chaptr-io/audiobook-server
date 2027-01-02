@@ -1,5 +1,4 @@
 import type { BookNumberPadding, LibraryOrganizationConfig } from '../types/api';
-import { isEbookFilename } from './ebook-formats';
 
 export const DEFAULT_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
   seriesFolderTemplate:
@@ -190,22 +189,7 @@ const TOKEN_ALIASES: Record<string, string> = {
 };
 
 const WINDOWS_RESERVED_REGEX = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
-const DISC_FOLDER_REGEX = /^(?:cd|disc|disk|part)\s*\d+$/i;
-const ILLEGAL_PATH_CHARS_REGEX = /[<>:"|?*\x00-\x1f\x7f]/;
-const STANDALONE_AUDIO_EXTS = new Set([
-  '.mp3',
-  '.m4b',
-  '.m4a',
-  '.mp4',
-  '.flac',
-  '.ogg',
-  '.opus',
-  '.aac',
-  '.wav',
-  '.wma',
-]);
 const MAX_SEGMENT_LENGTH = 180;
-const MAX_MANUAL_PATH_LENGTH = 500;
 
 type AstNode =
   | { type: 'text'; value: string }
@@ -1287,74 +1271,4 @@ export function splitFilenameStemExt(filename: string): { stem: string; ext: str
     stem: filename.slice(0, lastDot),
     ext: filename.slice(lastDot),
   };
-}
-
-export function validateManualFolderPathClient(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return 'Folder path cannot be empty';
-  if (trimmed.length > MAX_MANUAL_PATH_LENGTH) {
-    return `Folder path is too long (max ${MAX_MANUAL_PATH_LENGTH} characters)`;
-  }
-
-  const slashNormalized = trimmed.replace(/\\/g, '/');
-  if (slashNormalized.startsWith('/')) {
-    return 'Folder path must be relative to the library root (cannot start with "/")';
-  }
-
-  const withoutTrailing = slashNormalized.replace(/\/+$/, '');
-  if (!withoutTrailing) return 'Folder path cannot be empty';
-
-  const rawSegments = withoutTrailing.split('/');
-  const cleanedSegments: string[] = [];
-
-  for (const rawSeg of rawSegments) {
-    const seg = rawSeg.trim();
-    if (!seg) return 'Folder path cannot contain empty segments ("//")';
-    if (seg === '.' || seg === '..') return 'Folder path cannot contain "." or ".."';
-    if (seg.startsWith('.'))
-      return 'Folder names cannot start with "." (hidden folders are ignored)';
-    if (seg.endsWith('.')) return 'Folder names cannot end with "."';
-    if (seg.toLowerCase() === '@eadir') return 'Folder name "@eaDir" is ignored by scanner';
-    if (ILLEGAL_PATH_CHARS_REGEX.test(seg)) {
-      return 'Folder path contains illegal characters (< > : " | ? *)';
-    }
-    if (WINDOWS_RESERVED_REGEX.test(seg)) return `Folder name "${seg}" is reserved on Windows`;
-    if (seg.length > MAX_SEGMENT_LENGTH) {
-      return `Folder name exceeds ${MAX_SEGMENT_LENGTH} characters`;
-    }
-    cleanedSegments.push(seg);
-  }
-
-  const leaf = cleanedSegments[cleanedSegments.length - 1]!;
-  const { ext } = splitFilenameStemExt(leaf);
-  if ((ext && STANDALONE_AUDIO_EXTS.has(ext.toLowerCase())) || isEbookFilename(leaf)) {
-    return 'Folder path cannot end with an audio or ebook file extension (.mp3, .m4b, .m4a, .epub, .pdf, etc.)';
-  }
-  if (cleanedSegments.length > 1 && DISC_FOLDER_REGEX.test(leaf)) {
-    return `Leaf folder "${leaf}" looks like a disc subfolder and would merge into its parent on scan`;
-  }
-
-  return null;
-}
-
-export function validateManualTrackStemClient(stemRaw: string, ext: string): string | null {
-  const trimmed = stemRaw.trim();
-  if (!trimmed) return null; // Empty means "use automatic naming"
-  if (trimmed.includes('/') || trimmed.includes('\\')) {
-    return 'Filename cannot contain "/" or "\\"';
-  }
-  if (trimmed === '.' || trimmed === '..') return 'Filename cannot be "." or ".."';
-  if (trimmed.startsWith('.')) return 'Filename cannot start with "."';
-  if (trimmed.endsWith('.')) return 'Filename stem cannot end with "."';
-  if (ILLEGAL_PATH_CHARS_REGEX.test(trimmed)) {
-    return 'Filename contains illegal characters (< > : " | ? *)';
-  }
-  const full = `${trimmed}${ext}`;
-  if (WINDOWS_RESERVED_REGEX.test(trimmed) || WINDOWS_RESERVED_REGEX.test(full)) {
-    return `Filename "${trimmed}" is reserved on Windows`;
-  }
-  if (full.length > MAX_SEGMENT_LENGTH) {
-    return `Filename exceeds ${MAX_SEGMENT_LENGTH} characters`;
-  }
-  return null;
 }

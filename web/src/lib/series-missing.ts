@@ -5,7 +5,6 @@ import type {
   BookSummary,
   CustomSearchLink,
   MissingBookDetailPreview,
-  SeriesSummary,
   TrackedBookSummary,
 } from '../types/api';
 import {
@@ -539,12 +538,6 @@ export function mergeSeriesBooksWithMissing(
   return { items: combined, missingCount, upcomingCount, unmonitoredCount };
 }
 
-export interface UpcomingSeriesReleaseEntry {
-  seriesId: string;
-  seriesName: string;
-  item: MissingSeriesBookItem;
-}
-
 export function normalizePublishedDateForSort(publishedDate: string | null | undefined): string {
   if (!publishedDate) return '9999-12-31';
   const match = publishedDate.trim().match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
@@ -553,86 +546,6 @@ export function normalizePublishedDateForSort(publishedDate: string | null | und
   const month = match[2] ?? '12';
   const day = match[3] ?? '31';
   return `${year}-${month}-${day}`;
-}
-
-/**
- * Collects all monitored upcoming Audible releases across the provided series,
- * deduplicated by ASIN and sorted chronologically (soonest release first).
- */
-export function collectUpcomingSeriesReleases(
-  seriesList: ReadonlyArray<
-    Pick<SeriesSummary, 'id' | 'name' | 'audibleMissingBooks' | 'ignoreMissingReleased'>
-  >,
-  customSearchLinks: CustomSearchLink[] = readStoredCustomSearchLinks(),
-  options?: {
-    unmonitoredKeys?: ReadonlySet<string>;
-    todayIso?: string;
-  }
-): UpcomingSeriesReleaseEntry[] {
-  const unmonitoredKeys = options?.unmonitoredKeys;
-  const todayIso = options?.todayIso;
-  const seenAsins = new Set<string>();
-  const results: UpcomingSeriesReleaseEntry[] = [];
-
-  for (const series of seriesList) {
-    if (series.ignoreMissingReleased) continue;
-    const missingBooks = series.audibleMissingBooks;
-    if (!missingBooks || missingBooks.length === 0) continue;
-
-    const cleanedSeriesName = cleanSeriesSearchName(series.name);
-
-    for (const book of missingBooks) {
-      if (!book.asin || seenAsins.has(book.asin)) continue;
-      if (unmonitoredKeys?.has(`asin:${book.asin}`)) continue;
-      if (!isUpcomingRelease(book.publishedDate, todayIso)) continue;
-
-      seenAsins.add(book.asin);
-      const seqNum = parseSequenceSortNumber(book.sequence);
-      const shortTitle = cleanShortBookTitle(book.title);
-      const itemCustomLinks: MissingBookCustomLink[] = customSearchLinks.map((custom) => ({
-        id: custom.id,
-        label: custom.label,
-        href: buildCustomSearchUrl(custom.urlTemplate, {
-          title: shortTitle,
-          author: book.authors[0] ?? '',
-          series: cleanedSeriesName,
-          sequence: book.sequence ?? '',
-        }),
-      }));
-
-      results.push({
-        seriesId: series.id,
-        seriesName: series.name,
-        item: {
-          key: `upcoming-asin-${book.asin}`,
-          sequence: book.sequence,
-          sequenceSort: seqNum,
-          title: book.title,
-          authorLabel: book.authors.length > 0 ? book.authors.join(', ') : null,
-          coverUrl: book.coverUrl,
-          publishedDate: book.publishedDate ?? null,
-          publishedYear: parsePublishedYear(book.publishedDate),
-          durationSec: book.durationSec,
-          audibleUrl: sanitizeHttpUrl(book.audibleUrl) ?? '',
-          audibleTld: getAudibleTldForRegion(book.region),
-          customSearchLinks: itemCustomLinks,
-          source: 'audible',
-          asin: book.asin,
-          isUpcoming: true,
-          isUnmonitored: false,
-        },
-      });
-    }
-  }
-
-  results.sort((a, b) => {
-    const dateA = normalizePublishedDateForSort(a.item.publishedDate);
-    const dateB = normalizePublishedDateForSort(b.item.publishedDate);
-    if (dateA !== dateB) return dateA.localeCompare(dateB);
-    return a.item.title.localeCompare(b.item.title);
-  });
-
-  return results;
 }
 
 export type SeriesBookFilter = 'all' | 'missing' | 'upcoming';

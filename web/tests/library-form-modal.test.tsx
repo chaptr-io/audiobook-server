@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   getSchemaSummarySubtitle,
-  hasCustomTemplates,
   LibraryOrganizationSchemaSection,
 } from '../src/components/admin/LibraryOrganizationSchemaSection';
 import { DEFAULT_ORGANIZATION_CONFIG, ORGANIZATION_PRESETS } from '../src/lib/organizer-preview';
@@ -23,17 +22,6 @@ describe('LibraryOrganizationSchemaSection', () => {
     expect(getSchemaSummarySubtitle(customConfig, 'custom', 'Author/Series (2025)/Title')).toBe(
       'Author/Series (2025)/Title'
     );
-  });
-
-  it('detects custom templates', () => {
-    expect(hasCustomTemplates(DEFAULT_ORGANIZATION_CONFIG)).toBe(false);
-
-    expect(
-      hasCustomTemplates({
-        ...DEFAULT_ORGANIZATION_CONFIG,
-        seriesFolderTemplate: '{author}/{title}',
-      })
-    ).toBe(true);
   });
 
   it('renders a clean collapsed header without raw template syntax', () => {

@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">下载</string>
     <string name="auto_tab_libraries">书库</string>
     <string name="auto_tab_browse">浏览</string>
+    <string name="auto_tab_browse_subtitle">系列与作者</string>
     <string name="auto_tab_series">系列</string>
     <string name="auto_tab_authors">作者</string>
     <string name="auto_fallback_library">书库</string>

@@ -599,8 +599,8 @@ class OfflineSyncStoreTest {
             progress = ProgressDto(bookId = "book-b", trackId = "tb", positionSec = 77.0),
         )
 
-        val remainingB = syncStore.flushForServer("srv-b", apiB)
-        assertEquals(0, remainingB)
+        val outcomeB = syncStore.flushForServerDetailed("srv-b", apiB)
+        assertEquals(0, outcomeB.remaining)
         // Active server srv-a queue is still intact
         assertEquals(1, syncStore.refreshPendingCount())
         assertEquals(33.0, syncStore.getPendingProgress("book-a")?.request?.positionSec ?: 0.0, 0.01)

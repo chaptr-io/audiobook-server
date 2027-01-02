@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.lifecycle.lifecycleScope
+import com.audiobookserver.app.data.NetworkMonitor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -38,13 +39,7 @@ internal class MainActivityConnectionController(
     private var pendingOfflineSwitchRunnable: Runnable? = null
     private var webLoadTimeoutRunnable: Runnable? = null
 
-    fun hasActiveNetwork(): Boolean {
-        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-        val activeNetwork = cm.activeNetwork ?: return false
-        val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-    }
+    fun hasActiveNetwork(): Boolean = NetworkMonitor.hasActiveNetwork(activity)
 
     fun cancelWebLoadTimeout() {
         webLoadTimeoutRunnable?.let { activity.mainHandler.removeCallbacks(it) }

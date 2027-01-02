@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">Pobrane</string>
     <string name="auto_tab_libraries">Biblioteki</string>
     <string name="auto_tab_browse">Przeglądaj</string>
+    <string name="auto_tab_browse_subtitle">Serie i autorzy</string>
     <string name="auto_tab_series">Serie</string>
     <string name="auto_tab_authors">Autorzy</string>
     <string name="auto_fallback_library">Biblioteka</string>

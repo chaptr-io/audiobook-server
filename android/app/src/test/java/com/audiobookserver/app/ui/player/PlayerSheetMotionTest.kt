@@ -71,8 +71,6 @@ class PlayerSheetMotionTest {
         assertEquals(0f, PlayerSheetVisuals.sheetTranslationY(1f, 1000f), 0.01f)
         assertEquals(0f, PlayerSheetVisuals.scrimAlpha(0f), 0.01f)
         assertEquals(0.55f, PlayerSheetVisuals.scrimAlpha(1f), 0.01f)
-        assertEquals(18f, PlayerSheetVisuals.topCornerRadiusDp(0f), 0.01f)
-        assertEquals(0f, PlayerSheetVisuals.topCornerRadiusDp(1f), 0.01f)
         assertEquals(1f, PlayerSheetVisuals.miniPlayerAlpha(0f), 0.01f)
         assertEquals(0f, PlayerSheetVisuals.miniPlayerAlpha(0.2f), 0.01f)
         assertEquals(0f, PlayerSheetVisuals.sheetAlpha(0f), 0.01f)

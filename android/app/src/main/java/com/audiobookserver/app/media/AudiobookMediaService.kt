@@ -6,8 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -35,12 +33,7 @@ import androidx.media3.session.SessionCommand
 import com.audiobookserver.app.AudiobookApplication
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookDetailDto
-import com.audiobookserver.app.data.CoverContentProvider
-import com.audiobookserver.app.data.FileAtomics
-import com.audiobookserver.app.data.ServerConfigStore
-import com.audiobookserver.app.data.DownloadSyncHelper
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
-import com.audiobookserver.app.data.OfflineSyncStore
 import com.audiobookserver.app.ui.MainActivity
 import com.audiobookserver.app.widget.WidgetUpdater
 import com.google.common.collect.ImmutableList
@@ -50,21 +43,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 
@@ -223,7 +211,7 @@ class AudiobookMediaService : MediaLibraryService() {
     internal var activeBook: BookDetailDto? = null
         set(value) {
             field = value
-            _sharedActiveBookFlow.value = value
+            AudiobookMediaServiceStateBus._sharedActiveBookFlow.value = value
         }
     internal var timeline: BookTimeline = BookTimeline(emptyList(), emptyList(), 0.0, emptyList())
     internal var lastValidTrackIndex: Int? = null
@@ -528,109 +516,10 @@ class AudiobookMediaService : MediaLibraryService() {
         lastValidPositionSec = max(0.0, positionSec)
     }
 
-    internal fun scheduleNetworkRecovery(fromValidated: Boolean) {
-        networkRecoveryJob?.cancel()
-        networkRecoveryJob = serviceScope.launch {
-            lastServerUnreachableMs = 0L
-            delay(if (fromValidated) 400L else 900L)
-
-            val remaining = withContext(Dispatchers.IO) {
-                val rem = app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) { syncedBookId, response ->
-                    serviceScope.launch(Dispatchers.Main.immediate) {
-                        onServerProgressSynced(syncedBookId, response)
-                    }
-                }
-                app.downloadManager.refreshSnapshot()
-                app.downloadManager.retryFailedDownloads()
-                rem
-            }
-
-            if (remaining > 0) {
-                delay(3_000L)
-                withContext(Dispatchers.IO) {
-                    app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) { syncedBookId, response ->
-                        serviceScope.launch(Dispatchers.Main.immediate) {
-                            onServerProgressSynced(syncedBookId, response)
-                        }
-                    }
-                    app.downloadManager.refreshSnapshot()
-                }
-            }
-
-            if (activeBook != null && (player.playbackState == Player.STATE_IDLE || (player.playbackState == Player.STATE_BUFFERING && recoveryJob?.isActive != true))) {
-                val target = recoveryManager.consumeNetworkRecovery()
-                if (target != null) {
-                    recoveryJob?.cancel()
-                    recoveryJob = null
-                    Log.i(TAG, "Network available; attempting playback recovery")
-                    executeRecovery(target)
-                }
-            } else if (activeBook != null && !player.isPlaying && !isResuming) {
-                syncActiveBookFromServer()
-            }
-        }
-    }
-
-    internal fun registerNetworkRecoveryCallback() {
-        val cm = connectivityManager ?: return
-        lastNetworkValidated = hasActiveNetwork()
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                serviceScope.launch(Dispatchers.Main.immediate) {
-                    if (!lastNetworkValidated) {
-                        scheduleNetworkRecovery(fromValidated = false)
-                    }
-                }
-            }
-
-            override fun onLost(network: Network) {
-                lastNetworkValidated = false
-            }
-
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                val wasValidated = lastNetworkValidated
-                lastNetworkValidated = validated
-                if (validated && !wasValidated) {
-                    serviceScope.launch(Dispatchers.Main.immediate) {
-                        scheduleNetworkRecovery(fromValidated = true)
-                    }
-                }
-            }
-        }
-        runCatching {
-            cm.registerDefaultNetworkCallback(callback)
-            networkCallback = callback
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to register network recovery callback: ${err.message}")
-        }
-    }
-
     internal fun cancelRecovery() {
         recoveryJob?.cancel()
         recoveryJob = null
         recoveryManager.reset()
-    }
-
-    internal fun executeRecovery(target: RecoveryTarget) {
-        if (activeBook == null || player.mediaItemCount == 0) return
-        val clampedIdx = target.trackIndex.coerceIn(0, max(0, player.mediaItemCount - 1))
-        Log.i(TAG, "Recovering playback at track=$clampedIdx posMs=${target.positionMs} shouldPlay=${target.shouldPlay}")
-        player.seekTo(clampedIdx, target.positionMs)
-        player.prepare()
-        if (target.shouldPlay) {
-            suppressPlayPauseHistory = true
-            try {
-                player.play()
-            } finally {
-                suppressPlayPauseHistory = false
-            }
-        }
-    }
-
-    internal fun hasActiveNetwork(): Boolean {
-        val cm = connectivityManager ?: return true
-        return runCatching { cm.activeNetwork != null }.getOrDefault(true)
     }
 
     internal fun cancelPendingSyncAndResume() {
@@ -805,7 +694,7 @@ class AudiobookMediaService : MediaLibraryService() {
                             } else {
                                 syncedPosSec
                             }
-                            _remotePositionSyncedEvents.tryEmit(
+                            AudiobookMediaServiceStateBus._remotePositionSyncedEvents.tryEmit(
                                 formatRemoteSyncToastMessage(displayPosSec, activeChapter?.title),
                             )
                         }
@@ -1279,386 +1168,6 @@ class AudiobookMediaService : MediaLibraryService() {
         WidgetUpdater.requestUpdate(this)
     }
 
-    internal suspend fun buildResumptionPreviewPlan(
-        bookId: String,
-        fallbackTrackId: String? = null,
-        fallbackPositionSec: Double? = null,
-        versionId: String? = null,
-    ): LoadedBookPlaybackPlan? {
-        val base = app.apiClient.baseUrl()
-        val localRecord = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId) }
-        val matchingLocalBook = DownloadSyncHelper.selectLocalBookForVersionPlayback(
-            localBook = localRecord?.book,
-            versionId = versionId,
-        )
-        val fetchedBook = if (matchingLocalBook != null) {
-            null
-        } else {
-            suspendRunCatching { app.apiClient.getBook(bookId, versionId = versionId) }.getOrNull()
-        }
-        val (rawBook, _) = DownloadSyncHelper.resolvePlaybackBook(fetchedBook, matchingLocalBook)
-        if (rawBook == null || rawBook.tracks.isEmpty()) return null
-
-        val (pendingProg, mediaItems) = withContext(Dispatchers.IO) {
-            val pending = app.offlineSyncStore.getPendingProgress(bookId)
-            val reconciledForItems = OfflineSyncStore.reconcileProgress(rawBook.progress, pending)
-            val bookForItems = if (reconciledForItems != rawBook.progress) {
-                rawBook.copy(progress = reconciledForItems)
-            } else rawBook
-            pending to buildMediaItemsForBook(bookForItems, base)
-        }
-        if (mediaItems.isEmpty()) return null
-
-        val reconciledProgress = OfflineSyncStore.reconcileProgress(rawBook.progress, pendingProg)
-        val book = if (reconciledProgress != rawBook.progress) {
-            rawBook.copy(progress = reconciledProgress)
-        } else rawBook
-
-        var targetIdx = 0
-        var startSec = 0.0
-        if (book.progress != null && !book.progress.isFinished) {
-            val resolved = ChapterTimelineHelper.resolveProgressForTracks(
-                tracks = book.tracks,
-                progress = book.progress,
-                fallbackDurationSec = book.durationSec,
-            )
-            targetIdx = resolved.trackIndex
-            startSec = resolved.positionSec
-        } else if (!fallbackTrackId.isNullOrBlank()) {
-            val resolved = ChapterTimelineHelper.resolveProgressForTracks(
-                tracks = book.tracks,
-                trackId = fallbackTrackId,
-                positionSec = fallbackPositionSec ?: 0.0,
-                fallbackDurationSec = book.durationSec,
-            )
-            targetIdx = resolved.trackIndex
-            startSec = resolved.positionSec
-        }
-        return LoadedBookPlaybackPlan(
-            mediaItems = mediaItems,
-            startIndex = targetIdx,
-            startPositionMs = (max(0.0, startSec) * 1000.0).toLong(),
-        )
-    }
-
-    internal suspend fun prepareAndLoadBook(
-        bookId: String,
-        trackId: String? = null,
-        positionSec: Double? = null,
-        autoplay: Boolean = true,
-        fallbackTrackId: String? = null,
-        fallbackPositionSec: Double? = null,
-        onlyIfIdle: Boolean = false,
-        applyToPlayer: Boolean = true,
-        versionId: String? = null,
-    ): LoadedBookPlaybackPlan? {
-        val generation = loadBookGeneration.incrementAndGet()
-        val expectedServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
-        val currentBook = activeBook
-        if (currentBook != null && currentBook.id != bookId) {
-            flushProgressAndSession(forceSession = true, clearSession = true, requireActiveOrDirty = true)
-        }
-
-        val base = app.apiClient.baseUrl()
-        val localRecord = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId) }
-        if (loadBookGeneration.get() != generation) return null
-        val matchingLocalBook = DownloadSyncHelper.selectLocalBookForVersionPlayback(
-            localBook = localRecord?.book,
-            versionId = versionId,
-        )
-        val fetchedBook = if (matchingLocalBook != null) {
-            null
-        } else {
-            suspendRunCatching { app.apiClient.getBook(bookId, versionId = versionId) }.getOrNull()
-        }
-        if (loadBookGeneration.get() != generation) return null
-        val (rawBook, usingOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(
-            fetchedBook,
-            matchingLocalBook,
-        )
-        if (rawBook == null || rawBook.tracks.isEmpty()) return null
-
-        val (pendingProg, mediaItems) = withContext(Dispatchers.IO) {
-            val pending = app.offlineSyncStore.getPendingProgress(bookId)
-            val reconciledForItems = OfflineSyncStore.reconcileProgress(rawBook.progress, pending)
-            val bookForItems = if (reconciledForItems != rawBook.progress) {
-                rawBook.copy(progress = reconciledForItems)
-            } else rawBook
-            pending to buildMediaItemsForBook(bookForItems, base)
-        }
-        if (loadBookGeneration.get() != generation) return null
-        if (mediaItems.isEmpty()) return null
-
-        val reconciledProgress = OfflineSyncStore.reconcileProgress(rawBook.progress, pendingProg)
-        val book = if (reconciledProgress != rawBook.progress) {
-            rawBook.copy(progress = reconciledProgress)
-        } else rawBook
-
-        return withContext(Dispatchers.Main.immediate) {
-            if (loadBookGeneration.get() != generation) {
-                return@withContext null
-            }
-            if (onlyIfIdle && (activeBook != null || !app.serverConfigStore.miniPlayerOpen)) {
-                return@withContext null
-            }
-            if (onlyIfIdle && shouldSkipMiniPlayerRestore(book.progress, fetchedBook != null)) {
-                app.serverConfigStore.miniPlayerOpen = false
-                _playerClearedEvents.tryEmit(Unit)
-                return@withContext null
-            }
-            cancelPendingSyncAndResume()
-            cancelRecovery()
-            val previousBookId = activeBook?.id
-            val switchingFromOtherBook = previousBookId != null && previousBookId != book.id
-            val wasPlayingBeforeLoad = player.playWhenReady
-            if (switchingFromOtherBook && wasPlayingBeforeLoad) {
-                recordPositionHistory("pause")
-            }
-            if (previousBookId != book.id) {
-                lastPausedAtMs = null
-                manualSeekSincePause = false
-            }
-            bookmarkReturnState = null
-            activeBook = book
-            playbackError = null
-            activeBookLoudnessLufs = book.loudness?.integratedLufs?.takeIf { it.isFinite() }
-            applyResolvedBookAudioSettings(book.id)
-            timeline = ChapterTimelineHelper.buildBookTimeline(book)
-            lastRemoteSyncCompletedMs = if (fetchedBook != null) SystemClock.elapsedRealtime() else 0L
-            val hasExplicitPosition = !trackId.isNullOrBlank() || (positionSec != null && positionSec.isFinite())
-            if (hasExplicitPosition) {
-                hasUnsyncedLocalChange = true
-                localProgressUpdatedAtMs = System.currentTimeMillis()
-            } else if (book.progress != null) {
-                hasUnsyncedLocalChange = pendingProg != null
-                localProgressUpdatedAtMs = parseIsoEpochMs(
-                    book.progress.clientUpdatedAt.ifBlank { book.progress.serverUpdatedAt }
-                )
-            } else {
-                hasUnsyncedLocalChange = false
-                localProgressUpdatedAtMs = null
-            }
-
-            var targetIdx = 0
-            var startSec = 0.0
-            if (!trackId.isNullOrBlank()) {
-                val resolved = ChapterTimelineHelper.resolveProgressForTracks(
-                    tracks = book.tracks,
-                    trackId = trackId,
-                    positionSec = positionSec ?: 0.0,
-                    fallbackDurationSec = book.durationSec,
-                )
-                targetIdx = resolved.trackIndex
-                startSec = resolved.positionSec
-            } else if (positionSec != null && positionSec.isFinite()) {
-                val resolved = ChapterTimelineHelper.resolveBookPosition(
-                    tracks = book.tracks,
-                    overallSec = max(0.0, positionSec),
-                    fallbackDurationSec = book.durationSec,
-                )
-                targetIdx = resolved?.trackIndex ?: 0
-                startSec = resolved?.trackPositionSec ?: max(0.0, positionSec)
-            } else if (book.progress != null && !book.progress.isFinished) {
-                val resolved = ChapterTimelineHelper.resolveProgressForTracks(
-                    tracks = book.tracks,
-                    progress = book.progress,
-                    fallbackDurationSec = book.durationSec,
-                )
-                targetIdx = resolved.trackIndex
-                startSec = resolved.positionSec
-            } else if (book.progress == null && !fallbackTrackId.isNullOrBlank()) {
-                val resolved = ChapterTimelineHelper.resolveProgressForTracks(
-                    tracks = book.tracks,
-                    trackId = fallbackTrackId,
-                    positionSec = fallbackPositionSec ?: 0.0,
-                    fallbackDurationSec = book.durationSec,
-                )
-                targetIdx = resolved.trackIndex
-                startSec = resolved.positionSec
-            }
-
-            val safeStartSec = max(0.0, startSec)
-            val startPosMs = (safeStartSec * 1000.0).toLong()
-            val prePlayTrackId = book.tracks.getOrNull(targetIdx)?.id
-            val prePlayPosSec = safeStartSec
-            val prePlayWasFinished = book.progress?.isFinished == true
-            val prePlayHasUnsyncedLocalChange = hasUnsyncedLocalChange
-            val prePlayLocalUpdatedAtMs = localProgressUpdatedAtMs
-            val prePlayManualSeekSeq = localManualSeekSeq
-            val gen = playbackGeneration
-
-            recordValidPlaybackPosition(targetIdx, safeStartSec)
-            val initialChapIdx = ChapterTimelineHelper.findActiveChapterIndex(
-                timeline,
-                book.tracks.getOrNull(targetIdx)?.id,
-                safeStartSec,
-            )
-            sleepTimer.syncActiveChapter(timeline.chapters.getOrNull(initialChapIdx)?.id)
-            if (sleepFadeMultiplier != 1.0f) {
-                sleepFadeMultiplier = 1.0f
-                applyEffectivePlayerVolume()
-            }
-            syncPlayerWakeMode(mediaItems)
-            if (applyToPlayer) {
-                player.setMediaItems(mediaItems, targetIdx, startPosMs)
-                player.prepare()
-                if (autoplay) {
-                    lastServerSyncMs = System.currentTimeMillis()
-                    player.play()
-                    if (wasPlayingBeforeLoad) {
-                        recordPositionHistory("resume")
-                    }
-                } else {
-                    suppressPlayPauseHistory = true
-                    try {
-                        player.pause()
-                    } finally {
-                        suppressPlayPauseHistory = false
-                    }
-                }
-            } else if (autoplay) {
-                lastServerSyncMs = System.currentTimeMillis()
-            }
-            persistLastPlayedSnapshot(overrideTrackIndex = targetIdx, overridePositionSec = safeStartSec)
-            app.serverConfigStore.miniPlayerOpen = true
-            emitSnapshot()
-            WidgetUpdater.requestUpdate(this@AudiobookMediaService)
-
-            if (!applyToPlayer && autoplay) {
-                recentPreparedMediaItemsBookId = bookId
-                recentPreparedMediaItemsElapsedMs = SystemClock.elapsedRealtime()
-            }
-            if (matchingLocalBook != null && hasActiveNetwork()) {
-                val downloadedBook = matchingLocalBook
-                val downloadedVersionId = downloadedBook.activeVersionId?.takeIf { it.isNotBlank() }
-                val bgJob = serviceScope.launch {
-                    try {
-                        val fresh = withTimeoutOrNull(BACKGROUND_RESUME_SYNC_TIMEOUT_MS) {
-                            withContext(Dispatchers.IO) {
-                                suspendRunCatching {
-                                    app.apiClient.getBook(bookId, versionId = downloadedVersionId)
-                                }.getOrNull()
-                            }
-                        }
-                        if (fresh == null) {
-                            if (hasActiveNetwork()) {
-                                lastServerUnreachableMs = SystemClock.elapsedRealtime()
-                            }
-                            return@launch
-                        }
-                        val (_, freshOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(fresh, downloadedBook)
-                        val currentServerId = app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
-                        if (!freshOfflineTimeline && currentServerId == expectedServerId) {
-                            withContext(Dispatchers.IO) {
-                                if (fresh.coverUrl != downloadedBook.coverUrl && fresh.coverUrl != null) {
-                                    CoverContentProvider.invalidateCacheForBook(cacheDir, bookId, serverId = expectedServerId)
-                                    suspendRunCatching {
-                                        val bytes = app.apiClient.fetchCoverBytes(bookId, 512)
-                                        if (bytes != null && bytes.isNotEmpty()) {
-                                            val coverFile = app.downloadStore.coverFileFor(bookId)
-                                            FileAtomics.writeBytesAtomically(coverFile, bytes)
-                                        }
-                                    }
-                                }
-                                val preserveBookmarks = app.offlineSyncStore.hasPendingBookmarksForBook(bookId)
-                                if (app.downloadStore.updateLocalBookMetadata(bookId, fresh, preserveExistingBookmarks = preserveBookmarks)) {
-                                    app.downloadManager.refreshSnapshot()
-                                }
-                            }
-                        }
-
-                        if (gen != playbackGeneration || activeBook?.id != bookId) return@launch
-                        if (localManualSeekSeq != prePlayManualSeekSeq) return@launch
-                        lastRemoteSyncCompletedMs = SystemClock.elapsedRealtime()
-                        val remoteProgress = fresh.progress
-                        if (hasExplicitPosition || remoteProgress == null) return@launch
-
-                        val reconciled = withContext(Dispatchers.IO) {
-                            val pendingLocal = app.offlineSyncStore.getPendingProgress(bookId)
-                            OfflineSyncStore.reconcileProgress(remoteProgress, pendingLocal)
-                        }
-                        if (gen != playbackGeneration || activeBook?.id != bookId) return@launch
-                        if (reconciled != remoteProgress) return@launch
-
-                        val curBook = activeBook ?: return@launch
-                        val mappedRemoteProgress = ChapterTimelineHelper.remapProgressToTracks(
-                            curBook.tracks,
-                            remoteProgress,
-                            curBook.durationSec,
-                        ) ?: remoteProgress
-
-                        if (autoplay && (!applyToPlayer || player.isPlaying || player.playWhenReady)) {
-                            val decision = resolveRemoteProgressDecision(
-                                mode = RemoteProgressMode.RESUME_PLAYBACK,
-                                localTrackId = prePlayTrackId,
-                                localPositionSec = prePlayPosSec,
-                                localWasFinished = prePlayWasFinished,
-                                hasUnsyncedLocalChange = prePlayHasUnsyncedLocalChange,
-                                localUpdatedAtMs = prePlayLocalUpdatedAtMs,
-                                remoteProgress = mappedRemoteProgress,
-                            )
-                            if (decision is RemoteProgressDecision.SeekTo) {
-                                recordPositionHistory("remote_sync")
-                                applyRemoteSeek(
-                                    book = curBook,
-                                    targetTrackId = decision.trackId,
-                                    targetPositionSec = decision.positionSec,
-                                    remoteProgress = mappedRemoteProgress,
-                                    freshBook = fresh,
-                                )
-                                val syncedBook = activeBook ?: curBook
-                                val syncedTrackIdx = player.currentMediaItemIndex.coerceIn(0, max(0, syncedBook.tracks.lastIndex))
-                                val syncedTrackId = syncedBook.tracks.getOrNull(syncedTrackIdx)?.id
-                                val syncedPosSec = decision.positionSec
-                                val activeChapterIdx = ChapterTimelineHelper.findActiveChapterIndex(
-                                    timeline,
-                                    syncedTrackId,
-                                    syncedPosSec,
-                                )
-                                val activeChapter = timeline.chapters.getOrNull(activeChapterIdx)
-                                val displayPosSec = if (activeChapter != null && activeChapter.trackId == syncedTrackId) {
-                                    max(0.0, syncedPosSec - activeChapter.trackStartSec)
-                                } else {
-                                    syncedPosSec
-                                }
-                                _remotePositionSyncedEvents.tryEmit(
-                                    formatRemoteSyncToastMessage(displayPosSec, activeChapter?.title),
-                                )
-                            }
-                        } else {
-                            applyRemoteProgressToPausedPlayer(mappedRemoteProgress, fresh)
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        Log.w(TAG, "Background remote sync after local loadAndPlayBook failed", e)
-                    } finally {
-                        val selfJob = currentCoroutineContext()[Job]
-                        if (resumeJob === selfJob) {
-                            resumeJob = null
-                        }
-                        if (remoteSyncJob === selfJob) {
-                            remoteSyncJob = null
-                        }
-                    }
-                }
-                if (bgJob.isActive) {
-                    if (autoplay && trackId.isNullOrBlank()) {
-                        resumeJob = bgJob
-                    } else {
-                        remoteSyncJob = bgJob
-                    }
-                }
-            }
-
-            LoadedBookPlaybackPlan(
-                mediaItems = mediaItems,
-                startIndex = targetIdx,
-                startPositionMs = startPosMs,
-            )
-        }
-    }
-
     private inner class PlayerListener : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val book = activeBook
@@ -1954,120 +1463,104 @@ class AudiobookMediaService : MediaLibraryService() {
 
     companion object {
         internal const val TAG = "AudiobookMediaService"
-        @Volatile
-        internal var sharedPlaybackError: String? = null
-        internal val _sharedStateFlow = MutableStateFlow(NativePlayerStateSnapshot())
-        val sharedStateFlow: StateFlow<NativePlayerStateSnapshot> = _sharedStateFlow.asStateFlow()
-        private val _sharedActiveBookFlow = MutableStateFlow<BookDetailDto?>(null)
-        val sharedActiveBookFlow: StateFlow<BookDetailDto?> = _sharedActiveBookFlow.asStateFlow()
 
-        fun dismissPlaybackError() {
-            sharedPlaybackError = null
-            val cur = _sharedStateFlow.value
-            if (cur.playbackError != null) {
-                _sharedStateFlow.value = cur.copy(playbackError = null)
+        internal var sharedPlaybackError: String?
+            get() = AudiobookMediaServiceStateBus.sharedPlaybackError
+            set(value) {
+                AudiobookMediaServiceStateBus.sharedPlaybackError = value
             }
-        }
+        internal val _sharedStateFlow: MutableStateFlow<NativePlayerStateSnapshot>
+            get() = AudiobookMediaServiceStateBus._sharedStateFlow
+        val sharedStateFlow: StateFlow<NativePlayerStateSnapshot>
+            get() = AudiobookMediaServiceStateBus.sharedStateFlow
+        val sharedActiveBookFlow: StateFlow<BookDetailDto?>
+            get() = AudiobookMediaServiceStateBus.sharedActiveBookFlow
 
-        fun syncDefaultAudioSnapshot(
-            defaultPlaybackRate: Float? = null,
-            defaultVolumeBoostDb: Int? = null,
-            defaultAutoNormalizeEnabled: Boolean? = null,
-            defaultDrcEnabled: Boolean? = null,
-            defaultEqPreset: String? = null,
-            defaultEqBands: List<Float>? = null,
-        ) {
-            val cur = _sharedStateFlow.value
-            _sharedStateFlow.value = cur.copy(
-                defaultPlaybackRate = defaultPlaybackRate ?: cur.defaultPlaybackRate,
-                defaultVolumeBoostDb = defaultVolumeBoostDb ?: cur.defaultVolumeBoostDb,
-                defaultAutoNormalizeEnabled = defaultAutoNormalizeEnabled ?: cur.defaultAutoNormalizeEnabled,
-                defaultDrcEnabled = defaultDrcEnabled ?: cur.defaultDrcEnabled,
-                defaultEqPreset = defaultEqPreset ?: cur.defaultEqPreset,
-                defaultEqBands = defaultEqBands ?: cur.defaultEqBands,
-            )
-        }
-        internal val _widgetPlaybackStateFlow = MutableStateFlow(WidgetPlaybackState())
-        val widgetPlaybackStateFlow: StateFlow<WidgetPlaybackState> = _widgetPlaybackStateFlow.asStateFlow()
-        private val _playerClearedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-        val playerClearedEvents: SharedFlow<Unit> = _playerClearedEvents.asSharedFlow()
-        private val _remotePositionSyncedEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
-        val remotePositionSyncedEvents: SharedFlow<String> = _remotePositionSyncedEvents.asSharedFlow()
+        fun dismissPlaybackError() = AudiobookMediaServiceStateBus.dismissPlaybackError()
 
-        const val CMD_REWIND = "com.audiobookserver.app.CMD_REWIND"
-        const val CMD_FORWARD = "com.audiobookserver.app.CMD_FORWARD"
-        const val CMD_PREV_CHAPTER = "com.audiobookserver.app.CMD_PREV_CHAPTER"
-        const val CMD_NEXT_CHAPTER = "com.audiobookserver.app.CMD_NEXT_CHAPTER"
-        const val CMD_PREV_TRACK = "com.audiobookserver.app.CMD_PREV_TRACK"
-        const val CMD_NEXT_TRACK = "com.audiobookserver.app.CMD_NEXT_TRACK"
-        const val CMD_CYCLE_SPEED = "com.audiobookserver.app.CMD_CYCLE_SPEED"
+        internal val _widgetPlaybackStateFlow: MutableStateFlow<WidgetPlaybackState>
+            get() = AudiobookMediaServiceStateBus._widgetPlaybackStateFlow
+        val widgetPlaybackStateFlow: StateFlow<WidgetPlaybackState>
+            get() = AudiobookMediaServiceStateBus.widgetPlaybackStateFlow
+        val playerClearedEvents: SharedFlow<Unit>
+            get() = AudiobookMediaServiceStateBus.playerClearedEvents
+        val remotePositionSyncedEvents: SharedFlow<String>
+            get() = AudiobookMediaServiceStateBus.remotePositionSyncedEvents
 
-        const val CMD_PLAY_BOOK = "com.audiobookserver.app.CMD_PLAY_BOOK"
-        const val CMD_SEEK_TRACK = "com.audiobookserver.app.CMD_SEEK_TRACK"
-        const val CMD_SEEK_OVERALL = "com.audiobookserver.app.CMD_SEEK_OVERALL"
-        const val CMD_SELECT_TRACK = "com.audiobookserver.app.CMD_SELECT_TRACK"
-        const val CMD_SELECT_CHAPTER = "com.audiobookserver.app.CMD_SELECT_CHAPTER"
-        const val CMD_JUMP_TO_BOOKMARK = "com.audiobookserver.app.CMD_JUMP_TO_BOOKMARK"
-        const val CMD_RETURN_FROM_BOOKMARK = "com.audiobookserver.app.CMD_RETURN_FROM_BOOKMARK"
-        const val CMD_STAY_AT_BOOKMARK = "com.audiobookserver.app.CMD_STAY_AT_BOOKMARK"
-        const val CMD_JUMP_HISTORY_ENTRY = "com.audiobookserver.app.CMD_JUMP_HISTORY_ENTRY"
-        const val CMD_SKIP = "com.audiobookserver.app.CMD_SKIP"
-        const val CMD_SET_SPEED = "com.audiobookserver.app.CMD_SET_SPEED"
-        const val CMD_SET_VOLUME_BOOST = "com.audiobookserver.app.CMD_SET_VOLUME_BOOST"
-        const val CMD_SET_AUDIO_LEVELING = "com.audiobookserver.app.CMD_SET_AUDIO_LEVELING"
-        const val CMD_SET_DRC_ENABLED = "com.audiobookserver.app.CMD_SET_DRC_ENABLED"
-        const val CMD_SET_AUDIO_EQ = "com.audiobookserver.app.CMD_SET_AUDIO_EQ"
-        const val CMD_RESET_BOOK_AUDIO_OVERRIDE = "com.audiobookserver.app.CMD_RESET_BOOK_AUDIO_OVERRIDE"
-        const val CMD_SET_SLEEP_MINUTES = "com.audiobookserver.app.CMD_SET_SLEEP_MINUTES"
-        const val CMD_SET_SLEEP_SECONDS = "com.audiobookserver.app.CMD_SET_SLEEP_SECONDS"
-        const val CMD_SET_SLEEP_EOC = "com.audiobookserver.app.CMD_SET_SLEEP_EOC"
-        const val CMD_UPDATE_PREFS = "com.audiobookserver.app.CMD_UPDATE_PREFS"
-        const val CMD_PLAY_TONE_PREVIEW = "com.audiobookserver.app.CMD_PLAY_TONE_PREVIEW"
-        const val CMD_CLOSE_PLAYER = "com.audiobookserver.app.CMD_CLOSE_PLAYER"
-        const val CMD_DISMISS_BOOKS_WITHOUT_SYNC = "com.audiobookserver.app.CMD_DISMISS_BOOKS_WITHOUT_SYNC"
-        const val CMD_RESTORE_MINI_PLAYER = "com.audiobookserver.app.CMD_RESTORE_MINI_PLAYER"
-        const val CMD_RESUME_LAST = "com.audiobookserver.app.CMD_RESUME_LAST"
-        const val CMD_MEDIA_KEY = "com.audiobookserver.app.CMD_MEDIA_KEY"
-        const val CMD_REFRESH_BOOK_METADATA = "com.audiobookserver.app.CMD_REFRESH_BOOK_METADATA"
-        const val CMD_TOGGLE_PLAY = "com.audiobookserver.app.CMD_TOGGLE_PLAY"
-        const val CMD_SYNC_REMOTE_PROGRESS = "com.audiobookserver.app.CMD_SYNC_REMOTE_PROGRESS"
-        const val CMD_APPLY_REMOTE_PROGRESS = "com.audiobookserver.app.CMD_APPLY_REMOTE_PROGRESS"
+        const val CMD_REWIND = AudiobookMediaServiceStateBus.CMD_REWIND
+        const val CMD_FORWARD = AudiobookMediaServiceStateBus.CMD_FORWARD
+        const val CMD_PREV_CHAPTER = AudiobookMediaServiceStateBus.CMD_PREV_CHAPTER
+        const val CMD_NEXT_CHAPTER = AudiobookMediaServiceStateBus.CMD_NEXT_CHAPTER
+        const val CMD_PREV_TRACK = AudiobookMediaServiceStateBus.CMD_PREV_TRACK
+        const val CMD_NEXT_TRACK = AudiobookMediaServiceStateBus.CMD_NEXT_TRACK
+        const val CMD_CYCLE_SPEED = AudiobookMediaServiceStateBus.CMD_CYCLE_SPEED
 
-        const val ARG_BOOK_ID = "bookId"
-        const val ARG_VERSION_ID = "versionId"
-        const val ARG_BOOK_IDS_JSON = "bookIdsJson"
-        const val ARG_COVER_CHANGED = "coverChanged"
-        const val ARG_PROGRESS_JSON = "progressJson"
-        const val ARG_TRACK_ID = "trackId"
-        const val ARG_TRACK_INDEX = "trackIndex"
-        const val ARG_CHAPTER_ID = "chapterId"
-        const val ARG_BOOKMARK_TITLE = "bookmarkTitle"
-        const val ARG_POSITION_SEC = "positionSec"
-        const val ARG_DELTA_SEC = "deltaSec"
-        const val ARG_AUTOPLAY = "autoplay"
-        const val ARG_PRESERVE_MINI_PLAYER_STATE = "preserveMiniPlayerState"
-        const val ARG_SKIP_SYNC = "skipSync"
-        const val ARG_SPEED = "speed"
-        const val ARG_VOLUME_BOOST_DB = "volumeBoostDb"
-        const val ARG_AUTO_NORMALIZE = "autoNormalizeEnabled"
-        const val ARG_DRC_ENABLED = "drcEnabled"
-        const val ARG_BOOK_LOUDNESS_LUFS = "bookLoudnessLufs"
-        const val ARG_EQ_PRESET = "eqPreset"
-        const val ARG_EQ_BANDS_JSON = "eqBandsJson"
-        const val ARG_OVERRIDE_FIELD = "overrideField"
-        const val ARG_MINUTES = "minutes"
-        const val ARG_SECONDS = "seconds"
-        internal const val TONE_DUCK_VOLUME = 0.25f
-        const val ARG_TONE_EVENT = "toneEvent"
-        const val ARG_TONE_PRESET = "tonePreset"
-        const val ARG_TONE_PREVIEW_LOUDNESS = "tonePreviewLoudness"
-        const val ARG_TONE_PREVIEW_DUCK_PERCENT = "tonePreviewDuckPercent"
-        const val ARG_KEY_EVENT = "keyEvent"
+        const val CMD_PLAY_BOOK = AudiobookMediaServiceStateBus.CMD_PLAY_BOOK
+        const val CMD_SEEK_TRACK = AudiobookMediaServiceStateBus.CMD_SEEK_TRACK
+        const val CMD_SEEK_OVERALL = AudiobookMediaServiceStateBus.CMD_SEEK_OVERALL
+        const val CMD_SELECT_TRACK = AudiobookMediaServiceStateBus.CMD_SELECT_TRACK
+        const val CMD_SELECT_CHAPTER = AudiobookMediaServiceStateBus.CMD_SELECT_CHAPTER
+        const val CMD_JUMP_TO_BOOKMARK = AudiobookMediaServiceStateBus.CMD_JUMP_TO_BOOKMARK
+        const val CMD_RETURN_FROM_BOOKMARK = AudiobookMediaServiceStateBus.CMD_RETURN_FROM_BOOKMARK
+        const val CMD_STAY_AT_BOOKMARK = AudiobookMediaServiceStateBus.CMD_STAY_AT_BOOKMARK
+        const val CMD_JUMP_HISTORY_ENTRY = AudiobookMediaServiceStateBus.CMD_JUMP_HISTORY_ENTRY
+        const val CMD_SKIP = AudiobookMediaServiceStateBus.CMD_SKIP
+        const val CMD_SET_SPEED = AudiobookMediaServiceStateBus.CMD_SET_SPEED
+        const val CMD_SET_VOLUME_BOOST = AudiobookMediaServiceStateBus.CMD_SET_VOLUME_BOOST
+        const val CMD_SET_AUDIO_LEVELING = AudiobookMediaServiceStateBus.CMD_SET_AUDIO_LEVELING
+        const val CMD_SET_DRC_ENABLED = AudiobookMediaServiceStateBus.CMD_SET_DRC_ENABLED
+        const val CMD_SET_AUDIO_EQ = AudiobookMediaServiceStateBus.CMD_SET_AUDIO_EQ
+        const val CMD_RESET_BOOK_AUDIO_OVERRIDE = AudiobookMediaServiceStateBus.CMD_RESET_BOOK_AUDIO_OVERRIDE
+        const val CMD_SET_SLEEP_MINUTES = AudiobookMediaServiceStateBus.CMD_SET_SLEEP_MINUTES
+        const val CMD_SET_SLEEP_SECONDS = AudiobookMediaServiceStateBus.CMD_SET_SLEEP_SECONDS
+        const val CMD_SET_SLEEP_EOC = AudiobookMediaServiceStateBus.CMD_SET_SLEEP_EOC
+        const val CMD_UPDATE_PREFS = AudiobookMediaServiceStateBus.CMD_UPDATE_PREFS
+        const val CMD_PLAY_TONE_PREVIEW = AudiobookMediaServiceStateBus.CMD_PLAY_TONE_PREVIEW
+        const val CMD_CLOSE_PLAYER = AudiobookMediaServiceStateBus.CMD_CLOSE_PLAYER
+        const val CMD_DISMISS_BOOKS_WITHOUT_SYNC = AudiobookMediaServiceStateBus.CMD_DISMISS_BOOKS_WITHOUT_SYNC
+        const val CMD_RESTORE_MINI_PLAYER = AudiobookMediaServiceStateBus.CMD_RESTORE_MINI_PLAYER
+        const val CMD_RESUME_LAST = AudiobookMediaServiceStateBus.CMD_RESUME_LAST
+        const val CMD_MEDIA_KEY = AudiobookMediaServiceStateBus.CMD_MEDIA_KEY
+        const val CMD_REFRESH_BOOK_METADATA = AudiobookMediaServiceStateBus.CMD_REFRESH_BOOK_METADATA
+        const val CMD_TOGGLE_PLAY = AudiobookMediaServiceStateBus.CMD_TOGGLE_PLAY
+        const val CMD_SYNC_REMOTE_PROGRESS = AudiobookMediaServiceStateBus.CMD_SYNC_REMOTE_PROGRESS
+        const val CMD_APPLY_REMOTE_PROGRESS = AudiobookMediaServiceStateBus.CMD_APPLY_REMOTE_PROGRESS
 
-        internal const val PASSIVE_SYNC_DEBOUNCE_MS = 1_000L
-        internal const val RESUME_SYNC_TIMEOUT_MS = 2_500L
-        internal const val BACKGROUND_RESUME_SYNC_TIMEOUT_MS = 8_000L
-        internal const val UNREACHABLE_SKIP_WINDOW_MS = 30_000L
+        const val ARG_BOOK_ID = AudiobookMediaServiceStateBus.ARG_BOOK_ID
+        const val ARG_VERSION_ID = AudiobookMediaServiceStateBus.ARG_VERSION_ID
+        const val ARG_BOOK_IDS_JSON = AudiobookMediaServiceStateBus.ARG_BOOK_IDS_JSON
+        const val ARG_COVER_CHANGED = AudiobookMediaServiceStateBus.ARG_COVER_CHANGED
+        const val ARG_PROGRESS_JSON = AudiobookMediaServiceStateBus.ARG_PROGRESS_JSON
+        const val ARG_TRACK_ID = AudiobookMediaServiceStateBus.ARG_TRACK_ID
+        const val ARG_TRACK_INDEX = AudiobookMediaServiceStateBus.ARG_TRACK_INDEX
+        const val ARG_CHAPTER_ID = AudiobookMediaServiceStateBus.ARG_CHAPTER_ID
+        const val ARG_BOOKMARK_TITLE = AudiobookMediaServiceStateBus.ARG_BOOKMARK_TITLE
+        const val ARG_POSITION_SEC = AudiobookMediaServiceStateBus.ARG_POSITION_SEC
+        const val ARG_DELTA_SEC = AudiobookMediaServiceStateBus.ARG_DELTA_SEC
+        const val ARG_AUTOPLAY = AudiobookMediaServiceStateBus.ARG_AUTOPLAY
+        const val ARG_PRESERVE_MINI_PLAYER_STATE = AudiobookMediaServiceStateBus.ARG_PRESERVE_MINI_PLAYER_STATE
+        const val ARG_SKIP_SYNC = AudiobookMediaServiceStateBus.ARG_SKIP_SYNC
+        const val ARG_SPEED = AudiobookMediaServiceStateBus.ARG_SPEED
+        const val ARG_VOLUME_BOOST_DB = AudiobookMediaServiceStateBus.ARG_VOLUME_BOOST_DB
+        const val ARG_AUTO_NORMALIZE = AudiobookMediaServiceStateBus.ARG_AUTO_NORMALIZE
+        const val ARG_DRC_ENABLED = AudiobookMediaServiceStateBus.ARG_DRC_ENABLED
+        const val ARG_BOOK_LOUDNESS_LUFS = AudiobookMediaServiceStateBus.ARG_BOOK_LOUDNESS_LUFS
+        const val ARG_EQ_PRESET = AudiobookMediaServiceStateBus.ARG_EQ_PRESET
+        const val ARG_EQ_BANDS_JSON = AudiobookMediaServiceStateBus.ARG_EQ_BANDS_JSON
+        const val ARG_OVERRIDE_FIELD = AudiobookMediaServiceStateBus.ARG_OVERRIDE_FIELD
+        const val ARG_MINUTES = AudiobookMediaServiceStateBus.ARG_MINUTES
+        const val ARG_SECONDS = AudiobookMediaServiceStateBus.ARG_SECONDS
+        internal const val TONE_DUCK_VOLUME = AudiobookMediaServiceStateBus.TONE_DUCK_VOLUME
+        const val ARG_TONE_EVENT = AudiobookMediaServiceStateBus.ARG_TONE_EVENT
+        const val ARG_TONE_PRESET = AudiobookMediaServiceStateBus.ARG_TONE_PRESET
+        const val ARG_TONE_PREVIEW_LOUDNESS = AudiobookMediaServiceStateBus.ARG_TONE_PREVIEW_LOUDNESS
+        const val ARG_TONE_PREVIEW_DUCK_PERCENT = AudiobookMediaServiceStateBus.ARG_TONE_PREVIEW_DUCK_PERCENT
+        const val ARG_KEY_EVENT = AudiobookMediaServiceStateBus.ARG_KEY_EVENT
+
+        internal const val PASSIVE_SYNC_DEBOUNCE_MS = AudiobookMediaServiceStateBus.PASSIVE_SYNC_DEBOUNCE_MS
+        internal const val RESUME_SYNC_TIMEOUT_MS = AudiobookMediaServiceStateBus.RESUME_SYNC_TIMEOUT_MS
+        internal const val BACKGROUND_RESUME_SYNC_TIMEOUT_MS = AudiobookMediaServiceStateBus.BACKGROUND_RESUME_SYNC_TIMEOUT_MS
+        internal const val UNREACHABLE_SKIP_WINDOW_MS = AudiobookMediaServiceStateBus.UNREACHABLE_SKIP_WINDOW_MS
 
         fun extractHttpStatusCode(error: Throwable): Int? {
             var cur: Throwable? = error

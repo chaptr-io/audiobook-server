@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
   buildBookTimeline,
-  computeScrubberBookmarkMarkers,
   computeScrubberState,
   findActiveTimelineChapter,
   findChapterAtOverallTime,
@@ -13,7 +12,7 @@ import {
   resolveFallbackTrackTitles,
   resolveProgressForTracks,
 } from '../src/lib/chapters';
-import type { Bookmark, Chapter, Progress, Track } from '../src/types/api';
+import type { Chapter, Progress, Track } from '../src/types/api';
 
 function makeTrack(
   id: string,
@@ -61,19 +60,6 @@ function makeChapter(
     title,
     startSec,
     endSec,
-  };
-}
-
-function makeBookmark(id: string, timeSec: number, title = 'Note'): Bookmark {
-  return {
-    id,
-    bookId: 'book-1',
-    trackId: 't1',
-    positionSec: timeSec,
-    timeSec,
-    title,
-    createdAt: '2026-11-24T00:00:00.000Z',
-    updatedAt: '2026-11-24T00:00:00.000Z',
   };
 }
 
@@ -235,15 +221,6 @@ describe('chapter timeline & scrubber helpers', () => {
     expect(chapterScrubber.percent).toBe(25);
     expect(chapterScrubber.chapterTicks).toEqual([]);
     expect(chapterScrubber.toTargetOverallSec(150)).toBe(350);
-
-    // Bookmark markers filter to active chapter in chapter track mode
-    const bms = [makeBookmark('b1', 50), makeBookmark('b2', 300), makeBookmark('b3', 700)];
-    expect(computeScrubberBookmarkMarkers(bms, bookScrubber).map((m) => m.pct)).toEqual([
-      5, 30, 70,
-    ]);
-    expect(
-      computeScrubberBookmarkMarkers(bms, chapterScrubber).map((m) => [m.bookmark.id, m.pct])
-    ).toEqual([['b2', 25]]);
   });
 
   it('computes prev/next chapter targets with 5s restart threshold', () => {

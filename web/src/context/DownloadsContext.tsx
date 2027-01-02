@@ -1,13 +1,4 @@
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-} from 'react';
-import { useShallow } from 'zustand/react/shallow';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { booksApi } from '../lib/api/books';
 import { registerDownloadsTeardownHandler } from '../lib/cross-user-cache-cleanup';
 import { DownloadSpeedTracker } from '../lib/download-speed';
@@ -35,7 +26,6 @@ import {
   nativeRefreshDownloadedMetadata,
   nativeSyncOfflineProgress,
 } from '../lib/native-bridge';
-import type { OfflineBookRecord } from '../lib/offline-db';
 import { invalidateProgressQueries } from '../lib/query-client';
 import { createMemoizedLoader } from '../lib/route-preload';
 import { getBookPrimarySeries } from '../lib/sort';
@@ -45,28 +35,48 @@ import {
   claimDownloadsStoreOwner,
   type DownloadEntry,
   type DownloadProgressMap,
-  type DownloadsContextValue,
   type DownloadStatus,
-  type DownloadTransferProgress,
   resetDownloadsStore,
   updateDownloadsItemsMap,
   updateDownloadsProgressMap,
   updateDownloadsSyncStatusMap,
-  useDownloadEntry as useDownloadsStoreEntry,
   useDownloadsShallow,
   useDownloadsStore,
 } from '../stores/downloads-store';
 import type { BookDetail } from '../types/api';
+import {
+  DownloadsContext,
+  DownloadsPresenceContext,
+  useBookLocalCoverUrl,
+  useDownloadEntry,
+  useDownloadProgress,
+  useDownloadProgressMap,
+  useDownloads,
+  useDownloadsOptional,
+  useIsBookDownloaded,
+  useIsOnline,
+} from './downloads/useDownloadsSelectors';
+import {
+  type CachedCoverObjectUrl,
+  reconcileCoverObjectUrls,
+  useOfflineCoverUrls,
+} from './downloads/useOfflineCoverUrls';
 
-export type {
-  BatchDownloadBookInput,
-  DownloadEntry,
-  DownloadProgressMap,
-  DownloadsContextValue,
-  DownloadStatus,
-  DownloadTransferProgress,
+export type { BatchDownloadBookInput, CachedCoverObjectUrl, DownloadEntry, DownloadStatus };
+export {
+  DownloadsContext,
+  reconcileCoverObjectUrls,
+  useBookLocalCoverUrl,
+  useDownloadEntry,
+  useDownloadProgress,
+  useDownloadProgressMap,
+  useDownloads,
+  useDownloadsOptional,
+  useDownloadsShallow,
+  useDownloadsStore,
+  useIsBookDownloaded,
+  useIsOnline,
 };
-export { useDownloadsShallow, useDownloadsStore };
 
 const loadOfflineDb = createMemoizedLoader(() => import('../lib/offline-db'), 0);
 const loadWebDownloads = createMemoizedLoader(() => import('../lib/web-downloads'), 0);
@@ -95,58 +105,6 @@ function isSameDownloadStructure(a: DownloadEntry, b: DownloadEntry): boolean {
   );
 }
 
-export interface CachedCoverObjectUrl {
-  blob: Blob;
-  signature: string;
-  url: string;
-}
-
-export function buildOfflineCoverSignature(
-  rec: Pick<OfflineBookRecord, 'downloadedAt' | 'coverUpdatedAt' | 'coverBlob'> & {
-    detail: Pick<BookDetail, 'coverUrl' | 'updatedAt'>;
-  }
-): string {
-  const blob = rec.coverBlob;
-  return `${rec.downloadedAt}|${rec.coverUpdatedAt ?? ''}|${rec.detail.coverUrl ?? ''}|${rec.detail.updatedAt ?? ''}|${blob?.size ?? 0}|${blob?.type ?? ''}`;
-}
-
-export function reconcileCoverObjectUrls(
-  prevMap: Map<string, CachedCoverObjectUrl>,
-  books: ReadonlyArray<
-    Pick<OfflineBookRecord, 'bookId' | 'downloadedAt' | 'coverUpdatedAt' | 'coverBlob'> & {
-      detail: Pick<BookDetail, 'coverUrl' | 'updatedAt'>;
-    }
-  >,
-  urlApi: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'> = URL
-): Map<string, CachedCoverObjectUrl> {
-  const nextMap = new Map<string, CachedCoverObjectUrl>();
-  const retainedUrls = new Set<string>();
-
-  for (const rec of books) {
-    if (!rec.coverBlob) continue;
-    const signature = buildOfflineCoverSignature(rec);
-    const existing = prevMap.get(rec.bookId);
-    if (existing && existing.signature === signature) {
-      nextMap.set(rec.bookId, existing);
-      retainedUrls.add(existing.url);
-    } else {
-      const url = urlApi.createObjectURL(rec.coverBlob);
-      nextMap.set(rec.bookId, { blob: rec.coverBlob, signature, url });
-    }
-  }
-
-  for (const entry of prevMap.values()) {
-    if (!retainedUrls.has(entry.url)) {
-      urlApi.revokeObjectURL(entry.url);
-    }
-  }
-
-  return nextMap;
-}
-
-export const DownloadsContext = createContext<DownloadsContextValue | null>(null);
-const DownloadsPresenceContext = createContext(false);
-
 const setItemsMap = updateDownloadsItemsMap;
 const setProgressMap = updateDownloadsProgressMap;
 const setSyncStatusMap = updateDownloadsSyncStatusMap;
@@ -166,7 +124,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
 
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const activeDownloadPromisesRef = useRef<Set<Promise<void>>>(new Set());
-  const coverObjectUrlsRef = useRef<Map<string, CachedCoverObjectUrl>>(new Map());
+  const { reconcileCoverUrls, revokeCoverUrl, revokeAllCoverUrls } = useOfflineCoverUrls();
   const webQueueRef = useRef<Array<BatchDownloadBookInput & { forceRedownload?: boolean }>>([]);
   const itemsMapRef = {
     get current(): Record<string, DownloadEntry> {
@@ -180,83 +138,86 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const nativeDownloadedAtRef = useRef<Record<string, string>>({});
   const speedTrackerRef = useRef<DownloadSpeedTracker>(new DownloadSpeedTracker());
 
-  const applyNativeSnapshot = useCallback((snap: NativeDownloadsSnapshot) => {
-    const now = Date.now();
-    const next: Record<string, DownloadEntry> = {};
-    const nextProgress: DownloadProgressMap = {};
-    for (const item of snap.items) {
-      let bytesPerSec: number | null = null;
-      if (item.status === 'downloading') {
-        bytesPerSec = speedTrackerRef.current.record(item.bookId, item.bytesDownloaded, now);
-        nextProgress[item.bookId] = {
-          bytesDownloaded: item.bytesDownloaded,
-          totalBytes: item.totalBytes,
-          bytesPerSec,
-        };
-      } else {
-        speedTrackerRef.current.clear(item.bookId);
-        if (item.status === 'queued') {
+  const applyNativeSnapshot = useCallback(
+    (snap: NativeDownloadsSnapshot) => {
+      const now = Date.now();
+      const next: Record<string, DownloadEntry> = {};
+      const nextProgress: DownloadProgressMap = {};
+      for (const item of snap.items) {
+        let bytesPerSec: number | null = null;
+        if (item.status === 'downloading') {
+          bytesPerSec = speedTrackerRef.current.record(item.bookId, item.bytesDownloaded, now);
           nextProgress[item.bookId] = {
             bytesDownloaded: item.bytesDownloaded,
             totalBytes: item.totalBytes,
-            bytesPerSec: null,
+            bytesPerSec,
           };
+        } else {
+          speedTrackerRef.current.clear(item.bookId);
+          if (item.status === 'queued') {
+            nextProgress[item.bookId] = {
+              bytesDownloaded: item.bytesDownloaded,
+              totalBytes: item.totalBytes,
+              bytesPerSec: null,
+            };
+          }
         }
+        next[item.bookId] = { ...item, bytesPerSec };
       }
-      next[item.bookId] = { ...item, bytesPerSec };
-    }
-    const prevDownloadedAt = nativeDownloadedAtRef.current;
-    const { nextDownloadedAtMap } = reconcileNativeSyncStatuses({}, prevDownloadedAt, snap.items);
-    nativeDownloadedAtRef.current = nextDownloadedAtMap;
-    const nextAvailableBytes = snap.availableBytes ?? null;
-    const hasActiveDownloads = Object.keys(nextProgress).length > 0;
+      const prevDownloadedAt = nativeDownloadedAtRef.current;
+      const { nextDownloadedAtMap } = reconcileNativeSyncStatuses({}, prevDownloadedAt, snap.items);
+      nativeDownloadedAtRef.current = nextDownloadedAtMap;
+      const nextAvailableBytes = snap.availableBytes ?? null;
+      const hasActiveDownloads = Object.keys(nextProgress).length > 0;
 
-    applyDownloadsBatchUpdate((state) => {
-      const nextSyncStatusMap = reconcileNativeSyncStatuses(
-        state.syncStatusMap,
-        prevDownloadedAt,
-        snap.items
-      ).nextSyncStatusMap;
-      const prevProgKeys = Object.keys(state.progressMap);
-      const nextProgKeys = Object.keys(nextProgress);
-      const resolvedProgress =
-        prevProgKeys.length === 0 && nextProgKeys.length === 0 ? state.progressMap : nextProgress;
+      applyDownloadsBatchUpdate((state) => {
+        const nextSyncStatusMap = reconcileNativeSyncStatuses(
+          state.syncStatusMap,
+          prevDownloadedAt,
+          snap.items
+        ).nextSyncStatusMap;
+        const prevProgKeys = Object.keys(state.progressMap);
+        const nextProgKeys = Object.keys(nextProgress);
+        const resolvedProgress =
+          prevProgKeys.length === 0 && nextProgKeys.length === 0 ? state.progressMap : nextProgress;
 
-      const prevItemKeys = Object.keys(state.itemsMap);
-      const nextItemKeys = Object.keys(next);
-      const resolvedItems =
-        prevItemKeys.length === nextItemKeys.length &&
-        nextItemKeys.every((k) => {
-          const prevItem = state.itemsMap[k];
-          const nextItem = next[k];
-          return Boolean(prevItem && nextItem && isSameDownloadStructure(prevItem, nextItem));
-        })
-          ? state.itemsMap
-          : next;
+        const prevItemKeys = Object.keys(state.itemsMap);
+        const nextItemKeys = Object.keys(next);
+        const resolvedItems =
+          prevItemKeys.length === nextItemKeys.length &&
+          nextItemKeys.every((k) => {
+            const prevItem = state.itemsMap[k];
+            const nextItem = next[k];
+            return Boolean(prevItem && nextItem && isSameDownloadStructure(prevItem, nextItem));
+          })
+            ? state.itemsMap
+            : next;
 
-      let resolvedAvailable = nextAvailableBytes;
-      if (state.availableBytes === nextAvailableBytes) {
-        resolvedAvailable = state.availableBytes;
-      } else if (
-        hasActiveDownloads &&
-        state.availableBytes !== null &&
-        nextAvailableBytes !== null &&
-        Math.abs(state.availableBytes - nextAvailableBytes) < 10 * 1024 * 1024
-      ) {
-        resolvedAvailable = state.availableBytes;
-      }
+        let resolvedAvailable = nextAvailableBytes;
+        if (state.availableBytes === nextAvailableBytes) {
+          resolvedAvailable = state.availableBytes;
+        } else if (
+          hasActiveDownloads &&
+          state.availableBytes !== null &&
+          nextAvailableBytes !== null &&
+          Math.abs(state.availableBytes - nextAvailableBytes) < 10 * 1024 * 1024
+        ) {
+          resolvedAvailable = state.availableBytes;
+        }
 
-      return {
-        syncStatusMap: nextSyncStatusMap,
-        progressMap: resolvedProgress,
-        itemsMap: resolvedItems,
-        availableBytes: resolvedAvailable,
-        storageUnavailableReason: null,
-        pendingSyncCount: snap.pendingSyncCount ?? 0,
-        initialHydrated: true,
-      };
-    });
-  }, []);
+        return {
+          syncStatusMap: nextSyncStatusMap,
+          progressMap: resolvedProgress,
+          itemsMap: resolvedItems,
+          availableBytes: resolvedAvailable,
+          storageUnavailableReason: null,
+          pendingSyncCount: snap.pendingSyncCount ?? 0,
+          initialHydrated: true,
+        };
+      });
+    },
+    [reconcileCoverUrls]
+  );
 
   const mountedRef = useRef(true);
   const ownerTokenRef = useRef<symbol | null>(null);
@@ -273,8 +234,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     ]);
     if (!mountedRef.current) return;
 
-    const nextCoverUrls = reconcileCoverObjectUrls(coverObjectUrlsRef.current, books);
-    coverObjectUrlsRef.current = nextCoverUrls;
+    const nextCoverUrls = reconcileCoverUrls(books);
     const downloadedEntries: Record<string, DownloadEntry> = {};
 
     for (const rec of books) {
@@ -335,7 +295,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         initialHydrated: true,
       };
     });
-  }, []);
+  }, [reconcileCoverUrls]);
 
   const refresh = useCallback(async () => {
     if (isNativeAndroid()) {
@@ -495,10 +455,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       if (activeDownloadPromisesRef.current.size > 0) {
         await Promise.allSettled(Array.from(activeDownloadPromisesRef.current));
       }
-      for (const entry of coverObjectUrlsRef.current.values()) {
-        URL.revokeObjectURL(entry.url);
-      }
-      coverObjectUrlsRef.current.clear();
+      revokeAllCoverUrls();
     });
     window.addEventListener(PENDING_SYNC_CHANGED_EVENT, handlePendingChanged);
     return () => {
@@ -510,12 +467,9 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       }
       abortControllersRef.current.clear();
       webQueueRef.current = [];
-      for (const entry of coverObjectUrlsRef.current.values()) {
-        URL.revokeObjectURL(entry.url);
-      }
-      coverObjectUrlsRef.current.clear();
+      revokeAllCoverUrls();
     };
-  }, [applyNativeSnapshot, refresh]);
+  }, [applyNativeSnapshot, refresh, revokeAllCoverUrls]);
 
   const runSingleWebDownload = useCallback(
     async (bookId: string, meta?: BatchDownloadBookInput) => {
@@ -1188,11 +1142,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       });
       const { deleteOfflineBook } = await loadOfflineDb();
       await deleteOfflineBook(bookId);
-      const entry = coverObjectUrlsRef.current.get(bookId);
-      if (entry) {
-        URL.revokeObjectURL(entry.url);
-        coverObjectUrlsRef.current.delete(bookId);
-      }
+      revokeCoverUrl(bookId);
       if (!mountedRef.current) return;
       setItemsMap((prev) => {
         const next = { ...prev };
@@ -1211,7 +1161,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         new CustomEvent<{ bookId: string }>(DOWNLOAD_DELETED_EVENT, { detail: { bookId } })
       );
     },
-    [refreshWebState]
+    [refreshWebState, revokeCoverUrl]
   );
 
   const deleteDownloads = useCallback(
@@ -1246,11 +1196,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           controller.abort();
           abortControllersRef.current.delete(bookId);
         }
-        const entry = coverObjectUrlsRef.current.get(bookId);
-        if (entry) {
-          URL.revokeObjectURL(entry.url);
-          coverObjectUrlsRef.current.delete(bookId);
-        }
+        revokeCoverUrl(bookId);
       }
       const { deleteOfflineBook } = await loadOfflineDb();
       const DELETE_CONCURRENCY = 4;
@@ -1292,7 +1238,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         );
       }
     },
-    [refreshWebState]
+    [refreshWebState, revokeCoverUrl]
   );
 
   useEffect(() => {
@@ -1416,106 +1362,4 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   return (
     <DownloadsPresenceContext.Provider value={true}>{children}</DownloadsPresenceContext.Provider>
   );
-}
-
-export function useIsOnline(): boolean {
-  const override = useContext(DownloadsContext);
-  const storeOnline = useDownloadsStore((s) => s.isOnline);
-  return override ? override.isOnline : storeOnline;
-}
-
-export function useIsBookDownloaded(bookId: string | null | undefined): boolean {
-  const override = useContext(DownloadsContext);
-  const storeDownloaded = useDownloadsStore((s) =>
-    bookId ? s.itemsMap[bookId]?.status === 'downloaded' : false
-  );
-  if (override) {
-    return bookId ? override.isDownloaded(bookId) : false;
-  }
-  return storeDownloaded;
-}
-
-export function useBookLocalCoverUrl(bookId: string | null | undefined): string | null {
-  const override = useContext(DownloadsContext);
-  const storeCoverUrl = useDownloadsStore((s) =>
-    bookId ? (s.itemsMap[bookId]?.localCoverObjectUrl ?? null) : null
-  );
-  if (override) {
-    return bookId ? (override.getDownload(bookId)?.localCoverObjectUrl ?? null) : null;
-  }
-  return storeCoverUrl;
-}
-
-function useDownloadsStoreFacade(): DownloadsContextValue & { mounted: boolean } {
-  return useDownloadsStore(
-    useShallow((s) => ({
-      mounted: s.mounted,
-      items: s.items,
-      downloadedCount: s.downloadedCount,
-      totalBytes: s.totalBytes,
-      availableBytes: s.availableBytes,
-      storageUnavailableReason: s.storageUnavailableReason,
-      isOnline: s.isOnline,
-      pendingSyncCount: s.pendingSyncCount,
-      syncing: s.syncing,
-      getDownload: s.getDownload,
-      isDownloaded: s.isDownloaded,
-      downloadBook: s.downloadBook,
-      retryDownload: s.retryDownload,
-      redownloadBook: s.redownloadBook,
-      downloadBooks: s.downloadBooks,
-      cancelDownload: s.cancelDownload,
-      cancelDownloads: s.cancelDownloads,
-      deleteDownload: s.deleteDownload,
-      deleteDownloads: s.deleteDownloads,
-      checkDownloadUpdates: s.checkDownloadUpdates,
-      reconcileWithBookDetail: s.reconcileWithBookDetail,
-      syncNow: s.syncNow,
-      refresh: s.refresh,
-    }))
-  );
-}
-
-export function useDownloadEntry(bookId: string | null | undefined): DownloadEntry | null {
-  const override = useContext(DownloadsContext);
-  const storeEntry = useDownloadsStoreEntry(bookId);
-  if (override) {
-    return bookId ? override.getDownload(bookId) : null;
-  }
-  return storeEntry;
-}
-
-export function useDownloadsOptional(): DownloadsContextValue | null {
-  const override = useContext(DownloadsContext);
-  const inProvider = useContext(DownloadsPresenceContext);
-  const storeValue = useDownloadsStoreFacade();
-  if (override) return override;
-  return storeValue.mounted || inProvider ? storeValue : null;
-}
-
-export function useDownloads(): DownloadsContextValue {
-  const ctx = useDownloadsOptional();
-  if (!ctx) throw new Error('useDownloads must be used within DownloadsProvider');
-  return ctx;
-}
-
-export function useDownloadProgressMap(): DownloadProgressMap {
-  return useDownloadsStore((s) => s.progressMap);
-}
-
-export function useDownloadProgress(
-  bookId: string | null | undefined
-): DownloadTransferProgress | null {
-  const override = useContext(DownloadsContext);
-  const storeProgress = useDownloadsStore((s) => (bookId ? (s.progressMap[bookId] ?? null) : null));
-  if (override) {
-    const entry = bookId ? override.getDownload(bookId) : null;
-    if (!entry || (entry.status !== 'downloading' && entry.status !== 'queued')) return null;
-    return {
-      bytesDownloaded: entry.bytesDownloaded,
-      totalBytes: entry.totalBytes,
-      bytesPerSec: entry.bytesPerSec ?? null,
-    };
-  }
-  return storeProgress;
 }

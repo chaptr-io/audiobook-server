@@ -1,20 +1,4 @@
-import {
-  ArrowLeft,
-  BookOpen,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Headphones,
-  List,
-  Pause,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  RotateCw,
-  Settings2,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -23,16 +7,18 @@ import {
   type PdfReaderHandle,
   PdfReaderView,
 } from '../components/reader/PdfReaderView';
+import { ReaderOverlayChrome } from '../components/reader/ReaderOverlayChrome';
 import {
   DEFAULT_READER_SETTINGS,
   ReaderSettingsModal,
   type ReaderSettingsValue,
 } from '../components/reader/ReaderSettingsModal';
 import { ReaderTocModal } from '../components/reader/ReaderTocModal';
-import { showFeedbackSonnerToast } from '../components/ui/AppToaster';
+import { buildReaderCss, getReaderThemePalette } from '../components/reader/reader-theme-css';
+import { useEbookAudioSync } from '../components/reader/useEbookAudioSync';
+import { useEbookProgressSync } from '../components/reader/useEbookProgressSync';
 import { Modal } from '../components/ui/Modal';
 import { api } from '../lib/api';
-import { buildBookTimeline } from '../lib/chapters';
 import {
   getEbookFormatLabel,
   getEbookMimeType,
@@ -68,21 +54,12 @@ import {
   type FoliateSwipeController,
   type FoliateSwipeRenderer,
 } from '../lib/ebook-swipe';
-import {
-  audioPositionToEbookTarget,
-  ebookPositionToAudioTarget,
-  type EpubStructure,
-  hasMeaningfulSyncDrift,
-  matchEbookAndAudioChapters,
-  type ReadingPositionSnapshot,
-} from '../lib/ebook-sync';
+import type { EpubStructure, ReadingPositionSnapshot } from '../lib/ebook-sync';
 import { buildEpubChapters, type FoliateBookLike } from '../lib/ebook-toc';
 import { getNativeBridge, hideNativeNavState, isNativeAndroid } from '../lib/native-bridge';
-import { queryKeys } from '../lib/query-keys';
 import {
   getOfflineEbook,
   getOfflineEbookAlignment,
-  queuePendingReadingProgress,
   saveOfflineEbook,
   saveOfflineEbookAlignment,
 } from '../lib/offline-db';
@@ -123,70 +100,6 @@ interface FoliateViewElement extends HTMLElement {
     };
 }
 
-function getReaderThemePalette(themeMode: ReaderSettingsValue['themeMode']): {
-  bg: string;
-  fg: string;
-  link: string;
-} {
-  if (themeMode === 'sepia') {
-    return { bg: '#f4ecd8', fg: '#3b2f22', link: '#9a5b13' };
-  }
-  if (themeMode === 'light') {
-    return { bg: '#fafaf9', fg: '#1c1917', link: '#b45309' };
-  }
-  if (themeMode === 'dark') {
-    return { bg: '#0c0a09', fg: '#e7e5e4', link: '#fbbf24' };
-  }
-  const rootStyle =
-    typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null;
-  const appBg = rootStyle?.getPropertyValue('--theme-bg').trim() || '#0c0a09';
-  const appFg = rootStyle?.getPropertyValue('--theme-fg').trim() || '#f5f5f4';
-  const appAccent = rootStyle?.getPropertyValue('--theme-accent').trim() || '#fbbf24';
-  return { bg: appBg, fg: appFg, link: appAccent };
-}
-
-function buildReaderCss(settings: ReaderSettingsValue): string {
-  const palette = getReaderThemePalette(settings.themeMode);
-
-  const fontStack =
-    settings.fontFamily === 'sans'
-      ? 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-      : settings.fontFamily === 'mono'
-        ? 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
-        : settings.fontFamily === 'serif'
-          ? 'Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif'
-          : 'inherit';
-
-  const padX =
-    settings.marginSize === 'narrow' ? '4%' : settings.marginSize === 'wide' ? '14%' : '8%';
-
-  return `
-    html, body {
-      background: ${palette.bg} !important;
-      color: ${palette.fg} !important;
-      ${settings.fontFamily !== 'publisher' ? `font-family: ${fontStack} !important;` : ''}
-      font-size: ${settings.fontSize}% !important;
-      line-height: ${settings.lineHeight} !important;
-      touch-action: manipulation;
-    }
-    body {
-      padding-left: ${padX} !important;
-      padding-right: ${padX} !important;
-    }
-    a, a:link, a:visited {
-      color: ${palette.link} !important;
-    }
-    img, svg {
-      max-width: 100% !important;
-      height: auto !important;
-    }
-    ::highlight(audiobook-read-along) {
-      background-color: color-mix(in srgb, ${palette.link} 28%, transparent);
-      color: inherit;
-    }
-  `;
-}
-
 const MODAL_DISMISS_TAP_GUARD_MS = 400;
 
 export function EbookReaderPage() {
@@ -215,8 +128,6 @@ export function EbookReaderPage() {
   const [tocOpen, setTocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [syncBannerDismissed, setSyncBannerDismissed] = useState(false);
-  const [syncingAudio, setSyncingAudio] = useState(false);
 
   const [epubStructure, setEpubStructure] = useState<EpubStructure>({ chapters: [] });
   const [readingPos, setReadingPos] = useState<ReadingPositionSnapshot | null>(null);
@@ -238,13 +149,6 @@ export function EbookReaderPage() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<FoliateViewElement | null>(null);
   const pdfRef = useRef<PdfReaderHandle | null>(null);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSaveRef = useRef<{
-    ebookId: string;
-    snap: ReadingPositionSnapshot;
-    sha256: string | null;
-  } | null>(null);
-  const autoJumpedOnOpenRef = useRef(false);
   const alignmentRef = useRef<EbookAlignmentMapV1 | null>(null);
   const lastHighlightedCueIdRef = useRef<number | null>(null);
   const turnedMidCueIdRef = useRef<number | null>(null);
@@ -303,7 +207,6 @@ export function EbookReaderPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    autoJumpedOnOpenRef.current = false;
     highlightStabilizerRef.current.reset();
 
     void (async () => {
@@ -375,7 +278,6 @@ export function EbookReaderPage() {
     setError(null);
     setEpubStructure({ chapters: [] });
     setPageInfo(null);
-    autoJumpedOnOpenRef.current = false;
     highlightStabilizerRef.current.reset();
     const rp = activeEbook.readingProgress;
     if (rp) {
@@ -390,14 +292,6 @@ export function EbookReaderPage() {
       setReadingPos(null);
     }
   }, [activeEbook?.id]);
-
-  const hasAudioTracks = Boolean(book && book.tracks.length > 0);
-  const audioTimeline = useMemo(
-    () => (book && book.tracks.length > 0 ? buildBookTimeline(book) : null),
-    [book]
-  );
-
-  const isCurrentAudioBook = Boolean(book && player.book?.id === book.id);
 
   // Sync lastTimeSyncRef directly from the Zustand store (outside React render cycle)
   // so highlight interpolation starts with zero React commit latency.
@@ -415,146 +309,47 @@ export function EbookReaderPage() {
       }
     });
   }, []);
-  const currentAudioOverallSec = useMemo(() => {
-    if (!book) return 0;
-    if (isCurrentAudioBook) return overallTime;
-    return book.progress?.overallPositionSec ?? book.progress?.positionSec ?? 0;
-  }, [book, isCurrentAudioBook, overallTime]);
 
-  const chapterMatchMap = useMemo(() => {
-    if (!audioTimeline) {
-      return { audioToEpub: new Map<number, number>(), epubToAudio: new Map<number, number>() };
-    }
-    return matchEbookAndAudioChapters(audioTimeline.chapters, epubStructure.chapters);
-  }, [audioTimeline, epubStructure.chapters]);
+  const { flushReadingProgress, persistReadingProgress } = useEbookProgressSync({
+    bookId,
+    setBook,
+    queryClient,
+  });
 
-  const matchedAudioChapterIndexes = useMemo(
-    () => new Set(chapterMatchMap.epubToAudio.keys()),
-    [chapterMatchMap]
-  );
-
-  const audioTargetInEbook = useMemo(() => {
-    if (!audioTimeline || epubStructure.chapters.length === 0) return null;
-    return audioPositionToEbookTarget(currentAudioOverallSec, audioTimeline, epubStructure);
-  }, [audioTimeline, currentAudioOverallSec, epubStructure]);
-
-  const showSyncBanner = useMemo(() => {
-    if (syncBannerDismissed || !audioTimeline || !audioTargetInEbook) return false;
-    return hasMeaningfulSyncDrift(readingPos, currentAudioOverallSec, audioTimeline, epubStructure);
-  }, [
-    syncBannerDismissed,
+  const {
+    hasAudioTracks,
     audioTimeline,
+    isCurrentAudioBook,
+    matchedAudioChapterIndexes,
     audioTargetInEbook,
-    readingPos,
-    currentAudioOverallSec,
+    showSyncBanner,
+    syncingAudio,
+    isAudioPlaying,
+    dismissSyncBanner,
+    handleJumpToAudioPosition,
+    handleToggleFollowAudio,
+    handlePushReadingToAudio,
+    handleToggleAudio,
+  } = useEbookAudioSync({
+    bookId,
+    book,
+    activeEbookId: activeEbook?.id ?? null,
+    loading,
     epubStructure,
-  ]);
-
-  const flushReadingProgress = useCallback(() => {
-    if (!bookId || !pendingSaveRef.current) return;
-    const { ebookId: saveEbookId, snap, sha256 } = pendingSaveRef.current;
-    pendingSaveRef.current = null;
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const updatedAt = new Date().toISOString();
-    const nextRp = {
-      bookId,
-      ebookId: saveEbookId,
-      cfi: snap.cfi,
-      fraction: snap.fraction,
-      chapterIndex: snap.chapterIndex,
-      chapterTitle: snap.chapterTitle,
-      chapterFraction: snap.chapterFraction,
-      ebookSha256: sha256,
-      clientUpdatedAt: updatedAt,
-      serverUpdatedAt: updatedAt,
-    };
-    const nextSummary = {
-      ebookId: saveEbookId,
-      fraction: snap.fraction,
-      chapterIndex: snap.chapterIndex,
-      chapterTitle: snap.chapterTitle,
-      serverUpdatedAt: updatedAt,
-    };
-    // Update local component state so switching back to this ebook reflects latest position
-    setBook((prev) =>
-      prev && prev.id === bookId
-        ? {
-            ...prev,
-            readingProgressSummary: nextSummary,
-            ebooks: prev.ebooks.map((eb) =>
-              eb.id === saveEbookId ? { ...eb, readingProgress: nextRp } : eb
-            ),
-          }
-        : prev
-    );
-    // Optimistically update cached BookDetail so BookDetailPage shows the new % immediately on Back
-    queryClient.setQueriesData<BookDetail>(
-      { queryKey: queryKeys.books.detailPrefix(bookId) },
-      (prev) =>
-        prev
-          ? {
-              ...prev,
-              readingProgressSummary: nextSummary,
-              ebooks: (prev.ebooks ?? []).map((eb) =>
-                eb.id === saveEbookId ? { ...eb, readingProgress: nextRp } : eb
-              ),
-            }
-          : prev
-    );
-    void api
-      .upsertReadingProgress(bookId, saveEbookId, {
-        cfi: snap.cfi,
-        fraction: snap.fraction,
-        chapterIndex: snap.chapterIndex,
-        chapterTitle: snap.chapterTitle,
-        chapterFraction: snap.chapterFraction,
-        ebookSha256: sha256,
-        updatedAt,
-      })
-      .then(() => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.books.detailPrefix(bookId) });
-      })
-      .catch(() => {
-        const payload = {
-          cfi: snap.cfi,
-          fraction: snap.fraction,
-          chapterIndex: snap.chapterIndex,
-          chapterTitle: snap.chapterTitle,
-          chapterFraction: snap.chapterFraction,
-          ebookSha256: sha256,
-          updatedAt,
-        };
-        const bridge = getNativeBridge();
-        if (bridge && typeof bridge.saveOfflineReadingProgress === 'function') {
-          try {
-            bridge.saveOfflineReadingProgress(bookId, saveEbookId, JSON.stringify(payload));
-            return;
-          } catch {
-            // fall through to IndexedDB queue
-          }
-        }
-        void queuePendingReadingProgress({
-          bookId,
-          ebookId: saveEbookId,
-          ...payload,
-        });
-      });
-  }, [bookId, queryClient]);
-
-  const persistReadingProgress = useCallback(
-    (ebookId: string, snap: ReadingPositionSnapshot, sha256: string | null) => {
-      if (!bookId || !ebookId) return;
-      pendingSaveRef.current = { ebookId, snap, sha256 };
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        flushReadingProgress();
-      }, 900);
-    },
-    [bookId, flushReadingProgress]
-  );
+    readingPos,
+    autoSync: readerSettings.autoSync,
+    alignment,
+    followAudio,
+    setFollowAudio,
+    overallTime,
+    currentPlayerBookId: player.book?.id ?? null,
+    isPlaying: player.isPlaying,
+    playBook: player.playBook,
+    seekOverall: player.seekOverall,
+    togglePlay: player.togglePlay,
+    pdfRef,
+    viewRef,
+  });
 
   // Mount & initialize foliate-js view (or load PDF blob for PdfReaderView)
   useEffect(() => {
@@ -1127,126 +922,6 @@ export function EbookReaderPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [tocOpen, settingsOpen]);
 
-  const handleJumpToAudioPosition = useCallback(async () => {
-    if (pdfRef.current && audioTargetInEbook) {
-      pdfRef.current.goToFraction(audioTargetInEbook.overallFraction);
-      setSyncBannerDismissed(true);
-      showFeedbackSonnerToast({
-        title: 'Synced to audio position',
-        description: audioTargetInEbook.label,
-        tone: 'success',
-      });
-      return;
-    }
-    if (!viewRef.current) return;
-    try {
-      const exactCue = alignment ? findCueAtTime(alignment.cues, currentAudioOverallSec) : null;
-      if (exactCue && typeof viewRef.current.renderer?.goTo === 'function') {
-        await viewRef.current.renderer.goTo({
-          index: exactCue.spineIndex,
-          anchor: (targetDoc) => resolveCueDomRange(targetDoc, exactCue),
-        });
-        setSyncBannerDismissed(true);
-        showFeedbackSonnerToast({
-          title: 'Synced to exact sentence',
-          description: exactCue.text.slice(0, 72),
-          tone: 'success',
-        });
-        return;
-      }
-      if (!audioTargetInEbook) return;
-      if (
-        audioTargetInEbook.method === 'chapter' &&
-        audioTargetInEbook.epubHref &&
-        (audioTargetInEbook.chapterFraction ?? 0) <= 0.05
-      ) {
-        await viewRef.current.goTo(audioTargetInEbook.epubHref);
-      } else {
-        await viewRef.current.goToFraction(audioTargetInEbook.overallFraction);
-      }
-      setSyncBannerDismissed(true);
-      showFeedbackSonnerToast({
-        title: 'Synced to audio position',
-        description: audioTargetInEbook.label,
-        tone: 'success',
-      });
-    } catch {
-      showFeedbackSonnerToast({
-        title: 'Could not jump to audio position',
-        tone: 'error',
-      });
-    }
-  }, [alignment, currentAudioOverallSec, audioTargetInEbook]);
-
-  // Auto-sync on open when user enabled Forward Auto or Always Auto
-  useEffect(() => {
-    if (readerSettings.autoSync === 'off') return;
-    if (loading || !hasAudioTracks || !readingPos || !audioTargetInEbook) return;
-    if (autoJumpedOnOpenRef.current) return;
-    if (!showSyncBanner) return;
-
-    const audioAhead = audioTargetInEbook.overallFraction > readingPos.fraction + 0.005;
-    if (readerSettings.autoSync === 'forward' && !audioAhead) {
-      autoJumpedOnOpenRef.current = true;
-      return;
-    }
-
-    autoJumpedOnOpenRef.current = true;
-    void handleJumpToAudioPosition();
-  }, [
-    audioTargetInEbook,
-    handleJumpToAudioPosition,
-    hasAudioTracks,
-    loading,
-    readerSettings.autoSync,
-    readingPos,
-    showSyncBanner,
-  ]);
-
-  const handleToggleFollowAudio = useCallback(() => {
-    const next = !followAudio;
-    setFollowAudio(next);
-    showFeedbackSonnerToast({
-      id: 'ebook-follow-audio',
-      title: next ? 'Follow Audio on' : 'Follow Audio off',
-      description: next
-        ? 'Pages will turn automatically to follow the spoken sentence during playback.'
-        : 'Pages stay where you leave them so you can browse freely while listening.',
-      tone: next ? 'success' : 'info',
-    });
-  }, [followAudio]);
-
-  const handlePushReadingToAudio = useCallback(async () => {
-    if (!book || !audioTimeline || !readingPos) return;
-    setSyncingAudio(true);
-    try {
-      const target = ebookPositionToAudioTarget(readingPos, audioTimeline, epubStructure);
-      if (isCurrentAudioBook) {
-        player.seekOverall(target.overallPositionSec);
-      } else {
-        await api.putProgress(book.id, {
-          positionSec: target.overallPositionSec,
-          overallPositionSec: target.overallPositionSec,
-          isFinished: false,
-          updatedAt: new Date().toISOString(),
-        });
-      }
-      setSyncBannerDismissed(true);
-      showFeedbackSonnerToast({
-        title: 'Audio position updated',
-        description: target.label,
-        tone: 'success',
-      });
-    } catch {
-      showFeedbackSonnerToast({
-        title: 'Failed to update audio position',
-        tone: 'error',
-      });
-    } finally {
-      setSyncingAudio(false);
-    }
-  }, [book, audioTimeline, readingPos, epubStructure, isCurrentAudioBook, player]);
-
   const handleUpdateSettings = useCallback(
     (next: ReaderSettingsValue) => {
       setReaderSettings(next);
@@ -1254,15 +929,6 @@ export function EbookReaderPage() {
     },
     [player]
   );
-
-  const handleToggleAudio = useCallback(() => {
-    if (!book) return;
-    if (isCurrentAudioBook) {
-      void player.togglePlay();
-    } else {
-      void player.playBook(book.id, { autoplay: true });
-    }
-  }, [book, isCurrentAudioBook, player]);
 
   const handleCycleFooterMode = useCallback(() => {
     setFooterMode((prev) => {
@@ -1310,139 +976,49 @@ export function EbookReaderPage() {
       }}
     >
       {/* Fixed-height reader canvas + overlay chrome so toggling controls never resizes or reflows text */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {/* Top Reader Chrome (overlay) */}
-        <header
-          aria-hidden={!chromeVisible}
-          className={`theme-toolbar-shadow absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/95 px-3 py-2.5 backdrop-blur-md transition-all duration-150 ${
-            chromeVisible
-              ? 'visible translate-y-0 opacity-100'
-              : 'pointer-events-none invisible -translate-y-2 opacity-0'
-          }`}
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigate(bookId ? `/books/${bookId}` : '/')}
-              aria-label="Back to book"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </button>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-stone-100">
-                {book?.title ?? 'Loading…'}
-              </p>
-              <p className="truncate text-xs text-stone-400">
-                {chapterText}
-                {chapterPageSuffix} · {percentText}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            {book && book.ebooks.length > 1 && activeEbook && (
-              <button
-                type="button"
-                onClick={() => setSwitcherOpen(true)}
-                aria-label="Switch ebook file"
-                title={`Switch ebook (${book.ebooks.length} files)`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-800 bg-stone-900 px-3 text-xs font-semibold text-stone-200 hover:border-amber-500/40 hover:text-amber-300"
-              >
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>{getEbookFormatLabel(activeEbook)}</span>
-                <span className="rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300">
-                  {book.ebooks.length}
-                </span>
-              </button>
-            )}
-            {alignment && (
-              <button
-                type="button"
-                onClick={handleToggleFollowAudio}
-                aria-pressed={followAudio}
-                aria-label={followAudio ? 'Follow Audio on' : 'Follow Audio off'}
-                title={
-                  followAudio
-                    ? 'Auto-following audio highlights (click to pause following)'
-                    : 'Click to follow audio highlights automatically'
-                }
-                className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
-                  followAudio
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                    : 'border-stone-800 bg-stone-900 text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{followAudio ? 'Following' : 'Follow'}</span>
-              </button>
-            )}
-            {hasAudioTracks && readingPos && audioTimeline && (
-              <button
-                type="button"
-                disabled={syncingAudio}
-                onClick={() => void handlePushReadingToAudio()}
-                title="Update audiobook position to match current reading location"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-800 bg-stone-900 px-3 text-xs font-medium text-stone-200 hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncingAudio ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Sync Audio</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setTocOpen(true)}
-              aria-label="Table of contents"
-              title="Table of contents"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-            >
-              <List className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="Reader settings"
-              title="Reader settings"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-            >
-              <Settings2 className="h-5 w-5" />
-            </button>
-          </div>
-        </header>
-
-        {/* Non-overlapping Coarse Audio Sync Banner */}
-        {showSyncBanner && audioTargetInEbook && (
-          <div
-            className={`theme-toolbar-shadow relative z-20 mx-auto flex w-[calc(100%-1.5rem)] max-w-xl shrink-0 items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-stone-900/95 px-3.5 py-2 text-xs backdrop-blur-md transition-[margin] duration-150 ${
-              chromeVisible ? 'mt-16 mb-1' : 'mt-2 mb-1'
-            }`}
-          >
-            <div className="flex min-w-0 items-center gap-2 text-stone-200">
-              <Headphones className="h-4 w-4 shrink-0 text-amber-400" />
-              <span className="truncate">
-                Audio is at <strong className="text-amber-300">{audioTargetInEbook.label}</strong>
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => void handleJumpToAudioPosition()}
-                className="rounded-full bg-amber-500 px-3 py-1 font-semibold text-stone-950 hover:bg-amber-400"
-              >
-                Jump here
-              </button>
-              <button
-                type="button"
-                onClick={() => setSyncBannerDismissed(true)}
-                aria-label="Dismiss sync banner"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-stone-400 hover:bg-stone-800 hover:text-stone-200"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
+      <ReaderOverlayChrome
+        chromeVisible={chromeVisible}
+        bookTitle={book?.title ?? null}
+        chapterText={chapterText}
+        chapterPageSuffix={chapterPageSuffix}
+        percentText={percentText}
+        ebookCount={book?.ebooks.length ?? 0}
+        activeEbookFormatLabel={activeEbook ? getEbookFormatLabel(activeEbook) : null}
+        hasAlignment={Boolean(alignment)}
+        followAudio={followAudio}
+        canSyncAudio={Boolean(hasAudioTracks && readingPos && audioTimeline)}
+        syncingAudio={syncingAudio}
+        showSyncBanner={showSyncBanner}
+        audioTargetLabel={audioTargetInEbook?.label ?? null}
+        loading={loading}
+        hasError={Boolean(error)}
+        readingFooter={readingFooter}
+        readerPalette={readerPalette}
+        chromePageSummary={chromePageSummary}
+        hasAudioTracks={hasAudioTracks}
+        isCurrentAudioBook={isCurrentAudioBook}
+        isAudioPlaying={isAudioPlaying}
+        onBack={() => navigate(bookId ? `/books/${bookId}` : '/')}
+        onOpenSwitcher={() => setSwitcherOpen(true)}
+        onToggleFollowAudio={handleToggleFollowAudio}
+        onPushReadingToAudio={() => void handlePushReadingToAudio()}
+        onOpenToc={() => setTocOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onJumpToAudioPosition={() => void handleJumpToAudioPosition()}
+        onDismissSyncBanner={dismissSyncBanner}
+        onCycleFooterMode={handleCycleFooterMode}
+        onPrevPage={() => {
+          if (pdfRef.current) pdfRef.current.prev();
+          else void viewRef.current?.prev();
+        }}
+        onNextPage={() => {
+          if (pdfRef.current) pdfRef.current.next();
+          else void viewRef.current?.next();
+        }}
+        onRewindAudio={() => player.seekOverall(Math.max(0, overallTime - 15))}
+        onForwardAudio={() => player.seekOverall(overallTime + 15)}
+        onToggleAudio={handleToggleAudio}
+      >
         {/* Main Ebook Viewport */}
         <div className="relative min-h-0 flex-1 overflow-hidden pt-7">
           {loading && (
@@ -1495,126 +1071,7 @@ export function EbookReaderPage() {
             <div ref={containerRef} className="h-full w-full" />
           )}
         </div>
-
-        {/* Subtle Always-On Reading Footer (always reserves h-7 so viewport never resizes) */}
-        {!error && !loading ? (
-          <button
-            type="button"
-            onClick={handleCycleFooterMode}
-            tabIndex={chromeVisible ? -1 : 0}
-            aria-hidden={chromeVisible}
-            aria-label={
-              readingFooter
-                ? `Reading progress: ${[readingFooter.left, readingFooter.right].filter(Boolean).join(', ')}. Tap to change display.`
-                : 'Reading footer hidden. Tap to show page numbers.'
-            }
-            className="flex h-7 w-full shrink-0 items-center justify-between gap-3 px-4 text-[11px] font-medium tabular-nums select-none transition-opacity"
-            style={{
-              backgroundColor: readerPalette.bg,
-              color: readerPalette.fg,
-            }}
-          >
-            {readingFooter ? (
-              <>
-                <span className="min-w-0 truncate opacity-55">{readingFooter.left}</span>
-                <span className="shrink-0 opacity-60">{readingFooter.right}</span>
-              </>
-            ) : (
-              <span className="sr-only">Show page numbers</span>
-            )}
-          </button>
-        ) : (
-          <div
-            aria-hidden="true"
-            className="h-7 w-full shrink-0"
-            style={{ backgroundColor: !error ? readerPalette.bg : undefined }}
-          />
-        )}
-
-        {/* Bottom Reader Controls & Quick Audio Strip (overlay) */}
-        {!error && (
-          <footer
-            aria-hidden={!chromeVisible}
-            className={`absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-2 border-t border-stone-800/80 bg-stone-950/95 px-3 py-2 shadow-lg backdrop-blur-md transition-all duration-150 ${
-              chromeVisible
-                ? 'visible translate-y-0 opacity-100'
-                : 'pointer-events-none invisible translate-y-2 opacity-0'
-            }`}
-          >
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (pdfRef.current) pdfRef.current.prev();
-                  else void viewRef.current?.prev();
-                }}
-                aria-label="Previous page"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <span className="min-w-[3.2rem] px-1 text-center text-xs font-medium tabular-nums text-stone-400">
-                {chromePageSummary}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (pdfRef.current) pdfRef.current.next();
-                  else void viewRef.current?.next();
-                }}
-                aria-label="Next page"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-              >
-                <ChevronRight className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Quick Audio Controls (only when book has audio tracks) */}
-            {hasAudioTracks && (
-              <div className="flex items-center gap-1">
-                {isCurrentAudioBook && (
-                  <button
-                    type="button"
-                    onClick={() => player.seekOverall(Math.max(0, overallTime - 15))}
-                    aria-label="Rewind audio"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleToggleAudio}
-                  aria-label={isCurrentAudioBook && player.isPlaying ? 'Pause audio' : 'Play audio'}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 hover:bg-amber-400"
-                >
-                  {isCurrentAudioBook && player.isPlaying ? (
-                    <>
-                      <Pause className="h-3.5 w-3.5" />
-                      <span>Pause</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3.5 w-3.5" />
-                      <span>Listen</span>
-                    </>
-                  )}
-                </button>
-                {isCurrentAudioBook && (
-                  <button
-                    type="button"
-                    onClick={() => player.seekOverall(overallTime + 15)}
-                    aria-label="Forward audio"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
-                  >
-                    <RotateCw className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            )}
-          </footer>
-        )}
-      </div>
+      </ReaderOverlayChrome>
 
       <ReaderTocModal
         isOpen={tocOpen}

@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">Téléchargements</string>
     <string name="auto_tab_libraries">Bibliothèques</string>
     <string name="auto_tab_browse">Explorer</string>
+    <string name="auto_tab_browse_subtitle">Séries et auteurs</string>
     <string name="auto_tab_series">Séries</string>
     <string name="auto_tab_authors">Auteurs</string>
     <string name="auto_fallback_library">Bibliothèque</string>

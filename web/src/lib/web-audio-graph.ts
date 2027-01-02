@@ -3,10 +3,6 @@
  * for spoken-word audiobook playback.
  */
 
-/** -1 dBFS threshold (~0.89125), matching Android's SpeechAudioProcessor. */
-export const SOFT_LIMITER_THRESHOLD = 10 ** (-1 / 20);
-export const SOFT_LIMITER_HEADROOM = 1 - SOFT_LIMITER_THRESHOLD;
-
 /** Spoken-word dynamic range compression parameters (matched with Android SpeechAudioProcessor). */
 export const DRC_THRESHOLD_DB = -24;
 export const DRC_KNEE_DB = 6;
@@ -128,34 +124,6 @@ export function createPlaybackAudioContext(): AudioContext | null {
       return null;
     }
   }
-}
-
-/**
- * Generates a transparent soft-knee safety limiter transfer curve for WaveShaperNode.
- *
- * - Strictly linear (`y = x`) for `|x| <= -1 dBFS` (~0.89125) so normal speech
- *   passes through with zero coloration or harmonic distortion.
- * - Smooth `tanh` saturation above `-1 dBFS` toward `±1.0` to prevent digital
- *   clipping when volume boost or auto-normalize gain is positive.
- */
-export function createSoftLimiterCurve(samples = 4097): Float32Array<ArrayBuffer> {
-  // Odd length ensures an exact 0.0 center sample at index (samples - 1) / 2.
-  const count = samples % 2 === 0 ? samples + 1 : samples;
-  const curve = new Float32Array(new ArrayBuffer(count * 4));
-  const mid = (count - 1) / 2;
-
-  for (let i = 0; i < count; i++) {
-    const x = (i - mid) / mid; // [-1, 1]
-    const absX = Math.abs(x);
-    if (absX <= SOFT_LIMITER_THRESHOLD) {
-      curve[i] = x;
-    } else {
-      const sign = x < 0 ? -1 : 1;
-      const excess = (absX - SOFT_LIMITER_THRESHOLD) / SOFT_LIMITER_HEADROOM;
-      curve[i] = sign * (SOFT_LIMITER_THRESHOLD + SOFT_LIMITER_HEADROOM * Math.tanh(excess));
-    }
-  }
-  return curve;
 }
 
 export function routingFlagsEqual(

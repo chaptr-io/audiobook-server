@@ -552,10 +552,6 @@ class DownloadStore(
         }
     }
 
-    fun totalDownloadedBytes(): Long {
-        return listDownloadedBooks().sumOf { it.totalBytes.coerceAtLeast(0L) }
-    }
-
     fun availableStorageBytes(): Long? {
         return runCatching {
             val stat = StatFs(rootDir.absolutePath)

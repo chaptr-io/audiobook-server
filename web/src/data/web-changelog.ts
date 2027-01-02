@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.105.6',
+    date: '2027-01-01',
+    title: 'Modularize remaining server & web modules and remove dead exports',
+    changes: [
+      'Split library scanner, relations, organizer executor, audio-identify, and remote sync into focused modules; prune unused schema row types',
+      'Split AddSeriesPage, useJobToastTracker, EbookReaderPage, useLibraryWorkspaceData, DownloadsContext, and PlayerContext with new characterization/unit tests',
+      'Remove remaining unused web helper exports',
+    ],
+  },
+  {
     version: '1.105.5',
     date: '2027-01-01',
     title: 'Modularize server & web modules and remove dead code',

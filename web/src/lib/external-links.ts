@@ -933,16 +933,6 @@ export function buildAmazonSeriesUrl(
   };
 }
 
-export function buildCustomSeriesSearchQuery(
-  series: SeriesExternalLinkInput,
-  sequenceNumber?: number
-): string {
-  const name = cleanSeriesSearchName(series.name);
-  const seq = sequenceNumber != null ? String(sequenceNumber) : null;
-  const authorLastName = extractAuthorLastName(getPrimaryAuthor(series));
-  return [name, seq, authorLastName].filter(Boolean).join(' ').toLowerCase();
-}
-
 export function buildSeriesExternalLinks(
   series: SeriesExternalLinkInput,
   region: AudibleRegion = 'us',

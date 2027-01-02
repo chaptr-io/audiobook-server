@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">التنزيلات</string>
     <string name="auto_tab_libraries">المكتبات</string>
     <string name="auto_tab_browse">تصفح</string>
+    <string name="auto_tab_browse_subtitle">السلاسل والمؤلفون</string>
     <string name="auto_tab_series">السلاسل</string>
     <string name="auto_tab_authors">المؤلفون</string>
     <string name="auto_fallback_library">المكتبة</string>

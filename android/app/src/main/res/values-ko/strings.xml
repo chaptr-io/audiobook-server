@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">다운로드</string>
     <string name="auto_tab_libraries">라이브러리</string>
     <string name="auto_tab_browse">탐색</string>
+    <string name="auto_tab_browse_subtitle">시리즈 및 저자</string>
     <string name="auto_tab_series">시리즈</string>
     <string name="auto_tab_authors">저자</string>
     <string name="auto_fallback_library">라이브러리</string>

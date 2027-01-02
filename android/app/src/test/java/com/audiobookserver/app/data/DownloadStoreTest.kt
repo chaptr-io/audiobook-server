@@ -50,7 +50,6 @@ class DownloadStoreTest {
 
         assertTrue(store.isBookDownloaded("book-1"))
         assertNotNull(store.getLocalTrackFile("book-1", "track-1"))
-        assertEquals(128L, store.totalDownloadedBytes())
         assertEquals(1, store.listDownloadedBooks().size)
 
         store.updateLocalBookProgress(
@@ -69,7 +68,6 @@ class DownloadStoreTest {
         store.deleteBook("book-1")
         assertFalse(store.isBookDownloaded("book-1"))
         assertNull(store.getLocalTrackFile("book-1", "track-1"))
-        assertEquals(0L, store.totalDownloadedBytes())
     }
 
     @Test

@@ -437,20 +437,6 @@ class OfflineSyncStore(
         onBookmarksSynced = onBookmarksSynced,
     )
 
-    suspend fun flushForServer(
-        serverId: String,
-        apiClient: ApiClient,
-        downloadStore: DownloadStore? = null,
-        onBookmarksSynced: ((bookId: String, bookmarks: List<BookmarkDto>) -> Unit)? = null,
-        onProgressSynced: ((bookId: String, response: UpsertProgressResponse) -> Unit)? = null,
-    ): Int = flushForServerDetailed(
-        serverId = serverId,
-        apiClient = apiClient,
-        downloadStore = downloadStore,
-        onBookmarksSynced = onBookmarksSynced,
-        onProgressSynced = onProgressSynced,
-    ).remaining
-
     suspend fun flushForServerDetailed(
         serverId: String,
         apiClient: ApiClient,

@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">Nedlastinger</string>
     <string name="auto_tab_libraries">Biblioteker</string>
     <string name="auto_tab_browse">Utforsk</string>
+    <string name="auto_tab_browse_subtitle">Serier og forfattere</string>
     <string name="auto_tab_series">Serier</string>
     <string name="auto_tab_authors">Forfattere</string>
     <string name="auto_fallback_library">Bibliotek</string>

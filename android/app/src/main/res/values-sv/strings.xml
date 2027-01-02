@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">Nedladdningar</string>
     <string name="auto_tab_libraries">Bibliotek</string>
     <string name="auto_tab_browse">Utforska</string>
+    <string name="auto_tab_browse_subtitle">Serier och författare</string>
     <string name="auto_tab_series">Serier</string>
     <string name="auto_tab_authors">Författare</string>
     <string name="auto_fallback_library">Bibliotek</string>

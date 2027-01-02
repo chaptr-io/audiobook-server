@@ -10,7 +10,6 @@ import {
   buildBookMatchedProviderLink,
   buildBookSearchQuery,
   buildCustomSearchUrl,
-  buildCustomSeriesSearchQuery,
   buildGoodreadsBookUrl,
   buildGoodreadsSeriesUrl,
   buildHardcoverBookUrl,
@@ -363,10 +362,6 @@ describe('external-links', () => {
       name: 'Mistborn',
       authors: [{ name: 'Brandon Sanderson' }, { name: 'Second Author' }],
     };
-
-    expect(buildCustomSeriesSearchQuery(series)).toBe('mistborn sanderson');
-    expect(buildCustomSeriesSearchQuery(series, 3)).toBe('mistborn 3 sanderson');
-    expect(buildCustomSeriesSearchQuery({ name: '  The   Expanse  ' }, 5)).toBe('the expanse 5');
 
     expect(
       buildCustomSearchUrl('https://search.example.org/?s={author}{title}', {

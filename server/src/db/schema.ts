@@ -1442,47 +1442,21 @@ export const archivedReadingProgress = sqliteTable(
   ]
 );
 
-export type BatchJobRow = typeof batchJobs.$inferSelect;
-export type NewBatchJobRow = typeof batchJobs.$inferInsert;
-export type UserDismissedBatchJobRow = typeof userDismissedBatchJobs.$inferSelect;
-export type NewUserDismissedBatchJobRow = typeof userDismissedBatchJobs.$inferInsert;
-
 export type UserRemoteSyncSettingsRow = typeof userRemoteSyncSettings.$inferSelect;
-export type NewUserRemoteSyncSettingsRow = typeof userRemoteSyncSettings.$inferInsert;
-
-export type CollectionRow = typeof collections.$inferSelect;
-export type NewCollectionRow = typeof collections.$inferInsert;
-export type CollectionBookRow = typeof collectionBooks.$inferSelect;
 
 export type UserHardcoverSettingsRow = typeof userHardcoverSettings.$inferSelect;
-export type NewUserHardcoverSettingsRow = typeof userHardcoverSettings.$inferInsert;
 export type UserHardcoverBookRow = typeof userHardcoverBooks.$inferSelect;
-export type NewUserHardcoverBookRow = typeof userHardcoverBooks.$inferInsert;
 
 export type RecycledInboxItemRow = typeof recycledInboxItems.$inferSelect;
-export type NewRecycledInboxItemRow = typeof recycledInboxItems.$inferInsert;
 
 export type ScheduledTaskRow = typeof scheduledTasks.$inferSelect;
-export type NewScheduledTaskRow = typeof scheduledTasks.$inferInsert;
 export type ScheduledTaskRunRow = typeof scheduledTaskRuns.$inferSelect;
-export type NewScheduledTaskRunRow = typeof scheduledTaskRuns.$inferInsert;
 
 export type User = typeof users.$inferSelect;
 export type SsoProviderRow = typeof ssoProviders.$inferSelect;
-export type NewSsoProviderRow = typeof ssoProviders.$inferInsert;
-export type UserIdentityRow = typeof userIdentities.$inferSelect;
-export type NewUserIdentityRow = typeof userIdentities.$inferInsert;
-export type BookPathHistoryRow = typeof bookPathHistory.$inferSelect;
-export type NewBookPathHistoryRow = typeof bookPathHistory.$inferInsert;
-export type UserNote = typeof userNotes.$inferSelect;
 export type ActivityLogRow = typeof activityLog.$inferSelect;
-export type NewActivityLogRow = typeof activityLog.$inferInsert;
-export type UserLibrary = typeof userLibraries.$inferSelect;
-export type NewUserLibrary = typeof userLibraries.$inferInsert;
 export type BookHistoryRow = typeof bookHistory.$inferSelect;
-export type NewBookHistoryRow = typeof bookHistory.$inferInsert;
 export type InboxHistoryRow = typeof inboxHistory.$inferSelect;
-export type NewInboxHistoryRow = typeof inboxHistory.$inferInsert;
 export type Session = typeof sessions.$inferSelect;
 export type Library = typeof libraries.$inferSelect;
 export type LibraryFolder = typeof libraryFolders.$inferSelect;
@@ -1494,21 +1468,13 @@ export type PlaybackPositionHistoryRow = typeof playbackPositionHistory.$inferSe
 export type Bookmark = typeof bookmarks.$inferSelect;
 export type ArchivedBookProgress = typeof archivedBookProgress.$inferSelect;
 export type ArchivedBookBookmark = typeof archivedBookBookmarks.$inferSelect;
-export type ArchivedBookCollectionRow = typeof archivedBookCollections.$inferSelect;
-export type ArchivedUserHardcoverBookRow = typeof archivedUserHardcoverBooks.$inferSelect;
 export type UserPreference = typeof userPreferences.$inferSelect;
-export type AppSetting = typeof appSettings.$inferSelect;
 export type ListeningSession = typeof listeningSessions.$inferSelect;
 export type ScanRun = typeof scanRuns.$inferSelect;
-export type ScanRunItem = typeof scanRunItems.$inferSelect;
 export type Author = typeof authors.$inferSelect;
 export type Narrator = typeof narrators.$inferSelect;
 export type Series = typeof series.$inferSelect;
 export type TrackedBookRow = typeof trackedBooks.$inferSelect;
-export type NewTrackedBookRow = typeof trackedBooks.$inferInsert;
 export type BookEbookRow = typeof bookEbooks.$inferSelect;
-export type NewBookEbookRow = typeof bookEbooks.$inferInsert;
 export type BookEbookAlignmentRow = typeof bookEbookAlignments.$inferSelect;
-export type NewBookEbookAlignmentRow = typeof bookEbookAlignments.$inferInsert;
 export type ReadingProgressRow = typeof readingProgress.$inferSelect;
-export type NewReadingProgressRow = typeof readingProgress.$inferInsert;

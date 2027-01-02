@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">ダウンロード</string>
     <string name="auto_tab_libraries">ライブラリ</string>
     <string name="auto_tab_browse">探す</string>
+    <string name="auto_tab_browse_subtitle">シリーズと著者</string>
     <string name="auto_tab_series">シリーズ</string>
     <string name="auto_tab_authors">著者</string>
     <string name="auto_fallback_library">ライブラリ</string>

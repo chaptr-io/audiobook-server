@@ -7,8 +7,6 @@ import {
   ORGANIZATION_PRESETS,
   resolveDistinctTitleClient,
   splitFilenameStemExt,
-  validateManualFolderPathClient,
-  validateManualTrackStemClient,
   validateOrganizationConfigClient,
   validateTemplateClient,
 } from '../src/lib/organizer-preview';
@@ -130,7 +128,7 @@ describe('Organizer Client Preview & Validation', () => {
     expect(examples[4]!.folderPath).toBe('Sci-Fi LitRPG Wuxia/Andy Weir/Project Hail Mary');
   });
 
-  it('validates manual folder paths and track filename stems on the client', () => {
+  it('splits filename stems and extensions', () => {
     expect(splitFilenameStemExt('Shadow Slave 01.m4b')).toEqual({
       stem: 'Shadow Slave 01',
       ext: '.m4b',
@@ -139,24 +137,5 @@ describe('Organizer Client Preview & Validation', () => {
       stem: 'Book 01.5 - Audible',
       ext: '.mp3',
     });
-
-    expect(
-      validateManualFolderPathClient('Guiltythree/Shadow Slave/Shadow Slave 01 (Audible)')
-    ).toBeNull();
-    expect(validateManualFolderPathClient('Author\\Series\\Book 01')).toBeNull();
-    expect(validateManualFolderPathClient('')).not.toBeNull();
-    expect(validateManualFolderPathClient('/abs/path')).toContain('relative');
-    expect(validateManualFolderPathClient('Author/../Other')).toContain('..');
-    expect(validateManualFolderPathClient('Author/.hidden')).toContain('"."');
-    expect(validateManualFolderPathClient('Author/Book: 1')).toContain('illegal');
-    expect(validateManualFolderPathClient('Author/Book.m4b')).toContain('extension');
-    expect(validateManualFolderPathClient('Author/Series/CD1')).toContain('disc');
-
-    expect(validateManualTrackStemClient('', '.m4b')).toBeNull();
-    expect(validateManualTrackStemClient('Shadow Slave 01 (Audible)', '.m4b')).toBeNull();
-    expect(validateManualTrackStemClient('bad/name', '.m4b')).toContain('/');
-    expect(validateManualTrackStemClient('bad:name', '.m4b')).toContain('illegal');
-    expect(validateManualTrackStemClient('CON', '.m4b')).toContain('reserved');
-    expect(validateManualTrackStemClient('trailing.', '.m4b')).toContain('end with "."');
   });
 });

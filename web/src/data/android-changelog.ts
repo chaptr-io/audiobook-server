@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.23.6',
+    date: '2027-01-01',
+    title: 'Modularize AudiobookMediaService & OfflineLibraryScreen; fix Auto translations',
+    changes: [
+      'Split AudiobookMediaService into book loader, network recovery, and state bus; unify NetworkMonitor across Activity and service',
+      'Split OfflineLibraryScreen into OfflineCoverCache and OfflineBookList; remove dead syncDefaultAudioSnapshot and legacy test-only wrappers',
+      'Add missing auto_tab_browse_subtitle translations across all 16 locales (clearing lintDebug errors)',
+    ],
+  },
+  {
     version: '1.23.5',
     date: '2027-01-01',
     title: 'Modularize MainActivity, ApiClient, and JS bridge; prune dead resources',

@@ -19,6 +19,7 @@
     <string name="auto_tab_downloads">Загрузки</string>
     <string name="auto_tab_libraries">Библиотеки</string>
     <string name="auto_tab_browse">Обзор</string>
+    <string name="auto_tab_browse_subtitle">Серии и авторы</string>
     <string name="auto_tab_series">Серии</string>
     <string name="auto_tab_authors">Авторы</string>
     <string name="auto_fallback_library">Библиотека</string>
