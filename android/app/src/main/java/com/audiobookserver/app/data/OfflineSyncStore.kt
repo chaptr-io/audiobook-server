@@ -1,7 +1,9 @@
 package com.audiobookserver.app.data
 
 import android.util.Log
-
+import java.io.File
+import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,9 +12,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
-import java.time.Instant
-import java.time.OffsetDateTime
 
 data class FlushOutcome(
     val remaining: Int,
@@ -35,6 +34,7 @@ class OfflineSyncStore(
 
     private val fileLock = Any()
     private val flushMutex = Mutex()
+
     @Volatile
     private var cachedQueue: CachedQueue? = null
 
@@ -46,7 +46,7 @@ class OfflineSyncStore(
     private fun queueFileFor(serverId: String? = activeServerIdProvider?.invoke()): File {
         if (serverId == null) return storagePath
         val safeId = sanitizeId(serverId)
-        return File(storagePath, "queue_${safeId}.json")
+        return File(storagePath, "queue_$safeId.json")
     }
 
     fun queueReadingProgress(
@@ -128,12 +128,11 @@ class OfflineSyncStore(
         }
     }
 
-    private fun countItems(snap: OfflineSyncQueueSnapshot): Int =
-        snap.pendingProgress.size +
-            snap.pendingReadingProgress.size +
-            snap.pendingSessions.size +
-            (if (snap.pendingPreferences != null) 1 else 0) +
-            snap.pendingBookmarks.size
+    private fun countItems(snap: OfflineSyncQueueSnapshot): Int = snap.pendingProgress.size +
+        snap.pendingReadingProgress.size +
+        snap.pendingSessions.size +
+        (if (snap.pendingPreferences != null) 1 else 0) +
+        snap.pendingBookmarks.size
 
     private fun readSnapshot(serverId: String? = activeServerIdProvider?.invoke()): OfflineSyncQueueSnapshot {
         val queueFile = queueFileFor(serverId)
@@ -201,8 +200,7 @@ class OfflineSyncStore(
         }
     }
 
-    private fun computePendingCount(serverId: String? = activeServerIdProvider?.invoke()): Int =
-        countItems(readSnapshot(serverId))
+    private fun computePendingCount(serverId: String? = activeServerIdProvider?.invoke()): Int = countItems(readSnapshot(serverId))
 
     fun pendingCount(): Int = _pendingCountFlow.value
 
@@ -233,9 +231,7 @@ class OfflineSyncStore(
         }
     }
 
-    fun getPendingProgress(bookId: String, serverId: String? = activeServerIdProvider?.invoke()): PendingProgressEntry? {
-        return readSnapshot(serverId).pendingProgress[bookId]
-    }
+    fun getPendingProgress(bookId: String, serverId: String? = activeServerIdProvider?.invoke()): PendingProgressEntry? = readSnapshot(serverId).pendingProgress[bookId]
 
     fun removePendingProgress(bookIds: Set<String>) {
         if (bookIds.isEmpty()) return
@@ -307,6 +303,7 @@ class OfflineSyncStore(
                         nextOps.add(op)
                     }
                 }
+
                 "delete" -> {
                     val hadFoldableCreate = nextOps.any {
                         it.bookId == op.bookId &&
@@ -323,6 +320,7 @@ class OfflineSyncStore(
                         nextOps.add(op)
                     }
                 }
+
                 else -> {
                     nextOps.add(op)
                 }
@@ -336,8 +334,7 @@ class OfflineSyncStore(
         return if (bookId == null) all else all.filter { it.bookId == bookId }
     }
 
-    fun hasPendingBookmarksForBook(bookId: String): Boolean =
-        readSnapshot().pendingBookmarks.any { it.bookId == bookId }
+    fun hasPendingBookmarksForBook(bookId: String): Boolean = readSnapshot().pendingBookmarks.any { it.bookId == bookId }
 
     private fun removePendingBookmarkOp(opId: String, serverId: String?, rewriteTempId: Pair<String, String>? = null) {
         synchronized(fileLock) {
@@ -372,8 +369,7 @@ class OfflineSyncStore(
         }
     }
 
-    private fun isPermanentHttpStatus(code: Int): Boolean =
-        code == 400 || code == 404 || code == 410 || code == 422
+    private fun isPermanentHttpStatus(code: Int): Boolean = code == 400 || code == 404 || code == 410 || code == 422
 
     private fun removePendingProgressIfUnchanged(
         bookId: String,
@@ -460,10 +456,9 @@ class OfflineSyncStore(
         onProgressSynced: ((bookId: String, response: UpsertProgressResponse) -> Unit)?,
         onBookmarksSynced: ((bookId: String, bookmarks: List<BookmarkDto>) -> Unit)?,
     ): FlushOutcome = flushMutex.withLock {
-        fun serverChanged(): Boolean =
-            abortIfActiveServerChanges &&
-                targetServerId != null &&
-                activeServerIdProvider?.invoke() != targetServerId
+        fun serverChanged(): Boolean = abortIfActiveServerChanges &&
+            targetServerId != null &&
+            activeServerIdProvider?.invoke() != targetServerId
         fun finishWith(authExpired: Boolean): FlushOutcome {
             val remaining = computePendingCount(targetServerId)
             if (targetServerId == null || targetServerId == activeServerIdProvider?.invoke()) {
@@ -671,6 +666,7 @@ class OfflineSyncStore(
                         removePendingBookmarkOp(op.id, targetServerId, op.bookmarkId to created.id)
                         syncedBookmarkBooks.add(op.bookId)
                     }
+
                     "update" -> {
                         val resolvedId = tempBookmarkIdMap[op.bookmarkId] ?: op.bookmarkId
                         if (resolvedId.startsWith("local-bm-")) {
@@ -687,6 +683,7 @@ class OfflineSyncStore(
                         removePendingBookmarkOp(op.id, targetServerId)
                         syncedBookmarkBooks.add(op.bookId)
                     }
+
                     "delete" -> {
                         val resolvedId = tempBookmarkIdMap[op.bookmarkId] ?: op.bookmarkId
                         if (resolvedId.startsWith("local-bm-")) {
@@ -704,6 +701,7 @@ class OfflineSyncStore(
                             syncedBookmarkBooks.add(op.bookId)
                         }
                     }
+
                     else -> removePendingBookmarkOp(op.id, targetServerId)
                 }
             } catch (e: AuthExpiredException) {
@@ -778,9 +776,8 @@ class OfflineSyncStore(
             return serverProgress
         }
 
-        private fun parseIsoInstant(raw: String): Instant? =
-            runCatching { OffsetDateTime.parse(raw).toInstant() }
-                .getOrElse { runCatching { Instant.parse(raw) }.getOrNull() }
+        private fun parseIsoInstant(raw: String): Instant? = runCatching { OffsetDateTime.parse(raw).toInstant() }
+            .getOrElse { runCatching { Instant.parse(raw) }.getOrNull() }
 
         internal fun isTimestampNewerOrEqual(candidate: String, existing: String): Boolean {
             val candidateInstant = parseIsoInstant(candidate)

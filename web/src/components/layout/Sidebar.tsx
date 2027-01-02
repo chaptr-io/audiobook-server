@@ -23,6 +23,7 @@ import {
   getActiveNavKey,
   getExactTopLevelNavKey,
   getNavPages,
+  isEbookReaderPathname,
   type NavPageKey,
 } from '../../lib/library-routes';
 import { isMoreNavActive, partitionMobileNavPages } from '../../lib/mobile-nav';
@@ -154,7 +155,7 @@ function MobileBottomNav({
     };
   }, [navigate, pathname, useNativeChrome]);
 
-  const isReaderRoute = /^\/books\/[^/]+\/read\/?$/.test(pathname);
+  const isReaderRoute = isEbookReaderPathname(pathname);
 
   useEffect(() => {
     if (!useNativeChrome) return;

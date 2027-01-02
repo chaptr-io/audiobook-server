@@ -1,6 +1,5 @@
 package com.audiobookserver.app.ui
 
-
 import android.os.Bundle
 import android.webkit.WebStorage
 import androidx.compose.runtime.getValue
@@ -14,9 +13,9 @@ import com.audiobookserver.app.data.WebViewCookieSyncer
 import com.audiobookserver.app.media.AudiobookMediaService
 import com.audiobookserver.app.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 
 internal fun MainActivity.syncOrClearCookiesForActiveServer(serverUrl: String) {
     val activity = this
@@ -63,9 +62,8 @@ internal fun MainActivity.activateServerAndReload(
     syncUiState()
 }
 
-internal fun MainActivity.isEmptyProfile(serverId: String): Boolean =
-    !app.authTokenStore.hasTokensForServer(serverId) &&
-        app.downloadStore.listDownloadedBookCountForServer(serverId) == 0
+internal fun MainActivity.isEmptyProfile(serverId: String): Boolean = !app.authTokenStore.hasTokensForServer(serverId) &&
+    app.downloadStore.listDownloadedBookCountForServer(serverId) == 0
 
 internal fun clearWebCachesForRemovedServer(
     serverUrl: String,
@@ -376,4 +374,3 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
         }
     }
 }
-

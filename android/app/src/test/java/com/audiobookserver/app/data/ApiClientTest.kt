@@ -1,6 +1,7 @@
 package com.audiobookserver.app.data
 
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -13,7 +14,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.io.IOException
 
 class ApiClientTest {
 
@@ -61,14 +61,13 @@ class ApiClientTest {
         }
     }
 
-    private fun jsonResponse(request: okhttp3.Request, code: Int, body: String): Response =
-        Response.Builder()
-            .request(request)
-            .protocol(Protocol.HTTP_1_1)
-            .code(code)
-            .message("HTTP $code")
-            .body(body.toResponseBody("application/json".toMediaType()))
-            .build()
+    private fun jsonResponse(request: okhttp3.Request, code: Int, body: String): Response = Response.Builder()
+        .request(request)
+        .protocol(Protocol.HTTP_1_1)
+        .code(code)
+        .message("HTTP $code")
+        .body(body.toResponseBody("application/json".toMediaType()))
+        .build()
 
     private fun buildClient(
         tokens: FakeTokenStorage,
@@ -157,6 +156,7 @@ class ApiClientTest {
                     200,
                     """{"accessToken":"new-access","refreshToken":"new-refresh","sessionId":"sess-2","user":{"id":"u1","username":"alice","role":"user","createdAt":"2026-01-01T00:00:00Z"}}""",
                 )
+
                 else -> {
                     libraryCalls += 1
                     if (libraryCalls == 1) {
@@ -194,6 +194,7 @@ class ApiClientTest {
                     200,
                     """{"accessToken":"fresh-access","refreshToken":"fresh-refresh","sessionId":"sess-2","user":{"id":"u1","username":"alice","role":"user","createdAt":"2026-01-01T00:00:00Z"}}""",
                 )
+
                 else -> {
                     authHeaders.add(req.header("Authorization"))
                     if (authHeaders.size == 1) {
@@ -228,6 +229,7 @@ class ApiClientTest {
                     .header("Location", "https://evil.test/steal")
                     .body("".toResponseBody("text/plain".toMediaType()))
                     .build()
+
                 else -> Response.Builder()
                     .request(req)
                     .protocol(Protocol.HTTP_1_1)

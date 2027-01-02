@@ -22,6 +22,7 @@ internal fun MainActivity.revalidateShellCacheInBackground(
         val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
         val freshHtml = when (val fetchRes = app.apiClient.fetchHtmlDocumentDetailed(targetUrl, cookie)) {
             is HtmlFetchResult.Ok -> fetchRes.bytes
+
             is HtmlFetchResult.Redirect -> {
                 val upgraded = fetchRes.upgradedServerUrl
                 if (
@@ -60,6 +61,7 @@ internal fun MainActivity.revalidateShellCacheInBackground(
                 // Do not treat an HTTP redirect as server-unreachable / offline
                 return@launch
             }
+
             HtmlFetchResult.Unreachable -> null
         }
         if (freshHtml == null) {

@@ -166,11 +166,14 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
         val enc = inputAudioFormat.encoding
         val outEnc = when (enc) {
             C.ENCODING_PCM_16BIT -> C.ENCODING_PCM_16BIT
+
             C.ENCODING_PCM_FLOAT -> C.ENCODING_PCM_FLOAT
+
             C.ENCODING_PCM_24BIT,
             C.ENCODING_PCM_24BIT_BIG_ENDIAN,
             C.ENCODING_PCM_32BIT,
             C.ENCODING_PCM_32BIT_BIG_ENDIAN -> C.ENCODING_PCM_FLOAT
+
             else -> return AudioProcessor.AudioFormat.NOT_SET
         }
         inputEncoding = enc
@@ -293,6 +296,7 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
                     a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0)
                     a2 = (a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha
                 }
+
                 EQ_BAND_COUNT - 1 -> {
                     // High-shelf (W3C Web Audio BiquadFilterNode shelf slope S = 1)
                     val alpha = sinW0 / sqrt(2.0)
@@ -304,6 +308,7 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
                     a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0)
                     a2 = (a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha
                 }
+
                 else -> {
                     // Peaking EQ (Q = 1.4)
                     val alpha = sinW0 / (2.0 * EQ_PEAKING_Q)
@@ -323,45 +328,49 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    private fun readSample(buffer: ByteBuffer): Double {
-        return when (inputEncoding) {
-            C.ENCODING_PCM_FLOAT -> {
-                val v = buffer.float.toDouble()
-                if (v.isFinite()) v else 0.0
-            }
-            C.ENCODING_PCM_16BIT -> buffer.short / 32768.0
-            C.ENCODING_PCM_24BIT -> {
-                val b0 = buffer.get().toInt() and 0xFF
-                val b1 = buffer.get().toInt() and 0xFF
-                val b2 = buffer.get().toInt()
-                val sample = (b2 shl 16) or (b1 shl 8) or b0
-                sample / 8388608.0
-            }
-            C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
-                val b2 = buffer.get().toInt()
-                val b1 = buffer.get().toInt() and 0xFF
-                val b0 = buffer.get().toInt() and 0xFF
-                val sample = (b2 shl 16) or (b1 shl 8) or b0
-                sample / 8388608.0
-            }
-            C.ENCODING_PCM_32BIT -> {
-                val b0 = buffer.get().toInt() and 0xFF
-                val b1 = buffer.get().toInt() and 0xFF
-                val b2 = buffer.get().toInt() and 0xFF
-                val b3 = buffer.get().toInt()
-                val sample = (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
-                sample / 2147483648.0
-            }
-            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> {
-                val b3 = buffer.get().toInt()
-                val b2 = buffer.get().toInt() and 0xFF
-                val b1 = buffer.get().toInt() and 0xFF
-                val b0 = buffer.get().toInt() and 0xFF
-                val sample = (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
-                sample / 2147483648.0
-            }
-            else -> 0.0
+    private fun readSample(buffer: ByteBuffer): Double = when (inputEncoding) {
+        C.ENCODING_PCM_FLOAT -> {
+            val v = buffer.float.toDouble()
+            if (v.isFinite()) v else 0.0
         }
+
+        C.ENCODING_PCM_16BIT -> buffer.short / 32768.0
+
+        C.ENCODING_PCM_24BIT -> {
+            val b0 = buffer.get().toInt() and 0xFF
+            val b1 = buffer.get().toInt() and 0xFF
+            val b2 = buffer.get().toInt()
+            val sample = (b2 shl 16) or (b1 shl 8) or b0
+            sample / 8388608.0
+        }
+
+        C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
+            val b2 = buffer.get().toInt()
+            val b1 = buffer.get().toInt() and 0xFF
+            val b0 = buffer.get().toInt() and 0xFF
+            val sample = (b2 shl 16) or (b1 shl 8) or b0
+            sample / 8388608.0
+        }
+
+        C.ENCODING_PCM_32BIT -> {
+            val b0 = buffer.get().toInt() and 0xFF
+            val b1 = buffer.get().toInt() and 0xFF
+            val b2 = buffer.get().toInt() and 0xFF
+            val b3 = buffer.get().toInt()
+            val sample = (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
+            sample / 2147483648.0
+        }
+
+        C.ENCODING_PCM_32BIT_BIG_ENDIAN -> {
+            val b3 = buffer.get().toInt()
+            val b2 = buffer.get().toInt() and 0xFF
+            val b1 = buffer.get().toInt() and 0xFF
+            val b0 = buffer.get().toInt() and 0xFF
+            val sample = (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
+            sample / 2147483648.0
+        }
+
+        else -> 0.0
     }
 
     private fun bytesPerInputSample(): Int = when (inputEncoding) {
@@ -502,7 +511,9 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
                 val overDb = envDb - compThresholdDb
                 val gainReductionDb = when {
                     overDb <= -compHalfKnee -> 0.0
+
                     overDb >= compHalfKnee -> overDb * compSlope
+
                     else -> {
                         val x = overDb + compHalfKnee
                         compSlope * (x * x) / (2.0 * compKneeDb)
@@ -657,8 +668,7 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    private fun sanitizeClamp(sample: Double): Double =
-        if (sample.isFinite()) min(1.0, max(-1.0, sample)) else 0.0
+    private fun sanitizeClamp(sample: Double): Double = if (sample.isFinite()) min(1.0, max(-1.0, sample)) else 0.0
 
     private fun writeSample(buffer: ByteBuffer, clamped: Double, isFloatPcm: Boolean) {
         val safe = sanitizeClamp(clamped)
@@ -727,10 +737,8 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
          * Rejects non-finite, non-negative (notably WebView `null -> 0.0` JS coercion),
          * and silence-floor (<= -70 LUFS) values so unmeasured audiobooks are never attenuated.
          */
-        fun sanitizeBookLoudnessLufs(raw: Double): Double =
-            if (raw.isFinite() && raw < 0.0 && raw > -70.0) raw else Double.NaN
+        fun sanitizeBookLoudnessLufs(raw: Double): Double = if (raw.isFinite() && raw < 0.0 && raw > -70.0) raw else Double.NaN
 
-        fun sanitizeNullableBookLoudnessLufs(raw: Double?): Double? =
-            raw?.takeIf { it.isFinite() && it < 0.0 && it > -70.0 }
+        fun sanitizeNullableBookLoudnessLufs(raw: Double?): Double? = raw?.takeIf { it.isFinite() && it < 0.0 && it > -70.0 }
     }
 }

@@ -47,11 +47,9 @@ class AuthTokenStore internal constructor(
         runCatching { secretKeyProvider() }
     }
 
-    private fun sanitizeServerId(serverId: String): String =
-        ServerRegistryHelper.sanitizeServerId(serverId)
+    private fun sanitizeServerId(serverId: String): String = ServerRegistryHelper.sanitizeServerId(serverId)
 
-    private fun scopedKey(serverId: String, field: String): String =
-        "srv_${sanitizeServerId(serverId)}_$field"
+    private fun scopedKey(serverId: String, field: String): String = "srv_${sanitizeServerId(serverId)}_$field"
 
     private fun currentServerId(): String = sanitizeServerId(activeServerIdProvider())
 
@@ -106,12 +104,12 @@ class AuthTokenStore internal constructor(
                 return@synchronized null
             }
             // Recover from permanent Keystore invalidation by resetting the key and clearing stale entries.
-                runCatching {
-                    secretKeyResetter()
-                    decryptedCache.clear()
-                    prefs.edit().clear().apply()
-                    AesGcmTokenCipher.encrypt(secretKeyProvider(), value, associatedData = key)
-                }.getOrNull()
+            runCatching {
+                secretKeyResetter()
+                decryptedCache.clear()
+                prefs.edit().clear().apply()
+                AesGcmTokenCipher.encrypt(secretKeyProvider(), value, associatedData = key)
+            }.getOrNull()
         }
     }
 

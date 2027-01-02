@@ -143,11 +143,13 @@ internal fun OfflinePlayerSettingsDialog(
                         onPlayTonePreview = onPlayTonePreview,
                         modifier = Modifier.weight(1f),
                     )
+
                     "audio" -> AudioDefaultsSettingsTab(
                         prefs = prefs,
                         onUpdate = ::update,
                         modifier = Modifier.weight(1f),
                     )
+
                     else -> SleepTimerSettingsTab(
                         prefs = prefs,
                         onUpdate = ::update,

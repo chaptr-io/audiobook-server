@@ -1,7 +1,8 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { BookDashed, CalendarCheck2, CalendarClock, EyeOff, Loader2, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { enumParam, useQueryParam } from '../../hooks/useQueryParams';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import {
   buildReleaseWindowEntries,
@@ -665,6 +666,8 @@ function ReleaseSectionContent({
   );
 }
 
+const RELEASE_TAB_PARAM = enumParam(['recent', 'upcoming'], null);
+
 export function RecentUpcomingReleasesView({
   books,
   seriesMissing,
@@ -691,16 +694,14 @@ export function RecentUpcomingReleasesView({
   showUnmonitoredMissing,
   onToggleShowUnmonitored,
 }: RecentUpcomingReleasesViewProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [urlTabParam, setUrlTabParam] = useQueryParam('releaseTab', RELEASE_TAB_PARAM);
   const [sourceFilter, setSourceFilter] = useState<ReleaseSourceFilter>(
     () => loadReleaseViewSettings().sourceFilter
   );
-  const urlTabParam = searchParams.get('releaseTab');
   const [storedActiveTab, setStoredActiveTab] = useState<ReleaseViewTab>(
     () => loadReleaseViewSettings().activeTab
   );
-  const activeTab: ReleaseViewTab =
-    urlTabParam === 'recent' || urlTabParam === 'upcoming' ? urlTabParam : storedActiveTab;
+  const activeTab: ReleaseViewTab = urlTabParam ?? storedActiveTab;
   const [groupBySeries, setGroupBySeries] = useState<boolean>(
     () => loadReleaseViewSettings().groupBySeries
   );
@@ -713,14 +714,7 @@ export function RecentUpcomingReleasesView({
   const handleActiveTabChange = (next: ReleaseViewTab) => {
     setStoredActiveTab(next);
     saveReleaseViewSettings({ activeTab: next });
-    setSearchParams(
-      (prev) => {
-        const updated = new URLSearchParams(prev);
-        updated.set('releaseTab', next);
-        return updated;
-      },
-      { replace: false }
-    );
+    setUrlTabParam(next);
   };
 
   const handleGroupBySeriesChange = (next: boolean) => {

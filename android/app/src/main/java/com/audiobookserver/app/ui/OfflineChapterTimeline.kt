@@ -106,13 +106,11 @@ internal object OfflineChapterTimeline {
         book: BookDetailDto?,
         playerState: NativePlayerStateSnapshot,
         useChapterTrack: Boolean,
-    ): OfflineScrubberState {
-        return computeScrubberState(
-            prepared = prepareBookTimeline(book),
-            playerState = playerState,
-            useChapterTrack = useChapterTrack,
-        )
-    }
+    ): OfflineScrubberState = computeScrubberState(
+        prepared = prepareBookTimeline(book),
+        playerState = playerState,
+        useChapterTrack = useChapterTrack,
+    )
 
     fun computeScrubberState(
         prepared: PreparedBookTimeline,

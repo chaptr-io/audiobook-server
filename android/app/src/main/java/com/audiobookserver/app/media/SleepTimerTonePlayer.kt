@@ -4,17 +4,17 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.pow
-import kotlin.math.sin
 
 enum class ToneEvent(val key: String) {
     SLEEP_TIMER_RESET("sleep_timer_reset"),
@@ -188,11 +188,9 @@ class SleepTimerTonePlayer {
         private const val TAG = "SleepTimerTonePlayer"
         private const val SAMPLE_RATE = 44_100
 
-        internal fun samplesToDurationMs(sampleCount: Int): Long =
-            (sampleCount * 1000L) / SAMPLE_RATE + 60L
+        internal fun samplesToDurationMs(sampleCount: Int): Long = (sampleCount * 1000L) / SAMPLE_RATE + 60L
 
-        internal fun isReadyForStaticWrite(state: Int): Boolean =
-            state != AudioTrack.STATE_UNINITIALIZED
+        internal fun isReadyForStaticWrite(state: Int): Boolean = state != AudioTrack.STATE_UNINITIALIZED
 
         private data class NoteSpec(
             val freqHz: Double,
@@ -279,18 +277,25 @@ class SleepTimerTonePlayer {
         private fun noteSpecForSingleTone(preset: SingleTonePreset): NoteSpec = when (preset) {
             SingleTonePreset.WARM_BELL ->
                 NoteSpec(440.0, 190, 0.0, 0.86, harmonic2Gain = 0.35, bellDecay = true)
+
             SingleTonePreset.WOOD_TAP ->
                 NoteSpec(329.63, 85, 0.0, 0.90, harmonic2Gain = 0.18, bellDecay = true)
+
             SingleTonePreset.CRISP_BLIP ->
                 NoteSpec(783.99, 75, 0.0, 0.82)
+
             SingleTonePreset.GENTLE_PULSE ->
                 NoteSpec(349.23, 140, 0.0, 0.84)
+
             SingleTonePreset.CRYSTAL_TICK ->
                 NoteSpec(880.0, 150, 0.0, 0.82, harmonic2Gain = 0.25, bellDecay = true)
+
             SingleTonePreset.MUSIC_BOX ->
                 NoteSpec(987.77, 180, 0.0, 0.78, harmonic2Gain = 0.40, bellDecay = true)
+
             SingleTonePreset.DEEP_BOWL ->
                 NoteSpec(220.0, 260, 0.0, 0.88, harmonic2Gain = 0.45, bellDecay = true)
+
             SingleTonePreset.SOFT_PING ->
                 NoteSpec(587.33, 120, 0.0, 0.86)
         }
@@ -309,6 +314,7 @@ class SleepTimerTonePlayer {
                         NoteSpec(392.0, 260, 0.0, 0.78, harmonic2Gain = 0.35, bellDecay = true),
                     )
                 }
+
                 TonePreset.GENTLE_PULSE -> if (isReset) {
                     listOf(
                         NoteSpec(440.0, 140, 0.03, 0.78),
@@ -320,6 +326,7 @@ class SleepTimerTonePlayer {
                         NoteSpec(220.0, 220, 0.0, 0.78),
                     )
                 }
+
                 TonePreset.CRYSTAL_HARP -> if (isReset) {
                     listOf(
                         NoteSpec(523.25, 130, 0.02, 0.76, harmonic2Gain = 0.25, bellDecay = true),
@@ -333,6 +340,7 @@ class SleepTimerTonePlayer {
                         NoteSpec(523.25, 260, 0.0, 0.76, harmonic2Gain = 0.25, bellDecay = true),
                     )
                 }
+
                 TonePreset.WOOD_MARIMBA -> if (isReset) {
                     listOf(
                         NoteSpec(293.66, 90, 0.03, 0.84, harmonic2Gain = 0.18, bellDecay = true),
@@ -344,6 +352,7 @@ class SleepTimerTonePlayer {
                         NoteSpec(293.66, 140, 0.0, 0.80, harmonic2Gain = 0.18, bellDecay = true),
                     )
                 }
+
                 TonePreset.MUSIC_BOX -> if (isReset) {
                     listOf(
                         NoteSpec(659.25, 140, 0.025, 0.72, harmonic2Gain = 0.40, bellDecay = true),
@@ -355,6 +364,7 @@ class SleepTimerTonePlayer {
                         NoteSpec(659.25, 260, 0.0, 0.70, harmonic2Gain = 0.40, bellDecay = true),
                     )
                 }
+
                 TonePreset.DEEP_GONG -> if (isReset) {
                     listOf(
                         NoteSpec(196.0, 240, 0.04, 0.84, harmonic2Gain = 0.45, bellDecay = true),
@@ -366,6 +376,7 @@ class SleepTimerTonePlayer {
                         NoteSpec(196.0, 460, 0.0, 0.82, harmonic2Gain = 0.45, bellDecay = true),
                     )
                 }
+
                 TonePreset.SOFT_TRIPLE -> if (isReset) {
                     listOf(
                         NoteSpec(261.63, 100, 0.025, 0.76),
@@ -379,6 +390,7 @@ class SleepTimerTonePlayer {
                         NoteSpec(261.63, 180, 0.0, 0.72),
                     )
                 }
+
                 TonePreset.SOFT_CHIME -> if (isReset) {
                     listOf(
                         NoteSpec(523.25, 110, 0.02, 0.80),

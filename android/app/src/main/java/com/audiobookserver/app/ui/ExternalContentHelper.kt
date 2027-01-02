@@ -26,18 +26,16 @@ internal object ExternalContentHelper {
         activity: ComponentActivity,
         uri: Uri,
         clearResumeSnapshot: () -> Unit,
-    ): Boolean {
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            activity.startActivity(intent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            clearResumeSnapshot()
-            false
+    ): Boolean = try {
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        activity.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        clearResumeSnapshot()
+        false
     }
 
     fun openExternalUrl(

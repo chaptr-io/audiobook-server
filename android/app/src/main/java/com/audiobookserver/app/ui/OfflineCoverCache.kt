@@ -10,17 +10,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal object OfflineCoverCache {
     private const val MAX_CACHE_BYTES = 16 * 1024 * 1024
 
     private val bitmapCache = object : LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
-        override fun sizeOf(key: String, value: Bitmap): Int =
-            value.allocationByteCount.coerceAtLeast(1)
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
     }
 
     private val pathCache = ConcurrentHashMap<String, String>()
@@ -38,11 +37,9 @@ internal object OfflineCoverCache {
         }
     }
 
-    private fun pathCacheKey(serverId: String?, bookId: String): String =
-        "${serverId.orEmpty()}::$bookId"
+    private fun pathCacheKey(serverId: String?, bookId: String): String = "${serverId.orEmpty()}::$bookId"
 
-    private fun cacheKey(path: String, lastModified: Long, maxSizePx: Int): String =
-        "$path@$lastModified@$maxSizePx"
+    private fun cacheKey(path: String, lastModified: Long, maxSizePx: Int): String = "$path@$lastModified@$maxSizePx"
 
     fun getCached(
         bookId: String,
@@ -82,8 +79,7 @@ internal object OfflineCoverCache {
         return decoded
     }
 
-    private fun decodeSampledBitmap(path: String, maxSizePx: Int): Bitmap? =
-        CoverBitmapDecoder.decodeDownsampledFile(path, maxSizePx)
+    private fun decodeSampledBitmap(path: String, maxSizePx: Int): Bitmap? = CoverBitmapDecoder.decodeDownsampledFile(path, maxSizePx)
 }
 
 @Composable

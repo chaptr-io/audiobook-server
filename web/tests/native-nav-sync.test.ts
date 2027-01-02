@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { isEbookReaderPathname } from '../src/lib/library-routes';
 import {
   hideNativeNavState,
   type NativeNavStatePayload,
@@ -83,5 +84,21 @@ describe('syncNativeNavState & hideNativeNavState', () => {
 
     expect(callsA).toHaveLength(1);
     expect(callsB).toHaveLength(1);
+  });
+});
+
+describe('isEbookReaderPathname', () => {
+  it('matches both default and ebook-specific reader routes', () => {
+    expect(isEbookReaderPathname('/books/book-123/read')).toBe(true);
+    expect(isEbookReaderPathname('/books/book-123/read/')).toBe(true);
+    expect(isEbookReaderPathname('/books/book-123/read/ebook-456')).toBe(true);
+    expect(isEbookReaderPathname('/books/book-123/read/ebook-456/')).toBe(true);
+  });
+
+  it('rejects non-reader routes and extra trailing path segments', () => {
+    expect(isEbookReaderPathname('/books/book-123')).toBe(false);
+    expect(isEbookReaderPathname('/books/book-123/reader')).toBe(false);
+    expect(isEbookReaderPathname('/books/book-123/read/ebook-456/extra')).toBe(false);
+    expect(isEbookReaderPathname('/library/lib-1/books')).toBe(false);
   });
 });

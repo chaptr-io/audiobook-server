@@ -18,7 +18,7 @@ export const hardcoverApi = {
 
   startHardcoverSyncAll(options?: { force?: boolean }) {
     return typedRequest('post', '/api/hardcover/sync-all', {
-      rawJsonBody: { force: Boolean(options?.force) },
+      body: { force: Boolean(options?.force) },
     });
   },
 

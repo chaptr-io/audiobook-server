@@ -5,6 +5,7 @@ import { backupsApi } from './api/backups';
 import { batchApi } from './api/batch';
 import { booksApi } from './api/books';
 import { browseApi } from './api/browse';
+import { changelogApi } from './api/changelog';
 import {
   ApiError,
   ensureFreshSessionDetailed,
@@ -35,6 +36,7 @@ export const api = {
   ...booksApi,
   ...playerApi,
   ...browseApi,
+  ...changelogApi,
   ...adminApi,
   ...activityApi,
   ...batchApi,

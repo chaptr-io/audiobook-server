@@ -1,6 +1,5 @@
 package com.audiobookserver.app.ui
 
-
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
@@ -9,10 +8,10 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.PlaybackHistoryStore
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 import com.audiobookserver.app.data.suspendRunCatching
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal fun MainActivity.refreshNativeBookmarks(bookId: String) {
     lifecycleScope.launch(Dispatchers.IO) {
@@ -319,4 +318,3 @@ internal fun MainActivity.jumpToNativeBookmark(detail: BookDetailDto?, bm: Bookm
     }
     jsBridge.seekNative(overallFallback)
 }
-

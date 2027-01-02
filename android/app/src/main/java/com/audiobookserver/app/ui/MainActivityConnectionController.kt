@@ -126,8 +126,10 @@ internal class MainActivityConnectionController(
                 val previousWebUrl = activity.lastWebUrl
                 activity.pendingRestoreUrl = when {
                     previousWebUrl != null && previousWebUrl.startsWith(effectiveUrl) -> previousWebUrl
+
                     previousWebUrl != null && previousWebUrl.startsWith(url) ->
                         effectiveUrl + previousWebUrl.removePrefix(url)
+
                     else -> effectiveUrl
                 }
                 activity.recordPendingReloadDiagnostic(

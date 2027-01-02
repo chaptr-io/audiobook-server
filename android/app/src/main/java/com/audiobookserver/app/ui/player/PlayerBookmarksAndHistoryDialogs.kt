@@ -1,12 +1,8 @@
 package com.audiobookserver.app.ui
 
-import com.audiobookserver.app.media.formatOfflineClock
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,14 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.PlaybackHistoryStore
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
+import com.audiobookserver.app.media.formatOfflineClock
 
 private const val MAX_BOOKMARK_NOTE_LENGTH = 250
 

@@ -1,7 +1,6 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { CheckCircle2, Copy, Info, Plus, Shuffle, Star, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   AppearanceSyncPanel,
   getAppearanceSyncDescription,
@@ -28,6 +27,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PageHeader } from '../components/ui/PageHeader';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
+import { type QueryParamParser, useQueryParam } from '../hooks/useQueryParams';
 import { isNativeAndroid } from '../lib/native-bridge';
 import { resolveEffectiveThemeStyle, type ThemeStyleSettings } from '../lib/theme-style';
 import { VISUAL_THEMES } from '../lib/theme-presets';
@@ -60,6 +60,11 @@ export interface ThemesPageProps {
   onSetAppearanceSyncMode: (mode: AppearanceSyncMode, strategy?: 'pull' | 'push') => void;
 }
 
+const VISUAL_THEME_TAB_PARAM: QueryParamParser<VisualThemeTab | null> = {
+  parse: parseVisualThemeTab,
+  serialize: (tab) => tab,
+};
+
 export function ThemesPage({
   theme,
   customThemes,
@@ -70,7 +75,7 @@ export function ThemesPage({
   onUpdatePreferences,
   onSetAppearanceSyncMode,
 }: ThemesPageProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [urlTab, setUrlTab] = useQueryParam('tab', VISUAL_THEME_TAB_PARAM);
   const toggleFavoriteTheme = (themeId: VisualThemeId) => {
     const next = favoriteThemes.includes(themeId)
       ? favoriteThemes.filter((id) => id !== themeId)
@@ -79,16 +84,10 @@ export function ThemesPage({
   };
   const effectiveCustomThemes = customThemes;
   const selectedThemeTab = getThemeTabForSelection(theme, effectiveCustomThemes);
-  const urlTab = parseVisualThemeTab(searchParams.get('tab'));
   const activeThemeTab: VisualThemeTab = urlTab ?? selectedThemeTab;
 
   const setActiveThemeTab = (tab: VisualThemeTab) => {
-    if (tab === activeThemeTab && urlTab === tab) return;
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('tab', tab);
-      return next;
-    });
+    setUrlTab(tab);
   };
 
   const [confirmDeleteCustomThemeOpen, setConfirmDeleteCustomThemeOpen] = useState(false);

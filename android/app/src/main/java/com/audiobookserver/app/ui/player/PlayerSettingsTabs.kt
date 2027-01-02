@@ -423,7 +423,7 @@ internal fun SleepTimerSettingsTab(
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(
-                        "${draftShakeIntensity}% · ${ShakeIntensity.labelFor(draftShakeIntensity)}",
+                        "$draftShakeIntensity% · ${ShakeIntensity.labelFor(draftShakeIntensity)}",
                         color = theme.accent,
                         style = MaterialTheme.typography.labelMedium,
                     )

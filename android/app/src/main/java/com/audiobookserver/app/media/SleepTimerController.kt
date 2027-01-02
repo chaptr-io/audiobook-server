@@ -74,11 +74,13 @@ class SleepTimerController(
                 }
                 setSeconds(resolvedDurationSec, isCurrentlyPlaying)
             }
+
             "end_of_chapter" -> {
                 if (state !is SleepTimerState.EndOfChapter) {
                     setEndOfChapter(currentChapterId)
                 }
             }
+
             else -> {
                 state = SleepTimerState.Off
             }
@@ -137,6 +139,7 @@ class SleepTimerController(
         if (!isPlaying || leadSec <= 0) return false
         return when (val current = state) {
             is SleepTimerState.Off -> false
+
             is SleepTimerState.Minutes -> {
                 val endsAt = current.endsAtMs ?: return false
                 val rem = remainingSeconds() ?: return false
@@ -151,6 +154,7 @@ class SleepTimerController(
                     false
                 }
             }
+
             is SleepTimerState.EndOfChapter -> {
                 val chId = current.activeChapterId ?: fallbackChapterKey ?: return false
                 val rem = chapterRemainingRealSec ?: return false
@@ -186,6 +190,7 @@ class SleepTimerController(
     fun tick(isPlaying: Boolean, currentChapterId: String?): Boolean {
         return when (val current = state) {
             is SleepTimerState.Off -> false
+
             is SleepTimerState.Minutes -> {
                 if (!isPlaying || current.endsAtMs == null) return false
                 if (nowMs() >= current.endsAtMs) {
@@ -196,6 +201,7 @@ class SleepTimerController(
                     false
                 }
             }
+
             is SleepTimerState.EndOfChapter -> {
                 if (!isPlaying) return false
                 if (current.activeChapterId != null &&

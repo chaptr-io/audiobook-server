@@ -57,9 +57,7 @@ class SleepAndShakeCoordinator(
 
     var expiredJustNow: Boolean = false
 
-    fun shouldListenForShake(shakeEnabled: Boolean, isPlaying: Boolean, windowSec: Int): Boolean {
-        return shakeEnabled && isPlaying && sleepTimer.isWithinShakeWindow(windowSec)
-    }
+    fun shouldListenForShake(shakeEnabled: Boolean, isPlaying: Boolean, windowSec: Int): Boolean = shakeEnabled && isPlaying && sleepTimer.isWithinShakeWindow(windowSec)
 
     fun handleShakeDetected(
         isPlaying: Boolean,

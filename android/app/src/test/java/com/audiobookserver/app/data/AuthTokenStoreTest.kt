@@ -4,13 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.mockk.every
 import io.mockk.mockk
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 
 class AuthTokenStoreTest {
 
@@ -55,8 +55,7 @@ class AuthTokenStoreTest {
         return prefs
     }
 
-    private fun createAesKey(): SecretKey =
-        KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    private fun createAesKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
     @Test
     fun `AuthTokenStore isolates servers and honors explicit serverId parameter on saveTokens`() {

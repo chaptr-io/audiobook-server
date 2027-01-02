@@ -3,12 +3,12 @@ package com.audiobookserver.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 data class AppendPlaybackHistoryResult(
     val entry: PlaybackPositionHistoryEntryDto,
@@ -41,8 +41,10 @@ class PlaybackHistoryStore internal constructor(
     @Synchronized
     fun read(bookId: String, serverId: String? = null): List<PlaybackPositionHistoryEntryDto> {
         val scopedKey = keyFor(bookId, serverId)
-        val raw = (prefs.getString(scopedKey, null)
-            ?: if (isDefaultServer(serverId)) prefs.getString(legacyKeyFor(bookId), null) else null)
+        val raw = (
+            prefs.getString(scopedKey, null)
+                ?: if (isDefaultServer(serverId)) prefs.getString(legacyKeyFor(bookId), null) else null
+            )
             ?: return emptyList()
         return try {
             json.decodeFromString<List<PlaybackPositionHistoryEntryDto>>(raw)
@@ -162,11 +164,9 @@ class PlaybackHistoryStore internal constructor(
         return ServerRegistryHelper.sanitizeServerId(raw)
     }
 
-    private fun isDefaultServer(serverId: String?): Boolean =
-        resolvedServerId(serverId) == ServerRegistryHelper.sanitizeServerId(ServerConfigStore.DEFAULT_SERVER_ID)
+    private fun isDefaultServer(serverId: String?): Boolean = resolvedServerId(serverId) == ServerRegistryHelper.sanitizeServerId(ServerConfigStore.DEFAULT_SERVER_ID)
 
-    private fun keyFor(bookId: String, serverId: String? = null): String =
-        "$SCOPED_KEY_PREFIX${resolvedServerId(serverId)}:$bookId"
+    private fun keyFor(bookId: String, serverId: String? = null): String = "$SCOPED_KEY_PREFIX${resolvedServerId(serverId)}:$bookId"
 
     private fun legacyKeyFor(bookId: String): String = "$LEGACY_KEY_PREFIX$bookId"
 
@@ -253,11 +253,9 @@ class PlaybackHistoryStore internal constructor(
                 .take(MAX_ENTRIES)
         }
 
-        fun isPauseReason(reason: String): Boolean =
-            reason == "pause" || reason.startsWith("pause_")
+        fun isPauseReason(reason: String): Boolean = reason == "pause" || reason.startsWith("pause_")
 
-        fun isResumeReason(reason: String): Boolean =
-            reason == "resume" || reason.startsWith("resume_")
+        fun isResumeReason(reason: String): Boolean = reason == "resume" || reason.startsWith("resume_")
 
         fun reasonLabel(reason: String): String = when (reason) {
             "seek" -> "Seek"

@@ -153,11 +153,15 @@ describe('ChangelogPage virtualized infinite scroll', () => {
     unmount();
 
     // Failure state with Retry button
-    let failNext = true;
+    let shouldFail = true;
     globalThis.fetch = mock((input: RequestInfo | URL) => {
-      if (failNext) {
-        failNext = false;
-        return Promise.reject(new Error('offline'));
+      if (shouldFail) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: 'Server error' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
       }
       return fetchMock(input);
     }) as unknown as typeof fetch;
@@ -176,6 +180,7 @@ describe('ChangelogPage virtualized infinite scroll', () => {
       expect(getByTextRetry('Failed to load changelog')).toBeTruthy();
     });
 
+    shouldFail = false;
     fireEvent.click(getByRoleRetry('button', { name: 'Retry' }));
     await waitFor(() => {
       expect(getRenderedVersions(retryContainer)[0]).toBe(`v${WEB_CHANGELOG[0]!.version}`);

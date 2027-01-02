@@ -2,10 +2,10 @@ package com.audiobookserver.app.data
 
 import android.os.StatFs
 import com.audiobookserver.app.media.ChapterTimelineHelper
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.io.File
 import kotlin.math.abs
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 object DownloadSyncHelper {
     fun tracksMatch(localTracks: List<TrackDto>, serverTracks: List<TrackDto>): Boolean {
@@ -255,8 +255,7 @@ class DownloadStore(
         return ".epub"
     }
 
-    fun alignmentFileFor(bookId: String, ebookId: String): File =
-        File(bookDir(bookId), "alignment_${sanitizeId(ebookId)}.json")
+    fun alignmentFileFor(bookId: String, ebookId: String): File = File(bookDir(bookId), "alignment_${sanitizeId(ebookId)}.json")
 
     fun getLocalEbookFile(bookId: String, ebookId: String? = null): File? {
         val record = getDownloadedBook(bookId) ?: return null
@@ -444,7 +443,9 @@ class DownloadStore(
                 val freshRp = freshEb.readingProgress
                 val mergedRp = when {
                     existingRp == null -> freshRp
+
                     freshRp == null -> existingRp
+
                     else -> {
                         val existingTs = existingRp.clientUpdatedAt.ifBlank { existingRp.serverUpdatedAt }
                         val freshTs = freshRp.clientUpdatedAt.ifBlank { freshRp.serverUpdatedAt }
@@ -552,16 +553,14 @@ class DownloadStore(
         }
     }
 
-    fun availableStorageBytes(): Long? {
-        return runCatching {
-            val stat = StatFs(rootDir.absolutePath)
-            if (stat.blockCountLong > 0L) {
-                stat.availableBytes
-            } else {
-                rootDir.usableSpace.takeIf { it > 0L }
-            }
-        }.getOrNull()
-    }
+    fun availableStorageBytes(): Long? = runCatching {
+        val stat = StatFs(rootDir.absolutePath)
+        if (stat.blockCountLong > 0L) {
+            stat.availableBytes
+        } else {
+            rootDir.usableSpace.takeIf { it > 0L }
+        }
+    }.getOrNull()
 
     private fun sanitizeId(id: String): String {
         val cleaned = id.replace(INVALID_ID_CHARS_REGEX, "_")

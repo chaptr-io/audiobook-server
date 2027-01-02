@@ -124,9 +124,7 @@ class WebAssetCache(
             return "$scheme://$host$portPart$assetPath"
         }
 
-        fun isCacheableAssetUrl(requestUrl: String?, serverUrl: String?): Boolean {
-            return assetFilename(requestUrl, serverUrl) != null
-        }
+        fun isCacheableAssetUrl(requestUrl: String?, serverUrl: String?): Boolean = assetFilename(requestUrl, serverUrl) != null
 
         private fun assetFilename(requestUrl: String?, serverUrl: String?): String? {
             if (requestUrl.isNullOrBlank() || serverUrl.isNullOrBlank()) return null
@@ -154,9 +152,12 @@ class WebAssetCache(
             return when {
                 clean.endsWith(".js") || clean.endsWith(".mjs") ->
                     ct.contains("javascript") || ct.contains("ecmascript")
+
                 clean.endsWith(".css") -> ct == "text/css"
+
                 clean.endsWith(".woff2") ->
                     ct.startsWith("font/") || ct == "application/octet-stream" || ct.isEmpty()
+
                 else -> false
             }
         }

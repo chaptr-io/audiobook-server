@@ -115,8 +115,7 @@ object VisualThemes {
         )
     }
 
-    fun resolveSecondaryAccent(id: String, accent: Color, isLight: Boolean): Color =
-        DUOTONE_SECONDARY_ACCENTS[id] ?: deriveSecondaryAccent(accent, isLight)
+    fun resolveSecondaryAccent(id: String, accent: Color, isLight: Boolean): Color = DUOTONE_SECONDARY_ACCENTS[id] ?: deriveSecondaryAccent(accent, isLight)
 
     val OledBlack = AppVisualTheme(
         id = "oled-black",
@@ -2099,6 +2098,7 @@ object VisualThemes {
             "blueprint-grid",
             "film-grain",
             -> payload.surfaceEffect.trim().lowercase()
+
             else -> "auto"
         }
         val chameleonMode = when (payload.chameleonMode.trim().lowercase()) {
@@ -2118,12 +2118,11 @@ object VisualThemes {
             rawBackdrop: String?,
             rawSectionStyle: String?,
             allowHidden: Boolean = false,
-        ): String =
-            when (val normalized = rawBackdrop?.trim()?.lowercase()) {
-                "translucent", "solid" -> normalized
-                "hidden" -> if (allowHidden) "hidden" else "translucent"
-                else -> if (rawSectionStyle?.trim()?.lowercase() == "solid") "solid" else "translucent"
-            }
+        ): String = when (val normalized = rawBackdrop?.trim()?.lowercase()) {
+            "translucent", "solid" -> normalized
+            "hidden" -> if (allowHidden) "hidden" else "translucent"
+            else -> if (rawSectionStyle?.trim()?.lowercase() == "solid") "solid" else "translucent"
+        }
         return VisualThemeStyle(
             borders = borders,
             borderStrength = (payload.borderStrength ?: defaultBorderStrength).coerceIn(0, 150),
@@ -2240,11 +2239,15 @@ object VisualThemes {
         val rawBorder = base.trackColor.takeIf { it != Color.Transparent } ?: base.border
         val effectiveBorder = when {
             style.borders == "none" || style.borderStrength <= 0 -> Color.Transparent
+
             style.borders == "minimal" -> Color.Transparent
+
             style.borderStrength < 100 ->
                 rawBorder.copy(alpha = (style.borderStrength / 100f).coerceIn(0.1f, 1f))
+
             style.borderStrength > 100 ->
                 lerp(rawBorder, base.muted, ((style.borderStrength - 100) / 100f).coerceIn(0f, 0.6f))
+
             else -> rawBorder
         }
         val onDanger = if (base.danger.luminance() > 0.42f) Color(0xFF0C0A09) else Color(0xFFFFFFFF)
@@ -2256,8 +2259,7 @@ object VisualThemes {
         )
     }
 
-    fun fromId(id: String?): AppVisualTheme =
-        byId[id?.trim()?.lowercase()] ?: WarmStone
+    fun fromId(id: String?): AppVisualTheme = byId[id?.trim()?.lowercase()] ?: WarmStone
 
     fun resolve(
         id: String?,
@@ -2287,4 +2289,3 @@ object VisualThemes {
         return applyStyle(base, style)
     }
 }
-

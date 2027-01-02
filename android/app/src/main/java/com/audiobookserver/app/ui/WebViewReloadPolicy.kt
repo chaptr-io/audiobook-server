@@ -37,8 +37,7 @@ internal fun shouldStartInOfflineLibrary(
  * Chromium WebView invokes onPageFinished even after onReceivedError / onReceivedSslError /
  * onReceivedHttpError. Only clear offline/error overlays when the main-frame navigation succeeded.
  */
-internal fun shouldClearOfflineStateOnPageFinished(mainFrameLoadFailed: Boolean): Boolean =
-    !mainFrameLoadFailed
+internal fun shouldClearOfflineStateOnPageFinished(mainFrameLoadFailed: Boolean): Boolean = !mainFrameLoadFailed
 
 /**
  * Decides whether a WebView HTTP error response should surface the native connection error

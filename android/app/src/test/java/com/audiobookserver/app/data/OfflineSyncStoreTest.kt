@@ -5,6 +5,7 @@ import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -15,7 +16,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.IOException
 
 class OfflineSyncStoreTest {
 
@@ -117,7 +117,10 @@ class OfflineSyncStoreTest {
 
     @Test
     fun `UpsertListeningSessionBody serializes timeListeningSec and legacy ListeningSessionRequest deserializes cleanly`() {
-        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
         val legacyJson = """
             {
               "id": "sess-1",

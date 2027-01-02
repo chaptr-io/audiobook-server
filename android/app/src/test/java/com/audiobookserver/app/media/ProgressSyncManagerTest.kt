@@ -3,9 +3,9 @@ package com.audiobookserver.app.media
 import com.audiobookserver.app.data.ProgressDto
 import com.audiobookserver.app.data.TrackDto
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProgressSyncManagerTest {

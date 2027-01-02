@@ -202,9 +202,9 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev check                  # Smart diff check (versions + lint + knip + typecheck + tests; add --api|--web|--android, --build, --no-tests, or --base <ref>)
 ./dev check --all            # Run all checks across server, web, and Android
 ./dev ci                     # Pre-push local CI: check + Android release APK + prod Docker build & E2E (add --all or --no-e2e)
-./dev lint [api|web|android|all] # Oxlint/Oxfmt & Kotlin import lint
+./dev lint [api|web|android|all] # Oxlint/Oxfmt & Android ktlint/Detekt/Lint
 ./dev knip [api|web|all]     # Knip dead-code & unused-dependency checks
-./dev format [api|web|all]   # Auto-format server/ and web/ with Oxfmt
+./dev format [api|web|android|all] # Auto-format server/web (Oxfmt) & Android (Spotless/ktlint)
 ./dev test [api|web|android|android-instrumented|all]
 ./dev mutate <source> <test> [opts] # Isolated JS/TS mutation testing for server modules
 ./dev e2e                    # Playwright browser E2E smoke tests against prod Docker image

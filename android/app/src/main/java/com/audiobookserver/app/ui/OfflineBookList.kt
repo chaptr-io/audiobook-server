@@ -362,9 +362,11 @@ internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
             }
             priorTracksSec + progress.positionSec.coerceAtLeast(0.0)
         }
+
         progress.overallPositionSec != null && progress.overallPositionSec.isFinite() -> {
             progress.overallPositionSec.coerceAtLeast(0.0)
         }
+
         else -> progress.positionSec.coerceAtLeast(0.0)
     }
     val audioFraction = (overallPositionSec / totalDurationSec).toFloat().coerceIn(0f, 1f)

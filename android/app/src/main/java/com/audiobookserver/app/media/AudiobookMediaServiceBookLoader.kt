@@ -12,6 +12,7 @@ import com.audiobookserver.app.data.PendingProgressEntry
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.suspendRunCatching
 import com.audiobookserver.app.widget.WidgetUpdater
+import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,7 +20,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.max
 
 private data class ResolvedBookMedia(
     val book: BookDetailDto,

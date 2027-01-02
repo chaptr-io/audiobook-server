@@ -1,6 +1,5 @@
 package com.audiobookserver.app.ui
 
-
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.PixelCopy
@@ -217,4 +216,3 @@ internal fun MainActivity.captureResumeSnapshot(
         finish()
     }
 }
-

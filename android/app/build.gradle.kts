@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.detekt)
 }
 
 val versionPropsText = providers.fileContents(layout.projectDirectory.file("version.properties"))
@@ -33,8 +34,8 @@ android {
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
 
-        manifestPlaceholders["coverProviderAuthority"] = "${applicationId}.covers"
-        manifestPlaceholders["fileProviderAuthority"] = "${applicationId}.fileprovider"
+        manifestPlaceholders["coverProviderAuthority"] = "$applicationId.covers"
+        manifestPlaceholders["fileProviderAuthority"] = "$applicationId.fileprovider"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -142,6 +143,7 @@ android {
             "da",
             "ar",
             "he",
+            "iw",
         )
     }
 
@@ -159,6 +161,19 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
     }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        checkReleaseBuilds = false
+        baseline = file("lint-baseline.xml")
+    }
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/baseline.xml")
 }
 
 dependencies {

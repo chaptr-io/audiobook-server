@@ -217,17 +217,15 @@ internal fun shouldCaptureResumeSnapshot(
     hasCapturedSnapshot: Boolean,
     captureInFlight: Boolean,
     imeVisible: Boolean = false,
-): Boolean {
-    return !showServerSetup &&
-        !showOfflineLibrary &&
-        !hasWebError &&
-        webContentReady &&
-        !playerExpanded &&
-        !moreSheetOpen &&
-        !hasCapturedSnapshot &&
-        !captureInFlight &&
-        !imeVisible
-}
+): Boolean = !showServerSetup &&
+    !showOfflineLibrary &&
+    !hasWebError &&
+    webContentReady &&
+    !playerExpanded &&
+    !moreSheetOpen &&
+    !hasCapturedSnapshot &&
+    !captureInFlight &&
+    !imeVisible
 
 internal fun shouldShowResumeSnapshot(
     bitmapWidth: Int,

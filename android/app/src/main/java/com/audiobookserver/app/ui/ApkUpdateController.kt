@@ -13,11 +13,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.audiobookserver.app.BuildConfig
 import com.audiobookserver.app.data.ApiClient
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 internal class ApkUpdateController(
     private val activity: ComponentActivity,
@@ -44,8 +44,11 @@ internal class ApkUpdateController(
     private fun persistPendingPath(path: String?) {
         runCatching {
             prefs.edit().apply {
-                if (path.isNullOrBlank()) remove(KEY_PENDING_APK_PATH)
-                else putString(KEY_PENDING_APK_PATH, path)
+                if (path.isNullOrBlank()) {
+                    remove(KEY_PENDING_APK_PATH)
+                } else {
+                    putString(KEY_PENDING_APK_PATH, path)
+                }
             }.apply()
         }
     }

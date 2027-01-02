@@ -7,9 +7,8 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { GoalsModal } from '../components/stats/GoalsModal';
 import { InsightsTab } from '../components/stats/InsightsTab';
@@ -25,6 +24,7 @@ import { type SegmentedTabItem, SegmentedTabs } from '../components/ui/Segmented
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
+import { enumParam, stringParam, useQueryParams } from '../hooks/useQueryParams';
 import { api } from '../lib/api';
 import { libraryPaths } from '../lib/library-routes';
 import {
@@ -59,25 +59,32 @@ const STATS_TABS: SegmentedTabItem<StatsTab>[] = [
   { id: 'sessions', label: 'Sessions', icon: <Clock className="h-3.5 w-3.5" /> },
 ];
 
-function parseTab(raw: string | null): StatsTab {
-  if (raw === 'insights' || raw === 'library' || raw === 'review' || raw === 'sessions') {
-    return raw;
-  }
-  return 'overview';
-}
-
-function parseRange(raw: string | null): StatsRange {
-  if (raw === '7d' || raw === '30d' || raw === '90d' || raw === 'year' || raw === 'all') {
-    return raw;
-  }
-  return '30d';
-}
+const STATS_QUERY_SCHEMA = {
+  tab: enumParam(['overview', 'insights', 'library', 'review', 'sessions'], 'overview'),
+  range: enumParam(['7d', '30d', '90d', 'year', 'all'], '30d'),
+  libraryId: stringParam(),
+  date: {
+    parse: (raw: string | null): string | null =>
+      raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null,
+    serialize: (value: string | null): string | null => value || null,
+  },
+  yir: {
+    parse: (raw: string | null): ReviewYear | null => {
+      if (!raw) return null;
+      if (raw === 'all') return 'all';
+      const parsed = Number(raw);
+      return Number.isInteger(parsed) && parsed >= 2000 && parsed <= 2100 ? parsed : null;
+    },
+    serialize: (value: ReviewYear | null): string | null => (value === null ? null : String(value)),
+  },
+  yirMode: enumParam(['personal', 'server'], 'personal'),
+};
 
 export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
   const { t } = useTranslation('stats');
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [queryParams, setQueryParams] = useQueryParams(STATS_QUERY_SCHEMA);
 
   const timeZone = useMemo(() => {
     try {
@@ -88,40 +95,17 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
   }, []);
 
   // URL-synced navigation & filters
-  const activeTab = parseTab(searchParams.get('tab'));
-  const range = parseRange(searchParams.get('range'));
+  const activeTab: StatsTab = queryParams.tab;
+  const range: StatsRange = queryParams.range;
 
-  const rawLibraryId = searchParams.get('libraryId') ?? '';
   const selectedLibraryId = useMemo(() => {
-    if (!rawLibraryId) return '';
-    return libraries.some((l) => l.id === rawLibraryId) ? rawLibraryId : '';
-  }, [libraries, rawLibraryId]);
+    if (!queryParams.libraryId) return '';
+    return libraries.some((l) => l.id === queryParams.libraryId) ? queryParams.libraryId : '';
+  }, [libraries, queryParams.libraryId]);
 
-  const rawDate = searchParams.get('date');
-  const sessionDateFilter = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
-
-  const rawYir = searchParams.get('yir');
-  const yirYear: ReviewYear | undefined = useMemo(() => {
-    if (!rawYir) return undefined;
-    if (rawYir === 'all') return 'all';
-    const parsed = Number(rawYir);
-    return Number.isInteger(parsed) && parsed >= 2000 && parsed <= 2100 ? parsed : undefined;
-  }, [rawYir]);
-
-  const yirMode: ReviewMode =
-    isAdmin && searchParams.get('yirMode') === 'server' ? 'server' : 'personal';
-
-  const updateParams = useCallback(
-    (updates: Record<string, string | null>) => {
-      const next = new URLSearchParams(searchParams);
-      for (const [k, v] of Object.entries(updates)) {
-        if (v === null || v === '') next.delete(k);
-        else next.set(k, v);
-      }
-      setSearchParams(next);
-    },
-    [searchParams, setSearchParams]
-  );
+  const sessionDateFilter = queryParams.date;
+  const yirYear: ReviewYear | undefined = queryParams.yir ?? undefined;
+  const yirMode: ReviewMode = isAdmin ? queryParams.yirMode : 'personal';
 
   const queryClient = useAppQueryClient();
 
@@ -236,7 +220,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
               <Select
                 id="stats-library-filter"
                 value={selectedLibraryId}
-                onChange={(v) => updateParams({ libraryId: v || null })}
+                onChange={(v) => setQueryParams({ libraryId: v })}
                 ariaLabel="Filter stats by library"
                 align="right"
                 triggerClassName="h-9 rounded-xl border-stone-800 px-3 font-medium"
@@ -272,7 +256,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
               inline
               tabs={STATS_TABS}
               activeTab={activeTab}
-              onChange={(tab) => updateParams({ tab: tab === 'overview' ? null : tab })}
+              onChange={(tab) => setQueryParams({ tab })}
             />
           </div>
 
@@ -286,7 +270,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => updateParams({ range: opt.id === '30d' ? null : opt.id })}
+                  onClick={() => setQueryParams({ range: opt.id })}
                   className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                     range === opt.id
                       ? 'bg-amber-500 text-stone-950'
@@ -321,8 +305,8 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
                 dailyGoalMinutes={dailyGoalMinutes}
                 annualBooksGoal={annualBooksGoal}
                 onOpenGoals={() => setGoalsModalOpen(true)}
-                onSelectDate={(date) => updateParams({ tab: 'sessions', date })}
-                onOpenAllSessions={() => updateParams({ tab: 'sessions', date: null })}
+                onSelectDate={(date) => setQueryParams({ tab: 'sessions', date })}
+                onOpenAllSessions={() => setQueryParams({ tab: 'sessions', date: null })}
               />
             ) : null}
           </>
@@ -382,9 +366,9 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
             libraryId={selectedLibraryId || undefined}
             timeZone={timeZone}
             selectedYear={yirYear}
-            onYearChange={(year) => updateParams({ yir: String(year) })}
+            onYearChange={(year) => setQueryParams({ yir: year })}
             mode={yirMode}
-            onModeChange={(mode) => updateParams({ yirMode: mode === 'personal' ? null : mode })}
+            onModeChange={(mode) => setQueryParams({ yirMode: mode })}
             refreshToken={reviewRefreshToken}
           />
         )}
@@ -396,7 +380,7 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
             dateFilter={sessionDateFilter}
             timeZone={timeZone}
             refreshToken={sessionsRefreshToken}
-            onDateFilterChange={(date) => updateParams({ date })}
+            onDateFilterChange={(date) => setQueryParams({ date })}
             onSessionDeleted={() => {
               void queryClient.invalidateQueries({ queryKey: queryKeys.stats.all });
               void queryClient.invalidateQueries({ queryKey: queryKeys.home.all });

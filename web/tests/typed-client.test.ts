@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { ApiError } from '../src/lib/api/client';
+import { changelogApi } from '../src/lib/api/changelog';
+import { hardcoverApi } from '../src/lib/api/hardcover';
 import {
   type ApiResponse,
   appendQueryString,
@@ -162,6 +165,49 @@ describe('typedRequest runtime behavior', () => {
 
     expect(capturedInit?.cache).toBe('no-store');
     expect(capturedInit?.signal).toBeDefined();
+  });
+
+  it('sends typed JSON body for hardcoverApi.startHardcoverSyncAll', async () => {
+    let capturedUrl = '';
+    let capturedInit: RequestInit | undefined;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedInit = init;
+      return new Response(JSON.stringify({ jobId: 'job-1' }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await hardcoverApi.startHardcoverSyncAll({ force: true });
+
+    expect(capturedUrl).toBe('/api/hardcover/sync-all');
+    expect(capturedInit?.method).toBe('POST');
+    expect(capturedInit?.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(capturedInit?.body).toBe(JSON.stringify({ force: true }));
+    expect(res).toEqual({ jobId: 'job-1' });
+  });
+
+  it('calls changelogApi.getChangelog with cache no-store and skips auth refresh on 401', async () => {
+    const requestedUrls: string[] = [];
+    let capturedInit: RequestInit | undefined;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requestedUrls.push(String(input));
+      capturedInit = init;
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      changelogApi.getChangelog({ platform: 'web', page: 1, limit: 20 })
+    ).rejects.toThrow(ApiError);
+
+    expect(requestedUrls).toEqual(['/api/changelog?platform=web&page=1&limit=20']);
+    expect(capturedInit?.cache).toBe('no-store');
   });
 
   it('enforces that no direct untyped apiRequest calls exist outside client.ts and typed-client.ts', () => {

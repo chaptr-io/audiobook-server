@@ -2,12 +2,12 @@ package com.audiobookserver.app
 
 import android.app.Application
 import androidx.annotation.OptIn
-import androidx.work.Configuration
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
+import androidx.work.Configuration
 import com.audiobookserver.app.data.ApiClient
 import com.audiobookserver.app.data.AuthTokenStore
 import com.audiobookserver.app.data.BookDownloadManager
@@ -18,16 +18,18 @@ import com.audiobookserver.app.data.OfflineSyncWorker
 import com.audiobookserver.app.data.PlaybackHistoryStore
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.WebViewCookieSyncer
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.io.File
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 
-class AudiobookApplication : Application(), Configuration.Provider {
+class AudiobookApplication :
+    Application(),
+    Configuration.Provider {
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
     val applicationScope = CoroutineScope(

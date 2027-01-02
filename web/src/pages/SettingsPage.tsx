@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ConnectedAudioSettingsSection } from '../components/admin/AudioSettingsSection';
 import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksSection';
 import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSettingsSection';
@@ -36,6 +36,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import type { AppearanceSyncMode } from '../context/player/preferences';
+import { type QueryParamParser, useQueryParam } from '../hooks/useQueryParams';
 import {
   getActiveResolvedLocale,
   LOCALE_ENDONYMS,
@@ -89,6 +90,11 @@ function parseSettingsTab(raw: string | null): SettingsTab {
   }
   return 'playback';
 }
+
+const SETTINGS_TAB_PARAM: QueryParamParser<SettingsTab> = {
+  parse: parseSettingsTab,
+  serialize: (tab) => (tab === 'playback' ? null : tab),
+};
 
 function parseTimestampMs(iso: string): number {
   const ms = Date.parse(iso);
@@ -181,8 +187,7 @@ export function SettingsPage({
   const { t } = useTranslation(['settings', 'common']);
   const { user, logout } = useAuth();
   const queryClient = useAppQueryClient();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = parseSettingsTab(searchParams.get('tab'));
+  const [activeTab, setActiveTabParam] = useQueryParam('tab', SETTINGS_TAB_PARAM);
   const transitionInputId = useId();
   const uiLocaleSelectId = useId();
   const reloadDiagnosticsInputId = useId();
@@ -267,15 +272,7 @@ export function SettingsPage({
     if (tab === 'password') {
       setPasswordError(null);
     }
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (tab === 'playback') {
-        next.delete('tab');
-      } else {
-        next.set('tab', tab);
-      }
-      return next;
-    });
+    setActiveTabParam(tab);
   };
 
   const handleRevoke = async (session: Session) => {

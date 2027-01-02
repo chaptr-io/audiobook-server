@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
 import {
@@ -37,6 +37,12 @@ import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerStore } from '../context/PlayerContext';
+import {
+  enumParam,
+  stringParam,
+  useDebouncedQueryParam,
+  useQueryParams,
+} from '../hooks/useQueryParams';
 import {
   activityApi,
   type ActivityCategory,
@@ -74,6 +80,22 @@ const CATEGORY_META: Array<{
   { key: 'playback', label: 'Listening', icon: PlayCircle },
 ];
 
+const ACTIVITY_CATEGORIES = CATEGORY_META.map((c) => c.key);
+
+const ACTIVITY_STATUSES = [
+  'completed',
+  'failed',
+  'cancelled',
+  'info',
+] as const satisfies readonly ActivityStatus[];
+
+const HISTORY_QUERY_SCHEMA = {
+  view: enumParam(['activity', 'logs'], 'activity'),
+  category: enumParam(ACTIVITY_CATEGORIES, ''),
+  status: enumParam(ACTIVITY_STATUSES, ''),
+  userId: stringParam(),
+};
+
 const CATEGORY_MAP = new Map(CATEGORY_META.map((c) => [c.key, c]));
 
 function StatusBadge({ status }: { status: ActivityStatus }) {
@@ -104,57 +126,21 @@ function StatusBadge({ status }: { status: ActivityStatus }) {
 export function HistoryPage() {
   const { t } = useTranslation(['admin', 'common']);
   const queryClient = useAppQueryClient();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [queryParams, setQueryParams] = useQueryParams(HISTORY_QUERY_SCHEMA);
+  const { view: activeView, category, status, userId } = queryParams;
+  const {
+    inputValue: searchInput,
+    committedValue: qParam,
+    setInputValue: setSearchInput,
+    commit: commitSearch,
+    clear: clearSearch,
+  } = useDebouncedQueryParam('q');
 
-  const category = (searchParams.get('category') as ActivityCategory | null) ?? '';
-  const status = (searchParams.get('status') as ActivityStatus | null) ?? '';
-  const userId = searchParams.get('userId') ?? '';
-  const qParam = searchParams.get('q') ?? '';
-
-  const [searchInput, setSearchInput] = useState(qParam);
   const [actionError, setActionError] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [showPruneModal, setShowPruneModal] = useState(false);
   const [pruneDays, setPruneDays] = useState<number | 'all'>(30);
   const [isPruning, setIsPruning] = useState(false);
-
-  useEffect(() => {
-    setSearchInput(qParam);
-  }, [qParam]);
-
-  useEffect(() => {
-    const trimmed = searchInput.trim();
-    if (trimmed === qParam) return;
-    const timer = window.setTimeout(() => {
-      const next = new URLSearchParams(searchParams);
-      if (!trimmed) next.delete('q');
-      else next.set('q', trimmed);
-      setSearchParams(next, { replace: true });
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [searchInput, qParam, searchParams, setSearchParams]);
-
-  const updateParam = useCallback(
-    (key: string, value: string | null) => {
-      const next = new URLSearchParams(searchParams);
-      if (!value) {
-        next.delete(key);
-      } else {
-        next.set(key, value);
-      }
-      setSearchParams(next);
-    },
-    [searchParams, setSearchParams]
-  );
-
-  const activeView: 'activity' | 'logs' = searchParams.get('view') === 'logs' ? 'logs' : 'activity';
-  const setActiveView = useCallback(
-    (nextView: 'activity' | 'logs') => {
-      if (nextView === activeView) return;
-      updateParam('view', nextView === 'logs' ? 'logs' : null);
-    },
-    [activeView, updateParam]
-  );
 
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,8 +160,8 @@ export function HistoryPage() {
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
       activityApi.getAdminHistory({
-        category: (category || undefined) as ActivityCategory | undefined,
-        status: (status || undefined) as ActivityStatus | undefined,
+        category: category || undefined,
+        status: status || undefined,
         userId: userId || undefined,
         q: qParam || undefined,
         limit: PAGE_SIZE,
@@ -247,7 +233,7 @@ export function HistoryPage() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateParam('q', searchInput.trim() || null);
+    commitSearch();
   };
 
   const handleLoadMore = useCallback(() => {
@@ -333,7 +319,7 @@ export function HistoryPage() {
         <SegmentedTabs
           ariaLabel="History sections"
           activeTab={activeView}
-          onChange={setActiveView}
+          onChange={(nextView) => setQueryParams({ view: nextView })}
           listClassName="grid-cols-2 max-w-sm"
           tabs={[
             {
@@ -370,10 +356,7 @@ export function HistoryPage() {
                     }
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
-                    onClear={() => {
-                      setSearchInput('');
-                      updateParam('q', null);
-                    }}
+                    onClear={() => clearSearch()}
                     clearLabel="Clear search"
                     placeholder="Search summary, book, user, action..."
                     className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 pr-3 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/50 focus:outline-none"
@@ -382,10 +365,10 @@ export function HistoryPage() {
 
                 <div className="flex items-center gap-2">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-stone-500 hidden sm:block" />
-                  <Select
+                  <Select<ActivityStatus | ''>
                     id="history-status-filter"
                     value={status}
-                    onChange={(v) => updateParam('status', v || null)}
+                    onChange={(v) => setQueryParams({ status: v })}
                     ariaLabel="Filter by status"
                     triggerClassName="border-stone-800 bg-stone-950/70"
                     options={[
@@ -400,7 +383,7 @@ export function HistoryPage() {
                   <Select
                     id="history-user-filter"
                     value={userId}
-                    onChange={(v) => updateParam('userId', v || null)}
+                    onChange={(v) => setQueryParams({ userId: v })}
                     ariaLabel="Filter by user"
                     align="right"
                     triggerClassName="border-stone-800 bg-stone-950/70"
@@ -419,7 +402,7 @@ export function HistoryPage() {
               <div className="flex min-h-[60px] flex-wrap content-start gap-1.5">
                 <button
                   type="button"
-                  onClick={() => updateParam('category', null)}
+                  onClick={() => setQueryParams({ category: '' })}
                   className={`rounded-full px-2.5 py-1 text-xs font-medium border transition ${
                     !category
                       ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
@@ -435,7 +418,7 @@ export function HistoryPage() {
                     <button
                       key={key}
                       type="button"
-                      onClick={() => updateParam('category', active ? null : key)}
+                      onClick={() => setQueryParams({ category: active ? '' : key })}
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border transition ${
                         active
                           ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'

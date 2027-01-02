@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { changelogApi } from '../lib/api/changelog';
 import { compareAppVersions } from '../lib/app-version';
 import { formatBytes } from '../lib/format';
 import { triggerNativeApkDownloadAndInstall } from '../lib/native-bridge';
@@ -30,37 +31,6 @@ export interface ChangelogPageProps {
   androidApk: AndroidApkInfo | null;
   onRefreshAndroidApk?: () => void;
   isPlaying?: boolean;
-}
-
-function isChangelogEntryArray(value: unknown): value is ChangelogEntry[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        typeof item === 'object' &&
-        item !== null &&
-        typeof (item as { version?: unknown }).version === 'string' &&
-        typeof (item as { date?: unknown }).date === 'string' &&
-        typeof (item as { title?: unknown }).title === 'string' &&
-        Array.isArray((item as { changes?: unknown }).changes) &&
-        (item as { changes: unknown[] }).changes.every((c) => typeof c === 'string')
-    )
-  );
-}
-
-function isPaginatedChangelogResponse(value: unknown): value is PaginatedChangelogResponse {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    (candidate.platform === 'web' || candidate.platform === 'android') &&
-    isChangelogEntryArray(candidate.items) &&
-    typeof candidate.page === 'number' &&
-    typeof candidate.limit === 'number' &&
-    typeof candidate.total === 'number' &&
-    typeof candidate.totalPages === 'number' &&
-    (candidate.latestWebVersion === null || typeof candidate.latestWebVersion === 'string') &&
-    (candidate.latestAndroidVersion === null || typeof candidate.latestAndroidVersion === 'string')
-  );
 }
 
 function formatReleaseDate(dateStr: string): string {
@@ -299,28 +269,16 @@ export function ChangelogPage({
   >({
     queryKey: queryKeys.changelog.list(activeTab, 1, CHANGELOG_PAGE_SIZE, appliedQuery),
     initialPageParam: 1,
-    queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({
-        platform: activeTab,
-        page: String(pageParam),
-        limit: String(CHANGELOG_PAGE_SIZE),
-      });
-      if (appliedQuery) {
-        params.set('q', appliedQuery);
-      }
-      const res = await fetch(`/api/changelog?${params.toString()}`, {
-        cache: 'no-store',
-        signal,
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const data: unknown = await res.json();
-      if (!isPaginatedChangelogResponse(data)) {
-        throw new Error('Invalid changelog response');
-      }
-      return data;
-    },
+    queryFn: ({ pageParam, signal }) =>
+      changelogApi.getChangelog(
+        {
+          platform: activeTab,
+          page: pageParam,
+          limit: CHANGELOG_PAGE_SIZE,
+          ...(appliedQuery ? { q: appliedQuery } : {}),
+        },
+        signal
+      ),
     getNextPageParam: (lastPage) =>
       lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
     placeholderData: (prev) => (prev && prev.pages[0]?.platform === activeTab ? prev : undefined),

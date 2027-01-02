@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { changelogApi } from '../lib/api/changelog';
 import { inboxApi } from '../lib/api/inbox';
 import { scansApi } from '../lib/api/scans';
 import { compareAppVersions, WEB_APP_VERSION } from '../lib/app-version';
@@ -26,17 +27,9 @@ function scheduleIdleCallback(cb: () => void, timeoutMs = 1500): () => void {
   return () => globalThis.clearTimeout(timer);
 }
 
-async function fetchLatestWebVersion(): Promise<string | null> {
-  const res = await fetch('/api/changelog?platform=web&page=1&limit=1', { cache: 'no-store' });
-  if (!res.ok) {
-    throw new Error(`Changelog request failed (${res.status})`);
-  }
-  const data = (await res.json()) as {
-    latestWebVersion?: unknown;
-    items?: Array<{ version?: unknown }>;
-  } | null;
-  const latest =
-    typeof data?.latestWebVersion === 'string' ? data.latestWebVersion : data?.items?.[0]?.version;
+async function fetchLatestWebVersion(signal?: AbortSignal): Promise<string | null> {
+  const data = await changelogApi.getChangelog({ platform: 'web', page: 1, limit: 1 }, signal);
+  const latest = data.latestWebVersion ?? data.items?.[0]?.version;
   return typeof latest === 'string' && latest.trim() ? latest.trim() : null;
 }
 
@@ -64,7 +57,7 @@ export function useAppVersionAndInbox({
 
   const webVersionQuery = useAppQuery({
     queryKey: queryKeys.appMeta.webVersion(),
-    queryFn: fetchLatestWebVersion,
+    queryFn: ({ signal }) => fetchLatestWebVersion(signal),
     enabled: idleReady,
     staleTime: WEB_VERSION_STALE_MS,
     refetchOnWindowFocus: true,
@@ -110,7 +103,7 @@ export function useAppVersionAndInbox({
       void queryClient
         .fetchQuery({
           queryKey: queryKeys.appMeta.webVersion(),
-          queryFn: fetchLatestWebVersion,
+          queryFn: ({ signal }) => fetchLatestWebVersion(signal),
           staleTime: options?.force ? 0 : WEB_VERSION_STALE_MS,
         })
         .catch(() => {

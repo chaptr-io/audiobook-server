@@ -20,24 +20,23 @@ import org.junit.Test
 
 class ProjectScanRegressionsTest {
 
-    private fun sampleBook(versionId: String, trackId: String): BookDetailDto =
-        BookDetailDto(
-            id = "book-1",
-            title = "Multi-Version Book",
-            durationSec = 3600.0,
-            activeVersionId = versionId,
-            tracks = listOf(
-                TrackDto(
-                    id = trackId,
-                    bookId = "book-1",
-                    trackIndex = 0,
-                    filename = "$trackId.m4b",
-                    durationSec = 3600.0,
-                    sizeBytes = 1024L,
-                    fingerprint = "fp-$trackId",
-                ),
+    private fun sampleBook(versionId: String, trackId: String): BookDetailDto = BookDetailDto(
+        id = "book-1",
+        title = "Multi-Version Book",
+        durationSec = 3600.0,
+        activeVersionId = versionId,
+        tracks = listOf(
+            TrackDto(
+                id = trackId,
+                bookId = "book-1",
+                trackIndex = 0,
+                filename = "$trackId.m4b",
+                durationSec = 3600.0,
+                sizeBytes = 1024L,
+                fingerprint = "fp-$trackId",
             ),
-        )
+        ),
+    )
 
     @Test
     fun alternateVersionPlaybackDoesNotFallBackToDownloadedVersionTracks() {

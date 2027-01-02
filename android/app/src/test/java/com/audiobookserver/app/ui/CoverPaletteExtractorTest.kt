@@ -1,18 +1,16 @@
 package com.audiobookserver.app.ui
 
 import androidx.compose.ui.graphics.Color
+import kotlin.math.max
+import kotlin.math.min
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.max
-import kotlin.math.min
 
 class CoverPaletteExtractorTest {
 
-    private fun argb(r: Int, g: Int, b: Int, a: Int = 255): Int {
-        return ((a and 0xFF) shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
-    }
+    private fun argb(r: Int, g: Int, b: Int, a: Int = 255): Int = ((a and 0xFF) shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
 
     private fun lightnessOf(color: Color): Float {
         val maxC = max(color.red, max(color.green, color.blue))
@@ -37,9 +35,13 @@ class CoverPaletteExtractorTest {
     fun vibrantMultiColorCoverExtractsDistinctColors() {
         val pixels = IntArray(300) { idx ->
             when {
-                idx < 140 -> argb(20, 140, 180)   // teal-blue (dominant)
-                idx < 230 -> argb(190, 45, 70)    // crimson (secondary)
-                else -> argb(215, 165, 35)        // gold (accent)
+                idx < 140 -> argb(20, 140, 180)
+
+                // teal-blue (dominant)
+                idx < 230 -> argb(190, 45, 70)
+
+                // crimson (secondary)
+                else -> argb(215, 165, 35) // gold (accent)
             }
         }
         val palette = CoverPaletteExtractor.extractFromPixels(pixels)

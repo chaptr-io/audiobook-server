@@ -15,6 +15,7 @@ import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { type QueryParamParser, useQueryParam } from '../hooks/useQueryParams';
 import { adminApi } from '../lib/api/admin';
 import { ApiError } from '../lib/api/client';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
@@ -81,6 +82,11 @@ export function parseAdminTab(raw: string | null): AdminTab {
   return 'libraries';
 }
 
+const ADMIN_TAB_PARAM: QueryParamParser<AdminTab> = {
+  parse: parseAdminTab,
+  serialize: (tab) => (tab === 'libraries' ? null : tab),
+};
+
 export interface AdminPageProps {
   libraries: LibrarySummary[];
   activeLibraryId: string | null;
@@ -121,22 +127,13 @@ export function AdminPage({
   onBatchJobStarted,
 }: AdminPageProps) {
   const { t } = useTranslation('admin');
-  const [searchParams, setSearchParams] = useSearchParams();
-  const rawTab = searchParams.get('tab');
-  const activeTab = parseAdminTab(rawTab);
-  const defaultOpenHelper = rawTab === 'helpers';
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTabParam] = useQueryParam('tab', ADMIN_TAB_PARAM);
+  const defaultOpenHelper = searchParams.get('tab') === 'helpers';
 
   const setActiveTab = (tab: AdminTab) => {
     if (tab === activeTab) return;
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (tab === 'libraries') {
-        next.delete('tab');
-      } else {
-        next.set('tab', tab);
-      }
-      return next;
-    });
+    setActiveTabParam(tab);
   };
 
   const queryClient = useAppQueryClient();

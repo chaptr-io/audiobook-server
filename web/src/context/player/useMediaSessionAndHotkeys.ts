@@ -2,6 +2,7 @@ import { type MutableRefObject, useEffect, useRef } from 'react';
 import type { PlaybackActivityPauseReason } from '../../lib/api/activity';
 import type { TimelineChapter } from '../../lib/chapters';
 import { buildCoverUrl } from '../../lib/cover-url';
+import { isEbookReaderPathname } from '../../lib/library-routes';
 import type { BookDetail, Chapter, PlaybackPositionHistoryReason, Track } from '../../types/api';
 import type { StoredPlayerPreferences } from './preferences';
 
@@ -151,7 +152,7 @@ export function useMediaSessionAndHotkeys({
         return;
       }
 
-      const isEbookReaderRoute = /^\/books\/[^/]+\/read\/?$/.test(window.location.pathname);
+      const isEbookReaderRoute = isEbookReaderPathname(window.location.pathname);
 
       if (e.code === 'Space') {
         e.preventDefault();

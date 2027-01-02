@@ -1,8 +1,8 @@
 package com.audiobookserver.app.data
 
-import kotlinx.serialization.Serializable
 import java.net.URI
 import java.util.UUID
+import kotlinx.serialization.Serializable
 
 @Serializable
 data class SavedServer(
@@ -26,8 +26,7 @@ fun normalizeUrl(raw: String): String {
 }
 
 object ServerRegistryHelper {
-    fun sanitizeServerId(id: String): String =
-        id.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { ServerConfigStore.DEFAULT_SERVER_ID }
+    fun sanitizeServerId(id: String): String = id.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { ServerConfigStore.DEFAULT_SERVER_ID }
 
     fun canonicalUrlKey(rawUrl: String): String {
         val normalized = normalizeUrl(rawUrl)

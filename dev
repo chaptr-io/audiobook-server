@@ -61,9 +61,9 @@ Verification & Builds (uses fast `docker compose exec -T` when containers are up
                                  Run unit tests or Android instrumented smoke tests (default: all)
   mutate <source> <test> [opts]  Run isolated JS/TS mutation testing against a server test file
   e2e                            Run Playwright browser E2E smoke tests against prod image
-  lint [api|web|android|all]     Run Oxlint/Oxfmt & Kotlin import lint (default: all)
+  lint [api|web|android|all]     Run Oxlint/Oxfmt & Android ktlint/Detekt/Lint (default: all)
   knip [api|web|all]             Run Knip dead-code & unused-dependency checks (default: all)
-  format [api|web|all]           Auto-format with Oxfmt (default: all)
+  format [api|web|android|all]   Auto-format with Oxfmt & Spotless/ktlint (default: all)
   typecheck [api|web|all]        Run TypeScript typechecks (default: all)
   build [web|android|android-release|all]
                                  Build web bundle, Android debug/release APK, or web+debug (default: web)
@@ -241,8 +241,8 @@ cmd_lint() {
       run_in web bun run check
       ;;
     android)
-      log_step "Linting Kotlin imports (android)"
-      python3 "$ROOT_DIR/android/scripts/check-kotlin-lint.py"
+      log_step "Linting Android (ktlint, Detekt, Android Lint)"
+      run_in android ./gradlew spotlessCheck :app:detekt :app:lintDebug
       ;;
     all)
       cmd_lint api
@@ -289,12 +289,17 @@ cmd_format() {
       log_step "Formatting web with Oxfmt"
       run_in web bun run format
       ;;
+    android)
+      log_step "Formatting Android Kotlin with Spotless (ktlint)"
+      run_in android ./gradlew spotlessApply
+      ;;
     all)
       cmd_format api
       cmd_format web
+      cmd_format android
       ;;
     *)
-      log_err "Unknown format target: $target (expected: api|web|all)"
+      log_err "Unknown format target: $target (expected: api|web|android|all)"
       exit 1
       ;;
   esac

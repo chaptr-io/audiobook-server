@@ -1,0 +1,24 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+ktlint_code_style = android_studio
+# Jetpack Compose functions are PascalCase by convention
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# Preserve architectural invariant: ui/player/ uses package com.audiobookserver.app.ui
+ktlint_standard_package-name = disabled
+# Avoid noisy wrapping churn on long Compose modifiers, SQL/regex strings, and URLs
+max_line_length = off
+ktlint_standard_max-line-length = disabled
+# Allow trailing commas without forcing them everywhere
+ktlint_standard_trailing-comma-on-call-site = disabled
+ktlint_standard_trailing-comma-on-declaration-site = disabled
+# Naming/file-structure rules are handled by Detekt or intentional package layout
+ktlint_standard_filename = disabled
+ktlint_standard_backing-property-naming = disabled

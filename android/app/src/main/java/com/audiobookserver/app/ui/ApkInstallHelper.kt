@@ -25,19 +25,15 @@ internal fun decideApkInstallAction(
     return ApkInstallAction.LAUNCH_INSTALLER
 }
 
-internal fun createApkInstallIntent(apkUri: Uri): Intent {
-    return Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(apkUri, APK_MIME_TYPE)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+internal fun createApkInstallIntent(apkUri: Uri): Intent = Intent(Intent.ACTION_VIEW).apply {
+    setDataAndType(apkUri, APK_MIME_TYPE)
+    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
 }
 
-internal fun createUnknownAppSourcesSettingsIntent(packageName: String): Intent {
-    return Intent(
-        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-        Uri.parse("package:$packageName"),
-    )
-}
+internal fun createUnknownAppSourcesSettingsIntent(packageName: String): Intent = Intent(
+    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+    Uri.parse("package:$packageName"),
+)
 
 internal fun pruneStaleApkFiles(directory: File?, keepFileName: String? = null): Int {
     if (directory == null || !directory.exists() || !directory.isDirectory) return 0
@@ -148,14 +144,10 @@ internal class ApkDownloadTracker {
     }
 
     @Synchronized
-    fun peek(downloadId: Long): TrackedApkDownload? {
-        return tracked[downloadId]
-    }
+    fun peek(downloadId: Long): TrackedApkDownload? = tracked[downloadId]
 
     @Synchronized
-    fun consume(downloadId: Long): TrackedApkDownload? {
-        return tracked.remove(downloadId)
-    }
+    fun consume(downloadId: Long): TrackedApkDownload? = tracked.remove(downloadId)
 
     @Synchronized
     fun clear() {

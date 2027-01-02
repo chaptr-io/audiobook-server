@@ -1,15 +1,9 @@
 package com.audiobookserver.app.ui
 
-import com.audiobookserver.app.media.formatOfflineClock
-import com.audiobookserver.app.media.parseCustomSleepTimerSeconds
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.sp
-import com.audiobookserver.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -52,12 +46,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.media.ShakeIntensity
+import com.audiobookserver.app.media.formatOfflineClock
+import com.audiobookserver.app.media.parseCustomSleepTimerSeconds
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -282,7 +281,7 @@ internal fun OfflineSleepTimerDialog(
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                                 Text(
-                                    text = "${draftShakeIntensity}% · ${ShakeIntensity.labelFor(draftShakeIntensity)}",
+                                    text = "$draftShakeIntensity% · ${ShakeIntensity.labelFor(draftShakeIntensity)}",
                                     color = theme.accent,
                                     style = MaterialTheme.typography.labelMedium,
                                 )
@@ -494,4 +493,3 @@ internal fun OfflineChaptersDialog(
         },
     )
 }
-

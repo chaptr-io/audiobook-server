@@ -62,6 +62,7 @@ import com.audiobookserver.app.media.AudiobookMediaService
 import com.audiobookserver.app.widget.WidgetUpdater
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -71,7 +72,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : ComponentActivity() {
 
@@ -138,8 +138,10 @@ class MainActivity : ComponentActivity() {
     internal val webShellCache by lazy { WebShellCache(cacheDir) }
     internal val webAssetCache by lazy { WebAssetCache(cacheDir) }
     internal val webCoverCache by lazy { WebCoverCache(cacheDir) }
+
     @Volatile
     internal var bypassShellCacheOnce = false
+
     @Volatile
     internal var servedFromShellCacheThisLoad = false
     internal var mainFrameLoadFailed = false
@@ -181,16 +183,20 @@ class MainActivity : ComponentActivity() {
 
     internal var pendingWebViewState: Bundle? = null
     internal var pendingRestoreUrl: String? = null
+
     @Volatile
     internal var lastWebUrl: String? = null
     internal var webViewLoadTracker = WebViewLoadTracker()
 
     @Volatile
     internal var insetTopPx = 0
+
     @Volatile
     internal var insetBottomPx = 0
+
     @Volatile
     internal var bottomChromeHeightCssPx = 0
+
     @Volatile
     internal var imeVisible = false
     internal var imeBottomPx = 0
@@ -241,13 +247,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun currentThemeBackgroundColor(): Int {
-        return VisualThemes.resolve(
-            app.serverConfigStore.visualThemeId,
-            app.serverConfigStore.customVisualThemeJson,
-            app.serverConfigStore.visualThemeStyleJson,
-        ).bg.toArgb()
-    }
+    internal fun currentThemeBackgroundColor(): Int = VisualThemes.resolve(
+        app.serverConfigStore.visualThemeId,
+        app.serverConfigStore.customVisualThemeJson,
+        app.serverConfigStore.visualThemeStyleJson,
+    ).bg.toArgb()
 
     internal fun applySystemBarTheme(theme: AppVisualTheme) {
         val bgColor = theme.bg.toArgb()
@@ -800,8 +804,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun readCurrentPlayerPreferences(): PlayerPreferencesDto =
-        app.serverConfigStore.readPlayerPreferencesDto()
+    internal fun readCurrentPlayerPreferences(): PlayerPreferencesDto = app.serverConfigStore.readPlayerPreferencesDto()
 
     internal fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {
         // Persist SharedPreferences synchronously so settings survive immediate app close,
@@ -1253,30 +1256,27 @@ class MainActivity : ComponentActivity() {
         ApkUpdateController(this, unknownSourcesPermissionLauncher)
     }
 
-    internal fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload): Boolean =
-        apkUpdateController.handleApkDownloadComplete(downloadId, tracked.localFile, tracked.filename)
+    internal fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload): Boolean = apkUpdateController.handleApkDownloadComplete(downloadId, tracked.localFile, tracked.filename)
 
-    internal fun openExternalUrl(uri: Uri): Boolean =
-        ExternalContentHelper.openExternalUrl(
-            activity = this,
-            webView = webView,
-            uri = uri,
-            captureResumeSnapshot = { show, onDone -> captureResumeSnapshot(show, onDone) },
-            clearResumeSnapshot = ::clearResumeSnapshot,
-        )
+    internal fun openExternalUrl(uri: Uri): Boolean = ExternalContentHelper.openExternalUrl(
+        activity = this,
+        webView = webView,
+        uri = uri,
+        captureResumeSnapshot = { show, onDone -> captureResumeSnapshot(show, onDone) },
+        clearResumeSnapshot = ::clearResumeSnapshot,
+    )
 
-    internal fun openImageExternally(rawUrl: String, title: String?) =
-        ExternalContentHelper.openImageExternally(
-            activity = this,
-            app = app,
-            webView = webView,
-            webCoverCache = webCoverCache,
-            rawUrl = rawUrl,
-            title = title,
-            hasActiveNetwork = ::hasActiveNetwork,
-            captureResumeSnapshot = { show, onDone -> captureResumeSnapshot(show, onDone) },
-            clearResumeSnapshot = ::clearResumeSnapshot,
-        )
+    internal fun openImageExternally(rawUrl: String, title: String?) = ExternalContentHelper.openImageExternally(
+        activity = this,
+        app = app,
+        webView = webView,
+        webCoverCache = webCoverCache,
+        rawUrl = rawUrl,
+        title = title,
+        hasActiveNetwork = ::hasActiveNetwork,
+        captureResumeSnapshot = { show, onDone -> captureResumeSnapshot(show, onDone) },
+        clearResumeSnapshot = ::clearResumeSnapshot,
+    )
 
     companion object {
         internal const val APP_BACKGROUND_COLOR = 0xFF0C0A09.toInt()
@@ -1293,17 +1293,15 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_EXPAND_PLAYER = "com.audiobookserver.app.extra.EXPAND_PLAYER"
         const val EXTRA_BOOK_ID = "com.audiobookserver.app.extra.BOOK_ID"
 
-        fun createOpenExpandedPlayerIntent(context: Context, bookId: String?): Intent {
-            return Intent(context, MainActivity::class.java).apply {
-                action = ACTION_OPEN_EXPANDED_PLAYER
-                putExtra(EXTRA_EXPAND_PLAYER, true)
-                if (!bookId.isNullOrBlank()) {
-                    putExtra(EXTRA_BOOK_ID, bookId)
-                }
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+        fun createOpenExpandedPlayerIntent(context: Context, bookId: String?): Intent = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_EXPANDED_PLAYER
+            putExtra(EXTRA_EXPAND_PLAYER, true)
+            if (!bookId.isNullOrBlank()) {
+                putExtra(EXTRA_BOOK_ID, bookId)
             }
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
     }
 }

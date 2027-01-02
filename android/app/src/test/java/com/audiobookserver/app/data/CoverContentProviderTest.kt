@@ -1,12 +1,12 @@
 package com.audiobookserver.app.data
 
+import java.io.File
+import kotlin.io.path.createTempDirectory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import kotlin.io.path.createTempDirectory
 
 class CoverContentProviderTest {
 

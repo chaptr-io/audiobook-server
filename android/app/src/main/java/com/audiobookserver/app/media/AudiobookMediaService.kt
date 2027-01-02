@@ -1,7 +1,5 @@
 package com.audiobookserver.app.media
 
-import com.audiobookserver.app.data.suspendRunCatching
-
 import android.app.PendingIntent
 import android.content.Context
 import android.content.SharedPreferences
@@ -34,9 +32,12 @@ import com.audiobookserver.app.AudiobookApplication
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import com.audiobookserver.app.data.suspendRunCatching
 import com.audiobookserver.app.ui.MainActivity
 import com.audiobookserver.app.widget.WidgetUpdater
 import com.google.common.collect.ImmutableList
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,14 +48,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.max
 
 data class WidgetPlaybackState(
     val bookId: String? = null,
@@ -98,11 +97,9 @@ fun shouldPauseOnTogglePlay(
 
 internal const val MAX_SEARCH_CACHE_ENTRIES = 50
 
-internal fun resolveExoPlayerWakeMode(allLocalFiles: Boolean): Int =
-    if (allLocalFiles) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK
+internal fun resolveExoPlayerWakeMode(allLocalFiles: Boolean): Int = if (allLocalFiles) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK
 
-internal fun computeShakeWakeLockTimeoutMs(remainingSleepSec: Int?): Long =
-    remainingSleepSec?.let { (it.toLong() + 120L) * 1000L } ?: (10L * 60L * 1000L)
+internal fun computeShakeWakeLockTimeoutMs(remainingSleepSec: Int?): Long = remainingSleepSec?.let { (it.toLong() + 120L) * 1000L } ?: (10L * 60L * 1000L)
 
 internal fun shouldMarkLocalProgressDirtyOnTick(
     isPlaying: Boolean,
@@ -167,6 +164,7 @@ class AudiobookMediaService : MediaLibraryService() {
     internal val activeToneDuckRatios: MutableList<Float> = mutableListOf()
     internal var sleepFadeMultiplier: Float = 1.0f
     internal var activeToneDuckRatio: Float = 1.0f
+
     @Volatile
     internal var isDestroyed: Boolean = false
     internal var recentPreparedMediaItemsBookId: String? = null
@@ -225,6 +223,7 @@ class AudiobookMediaService : MediaLibraryService() {
     internal val loadBookGeneration = AtomicLong(0L)
     internal var tickerJob: Job? = null
     internal var servicePrefs: SharedPreferences? = null
+
     @Volatile
     private var prefsDirty: Boolean = true
     private var cachedPrefs: CachedServicePrefs? = null
@@ -280,17 +279,18 @@ class AudiobookMediaService : MediaLibraryService() {
     internal var connectivityManager: ConnectivityManager? = null
     internal var networkCallback: ConnectivityManager.NetworkCallback? = null
     internal var networkRecoveryJob: Job? = null
+
     @Volatile
     internal var lastNetworkValidated: Boolean = false
     internal var lastServerSyncMs: Long = 0L
     internal var lastRemoteSyncCompletedMs: Long = 0L
+
     @Volatile
     internal var lastServerUnreachableMs: Long = 0L
 
     internal val searchCache: MutableMap<String, List<MediaItem>> =
         object : LinkedHashMap<String, List<MediaItem>>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MediaItem>>?): Boolean =
-                size > MAX_SEARCH_CACHE_ENTRIES
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MediaItem>>?): Boolean = size > MAX_SEARCH_CACHE_ENTRIES
         }
 
     override fun onCreate() {
@@ -336,13 +336,11 @@ class AudiobookMediaService : MediaLibraryService() {
                 context: android.content.Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(speechAudioProcessor))
-                    .build()
-            }
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(speechAudioProcessor))
+                .build()
         }
 
         player = ExoPlayer.Builder(this, renderersFactory)
@@ -998,11 +996,10 @@ class AudiobookMediaService : MediaLibraryService() {
         }
     }
 
-    internal fun buildMediaButtonPreferences(): ImmutableList<CommandButton> =
-        buildMediaButtonPreferences(
-            rewindSec = app.serverConfigStore.rewindSec,
-            forwardSec = app.serverConfigStore.forwardSec,
-        )
+    internal fun buildMediaButtonPreferences(): ImmutableList<CommandButton> = buildMediaButtonPreferences(
+        rewindSec = app.serverConfigStore.rewindSec,
+        forwardSec = app.serverConfigStore.forwardSec,
+    )
 
     internal fun stopTicker() {
         tickerJob?.cancel()
@@ -1182,7 +1179,9 @@ class AudiobookMediaService : MediaLibraryService() {
                     trackIdx,
                     posSec,
                 )
-            } else 0.0
+            } else {
+                0.0
+            }
 
             val isBufferingStall = !isPlaying && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
             if (isPlaying && book != null) {
@@ -1576,13 +1575,20 @@ class AudiobookMediaService : MediaLibraryService() {
         fun resolveMediaKeyAction(keyCode: Int): MediaKeyAction? = when (keyCode) {
             KeyEvent.KEYCODE_HEADSETHOOK,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> MediaKeyAction.PLAY_PAUSE
+
             KeyEvent.KEYCODE_MEDIA_PLAY -> MediaKeyAction.PLAY
+
             KeyEvent.KEYCODE_MEDIA_PAUSE -> MediaKeyAction.PAUSE
+
             KeyEvent.KEYCODE_MEDIA_NEXT -> MediaKeyAction.NEXT_CHAPTER
+
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> MediaKeyAction.FORWARD
+
             KeyEvent.KEYCODE_MEDIA_PREVIOUS,
             KeyEvent.KEYCODE_MEDIA_REWIND -> MediaKeyAction.REWIND
+
             KeyEvent.KEYCODE_MEDIA_STOP -> MediaKeyAction.STOP
+
             else -> null
         }
 
@@ -1613,8 +1619,7 @@ class AudiobookMediaService : MediaLibraryService() {
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
         )
 
-        fun removedPlayerCommandsForController(isInternalController: Boolean): Set<Int> =
-            if (isInternalController) emptySet() else EXTERNAL_CONTROLLER_REMOVED_PLAYER_COMMANDS
+        fun removedPlayerCommandsForController(isInternalController: Boolean): Set<Int> = if (isInternalController) emptySet() else EXTERNAL_CONTROLLER_REMOVED_PLAYER_COMMANDS
 
         fun buildAvailablePlayerCommands(isInternalController: Boolean): Player.Commands {
             val removed = removedPlayerCommandsForController(isInternalController)
@@ -1633,33 +1638,37 @@ class AudiobookMediaService : MediaLibraryService() {
             positionSec: Double,
             autoplay: Boolean,
             versionId: String? = null,
-        ): Bundle =
-            Bundle().apply {
-                putString(ARG_BOOK_ID, bookId)
-                putString(ARG_TRACK_ID, trackId)
-                if (trackId.isNotBlank() || positionSec > 0.0) {
-                    putDouble(ARG_POSITION_SEC, positionSec)
-                }
-                putBoolean(ARG_AUTOPLAY, autoplay)
-                if (!versionId.isNullOrBlank()) {
-                    putString(ARG_VERSION_ID, versionId)
-                }
+        ): Bundle = Bundle().apply {
+            putString(ARG_BOOK_ID, bookId)
+            putString(ARG_TRACK_ID, trackId)
+            if (trackId.isNotBlank() || positionSec > 0.0) {
+                putDouble(ARG_POSITION_SEC, positionSec)
             }
+            putBoolean(ARG_AUTOPLAY, autoplay)
+            if (!versionId.isNullOrBlank()) {
+                putString(ARG_VERSION_ID, versionId)
+            }
+        }
 
         internal const val BACK_BUFFER_DURATION_MS = 120_000
 
-        internal fun buildPlaybackLoadControl(): DefaultLoadControl =
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    /* minBufferMs = */ 60_000,
-                    /* maxBufferMs = */ 150_000,
-                    /* bufferForPlaybackMs = */ 2_500,
-                    /* bufferForPlaybackAfterRebufferMs = */ 5_000,
-                )
-                .setBackBuffer(
-                    /* backBufferDurationMs = */ BACK_BUFFER_DURATION_MS,
-                    /* retainBackBufferFromKeyframe = */ true,
-                )
-                .build()
+        internal fun buildPlaybackLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */
+                60_000,
+                /* maxBufferMs = */
+                150_000,
+                /* bufferForPlaybackMs = */
+                2_500,
+                /* bufferForPlaybackAfterRebufferMs = */
+                5_000,
+            )
+            .setBackBuffer(
+                /* backBufferDurationMs = */
+                BACK_BUFFER_DURATION_MS,
+                /* retainBackBufferFromKeyframe = */
+                true,
+            )
+            .build()
     }
 }

@@ -22,6 +22,10 @@ export function isBooksBrowsePathname(pathname: string): boolean {
   return normalized === '/library' || /^\/library\/[^/]+\/books$/.test(normalized);
 }
 
+export function isEbookReaderPathname(pathname: string): boolean {
+  return /^\/books\/[^/]+\/read(?:\/[^/]+)?\/?$/.test(pathname);
+}
+
 export function extractLibrarySection(pathname: string): LibrarySection | null {
   const match = pathname.match(/^\/library\/[^/]+(?:\/([^/]+))?(?:\/|$)/);
   if (!match) return null;

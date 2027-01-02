@@ -98,7 +98,9 @@ internal fun buildFileChooserSpec(
     }
     val primaryType = when {
         mimeTypes.isEmpty() -> "*/*"
+
         mimeTypes.size == 1 -> mimeTypes[0]
+
         else -> {
             val categories = mimeTypes.map { it.substringBefore('/') }.toSet()
             if (categories.size == 1 && !categories.contains("*")) {

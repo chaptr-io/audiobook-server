@@ -230,6 +230,7 @@ class PlayerPreferencesStore(
         "deep_gong",
         "soft_triple",
         -> raw
+
         else -> "soft_chime"
     }
 
@@ -242,6 +243,7 @@ class PlayerPreferencesStore(
         "music_box",
         "deep_bowl",
         -> raw
+
         else -> "soft_ping"
     }
 

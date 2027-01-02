@@ -6,11 +6,11 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.media3.common.Player
 import com.audiobookserver.app.data.NetworkMonitor
+import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
 
 internal fun AudiobookMediaService.scheduleNetworkRecovery(fromValidated: Boolean) {
     networkRecoveryJob?.cancel()
@@ -106,5 +106,4 @@ internal fun AudiobookMediaService.executeRecovery(target: RecoveryTarget) {
     }
 }
 
-internal fun AudiobookMediaService.hasActiveNetwork(): Boolean =
-    NetworkMonitor.hasActiveNetwork(connectivityManager)
+internal fun AudiobookMediaService.hasActiveNetwork(): Boolean = NetworkMonitor.hasActiveNetwork(connectivityManager)

@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.23.8',
+    date: '2027-01-02',
+    title: 'Keep Hebrew translations in built APKs',
+    changes: [
+      'Added the iw locale qualifier alongside he in localeFilters so Hebrew string resources are retained in debug and release APKs',
+    ],
+  },
+  {
+    version: '1.23.7',
+    date: '2027-01-01',
+    title: 'Fix Hebrew localization resource folder',
+    changes: [
+      'Renamed Android Hebrew string resources from values-he to values-iw so Android resolves Hebrew translations properly',
+    ],
+  },
+  {
     version: '1.23.6',
     date: '2027-01-01',
     title: 'Modularize AudiobookMediaService & OfflineLibraryScreen; fix Auto translations',

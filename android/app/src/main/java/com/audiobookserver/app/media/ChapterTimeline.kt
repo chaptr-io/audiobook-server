@@ -66,8 +66,7 @@ object ChapterTimelineHelper {
     private val SUFFIX_SEP_RE = Regex("(?:\\s+[-–—:|]\\s*|\\s*[-–—:|]\\s+|_+)")
     private val WHITESPACE_RE = Regex("\\s+")
 
-    private fun normalizeForComparison(value: String): String =
-        value.trim().replace(WHITESPACE_RE, " ").lowercase()
+    private fun normalizeForComparison(value: String): String = value.trim().replace(WHITESPACE_RE, " ").lowercase()
 
     private fun findLongestCommonPrefix(values: List<String>): String {
         if (values.size < 2) return ""
@@ -129,8 +128,10 @@ object ChapterTimelineHelper {
         val normalizedBookTitle = bookTitle?.let { normalizeForComparison(it) } ?: ""
         val titlesAreUseless = nonBlankTitles.isEmpty() ||
             (nonBlankTitles.size > 1 && uniqueNormalizedTitles.size <= 1) ||
-            (normalizedBookTitle.isNotEmpty() &&
-                nonBlankTitles.all { normalizeForComparison(it) == normalizedBookTitle })
+            (
+                normalizedBookTitle.isNotEmpty() &&
+                    nonBlankTitles.all { normalizeForComparison(it) == normalizedBookTitle }
+                )
 
         var labels = tracks.map { track ->
             val raw = if (titlesAreUseless) {
@@ -184,10 +185,12 @@ object ChapterTimelineHelper {
             val cleaned = raw.replace(EDGE_SEPARATORS_RE, "").trim()
             when {
                 cleaned.isEmpty() -> "Chapter ${idx + 1}"
+
                 PURE_DIGITS_RE.matches(cleaned) -> {
                     val parsed = cleaned.toIntOrNull()
                     if (parsed != null) "Chapter $parsed" else "Chapter ${idx + 1}"
                 }
+
                 else -> LEADING_ZEROS_LABEL_RE.replace(cleaned) { m ->
                     val keyword = m.groupValues[1]
                     val num = m.groupValues[2].toIntOrNull()

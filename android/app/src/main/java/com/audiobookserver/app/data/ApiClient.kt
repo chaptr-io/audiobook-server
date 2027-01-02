@@ -1,6 +1,10 @@
 package com.audiobookserver.app.data
 
 import com.audiobookserver.app.BuildConfig
+import java.io.File
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -10,10 +14,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.File
-import java.io.IOException
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 class ApiHttpException(
     val statusCode: Int,
@@ -237,8 +237,7 @@ class ApiClient(
         maxBytes: Int = 20 * 1024 * 1024,
     ): ByteArray? = webProxyClient.fetchAssetBytesBlocking(url, cookieHeader, maxBytes)
 
-    suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? =
-        webProxyClient.fetchAssetBytes(url, cookieHeader)
+    suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? = webProxyClient.fetchAssetBytes(url, cookieHeader)
 
     internal fun isSameOriginAsServer(url: String): Boolean {
         val target = url.toHttpUrlOrNull() ?: return false
@@ -259,8 +258,7 @@ class ApiClient(
         maxBytes: Int = 15 * 1024 * 1024,
     ): ByteArray? = webProxyClient.fetchImageBytesBlocking(url, cookieHeader, maxBytes)
 
-    suspend fun fetchCoverBytes(bookId: String, width: Int = 512): ByteArray? =
-        webProxyClient.fetchCoverBytes(bookId, width)
+    suspend fun fetchCoverBytes(bookId: String, width: Int = 512): ByteArray? = webProxyClient.fetchCoverBytes(bookId, width)
 
     suspend fun getBook(bookId: String, versionId: String? = null): BookDetailDto {
         val path = if (!versionId.isNullOrBlank()) {
@@ -293,34 +291,25 @@ class ApiClient(
         return getJson("/api/books?${params.joinToString("&")}")
     }
 
-    suspend fun listLibraries(): List<LibrarySummaryDto> =
-        getJson<LibrariesResponse>("/api/libraries").items
+    suspend fun listLibraries(): List<LibrarySummaryDto> = getJson<LibrariesResponse>("/api/libraries").items
 
-    suspend fun listSeries(): List<SeriesSummaryDto> =
-        getJson<SeriesListResponse>("/api/series?compact=true").items
+    suspend fun listSeries(): List<SeriesSummaryDto> = getJson<SeriesListResponse>("/api/series?compact=true").items
 
-    suspend fun getSeries(seriesId: String): SeriesDetailDto =
-        getJson("/api/series/$seriesId")
+    suspend fun getSeries(seriesId: String): SeriesDetailDto = getJson("/api/series/$seriesId")
 
-    suspend fun getNextInSeries(bookId: String, includeDecimals: Boolean = true): NextInSeriesResponse =
-        getJson("/api/books/$bookId/next-in-series?includeDecimals=${if (includeDecimals) "true" else "false"}")
+    suspend fun getNextInSeries(bookId: String, includeDecimals: Boolean = true): NextInSeriesResponse = getJson("/api/books/$bookId/next-in-series?includeDecimals=${if (includeDecimals) "true" else "false"}")
 
-    suspend fun listAuthors(): List<AuthorSummaryDto> =
-        getJson<AuthorsListResponse>("/api/authors").items
+    suspend fun listAuthors(): List<AuthorSummaryDto> = getJson<AuthorsListResponse>("/api/authors").items
 
-    suspend fun getAuthor(authorId: String): AuthorDetailDto =
-        getJson("/api/authors/$authorId")
+    suspend fun getAuthor(authorId: String): AuthorDetailDto = getJson("/api/authors/$authorId")
 
-    suspend fun upsertProgress(bookId: String, req: UpsertProgressRequest): UpsertProgressResponse =
-        sendJson("PUT", "/api/books/$bookId/progress", req)
+    suspend fun upsertProgress(bookId: String, req: UpsertProgressRequest): UpsertProgressResponse = sendJson("PUT", "/api/books/$bookId/progress", req)
 
     suspend fun getPreferences(): PlayerPreferencesDto = getJson("/api/preferences")
 
-    suspend fun updatePreferences(req: PlayerPreferencesDto): PlayerPreferencesDto =
-        sendJson("PATCH", "/api/preferences", req.toUpdateRequest())
+    suspend fun updatePreferences(req: PlayerPreferencesDto): PlayerPreferencesDto = sendJson("PATCH", "/api/preferences", req.toUpdateRequest())
 
-    suspend fun getBookmarks(bookId: String): List<BookmarkDto> =
-        getJson<BookmarksListResponse>("/api/books/$bookId/bookmarks").items
+    suspend fun getBookmarks(bookId: String): List<BookmarkDto> = getJson<BookmarksListResponse>("/api/books/$bookId/bookmarks").items
 
     suspend fun createBookmark(
         bookId: String,
@@ -339,12 +328,11 @@ class ApiClient(
         ),
     ).bookmark
 
-    suspend fun updateBookmark(bookId: String, bookmarkId: String, title: String): BookmarkDto =
-        sendJson<UpdateBookmarkRequest, BookmarkResponse>(
-            "PATCH",
-            "/api/books/$bookId/bookmarks/$bookmarkId",
-            UpdateBookmarkRequest(title = title),
-        ).bookmark
+    suspend fun updateBookmark(bookId: String, bookmarkId: String, title: String): BookmarkDto = sendJson<UpdateBookmarkRequest, BookmarkResponse>(
+        "PATCH",
+        "/api/books/$bookId/bookmarks/$bookmarkId",
+        UpdateBookmarkRequest(title = title),
+    ).bookmark
 
     suspend fun deleteBookmark(bookId: String, bookmarkId: String) {
         executeAuthorized("/api/books/$bookId/bookmarks/$bookmarkId") { url, token ->
@@ -356,8 +344,7 @@ class ApiClient(
         }
     }
 
-    suspend fun getPlaybackHistory(bookId: String): List<PlaybackPositionHistoryEntryDto> =
-        getJson<PlaybackHistoryListResponse>("/api/books/$bookId/playback-history").items
+    suspend fun getPlaybackHistory(bookId: String): List<PlaybackPositionHistoryEntryDto> = getJson<PlaybackHistoryListResponse>("/api/books/$bookId/playback-history").items
 
     suspend fun recordPlaybackHistory(
         bookId: String,
@@ -415,19 +402,17 @@ class ApiClient(
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): Long = downloadClient.downloadTrackToFile(trackId, destFile, expectedSizeBytes, onProgress)
 
-    suspend fun reportPlaybackEvent(req: PlaybackActivityEventRequest): Boolean =
-        sendJson<PlaybackActivityEventRequest, PlaybackActivityEventResponse>(
-            "POST",
-            "/api/activity/playback-event",
-            req,
-        ).recorded
+    suspend fun reportPlaybackEvent(req: PlaybackActivityEventRequest): Boolean = sendJson<PlaybackActivityEventRequest, PlaybackActivityEventResponse>(
+        "POST",
+        "/api/activity/playback-event",
+        req,
+    ).recorded
 
     suspend fun putReadingProgress(
         bookId: String,
         ebookId: String,
         req: UpsertReadingProgressRequest,
-    ): UpsertReadingProgressResponse =
-        sendJson("PUT", "/api/books/${enc(bookId)}/ebooks/${enc(ebookId)}/reading-progress", req)
+    ): UpsertReadingProgressResponse = sendJson("PUT", "/api/books/${enc(bookId)}/ebooks/${enc(ebookId)}/reading-progress", req)
 
     suspend fun downloadEbookToFile(
         bookId: String,

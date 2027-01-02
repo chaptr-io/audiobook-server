@@ -2,6 +2,9 @@ package com.audiobookserver.app.data
 
 import android.content.Context
 import android.util.Log
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -15,9 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.io.File
-import java.time.Instant
-import java.util.concurrent.ConcurrentHashMap
 
 class BookDownloadManager(
     private val context: Context,
@@ -310,11 +310,13 @@ class BookDownloadManager(
             val cur = activeStates[bookId]
             val isRedownload = activeForceRedownload.remove(bookId) ?: (bookId in downloadedIds)
             retryableFailedBooks[bookId] = isRedownload
-            activeStates[bookId] = (cur ?: BookDownloadStateDto(
-                bookId = bookId,
-                title = "Download paused",
-                status = "failed",
-            )).copy(
+            activeStates[bookId] = (
+                cur ?: BookDownloadStateDto(
+                    bookId = bookId,
+                    title = "Download paused",
+                    status = "failed",
+                )
+                ).copy(
                 status = "failed",
                 error = "Download paused after system time limit; tap retry to resume",
             )
@@ -436,7 +438,9 @@ class BookDownloadManager(
                             )
                             val pct = if (resolvedTotal > 0L) {
                                 ((currentBytes * 100L) / resolvedTotal).toInt().coerceIn(0, 100)
-                            } else -1
+                            } else {
+                                -1
+                            }
                             DownloadForegroundService.showProgress(
                                 context = context,
                                 title = detail.title,
@@ -587,11 +591,13 @@ class BookDownloadManager(
         } catch (ce: CancellationException) {
             if (timeoutStoppedBooks.remove(bookId) == true) {
                 retryableFailedBooks[bookId] = forceRedownload
-                activeStates[bookId] = (activeStates[bookId] ?: BookDownloadStateDto(
-                    bookId = bookId,
-                    title = "Download paused",
-                    status = "failed",
-                )).copy(
+                activeStates[bookId] = (
+                    activeStates[bookId] ?: BookDownloadStateDto(
+                        bookId = bookId,
+                        title = "Download paused",
+                        status = "failed",
+                    )
+                    ).copy(
                     status = "failed",
                     error = "Download paused after system time limit; tap retry to resume",
                 )
@@ -632,11 +638,13 @@ class BookDownloadManager(
             if (!isPermanent) {
                 retryableFailedBooks[bookId] = forceRedownload
             }
-            activeStates[bookId] = (activeStates[bookId] ?: BookDownloadStateDto(
-                bookId = bookId,
-                title = "Download failed",
-                status = "failed",
-            )).copy(
+            activeStates[bookId] = (
+                activeStates[bookId] ?: BookDownloadStateDto(
+                    bookId = bookId,
+                    title = "Download failed",
+                    status = "failed",
+                )
+                ).copy(
                 status = "failed",
                 error = err.message ?: "Download failed",
             )

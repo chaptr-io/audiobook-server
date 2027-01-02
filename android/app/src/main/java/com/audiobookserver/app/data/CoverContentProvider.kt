@@ -7,12 +7,12 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.audiobookserver.app.AudiobookApplication
 import com.audiobookserver.app.BuildConfig
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 class CoverContentProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
@@ -215,9 +215,9 @@ class CoverContentProvider : ContentProvider() {
             val safeId = sanitizeBookId(bookId)
             val safeVersion = sanitizeVersionToken(version)
             val fileName = if (safeVersion != null) {
-                "${safeId}_${width}_${safeVersion}.img"
+                "${safeId}_${width}_$safeVersion.img"
             } else {
-                "${safeId}_${width}.img"
+                "${safeId}_$width.img"
             }
             return File(coversDirFor(cacheDir, serverId), fileName)
         }
@@ -250,7 +250,7 @@ class CoverContentProvider : ContentProvider() {
             val coversDir = coversDirFor(cacheDir, serverId)
             if (!coversDir.exists()) return
             val safeId = sanitizeBookId(bookId)
-            val exactUnversioned = "${safeId}_${width}.img"
+            val exactUnversioned = "${safeId}_$width.img"
             val versionedPrefix = "${safeId}_${width}_"
             coversDir.listFiles()?.forEach { file ->
                 if (

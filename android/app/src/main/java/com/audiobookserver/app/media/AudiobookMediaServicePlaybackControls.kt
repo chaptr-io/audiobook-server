@@ -10,11 +10,11 @@ import com.audiobookserver.app.data.CoverContentProvider
 import com.audiobookserver.app.data.DownloadSyncHelper
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.suspendRunCatching
+import java.time.Instant
+import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import kotlin.math.max
 
 internal fun AudiobookMediaService.buildMediaItemsForBook(book: BookDetailDto, baseUrl: String?): List<MediaItem> {
     val authorText = book.author?.takeIf { it.isNotBlank() }
@@ -22,7 +22,9 @@ internal fun AudiobookMediaService.buildMediaItemsForBook(book: BookDetailDto, b
     val coverVersion = CoverContentProvider.extractCoverVersionToken(book.coverUrl)
     val coverUri = if (book.coverUrl != null || app.downloadStore.getLocalCoverFile(book.id) != null) {
         CoverContentProvider.uriForBook(book.id, version = coverVersion)
-    } else null
+    } else {
+        null
+    }
 
     val localTrackFiles = app.downloadStore.getLocalTrackFiles(book.id)
 
@@ -237,7 +239,11 @@ internal fun AudiobookMediaService.seekToTrackAndPosition(
     } else {
         player.seekTo(clampedPosMs)
     }
-    if (autoplay == true) player.play() else if (autoplay == false) player.pause()
+    if (autoplay == true) {
+        player.play()
+    } else if (autoplay == false) {
+        player.pause()
+    }
     flushProgressAndSession(
         forceSession = false,
         clearSession = false,
@@ -435,11 +441,17 @@ internal fun AudiobookMediaService.resetBookAudioOverride(field: String) {
     app.serverConfigStore.updateBookAudioOverride(bookId) { cur ->
         when (field) {
             "rate" -> cur.copy(playbackRate = null)
+
             "boost" -> cur.copy(volumeBoostDb = null)
+
             "auto_normalize" -> cur.copy(autoNormalizeEnabled = null)
+
             "drc" -> cur.copy(drcEnabled = null)
+
             "leveling" -> cur.copy(autoNormalizeEnabled = null, drcEnabled = null)
+
             "eq" -> cur.copy(eqPreset = null, eqBandsJson = null)
+
             "all" -> cur.copy(
                 playbackRate = null,
                 volumeBoostDb = null,
@@ -448,6 +460,7 @@ internal fun AudiobookMediaService.resetBookAudioOverride(field: String) {
                 eqPreset = null,
                 eqBandsJson = null,
             )
+
             else -> cur
         }
     }
@@ -503,4 +516,3 @@ internal fun AudiobookMediaService.stayAtBookmarkPosition() {
     persistLastPlayedSnapshot()
     flushProgressAndSession(forceSession = false, clearSession = false)
 }
-

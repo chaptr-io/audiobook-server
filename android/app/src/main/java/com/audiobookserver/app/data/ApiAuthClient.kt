@@ -2,6 +2,10 @@ package com.audiobookserver.app.data
 
 import android.util.Log
 import android.webkit.CookieManager
+import java.io.IOException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -15,10 +19,6 @@ import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.IOException
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
 
 fun interface CookieSyncer {
     fun syncCookies(serverUrl: String, accessToken: String, refreshToken: String)
@@ -103,6 +103,7 @@ internal class ApiAuthClient(
     private val onBeforeCrossUserTokenSave: ((serverId: String) -> Unit)?,
 ) {
     private val refreshMutex = Mutex()
+
     @Volatile
     private var lastRefreshTimeMs: Long = 0L
 
@@ -144,6 +145,7 @@ internal class ApiAuthClient(
                 httpClient.newCall(req).execute().use { res ->
                     when {
                         res.code == 401 -> TokenRefreshResult.UNAUTHORIZED to null
+
                         res.code == 403 -> {
                             // Only treat 403 as permanent auth expiry when our API explicitly reports
                             // code="account_disabled"; proxy/WAF/CSRF 403 must stay transient so
@@ -156,7 +158,9 @@ internal class ApiAuthClient(
                                 TokenRefreshResult.TRANSIENT_ERROR to null
                             }
                         }
+
                         !res.isSuccessful -> TokenRefreshResult.TRANSIENT_ERROR to null
+
                         else -> {
                             val body = res.body.string()
                             val parsed = runCatching {

@@ -13,9 +13,9 @@ class PlayerPreferencesStoreTest {
 
         override fun getAll(): MutableMap<String, *> = values.toMutableMap()
         override fun getString(key: String?, defValue: String?): String? = values[key] as? String ?: defValue
+
         @Suppress("UNCHECKED_CAST")
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-            values[key] as? MutableSet<String> ?: defValues
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = values[key] as? MutableSet<String> ?: defValues
         override fun getInt(key: String?, defValue: Int): Int = values[key] as? Int ?: defValue
         override fun getLong(key: String?, defValue: Long): Long = values[key] as? Long ?: defValue
         override fun getFloat(key: String?, defValue: Float): Float = values[key] as? Float ?: defValue

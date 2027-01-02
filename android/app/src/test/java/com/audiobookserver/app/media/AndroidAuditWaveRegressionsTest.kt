@@ -70,7 +70,12 @@ class AndroidAuditWaveRegressionsTest {
         var activeServer = "srv_a"
         val store = BookAudioOverrideStore(
             prefsProvider = { prefs },
-            jsonProvider = { Json { ignoreUnknownKeys = true; encodeDefaults = true } },
+            jsonProvider = {
+                Json {
+                    ignoreUnknownKeys = true
+                    encodeDefaults = true
+                }
+            },
             activeServerIdProvider = { activeServer },
         )
         store.update("book-1") { it.copy(playbackRate = 1.75f, volumeBoostDb = 6) }

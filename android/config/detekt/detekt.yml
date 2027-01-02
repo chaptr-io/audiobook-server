@@ -1,0 +1,54 @@
+# Detekt 2.0 configuration for audiobook-server Android app.
+# Builds upon Detekt's default config; existing findings are tracked in baseline.xml.
+
+complexity:
+  LongMethod:
+    # Jetpack Compose screens and state builders naturally have longer functions.
+    active: true
+    allowedLines: 120
+    ignoreAnnotated:
+      - Composable
+  LongParameterList:
+    # Composable functions often accept multiple state/callback parameters.
+    active: true
+    ignoreAnnotated:
+      - Composable
+  TooManyFunctions:
+    active: false
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 20
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated:
+      - Composable
+  InvalidPackageDeclaration:
+    # Preserve architectural invariant: ui/player/ keeps package com.audiobookserver.app.ui
+    active: false
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][_A-Za-z0-9]*'
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    # Formatting & line length are handled by ktlint (Spotless).
+    active: false
+  WildcardImport:
+    # Import hygiene is enforced by ktlint (Spotless).
+    active: false
+  ReturnCount:
+    active: false
+  ThrowsCount:
+    active: false
+  UnusedPrivateProperty:
+    active: true
+  UnusedPrivateFunction:
+    active: true
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false
+  SwallowedException:
+    active: true

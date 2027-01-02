@@ -79,9 +79,7 @@ internal object PlayerSheetVisuals {
         return (1f - clamped) * travelPx.coerceAtLeast(0f)
     }
 
-    fun sheetAlpha(progress: Float): Float {
-        return if (progress.coerceIn(0f, 1f) <= PLAYER_SHEET_VISIBILITY_EPSILON) 0f else 1f
-    }
+    fun sheetAlpha(progress: Float): Float = if (progress.coerceIn(0f, 1f) <= PLAYER_SHEET_VISIBILITY_EPSILON) 0f else 1f
 
     /**
      * Porter-Duff `SRC_OVER` compensated background alpha for the morphing sheet.
@@ -98,18 +96,14 @@ internal object PlayerSheetVisuals {
         return ((targetAlpha - miniBgAlpha) / (1f - miniBgAlpha)).coerceIn(0f, 1f)
     }
 
-    fun fullContentAlpha(progress: Float): Float {
-        return smoothstep(0.25f, 0.75f, progress.coerceIn(0f, 1f))
-    }
+    fun fullContentAlpha(progress: Float): Float = smoothstep(0.25f, 0.75f, progress.coerceIn(0f, 1f))
 
     fun scrimAlpha(progress: Float): Float {
         val clamped = progress.coerceIn(0f, 1f)
         return (clamped * 0.55f).coerceIn(0f, 0.55f)
     }
 
-    fun miniPlayerAlpha(progress: Float): Float {
-        return 1f - smoothstep(0.0f, 0.10f, progress.coerceIn(0f, 1f))
-    }
+    fun miniPlayerAlpha(progress: Float): Float = 1f - smoothstep(0.0f, 0.10f, progress.coerceIn(0f, 1f))
 
     fun bottomNavTranslationY(progress: Float, navHeightPx: Float): Float {
         val clamped = progress.coerceIn(0f, 1f)
@@ -128,9 +122,7 @@ internal object PlayerSheetVisuals {
         return (overlayHeightPx - visibleNavH).coerceIn(0f, overlayHeightPx.coerceAtLeast(0f))
     }
 
-    fun isFlyingCoverActive(progress: Float): Boolean {
-        return progress > PLAYER_SHEET_VISIBILITY_EPSILON && progress < (1f - PLAYER_SHEET_VISIBILITY_EPSILON)
-    }
+    fun isFlyingCoverActive(progress: Float): Boolean = progress > PLAYER_SHEET_VISIBILITY_EPSILON && progress < (1f - PLAYER_SHEET_VISIBILITY_EPSILON)
 
     /**
      * Computes the unscaled corner radius (in px) to apply inside the flying cover's
@@ -283,7 +275,9 @@ class PlayerSheetMotionState(
             overlayH > 1f && miniBarHeightPx > 1f -> {
                 (overlayH - bottomNavHeightPx - miniBarHeightPx).coerceIn(1f, overlayH)
             }
+
             overlayH > 1f -> overlayH
+
             else -> travelDistancePx
         }
         if (computed > 1f) {

@@ -243,9 +243,9 @@ class PlaybackHistoryStoreTest {
 
         override fun getAll(): MutableMap<String, *> = LinkedHashMap(map)
         override fun getString(key: String?, defValue: String?): String? = (map[key] as? String) ?: defValue
+
         @Suppress("UNCHECKED_CAST")
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-            (map[key] as? MutableSet<String>) ?: defValues
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = (map[key] as? MutableSet<String>) ?: defValues
         override fun getInt(key: String?, defValue: Int): Int = (map[key] as? Int) ?: defValue
         override fun getLong(key: String?, defValue: Long): Long = (map[key] as? Long) ?: defValue
         override fun getFloat(key: String?, defValue: Float): Float = (map[key] as? Float) ?: defValue
@@ -260,28 +260,56 @@ class PlaybackHistoryStoreTest {
             private var clearAll = false
 
             override fun putString(key: String?, value: String?) = apply {
-                if (key != null) { removals.remove(key); pending[key] = value }
+                if (key != null) {
+                    removals.remove(key)
+                    pending[key] = value
+                }
             }
             override fun putStringSet(key: String?, values: MutableSet<String>?) = apply {
-                if (key != null) { removals.remove(key); pending[key] = values }
+                if (key != null) {
+                    removals.remove(key)
+                    pending[key] = values
+                }
             }
             override fun putInt(key: String?, value: Int) = apply {
-                if (key != null) { removals.remove(key); pending[key] = value }
+                if (key != null) {
+                    removals.remove(key)
+                    pending[key] = value
+                }
             }
             override fun putLong(key: String?, value: Long) = apply {
-                if (key != null) { removals.remove(key); pending[key] = value }
+                if (key != null) {
+                    removals.remove(key)
+                    pending[key] = value
+                }
             }
             override fun putFloat(key: String?, value: Float) = apply {
-                if (key != null) { removals.remove(key); pending[key] = value }
+                if (key != null) {
+                    removals.remove(key)
+                    pending[key] = value
+                }
             }
             override fun putBoolean(key: String?, value: Boolean) = apply {
-                if (key != null) { removals.remove(key); pending[key] = value }
+                if (key != null) {
+                    removals.remove(key)
+                    pending[key] = value
+                }
             }
             override fun remove(key: String?) = apply {
-                if (key != null) { pending.remove(key); removals.add(key) }
+                if (key != null) {
+                    pending.remove(key)
+                    removals.add(key)
+                }
             }
-            override fun clear() = apply { clearAll = true; pending.clear(); removals.clear() }
-            override fun commit(): Boolean { apply(); return true }
+            override fun clear() = apply {
+                clearAll = true
+                pending.clear()
+                removals.clear()
+            }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
             override fun apply() {
                 if (clearAll) map.clear()
                 for (k in removals) map.remove(k)

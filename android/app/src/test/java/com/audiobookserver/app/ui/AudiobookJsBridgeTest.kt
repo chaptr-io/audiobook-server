@@ -66,34 +66,32 @@ class AudiobookJsBridgeTest {
         onAuthCleared: () -> Unit = {},
         currentPageUrlProvider: (() -> String?)? = { "https://books.example.com/" },
         expectedServerUrlProvider: (() -> String?)? = { "https://books.example.com" },
-    ): AudiobookJsBridge {
-        return AudiobookJsBridge(
-            scope = CoroutineScope(SupervisorJob() + testDispatcher),
-            webViewProvider = webViewProvider,
-            authDeps = BridgeAuthDeps(
-                authTokenStoreProvider = { authTokenStore },
-                apiClientProvider = { apiClient },
-                onStartSsoLogin = onStartSsoLogin,
-                onCrossUserSignIn = onCrossUserSignIn,
-                onAuthCleared = onAuthCleared,
-                currentPageUrlProvider = currentPageUrlProvider,
-                expectedServerUrlProvider = expectedServerUrlProvider,
-            ),
-            playbackDeps = BridgePlaybackDeps(
-                controllerProvider = { controller },
-                downloadManagerProvider = { downloadManager },
-                downloadStoreProvider = { downloadStore },
-                offlineSyncStoreProvider = { offlineSyncStore },
-                onPreferencesUpdated = onPreferencesUpdated,
-            ),
-            serverDeps = BridgeServerDeps(
-                activeServerIdProvider = activeServerIdProvider,
-                serverConfigStoreProvider = serverConfigStore?.let { { it } },
-                onOpenServerSettings = onOpenServerSettings,
-            ),
-            chromeDeps = BridgeChromeDeps(),
-        )
-    }
+    ): AudiobookJsBridge = AudiobookJsBridge(
+        scope = CoroutineScope(SupervisorJob() + testDispatcher),
+        webViewProvider = webViewProvider,
+        authDeps = BridgeAuthDeps(
+            authTokenStoreProvider = { authTokenStore },
+            apiClientProvider = { apiClient },
+            onStartSsoLogin = onStartSsoLogin,
+            onCrossUserSignIn = onCrossUserSignIn,
+            onAuthCleared = onAuthCleared,
+            currentPageUrlProvider = currentPageUrlProvider,
+            expectedServerUrlProvider = expectedServerUrlProvider,
+        ),
+        playbackDeps = BridgePlaybackDeps(
+            controllerProvider = { controller },
+            downloadManagerProvider = { downloadManager },
+            downloadStoreProvider = { downloadStore },
+            offlineSyncStoreProvider = { offlineSyncStore },
+            onPreferencesUpdated = onPreferencesUpdated,
+        ),
+        serverDeps = BridgeServerDeps(
+            activeServerIdProvider = activeServerIdProvider,
+            serverConfigStoreProvider = serverConfigStore?.let { { it } },
+            onOpenServerSettings = onOpenServerSettings,
+        ),
+        chromeDeps = BridgeChromeDeps(),
+    )
 
     private fun createMockWebView(capturedJs: MutableList<String>, callbackResult: String? = "true"): WebView {
         val wv = mockk<WebView>(relaxed = true)

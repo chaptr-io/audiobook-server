@@ -1,6 +1,8 @@
 package com.audiobookserver.app.data
 
 import com.audiobookserver.app.ui.WebAssetCache
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
@@ -8,8 +10,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.TimeUnit
 
 sealed class HtmlFetchResult {
     data class Ok(val bytes: ByteArray) : HtmlFetchResult()
@@ -121,54 +121,51 @@ internal class ApiWebProxyClient(
         url: String,
         cookieHeader: String? = null,
         maxBytes: Int = 20 * 1024 * 1024,
-    ): ByteArray? =
-        runCatching {
-            val sameOrigin = isSameOriginAsServer(url)
-            val builder = Request.Builder()
-                .url(url)
-                .get()
-            if (sameOrigin && !cookieHeader.isNullOrBlank()) {
-                builder.header("Cookie", cookieHeader)
-            }
-            htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                val ct = res.header("Content-Type")
-                if (!WebAssetCache.isValidAssetContentType(url, ct)) {
-                    return@use null
-                }
-                readBoundedBytes(res.body, maxBytes)
-            }
-        }.getOrNull()
-
-    suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? =
-        withContext(Dispatchers.IO) {
-            fetchAssetBytesBlocking(url, cookieHeader)
+    ): ByteArray? = runCatching {
+        val sameOrigin = isSameOriginAsServer(url)
+        val builder = Request.Builder()
+            .url(url)
+            .get()
+        if (sameOrigin && !cookieHeader.isNullOrBlank()) {
+            builder.header("Cookie", cookieHeader)
         }
+        htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
+            if (!res.isSuccessful) return@use null
+            val ct = res.header("Content-Type")
+            if (!WebAssetCache.isValidAssetContentType(url, ct)) {
+                return@use null
+            }
+            readBoundedBytes(res.body, maxBytes)
+        }
+    }.getOrNull()
+
+    suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? = withContext(Dispatchers.IO) {
+        fetchAssetBytesBlocking(url, cookieHeader)
+    }
 
     fun fetchImageBytesBlocking(
         url: String,
         cookieHeader: String? = null,
         maxBytes: Int = 15 * 1024 * 1024,
-    ): ByteArray? =
-        runCatching {
-            val sameOrigin = isSameOriginAsServer(url)
-            val builder = Request.Builder()
-                .url(url)
-                .get()
-            if (sameOrigin && !cookieHeader.isNullOrBlank()) {
-                builder.header("Cookie", cookieHeader)
-            }
-            val token = authTokenStore.accessToken
-            if (sameOrigin && !token.isNullOrBlank()) {
-                builder.header("Authorization", "Bearer $token")
-            }
-            coverHttpClient.newCall(builder.build()).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                val ct = res.header("Content-Type")?.lowercase().orEmpty()
-                if (!ct.startsWith("image/")) return@use null
-                readBoundedBytes(res.body, maxBytes)
-            }
-        }.getOrNull()
+    ): ByteArray? = runCatching {
+        val sameOrigin = isSameOriginAsServer(url)
+        val builder = Request.Builder()
+            .url(url)
+            .get()
+        if (sameOrigin && !cookieHeader.isNullOrBlank()) {
+            builder.header("Cookie", cookieHeader)
+        }
+        val token = authTokenStore.accessToken
+        if (sameOrigin && !token.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $token")
+        }
+        coverHttpClient.newCall(builder.build()).execute().use { res ->
+            if (!res.isSuccessful) return@use null
+            val ct = res.header("Content-Type")?.lowercase().orEmpty()
+            if (!ct.startsWith("image/")) return@use null
+            readBoundedBytes(res.body, maxBytes)
+        }
+    }.getOrNull()
 
     suspend fun fetchCoverBytes(bookId: String, width: Int = 512): ByteArray? = withContext(Dispatchers.IO) {
         val expectedServerId = resolvedServerId()

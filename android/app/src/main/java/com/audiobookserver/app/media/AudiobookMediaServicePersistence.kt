@@ -1,24 +1,23 @@
 package com.audiobookserver.app.media
 
-import com.audiobookserver.app.data.suspendRunCatching
-
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import com.audiobookserver.app.data.CoverContentProvider
-import com.audiobookserver.app.data.FileAtomics
-import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.DownloadSyncHelper
+import com.audiobookserver.app.data.FileAtomics
 import com.audiobookserver.app.data.LastPlayedSnapshot
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.ProgressDto
+import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.UpsertProgressRequest
+import com.audiobookserver.app.data.suspendRunCatching
 import com.audiobookserver.app.widget.WidgetUpdater
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal fun AudiobookMediaService.flushProgressAndSession(
     forceSession: Boolean,
@@ -248,7 +247,9 @@ internal fun AudiobookMediaService.refreshBookMetadata(bookId: String, coverChan
             val coverVersion = CoverContentProvider.extractCoverVersionToken(merged.coverUrl)
             val coverUri = if (merged.coverUrl != null || app.downloadStore.getLocalCoverFile(merged.id) != null) {
                 CoverContentProvider.uriForBook(merged.id, version = coverVersion)
-            } else null
+            } else {
+                null
+            }
 
             val itemCount = min(player.mediaItemCount, merged.tracks.size)
             for (idx in 0 until itemCount) {
@@ -295,12 +296,16 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
     val book = activeBook
     val trackIdx = if (book != null && book.tracks.isNotEmpty()) {
         player.currentMediaItemIndex.coerceIn(0, book.tracks.lastIndex)
-    } else 0
+    } else {
+        0
+    }
     val track = book?.tracks?.getOrNull(trackIdx)
     val posSec = if (book != null) max(0.0, player.currentPosition / 1000.0) else 0.0
     val durSec = if (book != null) {
         if (player.duration > 0) player.duration / 1000.0 else (track?.durationSec ?: 0.0)
-    } else 0.0
+    } else {
+        0.0
+    }
 
     val progressDto = overrideProgress ?: if (includeProgress && book != null && track != null) {
         val nowIso = Instant.now().toString()
@@ -312,7 +317,9 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
             clientUpdatedAt = nowIso,
             serverUpdatedAt = nowIso,
         )
-    } else null
+    } else {
+        null
+    }
 
     val effectiveIsPlaying = computeEffectiveIsPlaying(
         hasActiveBook = book != null,
@@ -381,4 +388,3 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
         WidgetUpdater.requestUpdate(this)
     }
 }
-

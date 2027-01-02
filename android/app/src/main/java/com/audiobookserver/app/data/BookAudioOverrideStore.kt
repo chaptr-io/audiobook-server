@@ -14,13 +14,12 @@ data class BookAudioOverride(
     val eqPreset: String? = null,
     val eqBandsJson: String? = null,
 ) {
-    fun isEmpty(): Boolean =
-        playbackRate == null &&
-            volumeBoostDb == null &&
-            autoNormalizeEnabled == null &&
-            drcEnabled == null &&
-            eqPreset == null &&
-            eqBandsJson == null
+    fun isEmpty(): Boolean = playbackRate == null &&
+        volumeBoostDb == null &&
+        autoNormalizeEnabled == null &&
+        drcEnabled == null &&
+        eqPreset == null &&
+        eqBandsJson == null
 }
 
 data class ResolvedBookAudioSettings(
@@ -53,8 +52,7 @@ class BookAudioOverrideStore(
         return "srv_${safeId}_$KEY_BOOK_AUDIO_OVERRIDES"
     }
 
-    private fun currentServerId(): String =
-        ServerRegistryHelper.sanitizeServerId(activeServerIdProvider())
+    private fun currentServerId(): String = ServerRegistryHelper.sanitizeServerId(activeServerIdProvider())
 
     private fun readAllForServer(serverId: String): MutableMap<String, BookAudioOverride> {
         val scopedKey = keyForServer(serverId)

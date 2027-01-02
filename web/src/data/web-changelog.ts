@@ -7,6 +7,31 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.105.9',
+    date: '2027-01-01',
+    title: 'Shared URL query-param helper',
+    changes: [
+      'Centralized typed URL query-parameter parsing, history-safe updates, and debounced search syncing across Stats, History, Settings, Admin, Themes, Search Results, and Releases views.',
+    ],
+  },
+  {
+    version: '1.105.8',
+    date: '2027-01-01',
+    title: 'Typed changelog and Hardcover sync requests',
+    changes: [
+      'Route changelog and web version checks through the shared typed API client for consistent timeouts and transient-error retries.',
+      'Switch bulk Hardcover sync requests to use the typed JSON request body instead of the raw escape hatch.',
+    ],
+  },
+  {
+    version: '1.105.7',
+    date: '2027-01-01',
+    title: 'Fix Full-Screen Ebook Reader Chrome on Multi-Ebook Routes',
+    changes: [
+      'Fixed ebook reader routes with an explicit ebook ID (/books/:id/read/:ebookId) so Android native mini-player and bottom navigation chrome hide properly in Read mode and arrow-key hotkeys stay scoped to page turns.',
+    ],
+  },
+  {
     version: '1.105.6',
     date: '2027-01-01',
     title: 'Modularize remaining server & web modules and remove dead exports',

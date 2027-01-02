@@ -27,14 +27,12 @@ internal fun resolveCoverUrl(
     return if (parseHttpEndpoint(resolved) != null) resolved else null
 }
 
-internal fun extensionForImageMimeType(mimeType: String): String {
-    return when (mimeType.lowercase().substringBefore(';').trim()) {
-        "image/png" -> "png"
-        "image/webp" -> "webp"
-        "image/gif" -> "gif"
-        "image/avif" -> "avif"
-        else -> "jpg"
-    }
+internal fun extensionForImageMimeType(mimeType: String): String = when (mimeType.lowercase().substringBefore(';').trim()) {
+    "image/png" -> "png"
+    "image/webp" -> "webp"
+    "image/gif" -> "gif"
+    "image/avif" -> "avif"
+    else -> "jpg"
 }
 
 internal fun sanitizeCoverFileStem(
@@ -64,7 +62,7 @@ internal fun writeSharedCoverFile(
     val stem = sanitizeCoverFileStem(title)
     val shortHash = sha256HexPrefix(bytes, 12)
     val sharedDir = File(cacheDir, SHARED_COVERS_DIR_NAME).apply { mkdirs() }
-    val targetFile = File(sharedDir, "${stem}_${shortHash}.$ext")
+    val targetFile = File(sharedDir, "${stem}_$shortHash.$ext")
 
     if (!targetFile.exists() || targetFile.length() != bytes.size.toLong()) {
         FileAtomics.writeBytesAtomically(targetFile, bytes)

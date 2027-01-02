@@ -1,6 +1,7 @@
 package com.audiobookserver.app.data
 
 import io.mockk.mockk
+import java.io.File
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -10,7 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 class ApiModelsSerializationTest {
 

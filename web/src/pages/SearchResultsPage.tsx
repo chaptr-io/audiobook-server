@@ -12,12 +12,13 @@ import {
   UserRound,
 } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { BookCard } from '../components/library/BookCard';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { SeriesCard } from '../components/library/SeriesCard';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { PageHeader } from '../components/ui/PageHeader';
+import { enumParam, stringParam, useQueryParams } from '../hooks/useQueryParams';
 import {
   CARD_SIZE_STEPS,
   COMPACT_CARD_SIZE_THRESHOLD,
@@ -186,25 +187,22 @@ function VirtualizedPeopleGrid<T>({
   );
 }
 
-type SearchCategoryTab =
-  | 'all'
-  | 'books'
-  | 'series'
-  | 'upcoming'
-  | 'missing'
-  | 'authors'
-  | 'narrators';
+const SEARCH_CATEGORY_TABS = [
+  'all',
+  'books',
+  'series',
+  'upcoming',
+  'missing',
+  'authors',
+  'narrators',
+] as const;
+
+type SearchCategoryTab = (typeof SEARCH_CATEGORY_TABS)[number];
+
+const SEARCH_CATEGORY_TAB_SET: ReadonlySet<string> = new Set(SEARCH_CATEGORY_TABS);
 
 function isValidCategoryTab(value: string | null): value is SearchCategoryTab {
-  return (
-    value === 'all' ||
-    value === 'books' ||
-    value === 'series' ||
-    value === 'upcoming' ||
-    value === 'missing' ||
-    value === 'authors' ||
-    value === 'narrators'
-  );
+  return value !== null && SEARCH_CATEGORY_TAB_SET.has(value);
 }
 
 export interface SearchResultsPageProps {
@@ -222,6 +220,11 @@ export interface SearchResultsPageProps {
   coverVersions: Record<string, number>;
 }
 
+const SEARCH_RESULTS_QUERY_SCHEMA = {
+  q: stringParam({ trim: true }),
+  type: enumParam(SEARCH_CATEGORY_TABS, 'all'),
+};
+
 export function SearchResultsPage({
   libraryId,
   libraries = [],
@@ -236,7 +239,9 @@ export function SearchResultsPage({
   trackedBooks = [],
   coverVersions,
 }: SearchResultsPageProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [{ q: query, type: activeTab }, setQueryParams] = useQueryParams(
+    SEARCH_RESULTS_QUERY_SCHEMA
+  );
   const canSearchAllLibraries = libraries.length > 1 && Boolean(onToggleSearchAllLibraries);
   const isSearchingAllLibraries = canSearchAllLibraries && searchAllLibraries;
 
@@ -253,10 +258,6 @@ export function SearchResultsPage({
   const canGrow = sizeStepIdx !== -1 && sizeStepIdx < CARD_SIZE_STEPS.length - 1;
   const compactCards = cardSizePx <= COMPACT_CARD_SIZE_THRESHOLD;
   const gridStyle = { '--search-card-size': `${cardSizePx}px` } as CSSProperties;
-
-  const query = (searchParams.get('q') ?? '').trim();
-  const typeParam = searchParams.get('type');
-  const activeTab: SearchCategoryTab = isValidCategoryTab(typeParam) ? typeParam : 'all';
 
   const prevSearchTabRef = useRef<SearchCategoryTab>(activeTab);
   useEffect(() => {
@@ -329,14 +330,7 @@ export function SearchResultsPage({
     ).narratorDetail(narratorId);
 
   const handleSelectTab = (tab: SearchCategoryTab) => {
-    if (tab === activeTab) return;
-    const next = new URLSearchParams(searchParams);
-    if (tab === 'all') {
-      next.delete('type');
-    } else {
-      next.set('type', tab);
-    }
-    setSearchParams(next);
+    setQueryParams({ type: tab });
   };
 
   const tabs: Array<{ key: SearchCategoryTab; label: string; count: number }> = [

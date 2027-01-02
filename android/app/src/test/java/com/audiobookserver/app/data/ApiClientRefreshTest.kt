@@ -3,6 +3,7 @@ package com.audiobookserver.app.data
 import android.content.Context
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -14,7 +15,6 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicInteger
 
 class ApiClientRefreshTest {
 
@@ -168,6 +168,7 @@ class ApiClientRefreshTest {
             .addInterceptor { chain ->
                 when (mode) {
                     "io" -> throw java.io.IOException("Network unreachable")
+
                     "503" -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
@@ -175,6 +176,7 @@ class ApiClientRefreshTest {
                         .message("Service Unavailable")
                         .body("".toResponseBody("application/json".toMediaType()))
                         .build()
+
                     else -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)

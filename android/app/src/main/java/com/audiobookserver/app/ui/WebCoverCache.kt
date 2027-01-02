@@ -159,9 +159,7 @@ class WebCoverCache(
             return "${sha256Hex(pathAndQuery.toByteArray(Charsets.UTF_8))}.img"
         }
 
-        fun isCacheableCoverUrl(requestUrl: String?, serverUrl: String?): Boolean {
-            return cacheKey(requestUrl, serverUrl) != null
-        }
+        fun isCacheableCoverUrl(requestUrl: String?, serverUrl: String?): Boolean = cacheKey(requestUrl, serverUrl) != null
 
         fun detectImageMimeType(bytes: ByteArray): String {
             if (bytes.size >= 12 &&

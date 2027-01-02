@@ -169,8 +169,7 @@ internal fun MainActivity.loadActiveCoverBitmap(book: BookDetailDto?) {
     }
 }
 
-internal fun MainActivity.needsComposeOverlay(): Boolean =
-    showServerSetup || savedServerUrl.isNullOrBlank() || showOfflineLibrary || webErrorMessage != null
+internal fun MainActivity.needsComposeOverlay(): Boolean = showServerSetup || savedServerUrl.isNullOrBlank() || showOfflineLibrary || webErrorMessage != null
 
 internal fun MainActivity.syncOverlayComposeState(state: MainActivity.OverlayComposeState) {
     state.savedServerUrl = savedServerUrl
@@ -223,205 +222,205 @@ internal fun MainActivity.buildBasePlayerControlsCallbacks(): PlayerControlsCall
     onDismissPlaybackError = { AudiobookMediaService.dismissPlaybackError() },
 )
 
-internal fun MainActivity.createBottomChromeComposeView(): ComposeView =
-    ComposeView(this).apply {
-        layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM,
-        )
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            updateBottomChromeHeightInset(view)
-        }
-        setContent {
-            AppThemeHost {
-                val sheetMotion = nativeChromeState.playerSheetMotion
-                val miniDragScope = rememberCoroutineScope()
-                BindPlayerSheetMotion(
-                    motionState = sheetMotion,
-                    onSettled = { syncOnlineOverlayVisibility() },
-                )
-                val nav = nativeChromeState.navState
-                if (nav.visible) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        val activeBookId = nativeChromeState.playerSnapshot.bookId
-                        if (activeBookId != null) {
-                            NativeMiniPlayer(
-                                bookDetail = nativeChromeState.activeBook,
-                                fallbackTitle = downloadsSnapshot.items.firstOrNull { it.bookId == activeBookId }?.title,
-                                playerState = nativeChromeState.playerSnapshot,
-                                coverBitmap = nativeChromeState.activeCoverBitmap,
-                                includeNavBarsPadding = false,
-                                motionState = sheetMotion,
-                                onDragStart = {
-                                    nativeChromeState.moreSheetOpen = false
-                                    nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
-                                    nativeChromeState.isOnline = hasActiveNetwork()
-                                    sheetMotion.beginDrag()
-                                    syncOnlineOverlayVisibility()
-                                },
-                                onDragDelta = { deltaY ->
-                                    sheetMotion.dragBy(deltaY, miniDragScope)
-                                },
-                                onDragEnd = { velocityY ->
-                                    sheetMotion.endDrag(
-                                        velocityPxPerSec = velocityY,
-                                        startedExpanded = false,
-                                        onTargetDecided = { expanded ->
-                                            nativeChromeState.playerExpanded = expanded
-                                        },
-                                    )
-                                },
-                                onExpand = { expandOnlinePlayer() },
-                                onTogglePlay = { jsBridge.togglePlayNative() },
-                                onSkip = { delta -> jsBridge.skipNative(delta) },
-                                onClose = {
-                                    nativeChromeState.playerExpanded = false
-                                    sheetMotion.requestSnapTo(false)
-                                    jsBridge.closePlayerNative()
-                                    syncOnlineOverlayVisibility()
-                                },
-                            )
-                        }
-                        NativeBottomNavBar(
-                            navState = nav,
-                            moreOpen = nativeChromeState.moreSheetOpen,
-                            stackedBelowMiniPlayer = activeBookId != null,
+internal fun MainActivity.createBottomChromeComposeView(): ComposeView = ComposeView(this).apply {
+    layoutParams = FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        Gravity.BOTTOM,
+    )
+    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+    addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+        updateBottomChromeHeightInset(view)
+    }
+    setContent {
+        AppThemeHost {
+            val sheetMotion = nativeChromeState.playerSheetMotion
+            val miniDragScope = rememberCoroutineScope()
+            BindPlayerSheetMotion(
+                motionState = sheetMotion,
+                onSettled = { syncOnlineOverlayVisibility() },
+            )
+            val nav = nativeChromeState.navState
+            if (nav.visible) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val activeBookId = nativeChromeState.playerSnapshot.bookId
+                    if (activeBookId != null) {
+                        NativeMiniPlayer(
+                            bookDetail = nativeChromeState.activeBook,
+                            fallbackTitle = downloadsSnapshot.items.firstOrNull { it.bookId == activeBookId }?.title,
+                            playerState = nativeChromeState.playerSnapshot,
+                            coverBitmap = nativeChromeState.activeCoverBitmap,
+                            includeNavBarsPadding = false,
                             motionState = sheetMotion,
-                            onSelectItem = { item ->
+                            onDragStart = {
                                 nativeChromeState.moreSheetOpen = false
+                                nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
+                                nativeChromeState.isOnline = hasActiveNetwork()
+                                sheetMotion.beginDrag()
                                 syncOnlineOverlayVisibility()
-                                jsBridge.pushNavigate(item.to)
                             },
-                            onToggleMore = {
-                                nativeChromeState.moreSheetOpen = !nativeChromeState.moreSheetOpen
+                            onDragDelta = { deltaY ->
+                                sheetMotion.dragBy(deltaY, miniDragScope)
+                            },
+                            onDragEnd = { velocityY ->
+                                sheetMotion.endDrag(
+                                    velocityPxPerSec = velocityY,
+                                    startedExpanded = false,
+                                    onTargetDecided = { expanded ->
+                                        nativeChromeState.playerExpanded = expanded
+                                    },
+                                )
+                            },
+                            onExpand = { expandOnlinePlayer() },
+                            onTogglePlay = { jsBridge.togglePlayNative() },
+                            onSkip = { delta -> jsBridge.skipNative(delta) },
+                            onClose = {
+                                nativeChromeState.playerExpanded = false
+                                sheetMotion.requestSnapTo(false)
+                                jsBridge.closePlayerNative()
                                 syncOnlineOverlayVisibility()
                             },
                         )
                     }
-                }
-            }
-        }
-    }
-
-internal fun MainActivity.createOnlineOverlayComposeView(): ComposeView =
-    ComposeView(this).apply {
-        layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-        )
-        visibility = View.GONE
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent {
-            AppThemeHost {
-                val activeBookId = nativeChromeState.playerSnapshot.bookId
-                if (nativeChromeState.moreSheetOpen) {
-                    NativeMoreSheet(
-                        items = nativeChromeState.navState.overflow,
+                    NativeBottomNavBar(
+                        navState = nav,
+                        moreOpen = nativeChromeState.moreSheetOpen,
+                        stackedBelowMiniPlayer = activeBookId != null,
+                        motionState = sheetMotion,
                         onSelectItem = { item ->
                             nativeChromeState.moreSheetOpen = false
                             syncOnlineOverlayVisibility()
                             jsBridge.pushNavigate(item.to)
                         },
-                        onDismiss = {
-                            nativeChromeState.moreSheetOpen = false
+                        onToggleMore = {
+                            nativeChromeState.moreSheetOpen = !nativeChromeState.moreSheetOpen
                             syncOnlineOverlayVisibility()
                         },
-                    )
-                } else if (
-                    activeBookId != null &&
-                    (nativeChromeState.playerExpanded || nativeChromeState.playerSheetMotion.isOverlayVisible)
-                ) {
-                    val downloadedDetail by produceState<BookDetailDto?>(
-                        initialValue = null,
-                        key1 = activeBookId,
-                        key2 = nativeChromeState.activeBook == null,
-                    ) {
-                        value = if (nativeChromeState.activeBook == null) {
-                            withContext(Dispatchers.IO) {
-                                app.downloadStore.getDownloadedBook(activeBookId)?.book
-                            }
-                        } else {
-                            null
-                        }
-                    }
-                    val detail = nativeChromeState.activeBook ?: downloadedDetail
-                    val activeDownloadState by remember(activeBookId) {
-                        combine(
-                            app.downloadManager.stateFlow.map { snap ->
-                                snap.items.firstOrNull { it.bookId == activeBookId }
-                            }.distinctUntilChanged(),
-                            flow {
-                                emit(null)
-                                app.downloadManager.progressFlow.collect { upd ->
-                                    if (upd.bookId == activeBookId) emit(upd)
-                                }
-                            },
-                        ) { item, progressUpd ->
-                            if (item != null && progressUpd != null && item.status == "downloading") {
-                                item.copy(
-                                    bytesDownloaded = progressUpd.bytesDownloaded,
-                                    totalBytes = progressUpd.totalBytes,
-                                )
-                            } else {
-                                item
-                            }
-                        }.distinctUntilChanged()
-                    }.collectAsState(initial = null)
-                    val controls = remember(activeBookId, detail) {
-                        buildBasePlayerControlsCallbacks().copy(
-                            onUpdatePreferences = { prefs ->
-                                updateOfflinePlayerPreferences(prefs)
-                                nativeChromeState.playerPreferences = prefs
-                            },
-                            onCreateBookmark = { note -> createNativeBookmark(activeBookId, note) },
-                            onUpdateBookmark = { id, newTitle -> updateNativeBookmark(activeBookId, id, newTitle) },
-                            onDeleteBookmark = { id -> deleteNativeBookmark(activeBookId, id) },
-                            onRefreshBookmarks = { refreshNativeBookmarks(activeBookId) },
-                            onJumpToBookmark = { bm -> jumpToNativeBookmark(detail, bm) },
-                            onRefreshPlaybackHistory = { refreshNativePlaybackHistory(activeBookId) },
-                            onClearPlaybackHistory = { clearNativePlaybackHistory(activeBookId) },
-                        )
-                    }
-                    OfflineNowPlayingSheet(
-                        title = detail?.title ?: "Playing",
-                        author = detail?.author,
-                        coverBitmap = nativeChromeState.activeCoverBitmap,
-                        bookDetail = detail,
-                        playerState = nativeChromeState.playerSnapshot,
-                        preferences = nativeChromeState.playerPreferences,
-                        serverId = app.serverConfigStore.activeServerId.orEmpty(),
-                        bookmarks = nativeChromeState.bookmarks,
-                        bookmarksError = nativeChromeState.bookmarksError,
-                        bookmarksBusy = nativeChromeState.bookmarksBusy,
-                        playbackHistory = nativeChromeState.playbackHistory,
-                        isOnline = nativeChromeState.isOnline,
-                        downloadState = activeDownloadState,
-                        onCollapse = { collapseOnlinePlayer() },
-                        onClosePlayer = {
-                            nativeChromeState.playerExpanded = false
-                            nativeChromeState.playerSheetMotion.requestSnapTo(false)
-                            jsBridge.closePlayerNative()
-                            syncOnlineOverlayVisibility()
-                        },
-                        controls = controls,
-                        onOpenBookDetail = if (nativeChromeState.isOnline) {
-                            {
-                                collapseOnlinePlayer()
-                                jsBridge.pushNavigate("/books/$activeBookId")
-                            }
-                        } else null,
-                        onStartDownload = { app.downloadManager.enqueueDownload(activeBookId) },
-                        onCancelDownload = { app.downloadManager.cancelDownload(activeBookId) },
-                        onRemoveDownload = { app.downloadManager.deleteDownload(activeBookId) },
-                        motionState = nativeChromeState.playerSheetMotion,
-                        onDragDismissTarget = { nativeChromeState.playerExpanded = false },
                     )
                 }
             }
         }
     }
+}
+
+internal fun MainActivity.createOnlineOverlayComposeView(): ComposeView = ComposeView(this).apply {
+    layoutParams = FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+    )
+    visibility = View.GONE
+    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+    setContent {
+        AppThemeHost {
+            val activeBookId = nativeChromeState.playerSnapshot.bookId
+            if (nativeChromeState.moreSheetOpen) {
+                NativeMoreSheet(
+                    items = nativeChromeState.navState.overflow,
+                    onSelectItem = { item ->
+                        nativeChromeState.moreSheetOpen = false
+                        syncOnlineOverlayVisibility()
+                        jsBridge.pushNavigate(item.to)
+                    },
+                    onDismiss = {
+                        nativeChromeState.moreSheetOpen = false
+                        syncOnlineOverlayVisibility()
+                    },
+                )
+            } else if (
+                activeBookId != null &&
+                (nativeChromeState.playerExpanded || nativeChromeState.playerSheetMotion.isOverlayVisible)
+            ) {
+                val downloadedDetail by produceState<BookDetailDto?>(
+                    initialValue = null,
+                    key1 = activeBookId,
+                    key2 = nativeChromeState.activeBook == null,
+                ) {
+                    value = if (nativeChromeState.activeBook == null) {
+                        withContext(Dispatchers.IO) {
+                            app.downloadStore.getDownloadedBook(activeBookId)?.book
+                        }
+                    } else {
+                        null
+                    }
+                }
+                val detail = nativeChromeState.activeBook ?: downloadedDetail
+                val activeDownloadState by remember(activeBookId) {
+                    combine(
+                        app.downloadManager.stateFlow.map { snap ->
+                            snap.items.firstOrNull { it.bookId == activeBookId }
+                        }.distinctUntilChanged(),
+                        flow {
+                            emit(null)
+                            app.downloadManager.progressFlow.collect { upd ->
+                                if (upd.bookId == activeBookId) emit(upd)
+                            }
+                        },
+                    ) { item, progressUpd ->
+                        if (item != null && progressUpd != null && item.status == "downloading") {
+                            item.copy(
+                                bytesDownloaded = progressUpd.bytesDownloaded,
+                                totalBytes = progressUpd.totalBytes,
+                            )
+                        } else {
+                            item
+                        }
+                    }.distinctUntilChanged()
+                }.collectAsState(initial = null)
+                val controls = remember(activeBookId, detail) {
+                    buildBasePlayerControlsCallbacks().copy(
+                        onUpdatePreferences = { prefs ->
+                            updateOfflinePlayerPreferences(prefs)
+                            nativeChromeState.playerPreferences = prefs
+                        },
+                        onCreateBookmark = { note -> createNativeBookmark(activeBookId, note) },
+                        onUpdateBookmark = { id, newTitle -> updateNativeBookmark(activeBookId, id, newTitle) },
+                        onDeleteBookmark = { id -> deleteNativeBookmark(activeBookId, id) },
+                        onRefreshBookmarks = { refreshNativeBookmarks(activeBookId) },
+                        onJumpToBookmark = { bm -> jumpToNativeBookmark(detail, bm) },
+                        onRefreshPlaybackHistory = { refreshNativePlaybackHistory(activeBookId) },
+                        onClearPlaybackHistory = { clearNativePlaybackHistory(activeBookId) },
+                    )
+                }
+                OfflineNowPlayingSheet(
+                    title = detail?.title ?: "Playing",
+                    author = detail?.author,
+                    coverBitmap = nativeChromeState.activeCoverBitmap,
+                    bookDetail = detail,
+                    playerState = nativeChromeState.playerSnapshot,
+                    preferences = nativeChromeState.playerPreferences,
+                    serverId = app.serverConfigStore.activeServerId.orEmpty(),
+                    bookmarks = nativeChromeState.bookmarks,
+                    bookmarksError = nativeChromeState.bookmarksError,
+                    bookmarksBusy = nativeChromeState.bookmarksBusy,
+                    playbackHistory = nativeChromeState.playbackHistory,
+                    isOnline = nativeChromeState.isOnline,
+                    downloadState = activeDownloadState,
+                    onCollapse = { collapseOnlinePlayer() },
+                    onClosePlayer = {
+                        nativeChromeState.playerExpanded = false
+                        nativeChromeState.playerSheetMotion.requestSnapTo(false)
+                        jsBridge.closePlayerNative()
+                        syncOnlineOverlayVisibility()
+                    },
+                    controls = controls,
+                    onOpenBookDetail = if (nativeChromeState.isOnline) {
+                        {
+                            collapseOnlinePlayer()
+                            jsBridge.pushNavigate("/books/$activeBookId")
+                        }
+                    } else {
+                        null
+                    },
+                    onStartDownload = { app.downloadManager.enqueueDownload(activeBookId) },
+                    onCancelDownload = { app.downloadManager.cancelDownload(activeBookId) },
+                    onRemoveDownload = { app.downloadManager.deleteDownload(activeBookId) },
+                    motionState = nativeChromeState.playerSheetMotion,
+                    onDragDismissTarget = { nativeChromeState.playerExpanded = false },
+                )
+            }
+        }
+    }
+}
 
 internal fun MainActivity.ensureOverlayComposeView(): ComposeView {
     overlayComposeView?.let { existing ->

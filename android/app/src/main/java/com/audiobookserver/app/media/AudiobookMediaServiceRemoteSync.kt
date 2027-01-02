@@ -9,26 +9,24 @@ import com.audiobookserver.app.data.OfflineSyncStore
 import com.audiobookserver.app.data.ProgressDto
 import com.audiobookserver.app.data.UpsertProgressResponse
 import com.audiobookserver.app.widget.WidgetUpdater
+import java.io.IOException
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import kotlin.math.max
-import kotlin.math.min
 
-internal fun AudiobookMediaService.currentLocalPositionForBook(book: BookDetailDto): SafeSyncPosition? {
-    return resolveSafeSyncPosition(
-        mediaItemCount = player.mediaItemCount,
-        isPlayerIdle = player.playbackState == Player.STATE_IDLE,
-        reportedTrackIndex = player.currentMediaItemIndex,
-        reportedPositionSec = player.currentPosition / 1000.0,
-        lastValidTrackIndex = lastValidTrackIndex,
-        lastValidPositionSec = lastValidPositionSec,
-        trackCount = book.tracks.size,
-    )
-}
+internal fun AudiobookMediaService.currentLocalPositionForBook(book: BookDetailDto): SafeSyncPosition? = resolveSafeSyncPosition(
+    mediaItemCount = player.mediaItemCount,
+    isPlayerIdle = player.playbackState == Player.STATE_IDLE,
+    reportedTrackIndex = player.currentMediaItemIndex,
+    reportedPositionSec = player.currentPosition / 1000.0,
+    lastValidTrackIndex = lastValidTrackIndex,
+    lastValidPositionSec = lastValidPositionSec,
+    trackCount = book.tracks.size,
+)
 
 internal suspend fun AudiobookMediaService.fetchAndReconcileServerProgress(book: BookDetailDto): BookDetailDto? {
     if (!hasActiveNetwork()) return null
@@ -97,10 +95,12 @@ internal fun AudiobookMediaService.applyRemoteSeek(
                 resolvedPositionSec = resolved.positionSec
             }
         }
+
         targetPositionSec <= 0.0 -> {
             targetIdx = 0
             resolvedPositionSec = 0.0
         }
+
         else -> {
             val resolved = ChapterTimelineHelper.resolveProgressForTracks(
                 tracks = book.tracks.take(maxIdx + 1),
@@ -129,7 +129,9 @@ internal fun AudiobookMediaService.applyRemoteSeek(
             timeline = ChapterTimelineHelper.buildBookTimeline(freshBook)
             freshBook
         }
+
         remoteProgress != null -> book.copy(progress = remoteProgress)
+
         else -> book
     }
     activeBook = updatedBook
@@ -312,16 +314,18 @@ internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer(
                 freshBook = freshBook,
             )
         }
+
         is RemoteProgressDecision.ClearPausedPlayer -> {
             clearPausedPlayerWithoutSync(mappedRemote)
         }
+
         is RemoteProgressDecision.KeepLocal -> {
             val remoteMs = parseIsoEpochMs(mappedRemote.clientUpdatedAt.ifBlank { mappedRemote.serverUpdatedAt })
             val localMs = localProgressUpdatedAtMs
             if (remoteMs != null && (localMs == null || remoteMs >= localMs)) {
                 val updatedBook = if (
                     freshBook != null && freshBook.id == book.id &&
-                        freshBook.tracks.map { it.id } == book.tracks.map { it.id }
+                    freshBook.tracks.map { it.id } == book.tracks.map { it.id }
                 ) {
                     timeline = ChapterTimelineHelper.buildBookTimeline(freshBook)
                     freshBook
@@ -385,4 +389,3 @@ internal fun AudiobookMediaService.onServerProgressSynced(bookId: String, respon
         applyRemoteProgressToPausedPlayer(response.progress)
     }
 }
-

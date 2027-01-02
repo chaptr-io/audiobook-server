@@ -62,9 +62,7 @@ object CoverPaletteExtractor {
         0.75f,
         true,
     ) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverAmbientPalette>?): Boolean {
-            return size > MAX_CACHE_ENTRIES
-        }
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverAmbientPalette>?): Boolean = size > MAX_CACHE_ENTRIES
     }
 
     fun getCached(key: String?): CoverAmbientPalette? {
@@ -239,13 +237,11 @@ object CoverPaletteExtractor {
         maxL: Float,
         minS: Float,
         maxS: Float,
-    ): Hsl {
-        return Hsl(
-            h = ((hsl.h % 360f) + 360f) % 360f,
-            s = hsl.s.coerceIn(minS, maxS),
-            l = hsl.l.coerceIn(minL, maxL),
-        )
-    }
+    ): Hsl = Hsl(
+        h = ((hsl.h % 360f) + 360f) % 360f,
+        s = hsl.s.coerceIn(minS, maxS),
+        l = hsl.l.coerceIn(minL, maxL),
+    )
 
     private fun hueDistanceDeg(h1: Float, h2: Float): Float {
         val diff = abs(h1 - h2) % 360f

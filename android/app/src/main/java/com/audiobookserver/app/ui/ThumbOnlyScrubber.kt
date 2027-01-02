@@ -98,9 +98,7 @@ object ThumbOnlyScrubberMath {
         touchX: Float,
         thumbCenterX: Float,
         hitRadiusPx: Float,
-    ): Boolean {
-        return abs(touchX - thumbCenterX) <= hitRadiusPx
-    }
+    ): Boolean = abs(touchX - thumbCenterX) <= hitRadiusPx
 
     fun computeValueFromX(
         x: Float,
@@ -117,9 +115,7 @@ object ThumbOnlyScrubberMath {
         pointerY: Float,
         trackCenterY: Float,
         cancelDistancePx: Float,
-    ): Boolean {
-        return abs(pointerY - trackCenterY) > cancelDistancePx
-    }
+    ): Boolean = abs(pointerY - trackCenterY) > cancelDistancePx
 
     fun shouldOfferUndoSeek(
         previousOverallSec: Double,
@@ -134,9 +130,7 @@ object ThumbOnlyScrubberMath {
         isPlaying: Boolean,
         locked: Boolean,
         fraction: Float,
-    ): Boolean {
-        return isPlaying && !locked && fraction.isFinite() && fraction > 0f
-    }
+    ): Boolean = isPlaying && !locked && fraction.isFinite() && fraction > 0f
 }
 
 @Composable

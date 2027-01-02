@@ -35,14 +35,17 @@ enum class ShakeIntensity(val key: String, val sliderValue: Int, val thresholdG:
                     val t = v.toFloat() / LIGHT.sliderValue
                     MIN_THRESHOLD_G + t * (LIGHT.thresholdG - MIN_THRESHOLD_G)
                 }
+
                 v <= MEDIUM.sliderValue -> {
                     val t = (v - LIGHT.sliderValue).toFloat() / (MEDIUM.sliderValue - LIGHT.sliderValue)
                     LIGHT.thresholdG + t * (MEDIUM.thresholdG - LIGHT.thresholdG)
                 }
+
                 v <= STRONG.sliderValue -> {
                     val t = (v - MEDIUM.sliderValue).toFloat() / (STRONG.sliderValue - MEDIUM.sliderValue)
                     MEDIUM.thresholdG + t * (STRONG.thresholdG - MEDIUM.thresholdG)
                 }
+
                 else -> {
                     val t = (v - STRONG.sliderValue).toFloat() / (100 - STRONG.sliderValue)
                     STRONG.thresholdG + t * (MAX_THRESHOLD_G - STRONG.thresholdG)
@@ -91,7 +94,7 @@ class ShakeDetectorLogic(
         peakThresholdG = ShakeIntensity.thresholdGFor(intensity)
     }
 
-        private var lastSampleMs: Long = Long.MIN_VALUE
+    private var lastSampleMs: Long = Long.MIN_VALUE
 
     fun reset() {
         initialized = false
@@ -252,9 +255,8 @@ class AndroidShakeDetector internal constructor(
         internal fun shouldReacquireWakeLock(
             desiredDeadlineElapsedMs: Long,
             currentExpiresAtElapsedMs: Long,
-        ): Boolean =
-            currentExpiresAtElapsedMs == Long.MIN_VALUE ||
-                desiredDeadlineElapsedMs > currentExpiresAtElapsedMs + WAKE_LOCK_EXTEND_THRESHOLD_MS
+        ): Boolean = currentExpiresAtElapsedMs == Long.MIN_VALUE ||
+            desiredDeadlineElapsedMs > currentExpiresAtElapsedMs + WAKE_LOCK_EXTEND_THRESHOLD_MS
     }
 
     fun stop() {

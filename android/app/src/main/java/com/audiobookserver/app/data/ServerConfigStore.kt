@@ -15,7 +15,12 @@ class ServerConfigStore(context: Context) {
     private val prefs: SharedPreferences by lazy {
         appContext.getSharedPreferences("audiobook_server_config", Context.MODE_PRIVATE)
     }
-    private val json by lazy { Json { ignoreUnknownKeys = true; encodeDefaults = true } }
+    private val json by lazy {
+        Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+    }
     private val playerPrefs = PlayerPreferencesStore { prefs }
     private val bookAudioOverrides = BookAudioOverrideStore(
         prefsProvider = { prefs },
@@ -24,6 +29,7 @@ class ServerConfigStore(context: Context) {
     )
 
     private val registryLock = Any()
+
     @Volatile
     private var loaded = false
     private var cachedServers: List<SavedServer> = emptyList()
@@ -49,14 +55,11 @@ class ServerConfigStore(context: Context) {
         }
     }
 
-    private fun lastPlayedKeyFor(serverId: String): String =
-        "$KEY_LAST_PLAYED_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
+    private fun lastPlayedKeyFor(serverId: String): String = "$KEY_LAST_PLAYED_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
 
-    private fun miniPlayerOpenKeyFor(serverId: String): String =
-        "$KEY_MINI_PLAYER_OPEN_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
+    private fun miniPlayerOpenKeyFor(serverId: String): String = "$KEY_MINI_PLAYER_OPEN_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
 
-    private fun lastSignedInUsernameKeyFor(serverId: String): String =
-        "$KEY_LAST_SIGNED_IN_USER_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
+    private fun lastSignedInUsernameKeyFor(serverId: String): String = "$KEY_LAST_SIGNED_IN_USER_PREFIX${ServerRegistryHelper.sanitizeServerId(serverId)}"
 
     private fun readSavedServersLocked(): List<SavedServer> {
         ensureLoaded()
@@ -300,16 +303,14 @@ class ServerConfigStore(context: Context) {
     var defaultEqBandsJson: String by playerPrefs::defaultEqBandsJson
 
     // Delegated per-book audio overrides
-    fun getBookAudioOverride(bookId: String): BookAudioOverride? =
-        bookAudioOverrides.get(bookId)
+    fun getBookAudioOverride(bookId: String): BookAudioOverride? = bookAudioOverrides.get(bookId)
 
     fun updateBookAudioOverride(
         bookId: String,
         transform: (BookAudioOverride) -> BookAudioOverride,
     ): BookAudioOverride = bookAudioOverrides.update(bookId, transform)
 
-    fun resolveBookAudioSettings(bookId: String): ResolvedBookAudioSettings =
-        bookAudioOverrides.resolve(bookId, playerPrefs)
+    fun resolveBookAudioSettings(bookId: String): ResolvedBookAudioSettings = bookAudioOverrides.resolve(bookId, playerPrefs)
 
     fun clearBookAudioOverridesForServer(serverId: String) {
         bookAudioOverrides.clearForServer(serverId)
@@ -363,11 +364,9 @@ class ServerConfigStore(context: Context) {
         }
     }
 
-    fun writeSyncedPlayerPreferences(prefsDto: PlayerPreferencesDto) =
-        playerPrefs.writeSyncedPlayerPreferences(prefsDto)
+    fun writeSyncedPlayerPreferences(prefsDto: PlayerPreferencesDto) = playerPrefs.writeSyncedPlayerPreferences(prefsDto)
 
-    fun readPlayerPreferencesDto(): PlayerPreferencesDto =
-        playerPrefs.readPlayerPreferencesDto()
+    fun readPlayerPreferencesDto(): PlayerPreferencesDto = playerPrefs.readPlayerPreferencesDto()
 
     private val visualThemeIdFlowLazy = lazy {
         MutableStateFlow(prefs.getString(KEY_VISUAL_THEME_ID, DEFAULT_VISUAL_THEME_ID) ?: DEFAULT_VISUAL_THEME_ID)

@@ -26,12 +26,14 @@ class NowPlayingWidgetReceiver : AppWidgetProvider() {
                 }
                 return
             }
+
             ACTION_REWIND -> {
                 runAsyncBroadcast(context, "rewind") { appContext ->
                     sendWidgetServiceCommand(appContext, AudiobookMediaService.CMD_REWIND)
                 }
                 return
             }
+
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 runAsyncBroadcast(context, "package replace") { appContext ->
                     NowPlayingWidget.updateAllWidgets(appContext)

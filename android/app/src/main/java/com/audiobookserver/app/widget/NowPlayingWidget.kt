@@ -19,12 +19,12 @@ import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.media.AudiobookMediaService
 import com.audiobookserver.app.ui.CoverBitmapDecoder
 import com.audiobookserver.app.ui.MainActivity
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 object NowPlayingWidget {
 

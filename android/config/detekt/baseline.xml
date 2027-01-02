@@ -1,0 +1,151 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:ApiAuthClient.kt:ApiAuthClient$!force &amp;&amp; failedAccessToken != null &amp;&amp; !currentAccess.isNullOrBlank() &amp;&amp; currentAccess != failedAccessToken</ID>
+    <ID>ComplexCondition:ApiAuthClient.kt:ApiAuthClient$!force &amp;&amp; tokenBeforeLock != null &amp;&amp; currentRefresh != tokenBeforeLock &amp;&amp; (System.currentTimeMillis() - lastRefreshTimeMs) &lt; 15_000L</ID>
+    <ID>ComplexCondition:ApiWebProxyClient.kt:initial.scheme.equals("http", ignoreCase = true) &amp;&amp; initial.port == 80 &amp;&amp; resolved.scheme.equals("https", ignoreCase = true) &amp;&amp; resolved.port == 443 &amp;&amp; resolved.host.equals(initial.host, ignoreCase = true)</ID>
+    <ID>ComplexCondition:AudiobookMediaServiceBookLoader.kt:autoplay &amp;&amp; (!applyToPlayer || player.isPlaying || player.playWhenReady)</ID>
+    <ID>ComplexCondition:AudiobookMediaServiceNetworkRecovery.kt:activeBook != null &amp;&amp; (player.playbackState == Player.STATE_IDLE || (player.playbackState == Player.STATE_BUFFERING &amp;&amp; recoveryJob?.isActive != true))</ID>
+    <ID>ComplexCondition:BridgeAuthDelegate.kt:BridgeAuthDelegate$serverDeps.activeServerIdProvider() != originServerId || (originWebView != null &amp;&amp; currentWebView !== originWebView) || !isCurrentOriginTrusted()</ID>
+    <ID>ComplexCondition:ChapterTimeline.kt:ChapterTimelineHelper$overallFallback &gt; 0.0 &amp;&amp; tracks.size &gt; 1 &amp;&amp; firstDur &gt; 0.0 &amp;&amp; overallFallback &gt; firstDur</ID>
+    <ID>ComplexCondition:CoverContentProvider.kt:CoverContentProvider.Companion$file.isFile &amp;&amp; file.name != keepFileName &amp;&amp; (file.name == exactUnversioned || file.name.startsWith(versionedPrefix))</ID>
+    <ID>ComplexCondition:CoverPaletteExtractor.kt:CoverPaletteExtractor$bitmap == null || bitmap.isRecycled || bitmap.width &lt;= 0 || bitmap.height &lt;= 0</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$hasStartedSessionWork || isActivityStopped || isFinishing || isDestroyed</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$pendingNativeExpandPlayer &amp;&amp; effectiveSnapshot.bookId != null &amp;&amp; !showOfflineLibrary &amp;&amp; !showServerSetup</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$returningFromStop &amp;&amp; webContentReady &amp;&amp; !showOfflineLibrary &amp;&amp; !showServerSetup &amp;&amp; webErrorMessage == null</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$topPx != insetTopPx || bottomPx != insetBottomPx || imeChanged || !hasAppliedInsets</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$wv == null || !wv.isAttachedToWindow || wv.width != snapshot.width || wv.height != snapshot.height</ID>
+    <ID>ComplexCondition:MainActivityConnectionController.kt:MainActivityConnectionController$activity.isFinishing || activity.isDestroyed || activity.webContentReady || activity.needsComposeOverlay()</ID>
+    <ID>ComplexCondition:MainActivityConnectionController.kt:MainActivityConnectionController.&lt;no name provided&gt;$!activity.isFinishing &amp;&amp; !activity.isDestroyed &amp;&amp; !hasActiveNetwork() &amp;&amp; !activity.showServerSetup &amp;&amp; !activity.savedServerUrl.isNullOrBlank() &amp;&amp; !activity.showOfflineLibrary &amp;&amp; !activity.isViewingLocalOfflineReader()</ID>
+    <ID>ComplexCondition:MainActivityResumeSnapshot.kt:previous != null &amp;&amp; previous !== bitmap &amp;&amp; previous !== shownResumeBitmap &amp;&amp; !previous.isRecycled</ID>
+    <ID>ComplexCondition:MainActivityResumeSnapshot.kt:showImmediately &amp;&amp; existing != null &amp;&amp; shownResumeBitmap == null &amp;&amp; !showServerSetup &amp;&amp; !showOfflineLibrary &amp;&amp; webErrorMessage == null &amp;&amp; !nativeChromeState.playerExpanded &amp;&amp; !nativeChromeState.moreSheetOpen</ID>
+    <ID>ComplexCondition:MainActivityResumeSnapshot.kt:wv == null || !wv.isAttachedToWindow || wv.width &lt;= 0 || wv.height &lt;= 0</ID>
+    <ID>ComplexCondition:MainActivityShellRevalidator.kt:!isFinishing &amp;&amp; !isDestroyed &amp;&amp; shouldApplyServerScopedResult( expectedServerId = expectedServerId, currentServerId = app.serverConfigStore.activeServerId, expectedUrl = serverUrl, currentUrl = savedServerUrl, ) &amp;&amp; !showOfflineLibrary &amp;&amp; !showServerSetup &amp;&amp; webErrorMessage == null</ID>
+    <ID>ComplexCondition:MainActivityShellRevalidator.kt:!isFinishing &amp;&amp; !isDestroyed &amp;&amp; shouldApplyServerScopedResult( expectedServerId = expectedServerId, currentServerId = app.serverConfigStore.activeServerId, expectedUrl = serverUrl, currentUrl = savedServerUrl, ) &amp;&amp; !showOfflineLibrary &amp;&amp; webErrorMessage == null</ID>
+    <ID>ComplexCondition:MainActivitySsoAndIntents.kt:launchIntent.action == Intent.ACTION_VIEW &amp;&amp; intentData != null &amp;&amp; intentData.scheme == "audiobookserver" &amp;&amp; intentData.host == "auth" &amp;&amp; intentData.path == "/sso-callback"</ID>
+    <ID>ComplexCondition:MainActivityWebView.kt:&lt;no name provided&gt;$bypassShellCacheOnce || isReload || (!hasActiveNetwork() &amp;&amp; !isOfflineReaderRoute)</ID>
+    <ID>ComplexCondition:NowPlayingWidget.kt:!targetWidth.isFinite() || !targetHeight.isFinite() || targetWidth &lt;= 0f || targetHeight &lt;= 0f</ID>
+    <ID>ComplexCondition:NowPlayingWidget.kt:rect.left == 0 &amp;&amp; rect.top == 0 &amp;&amp; rect.width == source.width &amp;&amp; rect.height == source.height</ID>
+    <ID>ComplexCondition:OfflineSyncStore.kt:OfflineSyncStore$existing != null &amp;&amp; existingTs.isNotBlank() &amp;&amp; incomingTs.isNotBlank() &amp;&amp; !isTimestampNewerOrEqual(incomingTs, existingTs)</ID>
+    <ID>ComplexCondition:PlaybackHistoryStore.kt:PlaybackHistoryStore.Companion$!isPlayPauseFlip &amp;&amp; sameTrack &amp;&amp; posDelta &lt; DEDUP_POSITION_DELTA_SEC &amp;&amp; timeDelta &lt; DEDUP_TIME_WINDOW_MS</ID>
+    <ID>ComplexCondition:PlayerSleepAndChaptersDialogs.kt:sleepTimerKind == "minutes" &amp;&amp; sleepDurationSec != null &amp;&amp; sleepDurationSec &gt; 0 &amp;&amp; SLEEP_PRESETS.none { it * 60 == sleepDurationSec }</ID>
+    <ID>ComplexCondition:ProgressSyncManager.kt:hasUnsyncedLocalChange &amp;&amp; localUpdatedAtMs != null &amp;&amp; (remoteMs == null || localUpdatedAtMs &gt;= remoteMs)</ID>
+    <ID>ComplexCondition:ServerSetupScreen.kt:host == "localhost" || host == "::1" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".internal")</ID>
+    <ID>ComplexCondition:SleepAndShakeCoordinator.kt:SleepAndShakeCoordinator$!fadeOutConfig.enabled || !isPlaying || exactRemainingRealSec == null || fadeOutConfig.durationSec &lt;= 0</ID>
+    <ID>ComplexCondition:SmartRewindCalculator.kt:SmartRewindCalculator$chapterStartSec != null &amp;&amp; chapterStartSec.isFinite() &amp;&amp; chapterStartSec &gt; 0.0 &amp;&amp; safePos &gt; chapterStartSec + 3.0</ID>
+    <ID>ComplexCondition:VisualThemePresets.kt:VisualThemes$palette == null || palette == CoverAmbientPalette.Neutral || palette.accent.alpha &lt;= 0f || base.style.chameleonMode == "off"</ID>
+    <ID>ComplexCondition:WebCoverCache.kt:WebCoverCache.Companion$bytes.size &gt;= 12 &amp;&amp; bytes[0] == 'R'.code.toByte() &amp;&amp; bytes[1] == 'I'.code.toByte() &amp;&amp; bytes[2] == 'F'.code.toByte() &amp;&amp; bytes[3] == 'F'.code.toByte() &amp;&amp; bytes[8] == 'W'.code.toByte() &amp;&amp; bytes[9] == 'E'.code.toByte() &amp;&amp; bytes[10] == 'B'.code.toByte() &amp;&amp; bytes[11] == 'P'.code.toByte()</ID>
+    <ID>ComplexCondition:WebCoverCache.kt:WebCoverCache.Companion$bytes.size &gt;= 12 &amp;&amp; bytes[4] == 'f'.code.toByte() &amp;&amp; bytes[5] == 't'.code.toByte() &amp;&amp; bytes[6] == 'y'.code.toByte() &amp;&amp; bytes[7] == 'p'.code.toByte() &amp;&amp; bytes[8] == 'a'.code.toByte() &amp;&amp; bytes[9] == 'v'.code.toByte() &amp;&amp; bytes[10] == 'i'.code.toByte() &amp;&amp; bytes[11] == 'f'.code.toByte()</ID>
+    <ID>ComplexCondition:WebCoverCache.kt:WebCoverCache.Companion$bytes.size &gt;= 4 &amp;&amp; bytes[0] == 'G'.code.toByte() &amp;&amp; bytes[1] == 'I'.code.toByte() &amp;&amp; bytes[2] == 'F'.code.toByte() &amp;&amp; bytes[3] == '8'.code.toByte()</ID>
+    <ID>ComplexCondition:WebCoverCache.kt:WebCoverCache.Companion$bytes.size &gt;= 4 &amp;&amp; bytes[0] == 0x89.toByte() &amp;&amp; bytes[1] == 0x50.toByte() &amp;&amp; bytes[2] == 0x4E.toByte() &amp;&amp; bytes[3] == 0x47.toByte()</ID>
+    <ID>ComplexCondition:WebShellCache.kt:WebShellCache.Companion$path == "/api" || path.startsWith("/api/") || path == "/health" || path.startsWith("/assets/")</ID>
+    <ID>ComplexCondition:WebViewDownloadHelper.kt:ch.code &gt;= 0x20 &amp;&amp; ch.code != 0x7f &amp;&amp; ch != '"' &amp;&amp; ch != '*' &amp;&amp; ch != '&lt;' &amp;&amp; ch != '&gt;' &amp;&amp; ch != '?' &amp;&amp; ch != '|' &amp;&amp; ch != ':'</ID>
+    <ID>ComplexCondition:WebViewLinkPolicy.kt:server.scheme == "http" &amp;&amp; server.port == 80 &amp;&amp; page.scheme == "https" &amp;&amp; page.port == 443 &amp;&amp; page.host == server.host</ID>
+    <ID>ComplexCondition:WebViewLinkPolicy.kt:server.scheme == "http" &amp;&amp; server.port == 80 &amp;&amp; target.scheme == "https" &amp;&amp; target.port == 443 &amp;&amp; target.host == server.host</ID>
+    <ID>CyclomaticComplexMethod:ApiAuthClient.kt:ApiAuthClient$suspend fun refreshTokensDetailed: TokenRefreshResult</ID>
+    <ID>CyclomaticComplexMethod:ApiDownloadClient.kt:ApiDownloadClient$suspend fun downloadTrackToFile: Long</ID>
+    <ID>CyclomaticComplexMethod:AudiobookMediaService.kt:AudiobookMediaService$internal fun resumePlayback</ID>
+    <ID>CyclomaticComplexMethod:AudiobookMediaServiceBookLoader.kt:internal suspend fun AudiobookMediaService.prepareAndLoadBook: LoadedBookPlaybackPlan?</ID>
+    <ID>CyclomaticComplexMethod:AudiobookMediaServicePersistence.kt:internal fun AudiobookMediaService.flushProgressAndSession</ID>
+    <ID>CyclomaticComplexMethod:AudiobookMediaServiceRemoteSync.kt:internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer</ID>
+    <ID>CyclomaticComplexMethod:AudiobookMediaServiceRemoteSync.kt:internal fun AudiobookMediaService.applyRemoteSeek</ID>
+    <ID>CyclomaticComplexMethod:AudiobookMediaServiceSessionCallback.kt:internal fun AudiobookMediaService.handleMediaKeyEvent: Boolean</ID>
+    <ID>CyclomaticComplexMethod:AutoBrowseTree.kt:AutoBrowseTree$suspend fun getChildren: List&lt;MediaItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:AutoBrowseTree.kt:AutoBrowseTree$suspend fun getItem: MediaItem?</ID>
+    <ID>CyclomaticComplexMethod:BookDownloadManager.kt:BookDownloadManager$private suspend fun runDownload</ID>
+    <ID>CyclomaticComplexMethod:BridgePreferencesDelegate.kt:BridgePreferencesDelegate$internal fun updatePreferences</ID>
+    <ID>CyclomaticComplexMethod:ChapterTimeline.kt:ChapterTimelineHelper$fun resolveFallbackTrackTitles: List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:ExternalContentHelper.kt:ExternalContentHelper$fun openImageExternally</ID>
+    <ID>CyclomaticComplexMethod:LocalAudioInspector.kt:LocalAudioInspector$suspend fun inspect: LocalAudioMetadata?</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>CyclomaticComplexMethod:MainActivityChromeHost.kt:internal fun MainActivity.ensureOverlayComposeView: ComposeView</ID>
+    <ID>CyclomaticComplexMethod:MainActivityConnectionController.kt:MainActivityConnectionController$fun attemptReconnectToServer</ID>
+    <ID>CyclomaticComplexMethod:MainActivityResumeSnapshot.kt:internal fun MainActivity.captureResumeSnapshot</ID>
+    <ID>CyclomaticComplexMethod:MainActivityShellRevalidator.kt:internal fun MainActivity.revalidateShellCacheInBackground</ID>
+    <ID>CyclomaticComplexMethod:MainActivitySsoAndIntents.kt:internal fun MainActivity.handleLaunchIntent</ID>
+    <ID>CyclomaticComplexMethod:MainActivityWebView.kt:internal fun MainActivity.createConfiguredWebView: WebView</ID>
+    <ID>CyclomaticComplexMethod:NativePlayerChrome.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun NativeMiniPlayer</ID>
+    <ID>CyclomaticComplexMethod:NativePlayerChrome.kt:internal fun resolveNativeChromeGlassTokens: NativeChromeGlassTokens</ID>
+    <ID>CyclomaticComplexMethod:NativePlayerChrome.kt:internal fun shouldPushPlayerStateToWebView: Boolean</ID>
+    <ID>CyclomaticComplexMethod:NextInSeriesResolver.kt:NextInSeriesResolver$fun findNextConsecutiveSeriesBook: SeriesBookCandidate?</ID>
+    <ID>CyclomaticComplexMethod:OfflineLibraryScreen.kt:@Composable fun OfflineLibraryScreen</ID>
+    <ID>CyclomaticComplexMethod:OfflineNowPlayingSheet.kt:@Composable fun OfflineNowPlayingSheet</ID>
+    <ID>CyclomaticComplexMethod:OfflineSyncStore.kt:OfflineSyncStore$private suspend fun flushInternal: FlushOutcome</ID>
+    <ID>CyclomaticComplexMethod:PlaybackHistoryStore.kt:PlaybackHistoryStore.Companion$fun reasonLabel: String</ID>
+    <ID>CyclomaticComplexMethod:PlayerAudioDialogs.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun OfflineVolumeBoostDialog</ID>
+    <ID>CyclomaticComplexMethod:PlayerFileInfoDialog.kt:@Composable internal fun PlayerFileInfoDialog</ID>
+    <ID>CyclomaticComplexMethod:PlayerSleepAndChaptersDialogs.kt:@Composable internal fun OfflineChaptersDialog</ID>
+    <ID>CyclomaticComplexMethod:PlayerSleepAndChaptersDialogs.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun OfflineSleepTimerDialog</ID>
+    <ID>CyclomaticComplexMethod:ProgressSyncManager.kt:fun resolveRemoteProgressDecision: RemoteProgressDecision</ID>
+    <ID>CyclomaticComplexMethod:ServerSetupScreen.kt:@Composable fun ServerSetupScreen</ID>
+    <ID>CyclomaticComplexMethod:ServerSetupScreen.kt:internal fun isPublicCleartextHttpUrl: Boolean</ID>
+    <ID>CyclomaticComplexMethod:SleepAndShakeCoordinator.kt:SleepAndShakeCoordinator$fun onTick: TickResult</ID>
+    <ID>CyclomaticComplexMethod:SpeechAudioProcessor.kt:SpeechAudioProcessor$override fun queueInput</ID>
+    <ID>CyclomaticComplexMethod:ThumbOnlyScrubber.kt:@Composable fun ThumbOnlyScrubber</ID>
+    <ID>CyclomaticComplexMethod:VisualThemePresets.kt:VisualThemes$fun parseStyleJson: VisualThemeStyle</ID>
+    <ID>CyclomaticComplexMethod:WebCoverCache.kt:WebCoverCache.Companion$fun detectImageMimeType: String</ID>
+    <ID>EmptyFunctionBlock:ApiClientRefreshTest.kt:ApiClientRefreshTest.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:PlayerPreferencesStoreTest.kt:PlayerPreferencesStoreTest.FakeSharedPreferences${}</ID>
+    <ID>FunctionOnlyReturningConstant:AudiobookJsBridge.kt:AudiobookJsBridge$@JavascriptInterface fun isAndroid: Boolean</ID>
+    <ID>FunctionOnlyReturningConstant:PlayerSheetMotion.kt:PlayerSheetVisuals$fun bottomNavAlpha: Float</ID>
+    <ID>LargeClass:AudiobookJsBridge.kt:AudiobookJsBridge</ID>
+    <ID>LargeClass:AudiobookMediaService.kt:AudiobookMediaService : MediaLibraryService</ID>
+    <ID>LargeClass:BookDownloadManager.kt:BookDownloadManager</ID>
+    <ID>LargeClass:MainActivity.kt:MainActivity : ComponentActivity</ID>
+    <ID>LargeClass:OfflineSyncStore.kt:OfflineSyncStore</ID>
+    <ID>LargeClass:OfflineSyncStoreTest.kt:OfflineSyncStoreTest</ID>
+    <ID>LargeClass:VisualThemePresets.kt:VisualThemes</ID>
+    <ID>LongMethod:AudiobookMediaService.kt:AudiobookMediaService$internal fun resumePlayback</ID>
+    <ID>LongMethod:AudiobookMediaServiceBookLoader.kt:internal suspend fun AudiobookMediaService.prepareAndLoadBook: LoadedBookPlaybackPlan?</ID>
+    <ID>LongMethod:AudiobookMediaServiceSessionCallback.kt:&lt;no name provided&gt;$override fun onCustomCommand: ListenableFuture&lt;SessionResult&gt;</ID>
+    <ID>LongMethod:AutoBrowseTree.kt:AutoBrowseTree$suspend fun getChildren: List&lt;MediaItem&gt;</ID>
+    <ID>LongMethod:BookDownloadManager.kt:BookDownloadManager$private suspend fun runDownload</ID>
+    <ID>LongMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>LongMethod:MainActivityChromeHost.kt:internal fun MainActivity.ensureOverlayComposeView: ComposeView</ID>
+    <ID>LongMethod:MainActivityShellRevalidator.kt:internal fun MainActivity.revalidateShellCacheInBackground</ID>
+    <ID>LongMethod:MainActivityWebView.kt:&lt;no name provided&gt;$override fun shouldInterceptRequest: WebResourceResponse?</ID>
+    <ID>LongMethod:NativeBottomChromeMetricsTest.kt:NativeBottomChromeMetricsTest$@Test fun `allows resume snapshot capture only when web content is active without native overlays`</ID>
+    <ID>LongMethod:OfflineSyncStore.kt:OfflineSyncStore$private suspend fun flushInternal: FlushOutcome</ID>
+    <ID>LongMethod:SpeechAudioProcessor.kt:SpeechAudioProcessor$override fun queueInput</ID>
+    <ID>LongMethod:VisualThemeTest.kt:VisualThemeTest$@Test fun resolvesMidToneAndAdditionalLightThemes</ID>
+    <ID>LoopWithTooManyJumpStatements:ApkInstallHelper.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:BookDownloadManager.kt:BookDownloadManager$for</ID>
+    <ID>LoopWithTooManyJumpStatements:DownloadStore.kt:DownloadStore$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ExternalCoverOpener.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:LocalAudioInspector.kt:LocalAudioInspector$for</ID>
+    <ID>LoopWithTooManyJumpStatements:NextInSeriesResolver.kt:NextInSeriesResolver$for</ID>
+    <ID>LoopWithTooManyJumpStatements:OfflineSyncStore.kt:OfflineSyncStore$for</ID>
+    <ID>LoopWithTooManyJumpStatements:OfflineSyncWorker.kt:OfflineSyncWorker.Companion$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ThumbOnlyScrubber.kt:while</ID>
+    <ID>MatchingDeclarationName:PlayerSheetPanels.kt:OfflineSheetPanel</ID>
+    <ID>MatchingDeclarationName:ThumbOnlyScrubber.kt:ThumbOnlyScrubberMath</ID>
+    <ID>MatchingDeclarationName:VisualThemePresets.kt:VisualThemes</ID>
+    <ID>MatchingDeclarationName:WebFileChooser.kt:FileChooserIntentSpec</ID>
+    <ID>MatchingDeclarationName:WebViewBackPolicy.kt:NativeBackAction</ID>
+    <ID>MatchingDeclarationName:WebViewLinkPolicy.kt:HttpEndpoint</ID>
+    <ID>MatchingDeclarationName:WebViewReloadPolicy.kt:WebViewLoadTracker</ID>
+    <ID>NestedBlockDepth:MainActivityWebView.kt:internal fun MainActivity.createConfiguredWebView: WebView</ID>
+    <ID>NestedBlockDepth:SpeechAudioProcessor.kt:SpeechAudioProcessor$override fun queueInput</ID>
+    <ID>ObjectPropertyNaming:AudiobookMediaService.kt:AudiobookMediaService.Companion$internal val _sharedStateFlow: MutableStateFlow&lt;NativePlayerStateSnapshot&gt; get() = AudiobookMediaServiceStateBus._sharedStateFlow</ID>
+    <ID>ObjectPropertyNaming:AudiobookMediaService.kt:AudiobookMediaService.Companion$internal val _widgetPlaybackStateFlow: MutableStateFlow&lt;WidgetPlaybackState&gt; get() = AudiobookMediaServiceStateBus._widgetPlaybackStateFlow</ID>
+    <ID>ObjectPropertyNaming:AudiobookMediaServiceStateBus.kt:AudiobookMediaServiceStateBus$val _playerClearedEvents = MutableSharedFlow&lt;Unit&gt;(extraBufferCapacity = 1)</ID>
+    <ID>ObjectPropertyNaming:AudiobookMediaServiceStateBus.kt:AudiobookMediaServiceStateBus$val _remotePositionSyncedEvents = MutableSharedFlow&lt;String&gt;(extraBufferCapacity = 1)</ID>
+    <ID>ObjectPropertyNaming:AudiobookMediaServiceStateBus.kt:AudiobookMediaServiceStateBus$val _sharedActiveBookFlow = MutableStateFlow&lt;BookDetailDto?&gt;(null)</ID>
+    <ID>ObjectPropertyNaming:AudiobookMediaServiceStateBus.kt:AudiobookMediaServiceStateBus$val _sharedStateFlow = MutableStateFlow(NativePlayerStateSnapshot())</ID>
+    <ID>ObjectPropertyNaming:AudiobookMediaServiceStateBus.kt:AudiobookMediaServiceStateBus$val _widgetPlaybackStateFlow = MutableStateFlow(WidgetPlaybackState())</ID>
+    <ID>StringShouldBeRawString:AppJsonTest.kt:AppJsonTest$"\"codec\":\"mp3\""</ID>
+    <ID>StringShouldBeRawString:AppJsonTest.kt:AppJsonTest$"\"filename\":\"chapter-01.mp3\""</ID>
+    <ID>StringShouldBeRawString:AppJsonTest.kt:AppJsonTest$"\"mimeType\":\"audio/mpeg\""</ID>
+    <ID>StringShouldBeRawString:AppJsonTest.kt:AppJsonTest$"\"source\":\"android\""</ID>
+    <ID>StringShouldBeRawString:AudiobookJsBridgeTest.kt:AudiobookJsBridgeTest$"__onAudiobookNativeRefreshResult(\"req-2\", true, \"ok\")"</ID>
+    <ID>StringShouldBeRawString:AudiobookJsBridgeTest.kt:AudiobookJsBridgeTest$"__onAudiobookNativeRefreshResult(\"req-transient\", false, \"transient_error\")"</ID>
+    <ID>StringShouldBeRawString:AudiobookJsBridgeTest.kt:AudiobookJsBridgeTest$"__onAudiobookNativeRefreshResult(\"req-unauth\", false, \"unauthorized\")"</ID>
+    <ID>StringShouldBeRawString:ChapterTimeline.kt:ChapterTimelineHelper$"(?:\\s*[-–—:|]\\s+|\\s+[-–—:|]\\s*|_+|[.]\\s+)"</ID>
+    <ID>StringShouldBeRawString:ChapterTimeline.kt:ChapterTimelineHelper$"(?:\\s+[-–—:|]\\s*|\\s*[-–—:|]\\s+|_+)"</ID>
+    <ID>StringShouldBeRawString:ChapterTimeline.kt:ChapterTimelineHelper$"^(chapter|ch\\.?|part|pt\\.?|track|trk\\.?|disc|disk|cd|section|sec\\.?|episode|ep\\.?)\\s+0+(\\d+)\\b"</ID>
+    <ID>StringShouldBeRawString:ChapterTimeline.kt:ChapterTimelineHelper$"^(chapter|ch\\.?|part|pt\\.?|track|trk\\.?|disc|disk|cd|section|sec\\.?|episode|ep\\.?|prologue|epilogue|intro|introduction|outro|appendix|interlude)\\b"</ID>
+    <ID>StringShouldBeRawString:ChapterTimeline.kt:ChapterTimelineHelper$"^[\\s\\-–—:|_]+|[\\s\\-–—:|_]+$"</ID>
+    <ID>StringShouldBeRawString:NextInSeriesResolver.kt:NextInSeriesResolver$"^\\d+(?:\\.\\d+)?$"</ID>
+  </CurrentIssues>
+</SmellBaseline>

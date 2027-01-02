@@ -1,16 +1,15 @@
 package com.audiobookserver.app.data
 
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 
 class AesGcmTokenCipherTest {
-    private fun generateTestKey(): SecretKey =
-        KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    private fun generateTestKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
     @Test
     fun `encrypt and decrypt round trips unicode tokens`() {

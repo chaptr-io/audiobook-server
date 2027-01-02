@@ -2,12 +2,10 @@
 
 package com.audiobookserver.app.ui
 
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -49,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.audiobookserver.app.R
 import kotlin.math.roundToInt
 
@@ -254,8 +253,7 @@ internal fun OfflineVolumeBoostDialog(
                 kotlin.math.abs(activeBands[idx] - resolvedDefaultBands.getOrElse(idx) { 0f }) > 0.01f
             }
     }
-    fun encodeBands(bands: List<Float>): String =
-        bands.joinToString(prefix = "[", postfix = "]") { ((it * 2f).roundToInt() / 2f).toString() }
+    fun encodeBands(bands: List<Float>): String = bands.joinToString(prefix = "[", postfix = "]") { ((it * 2f).roundToInt() / 2f).toString() }
 
     Surface(
         color = theme.bg,
@@ -636,4 +634,3 @@ internal fun OfflineVolumeBoostDialog(
         }
     }
 }
-

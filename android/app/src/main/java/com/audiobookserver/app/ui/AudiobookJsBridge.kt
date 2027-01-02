@@ -4,8 +4,8 @@ package com.audiobookserver.app.ui
 
 import android.os.Build
 import android.os.Bundle
-import android.webkit.WebView
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import androidx.media3.session.SessionCommand
 import com.audiobookserver.app.BuildConfig
 import com.audiobookserver.app.data.AppJson
@@ -18,12 +18,12 @@ import com.audiobookserver.app.data.ReadingProgressDto
 import com.audiobookserver.app.data.UpsertReadingProgressRequest
 import com.audiobookserver.app.media.AudiobookMediaService
 import com.audiobookserver.app.media.SpeechAudioProcessor
+import java.time.Instant
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
-import java.time.Instant
-import java.util.UUID
 
 class AudiobookJsBridge(
     private val scope: CoroutineScope,

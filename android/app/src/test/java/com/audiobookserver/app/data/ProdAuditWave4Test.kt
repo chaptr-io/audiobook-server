@@ -7,6 +7,8 @@ import androidx.activity.result.ActivityResultLauncher
 import com.audiobookserver.app.ui.ApkUpdateController
 import io.mockk.every
 import io.mockk.mockk
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -22,8 +24,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import java.io.IOException
 
 class ProdAuditWave4Test {
 
@@ -125,6 +125,7 @@ class ProdAuditWave4Test {
                         .header("Content-Type", "text/html")
                         .body("<html><body>WAF 403</body></html>".toResponseBody("text/html".toMediaType()))
                         .build()
+
                     "csrf403" -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
@@ -133,6 +134,7 @@ class ProdAuditWave4Test {
                         .header("Content-Type", "application/json")
                         .body("""{"error":"Cross-site request blocked"}""".toResponseBody("application/json".toMediaType()))
                         .build()
+
                     else -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
@@ -180,6 +182,7 @@ class ProdAuditWave4Test {
                         .header("Location", "https://books.example.com/health")
                         .body("".toResponseBody("text/plain".toMediaType()))
                         .build()
+
                     url.scheme == "https" && url.host == "books.example.com" -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
@@ -187,6 +190,7 @@ class ProdAuditWave4Test {
                         .message("OK")
                         .body("""{"status":"ok"}""".toResponseBody("application/json".toMediaType()))
                         .build()
+
                     else -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)

@@ -1,6 +1,5 @@
 package com.audiobookserver.app.ui
 
-
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -9,7 +8,6 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Environment
 import android.view.ViewGroup
-import android.widget.Toast
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -21,13 +19,14 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import com.audiobookserver.app.BuildConfig
 import com.audiobookserver.app.media.AudiobookMediaService
-import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.launch
 
 private fun buildCachedAssetResponse(requestUrl: String, bytes: ByteArray): WebResourceResponse {
     val mime = WebAssetCache.mimeTypeFor(requestUrl)
@@ -52,6 +51,7 @@ internal fun MainActivity.createConfiguredWebView(
     reloadKey: Int,
 ): WebView {
     val activity = this
+
     // Read live savedServerUrl so HTTP->HTTPS auto-upgrades never leave WebViewClient/DownloadListener
     // bound to a stale http:// closure.
     fun activeServerUrl(): String = activity.savedServerUrl?.takeIf { it.isNotBlank() } ?: serverUrl
@@ -250,13 +250,19 @@ internal fun MainActivity.createConfiguredWebView(
                                         ?.takeIf { it.isNotEmpty() }
                                         ?: when {
                                             localEbook.name.lowercase().endsWith(".pdf") -> "application/pdf"
+
                                             localEbook.name.lowercase().endsWith(".azw3") -> "application/vnd.amazon.ebook"
+
                                             localEbook.name.lowercase().endsWith(".mobi") ||
                                                 localEbook.name.lowercase().endsWith(".azw") -> "application/x-mobipocket-ebook"
+
                                             localEbook.name.lowercase().endsWith(".fb2.zip") ||
                                                 localEbook.name.lowercase().endsWith(".fbz") -> "application/x-zip-compressed-fb2"
+
                                             localEbook.name.lowercase().endsWith(".fb2") -> "application/x-fictionbook+xml"
+
                                             localEbook.name.lowercase().endsWith(".cbz") -> "application/vnd.comicbook+zip"
+
                                             else -> "application/epub+zip"
                                         }
                                     return WebResourceResponse(

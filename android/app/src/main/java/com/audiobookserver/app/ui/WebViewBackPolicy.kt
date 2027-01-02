@@ -13,12 +13,10 @@ internal fun resolveInitialBackAction(
     hasSavedServerUrl: Boolean,
     showOfflineLibrary: Boolean,
     hasWebView: Boolean,
-): NativeBackAction {
-    return when {
-        showServerSetup && hasSavedServerUrl -> NativeBackAction.DISMISS_SERVER_SETUP
-        !showServerSetup && !showOfflineLibrary && hasWebView -> NativeBackAction.DELEGATE_TO_WEB_HISTORY
-        else -> NativeBackAction.EXIT_APP
-    }
+): NativeBackAction = when {
+    showServerSetup && hasSavedServerUrl -> NativeBackAction.DISMISS_SERVER_SETUP
+    !showServerSetup && !showOfflineLibrary && hasWebView -> NativeBackAction.DELEGATE_TO_WEB_HISTORY
+    else -> NativeBackAction.EXIT_APP
 }
 
 internal const val WEB_HISTORY_BACK_SCRIPT = """
@@ -37,43 +35,33 @@ internal const val WEB_HISTORY_BACK_SCRIPT = """
     })();
 """
 
-internal fun parseJsBackHandledResult(rawResult: String?): Boolean {
-    return rawResult?.trim() == "true"
-}
+internal fun parseJsBackHandledResult(rawResult: String?): Boolean = rawResult?.trim() == "true"
 
 internal fun shouldReturnToPreviousAccountOnBack(
     returnToServerId: String?,
     activeServerId: String?,
     activeHasTokens: Boolean,
-): Boolean {
-    return !returnToServerId.isNullOrBlank() &&
-        !activeServerId.isNullOrBlank() &&
-        returnToServerId != activeServerId &&
-        !activeHasTokens
-}
+): Boolean = !returnToServerId.isNullOrBlank() &&
+    !activeServerId.isNullOrBlank() &&
+    returnToServerId != activeServerId &&
+    !activeHasTokens
 
 internal fun canDelegateWebForward(
     showServerSetup: Boolean,
     showOfflineLibrary: Boolean,
     hasWebView: Boolean,
-): Boolean {
-    return !showServerSetup && !showOfflineLibrary && hasWebView
-}
+): Boolean = !showServerSetup && !showOfflineLibrary && hasWebView
 
 internal fun isBackNavigationKeyEvent(
     keyCode: Int,
     isAltPressed: Boolean,
-): Boolean {
-    return isAltPressed && keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-}
+): Boolean = isAltPressed && keyCode == KeyEvent.KEYCODE_DPAD_LEFT
 
 internal fun isForwardNavigationKeyEvent(
     keyCode: Int,
     isAltPressed: Boolean,
-): Boolean {
-    return keyCode == KeyEvent.KEYCODE_FORWARD ||
-        (isAltPressed && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
-}
+): Boolean = keyCode == KeyEvent.KEYCODE_FORWARD ||
+    (isAltPressed && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
 
 internal const val WEB_HISTORY_FORWARD_SCRIPT = """
     (function() {
