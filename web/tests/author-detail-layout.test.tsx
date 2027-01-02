@@ -92,12 +92,14 @@ function makeAuthorDetail(
 
 describe('AuthorDetailPage layout & biography accordion', () => {
   let dom: DomTestEnvironment;
+  let queryClient: ReturnType<typeof createAppQueryClient>;
   const spies: Array<{ mockRestore: () => void }> = [];
 
   beforeEach(() => {
     dom = setupDomEnvironment();
     localStorage.clear();
     clearAppQueryCache();
+    queryClient = createAppQueryClient();
     spies.push(
       spyOn(authApi, 'me').mockResolvedValue({ user: ADMIN_USER, sessionId: 'sess-admin-1' }),
       spyOn(api, 'getUnmonitoredMissingBooks').mockResolvedValue({ items: [], keys: [] })
@@ -111,12 +113,13 @@ describe('AuthorDetailPage layout & biography accordion', () => {
     await act(async () => {
       cleanup();
     });
+    await queryClient.cancelQueries();
+    queryClient.clear();
     clearAppQueryCache();
     dom.cleanup();
   });
 
   it('hides the biography inside a collapsed accordion by default and resets when switching authors', async () => {
-    const queryClient = createAppQueryClient();
     const authorA = makeAuthorDetail('author-a', 'Jim Butcher', 'Bestselling fantasy author.');
     const authorB = makeAuthorDetail('author-b', 'Brandon Sanderson', 'Cosmere architect.');
     queryClient.setQueryData(queryKeys.authors.detail('author-a', 'lib-1'), authorA);
@@ -198,12 +201,9 @@ describe('AuthorDetailPage layout & biography accordion', () => {
     const nextBioButton = await findByRole('button', { name: 'Biography' });
     expect(nextBioButton.getAttribute('aria-expanded')).toBe('false');
     expect(queryByText('Cosmere architect.')).toBeNull();
-
-    queryClient.clear();
   });
 
   it('places the library scope toggle and sort direction button after the bio accordion and directly above the book covers', async () => {
-    const queryClient = createAppQueryClient();
     const book1 = makeBook('book-1', 'Storm Front');
     const authorA = makeAuthorDetail('author-a', 'Jim Butcher', 'Author bio text.', [book1]);
     queryClient.setQueryData(queryKeys.authors.detail('author-a', 'lib-1'), authorA);
@@ -267,7 +267,5 @@ describe('AuthorDetailPage layout & biography accordion', () => {
     expect(
       Boolean(sortButton.compareDocumentPosition(bookHeading) & Node.DOCUMENT_POSITION_FOLLOWING)
     ).toBe(true);
-
-    queryClient.clear();
   });
 });
