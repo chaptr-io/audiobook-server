@@ -27,6 +27,7 @@ import { generateFfmetadataChapters } from '../../lib/chapters';
 import { createConcurrencyLimiter, readBoundedStreamText } from '../../lib/concurrency';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { assertSufficientDiskSpace } from '../../lib/disk-space';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from '../../lib/ffmpeg-safety';
 import { resolveBookEbookAbsPath } from '../../lib/ebook-files';
 import { isEpubFormat } from '../../lib/ebook-formats';
 import { embedEpubMetadataFileAsync } from '../../lib/epub-embed';
@@ -636,8 +637,10 @@ export class MetadataEmbedder {
                 '-y',
                 '-v',
                 'error',
+                ...FFMPEG_FILE_PROTOCOL_ARGS,
                 '-i',
                 localStagePath,
+                ...FFMPEG_FILE_PROTOCOL_ARGS,
                 '-i',
                 ffmetaPath,
                 ...(isMp4 ? ['-vn', '-map', '0:a'] : ['-map', '0']),
@@ -657,6 +660,9 @@ export class MetadataEmbedder {
                 chapterEscalation.clear = terminateWithEscalation(proc);
               };
               signal.addEventListener('abort', onAbort, { once: true });
+              if (signal.aborted) {
+                onAbort();
+              }
               const chapterTimeout = setTimeout(() => {
                 chapterTimedOut = true;
                 chapterEscalation.clear = terminateWithEscalation(proc);

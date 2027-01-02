@@ -14,6 +14,7 @@ import {
 } from '../../lib/ebook-swipe';
 import type { EpubChapterEntry } from '../../lib/ebook-sync';
 import { buildEpubChapters, type FoliateBookLike } from '../../lib/ebook-toc';
+import { openSanitizedFoliateBook } from '../../lib/foliate-safe-open';
 import { parsePdfPageFromCfi, type PdfReaderHandle, PdfReaderView } from '../reader/PdfReaderView';
 import { ReaderTocModal } from '../reader/ReaderTocModal';
 import { Modal } from '../ui/Modal';
@@ -26,7 +27,7 @@ interface FoliateRelocateDetail {
 }
 
 interface FoliatePreviewElement extends HTMLElement {
-  open: (file: File) => Promise<void>;
+  open: (file: File | object) => Promise<void>;
   init: (opts?: { lastLocation?: string; showTextStart?: boolean }) => Promise<void>;
   goTo: (target: string | number | { fraction: number }) => Promise<void>;
   prev: (distance?: number) => Promise<void>;
@@ -165,7 +166,7 @@ export function EbookPreviewModal({
         const ebookFile = new File([ebookBlob], normalizeFilenameForFoliate(filename), {
           type: getEbookMimeType({ filename }),
         });
-        await view.open(ebookFile);
+        await openSanitizedFoliateBook(view, ebookFile);
         if (cancelled) {
           view.close();
           return;

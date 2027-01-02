@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   buildOrganizationExamples,
   DEFAULT_ORGANIZATION_CONFIG,
   detectMatchingPresetId,
+  formatBookNumberClient,
   isCustomOrganizationConfig,
   ORGANIZATION_PRESETS,
+  renderFolderPreviewClient,
   resolveDistinctTitleClient,
+  sanitizeSegmentClient,
   splitFilenameStemExt,
   validateOrganizationConfigClient,
   validateTemplateClient,
@@ -137,5 +142,54 @@ describe('Organizer Client Preview & Validation', () => {
       stem: 'Book 01.5 - Audible',
       ext: '.mp3',
     });
+  });
+
+  it('matches shared server/tests/fixtures/organizer-parity-cases.json exactly', () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dir, '../../server/tests/fixtures/organizer-parity-cases.json'),
+        'utf8'
+      )
+    ) as {
+      formatBookNumberCases: Array<{
+        raw: string;
+        padding: 'auto' | '2' | '3' | 'none';
+        maxInt: number;
+        expected: string;
+      }>;
+      sanitizeSegmentCases: Array<{ raw: string; expected?: string; maxLen?: number }>;
+      folderRenderCases: Array<{
+        name: string;
+        template: string;
+        values: Record<string, string>;
+        expected: string;
+      }>;
+      distinctTitleCases: Array<{
+        title: string;
+        series: string;
+        seq: string | null;
+        expected: string;
+      }>;
+    };
+    const encoder = new TextEncoder();
+
+    for (const tc of fixture.formatBookNumberCases) {
+      expect(formatBookNumberClient(tc.raw, tc.padding, tc.maxInt)).toBe(tc.expected);
+    }
+    for (const tc of fixture.sanitizeSegmentCases) {
+      const result = sanitizeSegmentClient(tc.raw, tc.maxLen);
+      if (tc.expected !== undefined) {
+        expect(result).toBe(tc.expected);
+      } else {
+        expect(encoder.encode(result).byteLength).toBeLessThanOrEqual(240);
+        expect(result.length).toBeLessThanOrEqual(tc.maxLen ?? 180);
+      }
+    }
+    for (const tc of fixture.distinctTitleCases) {
+      expect(resolveDistinctTitleClient(tc.title, tc.series, tc.seq)).toBe(tc.expected);
+    }
+    for (const tc of fixture.folderRenderCases) {
+      expect(renderFolderPreviewClient(tc.template, tc.values), tc.name).toBe(tc.expected);
+    }
   });
 });

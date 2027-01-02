@@ -156,21 +156,21 @@ describe('createConfig JWT_SECRET handling', () => {
     ).toThrow('Invalid COOKIE_SECURE value');
   });
 
-  it('defaults TRUST_PROXY to private and still allows explicit false', () => {
+  it('defaults TRUST_PROXY to false and allows explicit private or true opt-in', () => {
     const dataDir = makeTempDataDir();
 
     const defaultCfg = createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir });
-    expect(defaultCfg.TRUST_PROXY).toBe(true);
-    expect(defaultCfg.trustProxyPolicy.enabled).toBe(true);
-    expect(defaultCfg.trustProxyPolicy.trustCfHeader).toBe(false);
-    expect(defaultCfg.trustProxyPolicy.cidrs.length).toBeGreaterThan(0);
+    expect(defaultCfg.TRUST_PROXY).toBe(false);
+    expect(defaultCfg.trustProxyPolicy.enabled).toBe(false);
 
-    const disabledCfg = createConfig({
+    const privateCfg = createConfig({
       NODE_ENV: 'production',
       DATA_DIR: dataDir,
-      TRUST_PROXY: 'false',
+      TRUST_PROXY: 'private',
     });
-    expect(disabledCfg.TRUST_PROXY).toBe(false);
-    expect(disabledCfg.trustProxyPolicy.enabled).toBe(false);
+    expect(privateCfg.TRUST_PROXY).toBe(true);
+    expect(privateCfg.trustProxyPolicy.enabled).toBe(true);
+    expect(privateCfg.trustProxyPolicy.trustCfHeader).toBe(false);
+    expect(privateCfg.trustProxyPolicy.cidrs.length).toBeGreaterThan(0);
   });
 });

@@ -51,6 +51,8 @@ android/.idea/
 GEMINI.md
 .agents/
 .spannercg/
+.stitch.json
+.stitch/
 
 # Local TLS certificates & keys
 certs/

@@ -204,16 +204,26 @@ export function registerLocalSyncRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
   router.openapi(importRoute, async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const result = await importUserData(deps, auth.userId, body.snapshot, {
-      mode: body.mode,
-      categories: body.categories,
-      dryRun: body.dryRun,
-      expectAssetTransfers: body.expectAssetTransfers,
-      auth,
-      sessionId: auth.sessionId,
-      actorUsername: auth.username,
-      sourceLabel: `JSON (${body.snapshot.source.username})`,
-    });
-    return c.json(result, 200);
+    const lock = !body.dryRun
+      ? deps.batchJobs.tryAcquireSyncMutation({ kind: 'user_data_import' })
+      : null;
+    if (lock && !lock.ok) {
+      return c.json({ error: lock.reason }, 409 as never);
+    }
+    try {
+      const result = await importUserData(deps, auth.userId, body.snapshot, {
+        mode: body.mode,
+        categories: body.categories,
+        dryRun: body.dryRun,
+        expectAssetTransfers: body.expectAssetTransfers,
+        auth,
+        sessionId: auth.sessionId,
+        actorUsername: auth.username,
+        sourceLabel: `JSON (${body.snapshot.source.username})`,
+      });
+      return c.json(result, 200);
+    } finally {
+      lock?.release();
+    }
   });
 }

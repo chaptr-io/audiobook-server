@@ -445,7 +445,7 @@ export async function controlWhisperContainer(
       changed = false;
     } else if (res.status === 403) {
       throw new WhisperDockerError(
-        `Docker proxy denied '${action}' permission. Ensure POST=1, CONTAINERS=1, ALLOW_START=1, and ALLOW_STOP=1 are enabled on docker-proxy.`,
+        `Docker proxy denied '${action}' permission for ${spec.label}. Ensure the allowlisted docker-proxy sidecar is running for this Compose project.`,
         502
       );
     } else {

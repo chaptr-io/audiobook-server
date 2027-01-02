@@ -252,6 +252,6 @@ describe('whisper-docker', () => {
 
     expect(caught).toBeInstanceOf(WhisperDockerError);
     expect((caught as WhisperDockerError).statusCode).toBe(502);
-    expect((caught as WhisperDockerError).message).toContain('ALLOW_START=1');
+    expect((caught as WhisperDockerError).message).toContain('allowlisted docker-proxy sidecar');
   });
 });

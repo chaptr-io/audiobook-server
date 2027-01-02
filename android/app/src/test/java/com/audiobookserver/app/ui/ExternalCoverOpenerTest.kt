@@ -90,4 +90,18 @@ class ExternalCoverOpenerTest {
         assertTrue(remaining.any { it.name == file2.name })
         assertTrue(remaining.any { it.name == file3.name })
     }
+
+    @Test
+    fun `clearSharedCovers removes cached shared cover directory cleanly (F-23)`() {
+        val cacheDir = tempFolder.newFolder("cache-clear")
+        val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01)
+        val (file, _) = writeSharedCoverFile(cacheDir, pngHeader, "Cover")
+        assertTrue(file.exists())
+
+        clearSharedCovers(cacheDir)
+
+        assertTrue(!File(cacheDir, SHARED_COVERS_DIR_NAME).exists())
+        // Calling again when absent is a safe no-op
+        clearSharedCovers(cacheDir)
+    }
 }

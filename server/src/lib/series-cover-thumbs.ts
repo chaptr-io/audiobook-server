@@ -3,6 +3,7 @@ import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from './ffmpeg-safety';
 import { MEDIA_PRIORITY_INTERACTIVE, mediaSubprocessLimiter } from './media-concurrency';
 import type { CoverThumbResult } from './cover-thumbs';
 import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
@@ -111,7 +112,7 @@ async function runFfmpegCollage(
   if (signal?.aborted) return false;
   const inputArgs: string[] = [];
   for (const p of sourcePaths) {
-    inputArgs.push('-i', p);
+    inputArgs.push(...FFMPEG_FILE_PROTOCOL_ARGS, '-i', p);
   }
 
   const filterComplex = buildCollageFilterComplex(sourcePaths.length, dimension);

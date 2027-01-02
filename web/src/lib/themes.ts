@@ -868,35 +868,6 @@ export function resolveCircadianThemeId(
   );
 }
 
-const DUOTONE_SECONDARY_ACCENTS: Readonly<Record<string, string>> = {
-  'synthwave-84': '#36f9f6',
-  cyberpunk: '#00f0ff',
-  vaporwave: '#0e7490',
-  lcars: '#cc99ff',
-  nostromo: '#34d399',
-  risograph: '#2563eb',
-  blueprint: '#fbbf24',
-  arrakis: '#e08e45',
-  'teenage-op1': '#0284c7',
-  'walkman-sport': '#2563eb',
-  'hifi-vinyl': '#4ade80',
-  manuscript: '#9a6b16',
-  'ghibli-meadow': '#3b82f6',
-  'kyoto-dusk': '#f5b041',
-  dracula: '#8be9fd',
-  'tokyo-night': '#bb9af7',
-  'catppuccin-mocha': '#94e2d5',
-  'gruvbox-dark': '#8ec07c',
-  nord: '#a3be8c',
-  'monokai-pro': '#78dce8',
-  'cupertino-light': '#00838f',
-  'cupertino-dark': '#64d2ff',
-  'space-black': '#5ac8fa',
-  'mac-aqua': '#008b8b',
-  'ipod-classic': '#0f766e',
-  'mac-classic': '#b45309',
-};
-
 export function deriveSecondaryAccent(accentHex: string, mode: 'dark' | 'light'): string {
   const clean = accentHex.replace('#', '');
   if (clean.length !== 6) return accentHex;
@@ -937,7 +908,6 @@ export function deriveSecondaryAccent(accentHex: string, mode: 'dark' | 'light')
 }
 
 export function resolveSecondaryAccent(
-  themeId: string,
   accentHex: string,
   mode: 'dark' | 'light',
   explicitSecondary?: string
@@ -945,8 +915,6 @@ export function resolveSecondaryAccent(
   if (explicitSecondary && isValidHexColor(explicitSecondary)) {
     return explicitSecondary.toLowerCase();
   }
-  const duotone = DUOTONE_SECONDARY_ACCENTS[themeId];
-  if (duotone) return duotone;
   return deriveSecondaryAccent(accentHex, mode);
 }
 
@@ -1370,7 +1338,6 @@ export function applyVisualTheme(
       root.style.removeProperty(key);
     }
     const resolvedSecondaryAccent = resolveSecondaryAccent(
-      def.id,
       activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent,
       def.mode,
       activeCustomPalette?.accentSecondary ?? def.swatch.accentSecondary

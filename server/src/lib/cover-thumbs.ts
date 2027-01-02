@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from './ffmpeg-safety';
 import { MEDIA_PRIORITY_INTERACTIVE, mediaSubprocessLimiter } from './media-concurrency';
 import { inspectImageFileAsync } from './image-info';
 import { resolveCoverPath } from './path-safety';
@@ -148,6 +149,7 @@ async function runFfmpegThumb(
       '-v',
       'error',
       ...FFMPEG_SINGLE_THREAD_ARGS,
+      ...FFMPEG_FILE_PROTOCOL_ARGS,
       '-i',
       sourceAbsPath,
       '-map',

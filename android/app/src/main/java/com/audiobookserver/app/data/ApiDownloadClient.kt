@@ -197,7 +197,7 @@ internal class ApiDownloadClient(
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): Long = withContext(Dispatchers.IO) {
         val base = baseUrl() ?: throw IOException("Server URL not configured")
-        val url = "$base/api/tracks/$trackId/download"
+        val url = "$base/api/tracks/${enc(trackId)}/download"
         destFile.parentFile?.mkdirs()
         val partFile = File(destFile.parentFile, "${destFile.name}.part")
         val etagFile = File(destFile.parentFile, "${destFile.name}.part.etag")

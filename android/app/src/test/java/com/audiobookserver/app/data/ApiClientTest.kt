@@ -387,4 +387,44 @@ class ApiClientTest {
         assertTrue(sameUserResult.isSuccess)
         assertEquals(listOf("saveTokens"), events)
     }
+
+    @Test
+    fun `path segments are percent-encoded to prevent path traversal and query injection (F-06)`() = runTest {
+        val capturedPaths = mutableListOf<String>()
+        val tokens = FakeTokenStorage()
+        val client = buildClient(tokens) { chain ->
+            val req = chain.request()
+            capturedPaths.add(req.url.encodedPath)
+            val body = when {
+                req.url.encodedPath.contains("/tracks/") -> "ok"
+                req.url.encodedPath.contains("/bookmarks/") -> """{"bookmark":{"id":"bm-1","bookId":"b1","positionSec":0,"title":"t","createdAt":"2026-01-01T00:00:00Z"}}"""
+                req.url.encodedPath.startsWith("/api/series/") -> """{"id":"s1","name":"S","books":[]}"""
+                req.url.encodedPath.startsWith("/api/authors/") -> """{"id":"a1","name":"A","books":[]}"""
+                else -> """{"id":"b1","libraryId":"l1","title":"Book"}"""
+            }
+            jsonResponse(req, 200, body)
+        }
+
+        client.getBook("../admin/users?x=1#y")
+        client.getSeries("a/b")
+        client.getAuthor("a b")
+        client.updateBookmark("b/1", "bm/2", "t")
+        val tmp = java.io.File.createTempFile("track-enc-test", ".mp3")
+        try {
+            client.downloadTrackToFile("t/1?foo=bar", tmp) { _, _ -> }
+        } finally {
+            tmp.delete()
+        }
+
+        assertEquals(
+            listOf(
+                "/api/books/..%2Fadmin%2Fusers%3Fx%3D1%23y",
+                "/api/series/a%2Fb",
+                "/api/authors/a%20b",
+                "/api/books/b%2F1/bookmarks/bm%2F2",
+                "/api/tracks/t%2F1%3Ffoo%3Dbar/download",
+            ),
+            capturedPaths,
+        )
+    }
 }

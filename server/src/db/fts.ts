@@ -183,18 +183,25 @@ export function ensureBooksFts(sqlite: Database): void {
  * Converts arbitrary user search text into a safe FTS5 MATCH expression with prefix matching.
  * Returns null if the input contains no searchable Unicode letter/number tokens.
  */
+const MAX_FTS_TOKENS = 20;
+
 export function buildFtsQuery(raw: string): string | null {
   // Fold English possessives ("Ender's" -> "Ender") so we don't emit noisy single-char `"s"*` wildcards
-  const folded = raw.trim().replace(/([\p{L}\p{N}])['\u2018\u2019]s\b/gu, '$1');
+  const folded = raw
+    .trim()
+    .slice(0, 300)
+    .replace(/([\p{L}\p{N}])['\u2018\u2019]s\b/gu, '$1');
 
-  const tokens = folded
+  const rawTokens = folded
     .match(/[\p{L}\p{N}]+/gu)
     ?.map((t) => t.trim())
     .filter(Boolean);
 
-  if (!tokens || tokens.length === 0) {
+  if (!rawTokens || rawTokens.length === 0) {
     return null;
   }
+
+  const tokens = rawTokens.slice(0, MAX_FTS_TOKENS);
 
   return tokens
     .map((token) => {
@@ -277,10 +284,14 @@ export function searchBookIdsFts(
 
     // Also include books matched via secondary series in `book_series JOIN series`
     // (fallback for rows inserted directly in tests without going through syncBookRelations).
-    const tokens = rawQuery
+    const rawSeriesTokens = rawQuery
       .trim()
+      .slice(0, 300)
       .toLowerCase()
       .match(/[\p{L}\p{N}]+/gu);
+    const tokens = rawSeriesTokens
+      ? Array.from(new Set(rawSeriesTokens)).slice(0, MAX_FTS_TOKENS)
+      : [];
     if (
       tokens &&
       tokens.length > 0 &&

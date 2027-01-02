@@ -51,6 +51,9 @@ services:
       - ./web/dist:/app/web/dist:ro
       - ./android/app:/android-app:ro
       - whisper_vulkan_models:/whisper-models
+    networks:
+      - default
+      - docker_proxy_internal
     healthcheck:
       test:
         [
@@ -105,29 +108,31 @@ services:
       - android_user_home:/home/android/.android
     working_dir: /app/android
 
-  # Restricted Docker Engine proxy so the API can inspect, start, and stop only
-  # existing Whisper containers without direct /var/run/docker.sock access.
+  # Minimal allowlisted Docker Engine proxy so the API can inspect, start, and
+  # stop only this Compose project's Whisper containers (`F-02`).
   docker-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    command: ["bun", "src/docker-proxy.ts"]
+    user: "0:0"
     restart: unless-stopped
     logging: *default-logging
     read_only: true
     tmpfs:
-      - /run
       - /tmp
-    mem_limit: 64m
+    mem_limit: 128m
     pids_limit: 64
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    environment:
-      CONTAINERS: 1
-      POST: 1
-      ALLOW_START: 1
-      ALLOW_STOP: 1
     volumes:
+      - ./server/src/docker-proxy.ts:/app/server/src/docker-proxy.ts:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker_proxy_internal
 
   whisper:
     profiles: ["whisper"]
@@ -202,6 +207,10 @@ services:
         exec whisper-server -m "$$MODEL_FILE" --host 0.0.0.0 --port 8000 --processors 2 --convert --split-on-word --inference-path /v1/audio/transcriptions
     volumes:
       - whisper_vulkan_models:/models
+
+networks:
+  docker_proxy_internal:
+    internal: true
 
 volumes:
   server_node_modules:

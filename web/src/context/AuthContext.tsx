@@ -22,6 +22,7 @@ import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import { detectDeviceName } from '../lib/format';
 import {
   clearNativeAuth,
+  clearNativeAuthAndOfflineData,
   getNativeActiveServerId,
   getNativeActiveUsername,
   getNativeDeviceName,
@@ -29,6 +30,7 @@ import {
   NATIVE_AUTH_EXPIRED_EVENT,
   syncNativeAuthTokens,
 } from '../lib/native-bridge';
+import { setOfflineMeta } from '../lib/offline-db';
 import { clearAppQueryCache } from '../lib/query-client';
 import { recordPendingWebReload } from '../lib/reload-diagnostics';
 import { dismissAllToasts } from '../lib/toast-dismiss';
@@ -68,6 +70,7 @@ function writeOfflineOwnerUserId(userId: string): void {
   } catch {
     // ignore storage errors
   }
+  void setOfflineMeta('ownerUserId', userId);
 }
 
 export async function clearCrossUserOfflineCaches(): Promise<void> {
@@ -84,6 +87,7 @@ async function reconcileOfflineOwner(nextUserId: string): Promise<void> {
     await clearCrossUserOfflineCaches();
   }
   writeOfflineOwnerUserId(nextUserId);
+  await setOfflineMeta('ownerUserId', nextUserId);
 }
 
 function readCachedAuth(): CachedAuth | null {
@@ -134,6 +138,7 @@ interface AuthContextValue {
   user: User | null;
   sessionId: string | null;
   loading: boolean;
+  authVerified: boolean;
   isOfflineAuth: boolean;
   savedAccounts: SavedWebAccount[];
   login: (username: string, password: string, deviceName?: string) => Promise<void>;
@@ -202,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => initialAuth?.user ?? null);
   const [sessionId, setSessionId] = useState<string | null>(() => initialAuth?.sessionId ?? null);
   const [loading, setLoading] = useState<boolean>(() => initialAuth === null);
+  const [authVerified, setAuthVerified] = useState<boolean>(false);
   const [isOfflineAuth, setIsOfflineAuth] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedWebAccount[]>(() =>
     isNativeAndroid() ? [] : listSavedWebAccounts()
@@ -219,6 +225,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Preserve offline downloads & pending progress queues across session expiry
       // (matching Android) so re-signing in can flush unsynced offline progress.
       setIsOfflineAuth(false);
+      setAuthVerified(false);
       setUser(null);
       setSessionId(null);
     };
@@ -266,6 +273,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           markSessionFresh();
           writeCachedAuth(outcome.user, outcome.sessionId);
           setIsOfflineAuth(false);
+          setAuthVerified(true);
           setUser(outcome.user);
           setSessionId(outcome.sessionId);
           if (!isNativeAndroid()) {
@@ -328,6 +336,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           markSessionFresh();
           writeCachedAuth(outcome.user, outcome.sessionId);
           setIsOfflineAuth(false);
+          setAuthVerified(true);
           setUser(outcome.user);
           setSessionId(outcome.sessionId);
         } else if (outcome.status === 'unauthorized') {
@@ -383,6 +392,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
+    setAuthVerified(true);
     if (res.accessToken && res.refreshToken) {
       syncNativeAuthTokens({
         accessToken: res.accessToken,
@@ -413,6 +423,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
     setIsOfflineAuth(false);
+    setAuthVerified(true);
     if (res.accessToken && res.refreshToken) {
       syncNativeAuthTokens({
         accessToken: res.accessToken,
@@ -441,13 +452,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear local state regardless
     } finally {
-      clearNativeAuth();
+      clearNativeAuthAndOfflineData();
       clearCachedAuth();
       writeOfflineOwnerUserId(LOGGED_OUT_OWNER_SENTINEL);
       if (!isNativeAndroid() && currentUserId) {
         setSavedAccounts(removeSavedWebAccount(currentUserId));
       }
       setIsOfflineAuth(false);
+      setAuthVerified(false);
       setUser(null);
       setSessionId(null);
       await clearCrossUserOfflineCaches();
@@ -572,6 +584,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearNativeAuth();
       clearCachedAuth({ preserveOwner: true });
       setIsOfflineAuth(false);
+      setAuthVerified(false);
       setUser(null);
       setSessionId(null);
     }
@@ -582,6 +595,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       sessionId,
       loading,
+      authVerified,
       isOfflineAuth,
       savedAccounts,
       login,
@@ -596,6 +610,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       sessionId,
       loading,
+      authVerified,
       isOfflineAuth,
       savedAccounts,
       login,
@@ -609,6 +624,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={authContextValue}>{children}</AuthContext.Provider>;
+}
+
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }
 
 export function useAuth(): AuthContextValue {

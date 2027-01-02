@@ -21,6 +21,7 @@ import {
   type RemoteSyncProgressUpdate,
   type SerializedUserRemoteSyncSettings,
 } from '../../user-remote-sync';
+import { formatHostLabel } from '../../user-remote-sync/http';
 import { buildItemDetails, formatBatchBytes } from '../result-details';
 import { type BatchJobHost, MAX_RETAINED_INBOX_SCANS } from './host';
 
@@ -255,7 +256,16 @@ export function startBackupJob(
         'move_library',
         'convert',
         'embed',
+        'align_ebook',
+        'server_sync',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'quick_match',
+        'import_file_metadata',
         'import',
+        'inbox_delete',
+        'inbox_split',
         'batch_delete',
         'recycle_restore',
         'recycle_delete',
@@ -417,7 +427,16 @@ export function startBackupRestoreJob(
         'move_library',
         'convert',
         'embed',
+        'align_ebook',
+        'server_sync',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'quick_match',
+        'import_file_metadata',
         'import',
+        'inbox_delete',
+        'inbox_split',
         'batch_delete',
         'recycle_restore',
         'recycle_delete',
@@ -455,13 +474,7 @@ const SYNC_CATEGORY_SHORT_LABELS: Record<string, string> = {
   serverSettings: 'Server Settings',
 };
 
-function formatSyncHostLabel(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).host;
-  } catch {
-    return rawUrl;
-  }
-}
+const formatSyncHostLabel = formatHostLabel;
 
 function summarizeImportCounts(result: UserDataImportResult | undefined): {
   created: number;
@@ -749,6 +762,29 @@ export function startServerSyncJob(
     },
     undefined,
     options.userId,
-    { bookId: null, bookTitle: options.label }
+    { bookId: null, bookTitle: options.label },
+    {
+      requiresNoAnyScan: true,
+      requiresNoAnyOrganize: true,
+      conflictingKinds: [
+        'backup',
+        'backup_restore',
+        'organize',
+        'move_library',
+        'convert',
+        'embed',
+        'align_ebook',
+        'rescan',
+        'merge_authors',
+        'merge_narrators',
+        'quick_match',
+        'import_file_metadata',
+        'import',
+        'batch_delete',
+        'recycle_restore',
+        'recycle_delete',
+        'prune_missing',
+      ],
+    }
   );
 }

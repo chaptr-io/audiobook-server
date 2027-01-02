@@ -23,11 +23,8 @@ import {
   SIDECAR_COVER_EXTENSIONS,
 } from '../../lib/sidecar';
 import { cleanupEmptyAncestorDirs, movePathSafe } from '../organizer/fs-ops';
-import {
-  invalidateInboxListingCache,
-  prunePersistedInboxScanCache,
-  validateInboxPath,
-} from './scan';
+import { validateInboxPath } from './path-validation';
+import { invalidateInboxListingCache, prunePersistedInboxScanCache } from './scan-cache';
 import {
   AUDIO_EXTENSIONS,
   type InboxDeleteItemInput,

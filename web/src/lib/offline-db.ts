@@ -7,7 +7,8 @@ import {
 } from './pending-preferences-cache';
 
 const DB_NAME = 'audiobook_offline_v1';
-const DB_VERSION = 6;
+const DB_VERSION = 7;
+const STORE_META = 'meta';
 const STORE_BOOKS = 'books';
 const STORE_TRACK_BLOBS = 'trackBlobs';
 const STORE_PENDING_PROGRESS = 'pendingProgress';
@@ -77,7 +78,39 @@ export function bumpOfflineDataEpoch(): number {
   } catch {
     // ignore storage errors
   }
+  void setOfflineMeta('offlineEpoch', String(next));
   return next;
+}
+
+export async function setOfflineMeta(key: string, value: string | null): Promise<void> {
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(STORE_META)) return;
+    const tx = db.transaction(STORE_META, 'readwrite');
+    const store = tx.objectStore(STORE_META);
+    if (value === null) {
+      store.delete(key);
+    } else {
+      store.put({ key, value });
+    }
+    await idbTxDone(tx);
+  } catch {
+    // ignore IDB errors
+  }
+}
+
+export async function getOfflineMeta(key: string): Promise<string | null> {
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(STORE_META)) return null;
+    const tx = db.transaction(STORE_META, 'readonly');
+    const rec = (await idbRequest(tx.objectStore(STORE_META).get(key))) as
+      | { key: string; value?: unknown }
+      | undefined;
+    return typeof rec?.value === 'string' ? rec.value : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface PendingListeningSessionRecord {
@@ -204,6 +237,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_PENDING_NOTES)) {
         db.createObjectStore(STORE_PENDING_NOTES, { keyPath: 'userId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_META)) {
+        db.createObjectStore(STORE_META, { keyPath: 'key' });
       }
     };
     req.onsuccess = () => {
@@ -1417,6 +1453,9 @@ async function clearAllOfflineDataUnlocked(): Promise<void> {
     tx.objectStore(STORE_EBOOK_ALIGNMENTS).clear();
     tx.objectStore(STORE_PENDING_PREFERENCES).clear();
     tx.objectStore(STORE_PENDING_NOTES).clear();
+    if (db.objectStoreNames.contains(STORE_META)) {
+      tx.objectStore(STORE_META).delete('ownerUserId');
+    }
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

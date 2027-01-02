@@ -27,7 +27,7 @@ import {
 } from '../lib/ebook-files';
 import { detectEbookFormat, isEpubFormat, validateEbookBuffer } from '../lib/ebook-formats';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
-import { canAccessBook } from '../lib/permissions';
+import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { buildContentDisposition } from '../lib/range';
 import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import { requireAdmin } from '../middleware/auth';
@@ -537,6 +537,9 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const auth = c.get('auth');
     const { id, ebookId } = c.req.valid('param');
     const { v, download } = c.req.valid('query');
+    if (download && !canUserDownload(auth)) {
+      return c.json({ error: 'Download permission is disabled for this account' }, 403);
+    }
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book || book.trashedAt || !canAccessBook(auth, book)) {
       return c.json({ error: 'Book not found' }, 404);
@@ -564,17 +567,22 @@ export function registerBookEbookRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const versionToken = ebook.sha256.slice(0, 12);
     const cacheControl =
       v && v === versionToken ? 'private, max-age=31536000, immutable' : 'private, no-cache';
-    const disposition = download ? 'attachment' : 'inline';
+    const effectiveMime = ebook.mimeType || EBOOK_MIME_TYPE;
+    const isFb2 =
+      ebook.filename.toLowerCase().endsWith('.fb2') ||
+      effectiveMime.toLowerCase().includes('fictionbook');
+    const disposition = download || isFb2 ? 'attachment' : 'inline';
 
     const file = Bun.file(absPath);
     return new Response(file, {
       status: 200,
       headers: {
-        'Content-Type': ebook.mimeType || EBOOK_MIME_TYPE,
+        'Content-Type': effectiveMime,
         'Content-Length': String(st.size),
         ETag: etag,
         'Cache-Control': cacheControl,
         'Content-Disposition': buildContentDisposition(disposition, ebook.filename),
+        'Content-Security-Policy': 'sandbox',
       },
     });
   });

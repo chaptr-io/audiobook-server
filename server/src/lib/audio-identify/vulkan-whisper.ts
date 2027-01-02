@@ -1,6 +1,7 @@
 import { createWriteStream, existsSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FetchLike } from '../audible';
+import { assertSufficientDiskSpace } from '../disk-space';
 import {
   buildCombinedSignal,
   fetchOpenAICompatibleSafe,
@@ -14,6 +15,7 @@ import {
 } from './types';
 
 const VULKAN_DOWNLOAD_TIMEOUT_MS = 600_000;
+const MAX_VULKAN_MODEL_BYTES = 4 * 1024 * 1024 * 1024; // 4 GiB cap (`F-20`)
 const VULKAN_GGML_MODELS = new Set([
   'tiny',
   'tiny.en',
@@ -76,6 +78,41 @@ async function downloadVulkanGgmlModel(params: {
     downloadPromise = (async () => {
       const { signal, cleanup } = buildCombinedSignal(undefined, VULKAN_DOWNLOAD_TIMEOUT_MS);
       const out = createWriteStream(tmpPath, { mode: 0o644 });
+      let streamError: Error | null = null;
+      let streamClosed = false;
+      const onOutError = (err: Error) => {
+        streamError = err;
+      };
+      const onOutClose = () => {
+        streamClosed = true;
+      };
+      out.on('error', onOutError);
+      out.on('close', onOutClose);
+      const waitForDrain = () =>
+        new Promise<void>((resolve, reject) => {
+          if (streamError) {
+            reject(streamError);
+            return;
+          }
+          if (streamClosed || out.destroyed) {
+            reject(new AudioIdentifyError('Model write stream closed unexpectedly'));
+            return;
+          }
+          const finish = (err?: Error) => {
+            out.removeListener('drain', onDrain);
+            out.removeListener('error', onErr);
+            out.removeListener('close', onClose);
+            if (err) reject(err);
+            else resolve();
+          };
+          const onDrain = () => finish();
+          const onErr = (e: Error) => finish(e);
+          const onClose = () =>
+            finish(streamError ?? new AudioIdentifyError('Model write stream closed unexpectedly'));
+          out.once('drain', onDrain);
+          out.once('error', onErr);
+          out.once('close', onClose);
+        });
       try {
         const res = await fetchFn(downloadUrl, { method: 'GET', signal });
         if (!res.ok) {
@@ -87,10 +124,29 @@ async function downloadVulkanGgmlModel(params: {
         const totalHeader = res.headers.get('content-length');
         const totalBytes = totalHeader ? Number.parseInt(totalHeader, 10) : NaN;
         const validTotal = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : null;
+        if (validTotal !== null && validTotal > MAX_VULKAN_MODEL_BYTES) {
+          throw new AudioIdentifyError(
+            `Vulkan Whisper model '${params.model}' exceeds maximum allowed size (${validTotal} bytes)`
+          );
+        }
+        await assertSufficientDiskSpace(
+          params.modelsDir,
+          validTotal ?? 100 * 1024 * 1024,
+          'Vulkan Whisper model download'
+        );
 
         if (!res.body) {
           const buf = new Uint8Array(await res.arrayBuffer());
+          if (buf.byteLength > MAX_VULKAN_MODEL_BYTES) {
+            throw new AudioIdentifyError(
+              `Vulkan Whisper model '${params.model}' exceeds maximum allowed size`
+            );
+          }
           await new Promise<void>((resolve, reject) => {
+            if (streamError) {
+              reject(streamError);
+              return;
+            }
             out.end(buf, (err?: Error | null) => (err ? reject(err) : resolve()));
           });
         } else {
@@ -102,9 +158,15 @@ async function downloadVulkanGgmlModel(params: {
               const { value, done } = await reader.read();
               if (done) break;
               if (!value) continue;
+              if (streamError) throw streamError;
               downloaded += value.byteLength;
+              if (downloaded > MAX_VULKAN_MODEL_BYTES) {
+                throw new AudioIdentifyError(
+                  `Vulkan Whisper model '${params.model}' exceeded maximum allowed size`
+                );
+              }
               if (!out.write(value)) {
-                await new Promise<void>((resolve) => out.once('drain', resolve));
+                await waitForDrain();
               }
               const now = Date.now();
               if (now - lastEmitMs >= 250) {
@@ -122,9 +184,14 @@ async function downloadVulkanGgmlModel(params: {
             reader.releaseLock();
           }
           await new Promise<void>((resolve, reject) => {
+            if (streamError) {
+              reject(streamError);
+              return;
+            }
             out.end((err?: Error | null) => (err ? reject(err) : resolve()));
           });
         }
+        if (streamError) throw streamError;
 
         renameSync(tmpPath, targetPath);
       } catch (err) {
@@ -136,6 +203,8 @@ async function downloadVulkanGgmlModel(params: {
         }
         throw err;
       } finally {
+        out.removeListener('error', onOutError);
+        out.removeListener('close', onOutClose);
         cleanup();
       }
     })();

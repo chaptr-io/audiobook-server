@@ -74,24 +74,28 @@ class AutoBrowseTree(
 
             mediaId.startsWith(PREFIX_LIBRARY) -> {
                 val libId = mediaId.removePrefix(PREFIX_LIBRARY)
+                if (!isValidStrictEntityId(libId)) return null
                 val lib = suspendRunCatching { apiClient.listLibraries().firstOrNull { it.id == libId } }.getOrNull()
                 browsableItem(mediaId, lib?.name ?: str(R.string.auto_fallback_library, "Library"), lib?.let { bookCountSubtitle(it.bookCount) }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             }
 
             mediaId.startsWith(PREFIX_SERIES) -> {
                 val seriesId = mediaId.removePrefix(PREFIX_SERIES)
+                if (!isSafeOfflineFilterId(seriesId) || !isValidStrictEntityId(seriesId)) return null
                 val series = suspendRunCatching { apiClient.getSeries(seriesId) }.getOrNull()
                 browsableItem(mediaId, series?.name ?: str(R.string.auto_fallback_series, "Series"), series?.let { bookCountSubtitle(it.books.size) }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             }
 
             mediaId.startsWith(PREFIX_AUTHOR) -> {
                 val authorId = mediaId.removePrefix(PREFIX_AUTHOR)
+                if (!isSafeOfflineFilterId(authorId) || !isValidStrictEntityId(authorId)) return null
                 val author = suspendRunCatching { apiClient.getAuthor(authorId) }.getOrNull()
                 browsableItem(mediaId, author?.name ?: str(R.string.auto_fallback_author, "Author"), author?.let { bookCountSubtitle(it.books.size) }, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
             }
 
             mediaId.startsWith(PREFIX_BOOK) -> {
                 val bookId = extractBookId(mediaId)
+                if (!isValidStrictEntityId(bookId)) return null
                 val local = withContext(Dispatchers.IO) { downloadStore?.getDownloadedBook(bookId) }
                 if (local != null) {
                     if (!hasPlayableAudio(local)) return null
@@ -227,6 +231,7 @@ class AutoBrowseTree(
 
             parentId.startsWith(PREFIX_LIBRARY) -> {
                 val libId = parentId.removePrefix(PREFIX_LIBRARY)
+                if (!isValidStrictEntityId(libId)) return emptyList()
                 val books = suspendRunCatching {
                     apiClient.listBooks(
                         libraryId = libId,
@@ -253,50 +258,36 @@ class AutoBrowseTree(
 
             parentId.startsWith(PREFIX_SERIES) -> {
                 val seriesId = parentId.removePrefix(PREFIX_SERIES)
-                val all = suspendRunCatching {
-                    apiClient.getSeries(seriesId).books
-                        .filter { it.hasAudio }
-                        .map { bookToPlayableItem(it) }
-                }.getOrElse { err ->
-                    if (err is AuthExpiredException) throw err
-                    val local = withContext(Dispatchers.IO) {
-                        downloadStore?.listDownloadedBooks()
-                            ?.filter { rec ->
-                                hasPlayableAudio(rec) &&
-                                    (
-                                        rec.book.series?.equals(seriesId, ignoreCase = true) == true ||
-                                            rec.book.seriesList.any { it.id == seriesId || it.name.equals(seriesId, ignoreCase = true) }
-                                        )
-                            }
-                            ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
-                            .orEmpty()
+                if (!isSafeOfflineFilterId(seriesId)) return emptyList()
+                val all = if (isValidStrictEntityId(seriesId)) {
+                    suspendRunCatching {
+                        apiClient.getSeries(seriesId).books
+                            .filter { it.hasAudio }
+                            .map { bookToPlayableItem(it) }
+                    }.getOrElse { err ->
+                        if (err is AuthExpiredException) throw err
+                        offlineSeriesChildren(seriesId)
                     }
-                    local
+                } else {
+                    offlineSeriesChildren(seriesId)
                 }
                 slicePage(all, safePage, safePageSize)
             }
 
             parentId.startsWith(PREFIX_AUTHOR) -> {
                 val authorId = parentId.removePrefix(PREFIX_AUTHOR)
-                val all = suspendRunCatching {
-                    apiClient.getAuthor(authorId).books
-                        .filter { it.hasAudio }
-                        .map { bookToPlayableItem(it) }
-                }.getOrElse { err ->
-                    if (err is AuthExpiredException) throw err
-                    val local = withContext(Dispatchers.IO) {
-                        downloadStore?.listDownloadedBooks()
-                            ?.filter { rec ->
-                                hasPlayableAudio(rec) &&
-                                    (
-                                        rec.book.author?.equals(authorId, ignoreCase = true) == true ||
-                                            rec.book.authors.any { it.id == authorId || it.name.equals(authorId, ignoreCase = true) }
-                                        )
-                            }
-                            ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
-                            .orEmpty()
+                if (!isSafeOfflineFilterId(authorId)) return emptyList()
+                val all = if (isValidStrictEntityId(authorId)) {
+                    suspendRunCatching {
+                        apiClient.getAuthor(authorId).books
+                            .filter { it.hasAudio }
+                            .map { bookToPlayableItem(it) }
+                    }.getOrElse { err ->
+                        if (err is AuthExpiredException) throw err
+                        offlineAuthorChildren(authorId)
                     }
-                    local
+                } else {
+                    offlineAuthorChildren(authorId)
                 }
                 slicePage(all, safePage, safePageSize)
             }
@@ -387,6 +378,32 @@ class AutoBrowseTree(
     )
 
     private fun hasPlayableAudio(rec: com.audiobookserver.app.data.DownloadedBookRecord): Boolean = rec.book.hasAudio && (rec.book.tracks.isNotEmpty() || (rec.book.ebooks.isEmpty() && rec.ebookFiles.isEmpty()))
+
+    private suspend fun offlineSeriesChildren(seriesId: String): List<MediaItem> = withContext(Dispatchers.IO) {
+        downloadStore?.listDownloadedBooks()
+            ?.filter { rec ->
+                hasPlayableAudio(rec) &&
+                    (
+                        rec.book.series?.equals(seriesId, ignoreCase = true) == true ||
+                            rec.book.seriesList.any { it.id == seriesId || it.name.equals(seriesId, ignoreCase = true) }
+                        )
+            }
+            ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
+            .orEmpty()
+    }
+
+    private suspend fun offlineAuthorChildren(authorId: String): List<MediaItem> = withContext(Dispatchers.IO) {
+        downloadStore?.listDownloadedBooks()
+            ?.filter { rec ->
+                hasPlayableAudio(rec) &&
+                    (
+                        rec.book.author?.equals(authorId, ignoreCase = true) == true ||
+                            rec.book.authors.any { it.id == authorId || it.name.equals(authorId, ignoreCase = true) }
+                        )
+            }
+            ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
+            .orEmpty()
+    }
 
     private suspend fun offlineLibraryFolders(): List<MediaItem> = withContext(Dispatchers.IO) {
         val playable = downloadStore?.listDownloadedBooks()?.filter { hasPlayableAudio(it) }.orEmpty()
@@ -543,6 +560,17 @@ class AutoBrowseTree(
         fun extractBookId(mediaId: String): String {
             val stripped = if (mediaId.startsWith(PREFIX_BOOK)) mediaId.removePrefix(PREFIX_BOOK) else mediaId
             return stripped.substringBefore(':')
+        }
+
+        internal val STRICT_MEDIA_ENTITY_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+        private val UNSAFE_OFFLINE_FILTER_TOKENS = listOf("/", "\\", "..", "?", "#", "%")
+
+        internal fun isValidStrictEntityId(id: String): Boolean = STRICT_MEDIA_ENTITY_ID_REGEX.matches(id)
+
+        internal fun isSafeOfflineFilterId(id: String): Boolean {
+            if (id.isBlank() || id.length > 128) return false
+            if (UNSAFE_OFFLINE_FILTER_TOKENS.any { id.contains(it) }) return false
+            return id.none { it < ' ' || it == '\u007F' }
         }
     }
 }

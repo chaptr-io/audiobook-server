@@ -4,7 +4,11 @@ import { basename, dirname, join, posix, resolve } from 'node:path';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { bookEbooks, books, bookVersions, recycledInboxItems, tracks } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
-import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../../lib/path-safety';
+import {
+  isRealPathInsideAnyRoot,
+  isStrictlyInsideRoot,
+  resolveRealPathInsideRoot,
+} from '../../lib/path-safety';
 import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../lib/series-folder';
 import type { AppDependencies } from '../../types';
 import { type BookHistoryActor, recordBookDiff } from '../book-history';
@@ -115,7 +119,7 @@ export async function restoreRecycledBooks(
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
     const currentAbs = resolve(rootDir, book.relativePath);
 
-    if (!isStrictlyInsideRoot(rootDir, destAbs)) {
+    if (!isStrictlyInsideRoot(rootDir, destAbs) || !isRealPathInsideAnyRoot([rootDir], destAbs)) {
       conflicts.push({
         bookId: book.id,
         title: book.title,
@@ -221,7 +225,10 @@ export async function restoreRecycledBooks(
               ? basename(trackRelPosix)
               : rawSubRel;
           const destTrack = resolve(destAbs, safeSubRel);
-          if (!isStrictlyInsideRoot(rootDir, destTrack)) {
+          if (
+            !isStrictlyInsideRoot(rootDir, destTrack) ||
+            !isRealPathInsideAnyRoot([rootDir], destTrack)
+          ) {
             sharedConflict = `Restore track destination escapes library root: "${safeSubRel}"`;
             break;
           }
@@ -243,7 +250,10 @@ export async function restoreRecycledBooks(
                 : rawSubRel;
             const srcEpub = resolve(rootDir, bookEbook.relativePath);
             const destEpub = resolve(destAbs, safeSubRel);
-            if (!isStrictlyInsideRoot(rootDir, destEpub)) {
+            if (
+              !isStrictlyInsideRoot(rootDir, destEpub) ||
+              !isRealPathInsideAnyRoot([rootDir], destEpub)
+            ) {
               sharedConflict = `Restore ebook destination escapes library root: "${safeSubRel}"`;
               break;
             }
@@ -276,7 +286,7 @@ export async function restoreRecycledBooks(
           // Restore any alternate versions moved into .recycle-bin/<bookId>/.versions/<versionId>
           for (const v of activeAltVersions) {
             const curRelDir = toPosixRelative(v.storageSubdir!).replace(/\/+$/, '');
-            const srcVerAbs = resolvePathInsideRoot(rootDir, curRelDir, { strict: true });
+            const srcVerAbs = resolveRealPathInsideRoot(rootDir, curRelDir, { strict: true });
             const origVer = getAlternateVersionDir(
               rootDir,
               { id: book.id, relativePath: originalRel, isSingleFile: true },
@@ -482,7 +492,10 @@ export async function restoreRecycledBooks(
       }
 
       const destAbs = resolve(activeInboxRoot, item.originalRelativePath);
-      if (!isStrictlyInsideRoot(activeInboxRoot, destAbs)) {
+      if (
+        !isStrictlyInsideRoot(activeInboxRoot, destAbs) ||
+        !isRealPathInsideAnyRoot([activeInboxRoot], destAbs)
+      ) {
         conflicts.push({
           bookId: item.id,
           title: item.title,
@@ -504,7 +517,11 @@ export async function restoreRecycledBooks(
       const binItemAbsDir = resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME, item.id);
       const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
 
-      if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs) || !existsSync(currentAbs)) {
+      if (
+        !isStrictlyInsideRoot(storedInboxRoot, currentAbs) ||
+        !isRealPathInsideAnyRoot([storedInboxRoot], currentAbs) ||
+        !existsSync(currentAbs)
+      ) {
         conflicts.push({
           bookId: item.id,
           title: item.title,

@@ -247,8 +247,15 @@ describe('prod config hardening, proxy trust policy, and account lockout', () =>
       expect(collageRes.status).toBe(400);
 
       // ABS /abs/api/libraries must not leak server filesystem fullPath to non-admin users
+      const absLoginRes = await ctx.app.request('/abs/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'user_w2', password: 'password1234' }),
+      });
+      expect(absLoginRes.status).toBe(200);
+      const absUserToken = ((await absLoginRes.json()) as { user: { token: string } }).user.token;
       const absUserLibs = await ctx.app.request('/abs/api/libraries', {
-        headers: { Authorization: `Bearer ${regular.accessToken}` },
+        headers: { Authorization: `Bearer ${absUserToken}` },
       });
       expect(absUserLibs.status).toBe(200);
       const absUserData = (await absUserLibs.json()) as {

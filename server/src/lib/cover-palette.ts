@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db/index';
 import { books } from '../db/schema';
 import { createConcurrencyLimiter } from './concurrency';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from './ffmpeg-safety';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import { resolveCoverPath } from './path-safety';
 import { FFMPEG_SINGLE_THREAD_ARGS, killSubprocessWithEscalation } from './spawn-utils';
@@ -286,6 +287,7 @@ export async function extractCoverPaletteFromFile(
                 '-v',
                 'error',
                 ...FFMPEG_SINGLE_THREAD_ARGS,
+                ...FFMPEG_FILE_PROTOCOL_ARGS,
                 '-i',
                 sourceAbsPath,
                 '-map',

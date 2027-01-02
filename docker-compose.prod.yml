@@ -39,8 +39,10 @@ services:
       PORT: 3000
       NODE_ENV: production
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
-      # Defaults to "private" (trusts localhost/Docker/LAN reverse proxies); set "cloudflare" for CF-Connecting-IP or "false" to disable
-      TRUST_PROXY: ${TRUST_PROXY:-private}
+      # Default is "false" (ignore X-Forwarded-* headers). When behind a reverse proxy, set
+      # "private" (trusts localhost/Docker/LAN proxies), specific proxy CIDR(s), or "cloudflare",
+      # and pair with PUBLIC_URL=https://your.domain
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
       DATA_DIR: /data
       AUDIOBOOKS_DIR: /audiobooks
@@ -55,30 +57,40 @@ services:
       - whisper_vulkan_models:/whisper-models
       # Optional: override the APK baked into the production image with a local build directory.
       # - ./android/app/build/outputs/apk/release:/android-apk:ro
+    networks:
+      - default
+      - docker_proxy_internal
 
-  # Restricted Docker Engine proxy so Admin Settings can inspect, start, and stop
-  # existing Whisper containers without mounting /var/run/docker.sock into the API.
+  # Minimal allowlisted Docker Engine proxy so Admin Settings can inspect, start,
+  # and stop only this Compose project's Whisper containers (`F-02`).
   docker-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: prod
+    command: ["bun", "src/docker-proxy.ts"]
+    user: "0:0"
     restart: unless-stopped
     logging: *default-logging
     read_only: true
     tmpfs:
-      - /run
       - /tmp
-    mem_limit: 64m
+    mem_limit: 128m
     pids_limit: 64
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    environment:
-      CONTAINERS: 1
-      POST: 1
-      ALLOW_START: 1
-      ALLOW_STOP: 1
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:2375/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - docker_proxy_internal
 
   # Built-in local Whisper transcription (CPU) for Audio Intro Identification.
   # Starts automatically with `docker compose -f docker-compose.prod.yml up -d`.
@@ -156,6 +168,10 @@ services:
         exec whisper-server -m "$$MODEL_FILE" --host 0.0.0.0 --port 8000 --processors 2 --convert --split-on-word --inference-path /v1/audio/transcriptions
     volumes:
       - whisper_vulkan_models:/models
+
+networks:
+  docker_proxy_internal:
+    internal: true
 
 volumes:
   audiobook_data:

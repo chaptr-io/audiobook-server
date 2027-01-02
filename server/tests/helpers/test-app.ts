@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createApp } from '../../src/app';
 import { type AppConfig, createConfig } from '../../src/config';
 import { createDatabase, runMigrations } from '../../src/db';
+import { resetRestoreStateForTests } from '../../src/services/backup';
 import { BatchJobManager } from '../../src/services/batch-jobs';
 import { MetadataEmbedder } from '../../src/services/embedder';
 import { EventBus } from '../../src/services/events';
@@ -25,6 +26,7 @@ export interface TestContext {
 }
 
 export function createTestContext(envOverrides: Record<string, string> = {}): TestContext {
+  resetRestoreStateForTests();
   const rootDir = mkdtempSync(join(tmpdir(), 'audiobook-test-'));
   const dataDir = join(rootDir, 'data');
   const audiobooksDir = join(rootDir, 'audiobooks');
@@ -86,6 +88,7 @@ export function createTestContext(envOverrides: Record<string, string> = {}): Te
     deps,
     app,
     cleanup: () => {
+      resetRestoreStateForTests();
       void deps.userRemoteSync?.stop(0);
       void deps.hardcoverSync?.shutdown(0);
       conn.close();

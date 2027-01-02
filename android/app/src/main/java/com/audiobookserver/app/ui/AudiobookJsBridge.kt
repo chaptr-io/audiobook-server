@@ -207,6 +207,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
+    fun clearAuthAndOfflineData() {
+        if (!requireTrustedOrigin("clearAuthAndOfflineData")) return
+        authDelegate.clearAuthAndOfflineData()
+    }
+
+    @JavascriptInterface
     fun refreshAuth(requestId: String) {
         if (!requireTrustedOrigin("refreshAuth")) return
         authDelegate.refreshAuth(requestId)

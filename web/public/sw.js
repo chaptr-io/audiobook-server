@@ -293,7 +293,7 @@ self.addEventListener('fetch', (event) => {
 
 // Background Sync (PWA SyncManager) for queued offline progress, sessions, and bookmarks
 const OFFLINE_DB_NAME = 'audiobook_offline_v1';
-const OFFLINE_DB_VERSION = 6;
+const OFFLINE_DB_VERSION = 7;
 const OFFLINE_BG_SYNC_TAG = 'audiobook-offline-sync';
 const PERMANENT_SYNC_STATUSES = new Set([400, 404, 410, 422]);
 
@@ -346,6 +346,9 @@ function openOfflineDbInSw() {
       }
       if (!db.objectStoreNames.contains('pendingNotes')) {
         db.createObjectStore('pendingNotes', { keyPath: 'userId' });
+      }
+      if (!db.objectStoreNames.contains('meta')) {
+        db.createObjectStore('meta', { keyPath: 'key' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -400,8 +403,13 @@ function idbReq(req) {
   });
 }
 
-async function swFetchWithAuthRefresh(url, init) {
-  let res = await fetch(url, { ...init, credentials: 'include' });
+async function swFetchWithAuthRefresh(url, init, expectedUserId) {
+  const mergedHeaders = new Headers(init && init.headers ? init.headers : undefined);
+  if (expectedUserId) {
+    mergedHeaders.set('X-Sync-Expected-User-Id', expectedUserId);
+  }
+  const reqInit = { ...init, headers: mergedHeaders, credentials: 'include' };
+  let res = await fetch(url, reqInit);
   if (res.status === 401) {
     const refreshRes = await fetch('/api/auth/refresh', {
       method: 'POST',
@@ -410,7 +418,7 @@ async function swFetchWithAuthRefresh(url, init) {
       body: JSON.stringify({ setCookies: true }),
     });
     if (refreshRes.ok) {
-      res = await fetch(url, { ...init, credentials: 'include' });
+      res = await fetch(url, reqInit);
     }
   }
   return res;
@@ -437,6 +445,13 @@ async function flushOfflineQueueInSwUnlocked() {
     if (!db.objectStoreNames.contains(storeName)) return [];
     const tx = db.transaction(storeName, 'readonly');
     return (await idbReq(tx.objectStore(storeName).getAll())) || [];
+  };
+
+  const getMetaValue = async (key) => {
+    if (!db.objectStoreNames.contains('meta')) return null;
+    const tx = db.transaction('meta', 'readonly');
+    const rec = await idbReq(tx.objectStore('meta').get(key));
+    return rec && typeof rec.value === 'string' ? rec.value : null;
   };
 
   const deleteFrom = async (storeName, key) => {
@@ -517,17 +532,69 @@ async function flushOfflineQueueInSwUnlocked() {
   const syncedProgress = [];
   const bookmarkRemaps = [];
   let authFailed = false;
+  let ownerMismatch = false;
   try {
+    // Verify offline queue owner & epoch before sending any queued mutation (`F-07`).
+    const ownerUserId = await getMetaValue('ownerUserId');
+    const startEpoch = await getMetaValue('offlineEpoch');
+    if (!ownerUserId || ownerUserId === '__logged_out__') {
+      return;
+    }
+    let meRes = await fetch('/api/auth/me', { credentials: 'include' });
+    if (meRes.status === 401) {
+      const refreshRes = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ setCookies: true }),
+      });
+      if (refreshRes.ok) {
+        meRes = await fetch('/api/auth/me', { credentials: 'include' });
+      }
+    }
+    if (meRes.status === 401) {
+      authFailed = true;
+      return;
+    }
+    if (!meRes.ok) {
+      hadTransientFailure = true;
+      return;
+    }
+    const meJson = await meRes.json().catch(() => null);
+    const activeUserId = meJson && meJson.user && typeof meJson.user.id === 'string' ? meJson.user.id : null;
+    if (!activeUserId || activeUserId !== ownerUserId) {
+      ownerMismatch = true;
+      return;
+    }
+    const isStaleEpoch = async () => {
+      const currentEpoch = await getMetaValue('offlineEpoch');
+      const currentOwner = await getMetaValue('ownerUserId');
+      return currentOwner !== ownerUserId || currentEpoch !== startEpoch;
+    };
+    const swSyncFetch = async (url, init) => {
+      if (await isStaleEpoch()) {
+        ownerMismatch = true;
+        return new Response(null, { status: 409 });
+      }
+      const res = await swFetchWithAuthRefresh(url, init, ownerUserId);
+      if (res.status === 409) {
+        ownerMismatch = true;
+      }
+      return res;
+    };
+
     // 1. Pending progress
     const pendingProgress = await getAllFrom('pendingProgress');
     for (const entry of pendingProgress) {
+      if (ownerMismatch || authFailed) break;
       const progressUrl = `/api/books/${encodeURIComponent(entry.bookId)}/progress`;
       try {
-        const res = await swFetchWithAuthRefresh(progressUrl, {
+        const res = await swSyncFetch(progressUrl, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: buildProgressSyncBody(entry),
         });
+        if (ownerMismatch) break;
         if (res.status === 401) {
           authFailed = true;
           break;
@@ -551,11 +618,12 @@ async function flushOfflineQueueInSwUnlocked() {
             }
           }
         } else if (res.status === 400 && entry.trackId !== null) {
-          const retryRes = await swFetchWithAuthRefresh(progressUrl, {
+          const retryRes = await swSyncFetch(progressUrl, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: buildProgressSyncBody(entry, null),
           });
+          if (ownerMismatch) break;
           if (retryRes.status === 401) {
             authFailed = true;
             break;
@@ -594,11 +662,12 @@ async function flushOfflineQueueInSwUnlocked() {
     }
 
     // 2. Pending listening sessions
-    if (!authFailed) {
+    if (!authFailed && !ownerMismatch) {
       const pendingSessions = await getAllFrom('pendingSessions');
       for (const session of pendingSessions) {
+        if (ownerMismatch || authFailed) break;
         try {
-          const res = await swFetchWithAuthRefresh(
+          const res = await swSyncFetch(
             `/api/stats/sessions/${encodeURIComponent(session.id)}`,
             {
               method: 'PUT',
@@ -614,6 +683,7 @@ async function flushOfflineQueueInSwUnlocked() {
               }),
             }
           );
+          if (ownerMismatch) break;
           if (res.status === 401) {
             authFailed = true;
             break;
@@ -630,7 +700,7 @@ async function flushOfflineQueueInSwUnlocked() {
     }
 
     // 3. Pending bookmark operations
-    if (!authFailed) {
+    if (!authFailed && !ownerMismatch) {
       const pendingBookmarks = (await getAllFrom('pendingBookmarks')).sort((a, b) =>
         String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
       );
@@ -645,10 +715,11 @@ async function flushOfflineQueueInSwUnlocked() {
         pendingBookmarks.filter((b) => b.op === 'create').map((b) => b.bookmarkId)
       );
       for (const op of pendingBookmarks) {
+        if (ownerMismatch || authFailed) break;
         const targetId = localToServerId.get(op.bookmarkId) || op.bookmarkId;
         try {
           if (op.op === 'create') {
-            const res = await swFetchWithAuthRefresh(
+            const res = await swSyncFetch(
               `/api/books/${encodeURIComponent(op.bookId)}/bookmarks`,
               {
                 method: 'POST',
@@ -656,6 +727,7 @@ async function flushOfflineQueueInSwUnlocked() {
                 body: JSON.stringify({ timeSec: op.timeSec ?? 0, title: op.title ?? 'Bookmark' }),
               }
             );
+            if (ownerMismatch) break;
             if (res.status === 401) {
               authFailed = true;
               break;
@@ -718,7 +790,7 @@ async function flushOfflineQueueInSwUnlocked() {
               continue;
             }
             const nextTitle = op.title ?? 'Bookmark';
-            const res = await swFetchWithAuthRefresh(
+            const res = await swSyncFetch(
               `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
               {
                 method: 'PATCH',
@@ -726,6 +798,7 @@ async function flushOfflineQueueInSwUnlocked() {
                 body: JSON.stringify({ title: nextTitle }),
               }
             );
+            if (ownerMismatch) break;
             if (res.status === 401) {
               authFailed = true;
               break;
@@ -772,10 +845,11 @@ async function flushOfflineQueueInSwUnlocked() {
               }
               continue;
             }
-            const res = await swFetchWithAuthRefresh(
+            const res = await swSyncFetch(
               `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
               { method: 'DELETE' }
             );
+            if (ownerMismatch) break;
             if (res.status === 401) {
               authFailed = true;
               break;
@@ -796,13 +870,14 @@ async function flushOfflineQueueInSwUnlocked() {
     }
 
     // Flush queued offline reading progress (per-ebook, LWW timestamp-guarded)
-    if (!authFailed && db.objectStoreNames.contains('pendingReadingProgress')) {
+    if (!authFailed && !ownerMismatch && db.objectStoreNames.contains('pendingReadingProgress')) {
       const pendingReading = await getAllFrom('pendingReadingProgress');
       for (const entry of pendingReading) {
+        if (ownerMismatch || authFailed) break;
         if (!entry.ebookId) continue;
         const entryKey = entry.key || `${entry.bookId}:${entry.ebookId}`;
         try {
-          const res = await swFetchWithAuthRefresh(
+          const res = await swSyncFetch(
             `/api/books/${encodeURIComponent(entry.bookId)}/ebooks/${encodeURIComponent(entry.ebookId)}/reading-progress`,
             {
               method: 'PUT',
@@ -818,6 +893,7 @@ async function flushOfflineQueueInSwUnlocked() {
               }),
             }
           );
+          if (ownerMismatch) break;
           if (res.status === 401) {
             authFailed = true;
             break;
@@ -901,8 +977,84 @@ async function flushOfflineQueueInSwUnlocked() {
         }
       }
     }
+
+    // 5. Pending preferences (`F-25`)
+    if (!authFailed && !ownerMismatch && db.objectStoreNames.contains('pendingPreferences')) {
+      const tx = db.transaction('pendingPreferences', 'readonly');
+      const prefRec = await idbReq(tx.objectStore('pendingPreferences').get('current'));
+      if (prefRec && prefRec.patch && Object.keys(prefRec.patch).length > 0) {
+        try {
+          const res = await swSyncFetch('/api/preferences', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(prefRec.patch),
+          });
+          if (ownerMismatch) {
+            // Stop flushing without deleting queued preferences or treating mismatch as transient.
+          } else if (res.status === 401) {
+            authFailed = true;
+          } else if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            const delTx = db.transaction('pendingPreferences', 'readwrite');
+            const store = delTx.objectStore('pendingPreferences');
+            const cur = await idbReq(store.get('current'));
+            if (!cur || cur.version <= prefRec.version) {
+              store.delete('current');
+            }
+            await new Promise((resolve, reject) => {
+              delTx.oncomplete = () => resolve();
+              delTx.onerror = () => reject(delTx.error);
+            });
+          } else {
+            hadTransientFailure = true;
+          }
+        } catch {
+          hadTransientFailure = true;
+        }
+      }
+    }
+
+    // 6. Pending notes (`F-25`, strictly owner-scoped)
+    if (!authFailed && !ownerMismatch && db.objectStoreNames.contains('pendingNotes')) {
+      const pendingNotes = await getAllFrom('pendingNotes');
+      for (const note of pendingNotes) {
+        if (authFailed || ownerMismatch) break;
+        if (!note || note.userId !== ownerUserId) continue;
+        try {
+          const res = await swSyncFetch('/api/notes', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: String(note.content ?? '') }),
+          });
+          if (ownerMismatch) break;
+          if (res.status === 401) {
+            authFailed = true;
+            break;
+          }
+          if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            const delTx = db.transaction('pendingNotes', 'readwrite');
+            const store = delTx.objectStore('pendingNotes');
+            const cur = await idbReq(store.get(note.userId));
+            if (!cur || cur.content === note.content) {
+              store.delete(note.userId);
+            }
+            await new Promise((resolve, reject) => {
+              delTx.oncomplete = () => resolve();
+              delTx.onerror = () => reject(delTx.error);
+            });
+          } else {
+            hadTransientFailure = true;
+          }
+        } catch {
+          hadTransientFailure = true;
+        }
+      }
+    }
   } finally {
     db.close();
+  }
+
+  if (ownerMismatch) {
+    return;
   }
 
   const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

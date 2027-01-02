@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 import { bookEbooks, books, readingProgress, type ReadingProgressRow } from '../db/schema';
-import { canAccessBook } from '../lib/permissions';
+import { canAccessBook, isContentRestricted } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema, ReadingProgressSchema, type SerializedReadingProgress } from './schemas';
@@ -35,7 +35,7 @@ const UpsertReadingProgressBodySchema = z.object({
   chapterTitle: z.string().max(512).nullable().optional(),
   chapterFraction: z.number().finite().min(0).max(1).nullable().optional(),
   ebookSha256: z.string().max(128).nullable().optional(),
-  updatedAt: z.string().datetime().optional(),
+  updatedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 const BookIdParamSchema = z.object({ id: z.string().min(1) });
@@ -170,7 +170,7 @@ const listReadingProgressRoute = createRoute({
   summary: 'List reading progress updates for the authenticated user',
   request: {
     query: z.object({
-      since: z.string().optional(),
+      since: z.string().datetime({ offset: true }).optional(),
       limit: z.coerce.number().int().min(1).max(500).default(200),
       offset: z.coerce.number().int().min(0).default(0),
     }),
@@ -402,24 +402,41 @@ export function createReadingProgressRoutes(deps: AppDependencies) {
     const { since, limit, offset } = c.req.valid('query');
     const serverTime = new Date().toISOString();
 
-    const conditions = [eq(readingProgress.userId, auth.userId)];
+    const conditions = [eq(readingProgress.userId, auth.userId), isNull(books.trashedAt)];
     if (since) {
-      conditions.push(gt(readingProgress.serverUpdatedAt, since));
+      conditions.push(gt(readingProgress.serverUpdatedAt, new Date(since).toISOString()));
     }
 
-    const rows = deps.db
-      .select()
+    const restricted = isContentRestricted(auth);
+    const query = deps.db
+      .select({
+        progress: readingProgress,
+        bookLibraryId: books.libraryId,
+        bookExplicit: books.explicit,
+      })
       .from(readingProgress)
+      .innerJoin(books, eq(readingProgress.bookId, books.id))
       .where(and(...conditions))
-      .orderBy(desc(readingProgress.serverUpdatedAt), asc(readingProgress.ebookId))
-      .limit(limit)
-      .offset(offset)
-      .all();
+      .orderBy(desc(readingProgress.serverUpdatedAt), asc(readingProgress.ebookId));
+
+    const items = restricted
+      ? query
+          .all()
+          .filter((row) =>
+            canAccessBook(auth, { libraryId: row.bookLibraryId, explicit: row.bookExplicit })
+          )
+          .slice(offset, offset + limit)
+          .map((row) => row.progress)
+      : query
+          .limit(limit)
+          .offset(offset)
+          .all()
+          .map((row) => row.progress);
 
     return c.json(
       {
         serverTime,
-        items: rows.map(serializeReadingProgress),
+        items: items.map(serializeReadingProgress),
       },
       200
     );

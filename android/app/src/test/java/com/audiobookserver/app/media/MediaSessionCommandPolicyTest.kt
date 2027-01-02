@@ -87,4 +87,22 @@ class MediaSessionCommandPolicyTest {
             )
         )
     }
+
+    @Test
+    fun `isAllowedMediaController accepts internal, platform, verified system, and allowlisted packages only (F-06)`() {
+        val appPackage = "com.audiobookserver.app"
+        val appUid = 10234
+
+        assertTrue(isAllowedMediaController(appPackage, appUid, appPackage, appUid, isSystemApp = false, uidMatchesPackage = true))
+        assertTrue(isAllowedMediaController("android", 1000, appPackage, appUid, isSystemApp = true, uidMatchesPackage = true))
+        assertTrue(isAllowedMediaController("com.android.bluetooth", 1002, appPackage, appUid, isSystemApp = true, uidMatchesPackage = true))
+        assertTrue(isAllowedMediaController("com.oem.car.launcher", 10050, appPackage, appUid, isSystemApp = true, uidMatchesPackage = true))
+        assertTrue(isAllowedMediaController("com.google.android.projection.gearhead", 10123, appPackage, appUid, isSystemApp = false, uidMatchesPackage = true))
+
+        // Reject root/invalid UIDs, spoofed package names, and untrusted third-party apps
+        assertFalse(isAllowedMediaController(appPackage, 0, appPackage, appUid, isSystemApp = false, uidMatchesPackage = false))
+        assertFalse(isAllowedMediaController("com.google.android.projection.gearhead", -1, appPackage, appUid, isSystemApp = false, uidMatchesPackage = true))
+        assertFalse(isAllowedMediaController("com.google.android.projection.gearhead", 10555, appPackage, appUid, isSystemApp = false, uidMatchesPackage = false))
+        assertFalse(isAllowedMediaController("com.evil.untrusted", 10555, appPackage, appUid, isSystemApp = false, uidMatchesPackage = true))
+    }
 }

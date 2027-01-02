@@ -17,7 +17,7 @@ import {
 } from '../../lib/file-metadata-sync';
 import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { compareTracks } from '../../lib/natural-sort';
-import { isInsideRoot } from '../../lib/path-safety';
+import { isInsideRoot, isRealPathInsideAnyRoot } from '../../lib/path-safety';
 import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../lib/series-folder';
 import {
   readSidecarMetadataAsync,
@@ -120,7 +120,7 @@ export async function rescanSingleBook(
   }
 
   const absBookPath = resolve(rootDir, book.relativePath);
-  if (!isInsideRoot(rootDir, absBookPath)) {
+  if (!isInsideRoot(rootDir, absBookPath) || !isRealPathInsideAnyRoot([rootDir], absBookPath)) {
     return {
       ok: false,
       status: 'error',

@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8 } from 'fflate';
+import { safeUnzipSync as unzipSync } from './zip-safety';
 import { validateEbookBuffer } from './ebook-formats';
 import { decodeHtmlEntities } from './epub-text-extract';
 import { parseXmlAttributes, resolveOpfRelativePath, resolveZipEntry } from './epub-xml';

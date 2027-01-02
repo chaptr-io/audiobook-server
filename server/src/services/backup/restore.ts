@@ -38,10 +38,20 @@ const RESTORE_TAR_HEADER_OVERHEAD_BYTES = 128 * 1024 * 1024; // 128 MiB
 const PRE_RESTORE_KEEP_COUNT = 5;
 
 let restoreStagingInFlight = false;
+let restoreRestartPending = false;
 const restoreStagingEndedListeners = new Set<() => void>();
 
 export function isRestoreStagingInFlight(): boolean {
-  return restoreStagingInFlight;
+  return restoreStagingInFlight || restoreRestartPending;
+}
+
+export function isRestoreRestartPending(): boolean {
+  return restoreRestartPending;
+}
+
+export function resetRestoreStateForTests(): void {
+  restoreStagingInFlight = false;
+  restoreRestartPending = false;
 }
 
 export function onRestoreStagingEnded(listener: () => void): () => void {
@@ -220,25 +230,7 @@ export async function stageRestoreFromArchive(
     throw new Error('Backup archive not found');
   }
 
-  // Best-effort free disk space pre-check before staging extract + pre-restore safety backup
-  try {
-    const archiveBytes = statSync(archivePath).size;
-    const fsStats = statfsSync(config.backupsDir);
-    const availableBytes = Number(fsStats.bavail) * Number(fsStats.bsize);
-    const minRequiredBytes = Math.max(archiveBytes * 2, 16 * 1024 * 1024);
-    if (Number.isFinite(availableBytes) && availableBytes < minRequiredBytes) {
-      throw new Error(
-        `Insufficient free disk space in DATA_DIR for restore (${Math.round(availableBytes / (1024 * 1024))} MiB free, need at least ${Math.round(minRequiredBytes / (1024 * 1024))} MiB)`
-      );
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.startsWith('Insufficient free disk space')) {
-      throw err;
-    }
-    // Ignore statfs unavailability on exotic filesystems
-  }
-
-  if (restoreStagingInFlight) {
+  if (restoreStagingInFlight || restoreRestartPending) {
     throw new BackupAlreadyRunningError('Another backup restore is already being staged');
   }
   restoreStagingInFlight = true;
@@ -251,7 +243,31 @@ export async function stageRestoreFromArchive(
       percent: 10,
       currentFile: basename(archivePath),
     });
-    await validateBackupArchiveEntries(archivePath, { signal: options.signal });
+    const validation = await validateBackupArchiveEntries(archivePath, {
+      signal: options.signal,
+    });
+
+    // Free disk space pre-check using actual uncompressed size + current live DB/covers size (`F-21`).
+    try {
+      const archiveBytes = statSync(archivePath).size;
+      const liveDbBytes = existsSync(config.databasePath) ? statSync(config.databasePath).size : 0;
+      const fsStats = statfsSync(config.backupsDir);
+      const availableBytes = Number(fsStats.bavail) * Number(fsStats.bsize);
+      const minRequiredBytes = Math.max(
+        validation.totalUncompressedBytes + liveDbBytes + archiveBytes,
+        16 * 1024 * 1024
+      );
+      if (Number.isFinite(availableBytes) && availableBytes < minRequiredBytes) {
+        throw new Error(
+          `Insufficient free disk space in DATA_DIR for restore (${Math.round(availableBytes / (1024 * 1024))} MiB free, need at least ${Math.round(minRequiredBytes / (1024 * 1024))} MiB)`
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('Insufficient free disk space')) {
+        throw err;
+      }
+      // Ignore statfs unavailability on exotic filesystems
+    }
 
     // 2. Extract into a temporary staging directory and validate SQLite integrity
     stageDir = uniqueTempDir(config.backupsDir, 'restore-stage');
@@ -369,6 +385,11 @@ export async function stageRestoreFromArchive(
     });
 
     const restarting = Boolean(deps.onRequestRestart);
+    if (restarting) {
+      // Latch sticky guard until process exit so no HTTP writes or queued jobs sneak in
+      // during the 300-650ms shutdown delay (`F-08`), including deferred batch restores.
+      restoreRestartPending = true;
+    }
     if (!options.deferRestart) {
       deps.onRequestRestart?.();
     }

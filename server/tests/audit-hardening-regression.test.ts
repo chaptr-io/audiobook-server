@@ -683,8 +683,15 @@ describe('server audit hardening regressions', () => {
     expect(dlCheckBody.items[ebookOnlyId]?.status).toBe('ok');
     expect(dlCheckBody.items[ebookOnlyId]?.tracks).toEqual([]);
 
+    const absLoginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'ebookcompatadmin', password: 'Password123!' }),
+    });
+    expect(absLoginRes.status).toBe(200);
+    const absLogin = (await absLoginRes.json()) as { user: { token: string } };
     const absRes = await ctx.app.request(`/abs/api/libraries/${lib.id}/items`, {
-      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      headers: { Authorization: `Bearer ${absLogin.user.token}` },
     });
     expect(absRes.status).toBe(200);
     const absBody = (await absRes.json()) as {

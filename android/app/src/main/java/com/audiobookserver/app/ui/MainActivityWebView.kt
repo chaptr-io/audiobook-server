@@ -201,7 +201,7 @@ internal fun MainActivity.createConfiguredWebView(
                                 "utf-8",
                                 200,
                                 "OK",
-                                mapOf("Cache-Control" to "no-cache"),
+                                WebShellCache.buildResponseHeaders(webShellCache.readCachedCsp(currentServerUrl)),
                                 ByteArrayInputStream(cached),
                             )
                         }

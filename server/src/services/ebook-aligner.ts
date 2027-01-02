@@ -34,6 +34,9 @@ import {
   resolveBookFolderDirForSidecar,
 } from '../lib/ebook-files';
 import { isEpubFormat, MAX_EBOOK_BYTES } from '../lib/ebook-formats';
+import { readBoundedStreamText } from '../lib/concurrency';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from '../lib/ffmpeg-safety';
+import { readStreamWithLimit } from '../lib/read-body';
 import { killSubprocessWithEscalation } from '../lib/spawn-utils';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from '../lib/media-concurrency';
 import { extractEpubSentences } from '../lib/epub-text-extract';
@@ -194,6 +197,7 @@ async function sliceAudioChunk(
           '-hide_banner',
           '-loglevel',
           'error',
+          ...FFMPEG_FILE_PROTOCOL_ARGS,
           '-ss',
           String(Math.max(0, startSec)),
           '-t',
@@ -233,9 +237,11 @@ async function sliceAudioChunk(
       signal?.addEventListener('abort', onAbort, { once: true });
 
       try {
-        const [stdoutBuf, stderrText, exitCode] = await Promise.all([
-          new Response(proc.stdout).arrayBuffer(),
-          new Response(proc.stderr).text(),
+        const MAX_SLICE_STDOUT_BYTES = 64 * 1024 * 1024;
+        const MAX_SLICE_STDERR_BYTES = 64 * 1024;
+        const [stdoutBytes, stderrText, exitCode] = await Promise.all([
+          readStreamWithLimit(proc.stdout, MAX_SLICE_STDOUT_BYTES),
+          readBoundedStreamText(proc.stderr, MAX_SLICE_STDERR_BYTES).catch(() => ''),
           proc.exited,
         ]);
         if (signal?.aborted) {
@@ -249,7 +255,7 @@ async function sliceAudioChunk(
             `ffmpeg slice failed (code ${exitCode}): ${stderrText.trim().slice(0, 200)}`
           );
         }
-        return new Uint8Array(stdoutBuf);
+        return stdoutBytes;
       } finally {
         clearTimeout(timeout);
         clearKillEscalation();
@@ -499,7 +505,7 @@ export async function alignBookEbook(params: {
   let totalBookDurationSec = 0;
   for (const track of bookTracks) {
     const trackAbs = resolvePathInsideRoot(rootDir, track.relativePath, { strict: true });
-    if (!trackAbs || !existsSync(trackAbs)) {
+    if (!trackAbs || !isRealPathInsideAnyRoot([rootDir], trackAbs) || !existsSync(trackAbs)) {
       throw new Error(`Audio track file missing on disk: ${track.filename}`);
     }
     const trackDur = Math.max(1, track.durationSec || 0);
@@ -564,71 +570,89 @@ export async function alignBookEbook(params: {
     }
   }
 
-  // Stage 3: Transcribe chunks with pipelined ffmpeg pre-slicing so GPU stays saturated
+  // Stage 3: Transcribe chunks with pipelined ffmpeg pre-slicing so GPU stays saturated.
+  // Use an inner AbortController so any Whisper/cancel error aborts and awaits in-flight pre-slices
+  // instead of crashing the server via unhandledRejection (`F-09`).
   const chunkFormat: 'wav' | 'mp3' = isLocalWhisperBaseUrl(rawBaseUrl) ? 'wav' : 'mp3';
   const allSegments: TranscriptSegment[] = [];
-  let nextSlicePromise: Promise<Uint8Array> | null =
-    chunks.length > 0
-      ? sliceAudioChunk(
-          chunks[0]!.trackAbsPath,
-          chunks[0]!.trackStartSec,
-          chunks[0]!.durationSec,
-          chunkFormat,
-          signal
-        )
-      : null;
+  const sliceAbortController = new AbortController();
+  const onParentAbort = () => {
+    sliceAbortController.abort(
+      signal?.reason ?? new DOMException('Alignment cancelled', 'AbortError')
+    );
+  };
+  if (signal?.aborted) {
+    onParentAbort();
+  } else {
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const launchSlice = (chunkIdx: number): Promise<Uint8Array> => {
+    const target = chunks[chunkIdx]!;
+    const p = sliceAudioChunk(
+      target.trackAbsPath,
+      target.trackStartSec,
+      target.durationSec,
+      chunkFormat,
+      sliceAbortController.signal
+    );
+    // Attach no-op rejection observer immediately so exits/aborts never trigger unhandledRejection.
+    p.catch(() => {});
+    return p;
+  };
+  let nextSlicePromise: Promise<Uint8Array> | null = chunks.length > 0 ? launchSlice(0) : null;
 
   const modeLabel = mode === 'fast' ? 'anchor' : 'chunk';
   const modeTitle = mode === 'fast' ? 'Fast Anchor' : 'Full Book';
   const transcribeStartedMs = Date.now();
-  for (let i = 0; i < chunks.length; i++) {
-    if (signal?.aborted) {
-      throw new DOMException('Alignment cancelled', 'AbortError');
-    }
-    const chunk = chunks[i]!;
-    const audioBytes = await nextSlicePromise!;
-
-    // Pre-slice the next chunk in parallel while Whisper transcribes this one on GPU
-    nextSlicePromise =
-      i + 1 < chunks.length
-        ? sliceAudioChunk(
-            chunks[i + 1]!.trackAbsPath,
-            chunks[i + 1]!.trackStartSec,
-            chunks[i + 1]!.durationSec,
-            chunkFormat,
-            signal
-          )
-        : null;
-
-    const pct = Math.min(92, Math.round(5 + (i / Math.max(1, chunks.length)) * 87));
-    let etaSuffix = '';
-    if (i >= 2) {
-      const elapsedSec = (Date.now() - transcribeStartedMs) / 1000;
-      const secPerChunk = elapsedSec / i;
-      const remainingSec = secPerChunk * (chunks.length - i);
-      if (Number.isFinite(remainingSec) && remainingSec >= 1) {
-        etaSuffix = ` · ~${formatShortDuration(remainingSec)} left`;
+  try {
+    for (let i = 0; i < chunks.length; i++) {
+      if (signal?.aborted) {
+        throw new DOMException('Alignment cancelled', 'AbortError');
       }
-    }
-    onProgress?.({
-      percent: pct,
-      stage: `${modeTitle} (${whisperModel}): ${modeLabel} ${i + 1}/${chunks.length}${etaSuffix}`,
-      currentFile: `@ ${formatClock(chunk.overallOffsetSec)} / ${formatClock(totalBookDurationSec)} · ${allSegments.length.toLocaleString()} segments`,
-    });
+      const chunk = chunks[i]!;
+      const activeSlicePromise = nextSlicePromise!;
+      nextSlicePromise = null;
+      const audioBytes = await activeSlicePromise;
 
-    const segs = await transcribeChunkWithWhisper({
-      endpoint: whisperEndpoint,
-      model: whisperModel,
-      apiKey: audioCfg.apiKey,
-      language: languageCode,
-      chunkBytes: audioBytes,
-      chunkFormat,
-      chunkDurationSec: chunk.durationSec,
-      chunkOffsetSec: chunk.overallOffsetSec,
-      fetchFn: customFetchFn,
-      signal,
-    });
-    allSegments.push(...segs);
+      // Pre-slice the next chunk in parallel while Whisper transcribes this one on GPU
+      nextSlicePromise = i + 1 < chunks.length ? launchSlice(i + 1) : null;
+
+      const pct = Math.min(92, Math.round(5 + (i / Math.max(1, chunks.length)) * 87));
+      let etaSuffix = '';
+      if (i >= 2) {
+        const elapsedSec = (Date.now() - transcribeStartedMs) / 1000;
+        const secPerChunk = elapsedSec / i;
+        const remainingSec = secPerChunk * (chunks.length - i);
+        if (Number.isFinite(remainingSec) && remainingSec >= 1) {
+          etaSuffix = ` · ~${formatShortDuration(remainingSec)} left`;
+        }
+      }
+      onProgress?.({
+        percent: pct,
+        stage: `${modeTitle} (${whisperModel}): ${modeLabel} ${i + 1}/${chunks.length}${etaSuffix}`,
+        currentFile: `@ ${formatClock(chunk.overallOffsetSec)} / ${formatClock(totalBookDurationSec)} · ${allSegments.length.toLocaleString()} segments`,
+      });
+
+      const segs = await transcribeChunkWithWhisper({
+        endpoint: whisperEndpoint,
+        model: whisperModel,
+        apiKey: audioCfg.apiKey,
+        language: languageCode,
+        chunkBytes: audioBytes,
+        chunkFormat,
+        chunkDurationSec: chunk.durationSec,
+        chunkOffsetSec: chunk.overallOffsetSec,
+        fetchFn: customFetchFn,
+        signal,
+      });
+      allSegments.push(...segs);
+    }
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort);
+    sliceAbortController.abort();
+    if (nextSlicePromise) {
+      await nextSlicePromise.catch(() => {});
+    }
   }
 
   // Stage 4: Run anchor-based monotonic alignment

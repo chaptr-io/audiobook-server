@@ -622,8 +622,7 @@ class BookDownloadManager(
             if (activeServerIdProvider() != serverIdAtStart) {
                 return
             }
-            val isPermanent = err is ApiHttpException &&
-                (err.statusCode == 400 || err.statusCode == 404 || err.statusCode == 410 || err.statusCode == 422)
+            val isPermanent = err is ApiHttpException && isPermanentSyncHttpStatus(err.statusCode)
             if (isPermanent) {
                 if (previousRecord != null) {
                     for ((staged, _) in stagedFiles) {

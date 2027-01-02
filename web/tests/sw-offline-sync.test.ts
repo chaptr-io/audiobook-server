@@ -13,7 +13,7 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
   let version = 0;
 
   if (initialStores) {
-    version = 6;
+    version = 7;
     const keyPaths: Record<string, string> = {
       books: 'bookId',
       trackBlobs: 'key',
@@ -23,10 +23,20 @@ function createFakeIndexedDb(initialStores?: Record<string, Record<string, unkno
       pendingReadingProgress: 'key',
       pendingSessions: 'id',
       pendingBookmarks: 'id',
+      pendingPreferences: 'id',
+      pendingNotes: 'userId',
+      meta: 'key',
+    };
+    const effectiveInitialStores: Record<string, Record<string, unknown>[]> = {
+      meta: [
+        { key: 'ownerUserId', value: 'user-1' },
+        { key: 'offlineEpoch', value: '0' },
+      ],
+      ...initialStores,
     };
     for (const [name, keyPath] of Object.entries(keyPaths)) {
       const rows = new Map<string, Record<string, unknown>>();
-      for (const row of initialStores[name] ?? []) {
+      for (const row of effectiveInitialStores[name] ?? []) {
         rows.set(String(row[keyPath]), { ...row });
       }
       stores.set(name, { keyPath, indexes: new Map(), rows });
@@ -237,6 +247,7 @@ function loadServiceWorkerHarness(opts: {
   initialStores?: Record<string, Record<string, unknown>[]>;
   initialCaches?: Record<string, Map<string, Response>>;
   navigatorMock?: unknown;
+  passAuthMeToHandler?: boolean;
   fetchHandler: (url: string, init?: RequestInit) => Promise<Response>;
 }) {
   const swSource = readFileSync(resolve(import.meta.dir, '../public/sw.js'), 'utf8');
@@ -273,6 +284,9 @@ function loadServiceWorkerHarness(opts: {
 
   const normalizedFetch = (input: string | { url: string }, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.url;
+    if (url === '/api/auth/me' && !opts.passAuthMeToHandler) {
+      return Promise.resolve(Response.json({ user: { id: 'user-1' } }));
+    }
     return opts.fetchHandler(url, init);
   };
 
@@ -1512,5 +1526,62 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(cachedBook?.detail?.ebooks?.[0]?.readingProgress).toBeNull();
     expect(cachedBook?.detail?.ebooks?.[1]?.readingProgress?.fraction).toBe(0.45);
     expect(cachedBook?.detail?.readingProgressSummary?.ebookId).toBe('ebk-2');
+  });
+
+  test('refuses to flush queues on owner mismatch and flushes pendingPreferences + owner-matched pendingNotes (F-07, F-25)', async () => {
+    const mismatchCalls: string[] = [];
+    const mismatchHarness = loadServiceWorkerHarness({
+      passAuthMeToHandler: true,
+      initialStores: {
+        pendingProgress: [
+          {
+            bookId: 'book-a',
+            trackId: 't1',
+            positionSec: 50,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (url) => {
+        mismatchCalls.push(url);
+        if (url === '/api/auth/me') {
+          return Response.json({ user: { id: 'user-2' } });
+        }
+        return new Response('', { status: 200 });
+      },
+    });
+    await mismatchHarness.triggerOfflineSync();
+    expect(mismatchCalls).toEqual(['/api/auth/me']);
+    expect(mismatchHarness.idb.stores.get('pendingProgress')?.rows.has('book-a')).toBe(true);
+
+    // Flushes pendingPreferences and only owner-matched pendingNotes with X-Sync-Expected-User-Id
+    const syncCalls: Array<{ url: string; method?: string; expectedUser: string | null }> = [];
+    const okHarness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingPreferences: [{ id: 'current', version: 1, patch: { rewindSec: 15 } }],
+        pendingNotes: [
+          { userId: 'user-1', content: 'my note' },
+          { userId: 'user-2', content: 'other user note' },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        const headers = new Headers(init?.headers);
+        syncCalls.push({
+          url,
+          method: init?.method,
+          expectedUser: headers.get('X-Sync-Expected-User-Id'),
+        });
+        return Response.json({ ok: true });
+      },
+    });
+    await okHarness.triggerOfflineSync();
+    expect(syncCalls).toEqual([
+      { url: '/api/preferences', method: 'PATCH', expectedUser: 'user-1' },
+      { url: '/api/notes', method: 'PUT', expectedUser: 'user-1' },
+    ]);
+    expect(okHarness.idb.stores.get('pendingPreferences')?.rows.size).toBe(0);
+    expect(okHarness.idb.stores.get('pendingNotes')?.rows.has('user-1')).toBe(false);
+    expect(okHarness.idb.stores.get('pendingNotes')?.rows.has('user-2')).toBe(true);
   });
 });

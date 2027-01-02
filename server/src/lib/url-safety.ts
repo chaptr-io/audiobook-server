@@ -42,6 +42,39 @@ export interface ValidateOutboundUrlOptions {
   label?: string;
   /** Optional suffix appended to private-network rejection errors. */
   privateHint?: string;
+  /** Optional explicit origins (`http(s)://host:port`) to deny even when `allowPrivate` is true. */
+  blockedOrigins?: readonly string[];
+}
+
+const blockedInternalHostPorts = new Set<string>();
+
+function normalizeHostPortKey(rawUrlOrOrigin: string): string | null {
+  try {
+    const parsed = new URL(rawUrlOrOrigin.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.+$/, '');
+    if (!host) return null;
+    const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+    return `${host}:${port}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Registers internal service URLs (such as `DOCKER_PROXY_URL`) that non-Docker outbound callers
+ * must never be allowed to reach even when `allowPrivate: true`.
+ */
+export function setBlockedInternalOrigins(urls: readonly (string | undefined | null)[]): void {
+  blockedInternalHostPorts.clear();
+  for (const raw of urls) {
+    if (!raw) continue;
+    const key = normalizeHostPortKey(raw);
+    if (key) blockedInternalHostPorts.add(key);
+  }
 }
 
 const ALWAYS_BLOCKED_HOST_SUFFIXES = ['.localhost'];
@@ -318,6 +351,81 @@ export interface ValidatedOutboundUrl {
   resolvedAddresses: string[];
 }
 
+function getOriginPort(rawUrlOrOrigin: string): string | null {
+  try {
+    const parsed = new URL(rawUrlOrOrigin.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  } catch {
+    return null;
+  }
+}
+
+function collectBlockedHostsForPort(
+  targetPort: string,
+  extraOrigins?: readonly string[]
+): string[] {
+  const hosts = new Set<string>();
+  for (const key of blockedInternalHostPorts) {
+    const sep = key.lastIndexOf(':');
+    if (sep > 0 && key.slice(sep + 1) === targetPort) {
+      hosts.add(key.slice(0, sep));
+    }
+  }
+  if (extraOrigins?.length) {
+    for (const origin of extraOrigins) {
+      const key = normalizeHostPortKey(origin);
+      if (!key) continue;
+      const sep = key.lastIndexOf(':');
+      if (sep > 0 && key.slice(sep + 1) === targetPort) {
+        hosts.add(key.slice(0, sep));
+      }
+    }
+  }
+  return Array.from(hosts);
+}
+
+async function assertNotBlockedResolvedIp(
+  label: string,
+  targetPort: string,
+  targetAddresses: readonly string[],
+  extraOrigins: readonly string[] | undefined,
+  resolveFn: DnsLookupFn,
+  skipDnsLookup: boolean | undefined
+): Promise<void> {
+  if (targetAddresses.length === 0) return;
+  const blockedHosts = collectBlockedHostsForPort(targetPort, extraOrigins);
+  if (blockedHosts.length === 0) return;
+
+  const targetSet = new Set(targetAddresses.map((ip) => stripBracketsAndZone(ip).toLowerCase()));
+  for (const blockedHost of blockedHosts) {
+    if (isIpLiteralHost(blockedHost)) {
+      if (targetSet.has(stripBracketsAndZone(blockedHost).toLowerCase())) {
+        throw new OutboundUrlError(
+          `${label} cannot target an internal control endpoint.`,
+          'BLOCKED_HOST'
+        );
+      }
+      continue;
+    }
+    if (skipDnsLookup) continue;
+    let blockedIps: string[];
+    try {
+      blockedIps = await resolveFn(blockedHost);
+    } catch {
+      continue;
+    }
+    for (const ip of blockedIps) {
+      if (targetSet.has(stripBracketsAndZone(ip).toLowerCase())) {
+        throw new OutboundUrlError(
+          `${label} cannot target an internal control endpoint.`,
+          'BLOCKED_HOST'
+        );
+      }
+    }
+  }
+}
+
 /**
  * Validates an outbound URL and returns both the parsed URL and validated resolved IP addresses
  * so callers can pin DNS resolution and prevent DNS-rebinding TOCTOU attacks.
@@ -361,7 +469,29 @@ export async function validateOutboundUrlWithAddresses(
     throw new OutboundUrlError(`${label} must include a valid hostname.`, 'INVALID_URL');
   }
 
+  const targetHostPort = normalizeHostPortKey(parsed.toString());
+  if (targetHostPort) {
+    if (blockedInternalHostPorts.has(targetHostPort)) {
+      throw new OutboundUrlError(
+        `${label} cannot target an internal control endpoint.`,
+        'BLOCKED_HOST'
+      );
+    }
+    if (options.blockedOrigins?.length) {
+      for (const blocked of options.blockedOrigins) {
+        if (normalizeHostPortKey(blocked) === targetHostPort) {
+          throw new OutboundUrlError(
+            `${label} cannot target an internal control endpoint.`,
+            'BLOCKED_HOST'
+          );
+        }
+      }
+    }
+  }
+
   const allowPrivate = options.allowPrivate ?? false;
+  const resolveFn = options.dnsLookupFn ?? defaultDnsLookup;
+  const targetPort = getOriginPort(parsed.toString());
 
   if (
     normalizedHost === 'localhost' ||
@@ -387,6 +517,16 @@ export async function validateOutboundUrlWithAddresses(
         'BLOCKED_HOST'
       );
     }
+    if (allowPrivate && targetPort) {
+      await assertNotBlockedResolvedIp(
+        label,
+        targetPort,
+        [bareIp],
+        options.blockedOrigins,
+        resolveFn,
+        options.skipDnsLookup
+      );
+    }
     return { url: parsed, resolvedAddresses: [bareIp] };
   }
 
@@ -406,7 +546,6 @@ export async function validateOutboundUrlWithAddresses(
     return { url: parsed, resolvedAddresses: [] };
   }
 
-  const resolveFn = options.dnsLookupFn ?? defaultDnsLookup;
   let addresses: string[];
   try {
     addresses = await resolveFn(normalizedHost);
@@ -440,6 +579,17 @@ export async function validateOutboundUrlWithAddresses(
       );
     }
     resolvedAddresses.push(bareAddr);
+  }
+
+  if (allowPrivate && targetPort) {
+    await assertNotBlockedResolvedIp(
+      label,
+      targetPort,
+      resolvedAddresses,
+      options.blockedOrigins,
+      resolveFn,
+      options.skipDnsLookup
+    );
   }
 
   return { url: parsed, resolvedAddresses };

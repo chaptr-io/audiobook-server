@@ -217,4 +217,44 @@ class AutoBrowseTreeTest {
         )
         assertEquals("Auteur inconnu", localizedBook.mediaMetadata.artist.toString())
     }
+
+    @Test
+    fun `rejects traversal and query injection IDs without hitting API and preserves safe offline legacy names (F-06)`() = runTest {
+        val api = mockk<ApiClient>()
+        coEvery { api.getSeries(any()) } throws AssertionError("Should not call getSeries for invalid ID")
+        coEvery { api.getAuthor(any()) } throws AssertionError("Should not call getAuthor for invalid ID")
+        coEvery { api.getBook(any()) } throws AssertionError("Should not call getBook for invalid ID")
+        coEvery { api.listLibraries() } throws AssertionError("Should not call listLibraries for invalid ID")
+        coEvery {
+            api.listBooks(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } throws AssertionError("Should not call listBooks for invalid ID")
+
+        val downloadStore = DownloadStore(tempFolder.newFolder("downloads-invalid-ids"))
+        downloadStore.saveDownloadedBook(
+            DownloadedBookRecord(
+                book = BookDetailDto(
+                    id = "b-hobbit",
+                    libraryId = "l1",
+                    title = "The Hobbit",
+                    author = "J.R.R. Tolkien",
+                    series = "Middle-earth",
+                ),
+                downloadedAt = "2026-12-01T00:00:00Z",
+                totalBytes = 1024L,
+            )
+        )
+
+        val tree = AutoBrowseTree(api, downloadStore)
+        assertEquals(null, tree.getItem("BOOK:../x"))
+        assertEquals(null, tree.getItem("LIB:a/b"))
+        assertEquals(null, tree.getItem("SERIES:../x"))
+        assertEquals(null, tree.getItem("AUTHOR:a?b"))
+        assertTrue(tree.getChildren("LIB:a/b").isEmpty())
+        assertTrue(tree.getChildren("SERIES:../x").isEmpty())
+        assertTrue(tree.getChildren("AUTHOR:a?b").isEmpty())
+
+        // Safe legacy offline series/author names skip the network API call and still resolve offline books
+        assertEquals(listOf("BOOK:b-hobbit"), tree.getChildren("SERIES:Middle-earth").map { it.mediaId })
+        assertEquals(listOf("BOOK:b-hobbit"), tree.getChildren("AUTHOR:J.R.R. Tolkien").map { it.mediaId })
+    }
 }

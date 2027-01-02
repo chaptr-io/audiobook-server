@@ -1,7 +1,8 @@
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { open, readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { strFromU8, type Unzipped, unzipSync } from 'fflate';
+import { strFromU8, type Unzipped } from 'fflate';
+import { safeUnzipSync as unzipSync } from './zip-safety';
 import {
   detectEbookFormatFromFilename,
   type EbookFormat,

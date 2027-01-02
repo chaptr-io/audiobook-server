@@ -561,6 +561,24 @@ export function registerBookDetailRoutes(
     return next();
   });
 
+  router.use('/:id', async (c, next) => {
+    if (c.req.method !== 'PATCH') {
+      return next();
+    }
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'book_edit',
+      bookId: c.req.param('id'),
+    });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409);
+    }
+    try {
+      await next();
+    } finally {
+      lock.release();
+    }
+  });
+
   router.openapi(updateBookRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');

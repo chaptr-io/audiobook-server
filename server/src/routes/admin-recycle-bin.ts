@@ -770,15 +770,20 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       return c.json({ error: 'Recycled EPUB file not found' }, 404);
     }
 
+    const effectiveMime = mimeType || EBOOK_MIME_TYPE;
+    const isFb2 =
+      effectiveMime.toLowerCase().includes('fictionbook') ||
+      filename.toLowerCase().endsWith('.fb2');
     const file = Bun.file(filePath);
     return new Response(file, {
       status: 200,
       headers: {
-        'Content-Type': mimeType || EBOOK_MIME_TYPE,
+        'Content-Type': effectiveMime,
         'Content-Length': String(st.size),
         ETag: etag,
         'Cache-Control': 'private, no-cache',
-        'Content-Disposition': buildContentDisposition('inline', filename),
+        'Content-Disposition': buildContentDisposition(isFb2 ? 'attachment' : 'inline', filename),
+        'Content-Security-Policy': 'sandbox',
       },
     });
   };

@@ -41,7 +41,7 @@ export const PREFERRED_COVER_NAMES = ['cover', 'folder', 'front', 'album', 'artw
 export class InboxValidationError extends Error {
   constructor(
     message: string,
-    public readonly statusCode: 400 | 404 | 409 = 400
+    public readonly statusCode: 400 | 404 | 409 | 507 = 400
   ) {
     super(message);
     this.name = 'InboxValidationError';

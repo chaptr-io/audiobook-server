@@ -390,6 +390,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#f8f8f2',
       muted: '#909cc2',
       accent: '#bd93f9',
+      accentSecondary: '#8be9fd',
     },
   },
   {
@@ -406,6 +407,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#c0caf5',
       muted: '#828bb8',
       accent: '#7aa2f7',
+      accentSecondary: '#bb9af7',
     },
   },
   {
@@ -422,6 +424,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#cdd6f4',
       muted: '#9399b2',
       accent: '#cba6f7',
+      accentSecondary: '#94e2d5',
     },
   },
   {
@@ -438,6 +441,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#ebdbb2',
       muted: '#a89984',
       accent: '#fabd2f',
+      accentSecondary: '#8ec07c',
     },
   },
   {
@@ -470,6 +474,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#fcfcfa',
       muted: '#9e9b9e',
       accent: '#ffd866',
+      accentSecondary: '#78dce8',
     },
   },
   {
@@ -648,6 +653,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#f5ebff',
       muted: '#b59cd6',
       accent: '#ff2e97',
+      accentSecondary: '#36f9f6',
     },
   },
   {
@@ -665,6 +671,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#f2f5ff',
       muted: '#949dc2',
       accent: '#fcee0a',
+      accentSecondary: '#00f0ff',
     },
   },
   {
@@ -733,6 +740,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#2d1b4e',
       muted: '#6e5299',
       accent: '#ff4da6',
+      accentSecondary: '#0e7490',
     },
   },
   // Atmospheric
@@ -766,6 +774,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#f2f0ec',
       muted: '#9b9db8',
       accent: '#e85d4a',
+      accentSecondary: '#f5b041',
     },
   },
   {
@@ -850,6 +859,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#eceff4',
       muted: '#a5b1c4',
       accent: '#88c0d0',
+      accentSecondary: '#a3be8c',
     },
   },
   {
@@ -950,6 +960,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#1c1b18',
       muted: '#59533f',
       accent: '#e85d1a',
+      accentSecondary: '#2563eb',
     },
   },
   {
@@ -967,6 +978,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#f4eadc',
       muted: '#b5a38e',
       accent: '#e5a93c',
+      accentSecondary: '#4ade80',
     },
   },
   {
@@ -984,6 +996,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#1b1c1e',
       muted: '#66686e',
       accent: '#ff5500',
+      accentSecondary: '#0284c7',
     },
   },
   {
@@ -1019,6 +1032,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#eef6ff',
       muted: '#8eb4db',
       accent: '#56c2ff',
+      accentSecondary: '#fbbf24',
     },
   },
   {
@@ -1036,6 +1050,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#1d2754',
       muted: '#5e6894',
       accent: '#ff3b7f',
+      accentSecondary: '#2563eb',
     },
   },
   {
@@ -1070,6 +1085,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#2e1a18',
       muted: '#73574e',
       accent: '#9e2a2b',
+      accentSecondary: '#9a6b16',
     },
   },
   // Sci-Fi & Fantasy
@@ -1088,6 +1104,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#f5f2eb',
       muted: '#9b96c4',
       accent: '#ff9933',
+      accentSecondary: '#cc99ff',
     },
   },
   {
@@ -1105,6 +1122,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#d6f5ea',
       muted: '#6fa695',
       accent: '#f59e0b',
+      accentSecondary: '#34d399',
     },
   },
   {
@@ -1122,6 +1140,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#f5eadb',
       muted: '#b59c82',
       accent: '#3b9eff',
+      accentSecondary: '#e08e45',
     },
   },
   {
@@ -1139,6 +1158,7 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#223026',
       muted: '#5c7061',
       accent: '#d96b43',
+      accentSecondary: '#3b82f6',
     },
   },
   // Minimal & Accessibility

@@ -4,8 +4,9 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { bookEbooks, books, bookVersions, tracks } from '../../db/schema';
 import {
   hasAnyPathInsideRoot,
+  isRealPathInsideAnyRoot,
   isStrictlyInsideRoot,
-  resolvePathInsideRoot,
+  resolveRealPathInsideRoot,
   sortResolvedPaths,
 } from '../../lib/path-safety';
 import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../lib/series-folder';
@@ -132,7 +133,8 @@ export async function moveBooksToRecycleBin(
     const ebookPathUpdates: Array<{ id: string; relativePath: string }> = [];
 
     let moveFailed = false;
-    const isSafePath = isStrictlyInsideRoot(rootDir, absBookPath);
+    const isSafePath =
+      isStrictlyInsideRoot(rootDir, absBookPath) && isRealPathInsideAnyRoot([rootDir], absBookPath);
     if (!isSafePath) {
       warnings.push(`Skipped moving files for "${book.title}": unsafe path`);
     } else {
@@ -183,7 +185,7 @@ export async function moveBooksToRecycleBin(
           >();
           for (const v of activeAltVersions) {
             const oldRelDir = toPosixRelative(v.storageSubdir!).replace(/\/+$/, '');
-            const srcVerAbs = resolvePathInsideRoot(rootDir, oldRelDir, { strict: true });
+            const srcVerAbs = resolveRealPathInsideRoot(rootDir, oldRelDir, { strict: true });
             const destVerRel = posix.join(binBookRelDir, '.versions', v.id);
             const destVerAbs = resolve(rootDir, destVerRel);
             if (srcVerAbs && existsSync(srcVerAbs)) {
@@ -204,7 +206,7 @@ export async function moveBooksToRecycleBin(
             ) {
               ebookPathUpdates.push({ id: bookEbook.id, relativePath: newBookRelPath });
             } else {
-              const epubAbs = resolvePathInsideRoot(rootDir, bookEbook.relativePath, {
+              const epubAbs = resolveRealPathInsideRoot(rootDir, bookEbook.relativePath, {
                 strict: true,
               });
               if (epubAbs && existsSync(epubAbs)) {
@@ -265,6 +267,7 @@ export async function moveBooksToRecycleBin(
               seenBinDest.add(destKey);
               if (
                 isStrictlyInsideRoot(trackRoot, trackAbs) &&
+                isRealPathInsideAnyRoot([trackRoot], trackAbs) &&
                 existsSync(trackAbs) &&
                 statSync(trackAbs).isFile()
               ) {
@@ -289,7 +292,9 @@ export async function moveBooksToRecycleBin(
               const destEpubAbs = resolve(binBookAbsDir, safeSubRel);
               if (
                 isStrictlyInsideRoot(rootDir, srcEpubAbs) &&
+                isRealPathInsideAnyRoot([rootDir], srcEpubAbs) &&
                 isStrictlyInsideRoot(binBookAbsDir, destEpubAbs) &&
+                isRealPathInsideAnyRoot([binBookAbsDir], destEpubAbs) &&
                 existsSync(srcEpubAbs) &&
                 statSync(srcEpubAbs).isFile()
               ) {

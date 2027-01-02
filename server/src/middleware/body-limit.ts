@@ -16,6 +16,8 @@ const BOOK_EBOOKS_PATH_RE = /^\/api\/books\/[^/]+\/ebooks(?:\/[^/]+)?$/;
 const AUTHOR_IMAGE_PATH_RE = /^\/api\/authors\/[^/]+\/image$/;
 const USER_DATA_ASSET_PATH_RE = /^\/api\/user-data\/assets\/(?:book-cover|author-image)\/[^/]+$/;
 const USER_DATA_EBOOK_ASSET_PATH_RE = /^\/api\/user-data\/assets\/book-ebook\/[^/]+$/;
+const USER_DATA_ALIGNMENT_ASSET_PATH_RE = /^\/api\/user-data\/assets\/book-ebook-alignment\/[^/]+$/;
+export const ALIGNMENT_UPLOAD_MAX_BODY_BYTES = 52 * 1024 * 1024; // 52 MiB (`F-17`, >= SYNC_MAX_ALIGNMENT_BYTES)
 
 export interface BodyLimitRule {
   maxBytes: number;
@@ -41,6 +43,9 @@ export function resolveRouteBodyLimit(method: string, path: string): BodyLimitRu
   }
   if (method === 'POST' && USER_DATA_EBOOK_ASSET_PATH_RE.test(path)) {
     return { maxBytes: EBOOK_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: true };
+  }
+  if (method === 'POST' && USER_DATA_ALIGNMENT_ASSET_PATH_RE.test(path)) {
+    return { maxBytes: ALIGNMENT_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: false };
   }
   if ((method === 'POST' || method === 'PUT') && BOOK_EBOOKS_PATH_RE.test(path)) {
     return { maxBytes: EBOOK_UPLOAD_MAX_BODY_BYTES, streamingPassthrough: true };

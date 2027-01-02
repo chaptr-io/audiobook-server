@@ -3,7 +3,9 @@
 package com.audiobookserver.app.media
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.core.content.IntentCompat
@@ -134,12 +136,132 @@ internal fun isCustomCommandAllowedForController(
     return action in EXTERNAL_ALLOWED_CUSTOM_COMMANDS
 }
 
+internal val TRUSTED_EXTERNAL_MEDIA_PACKAGES: Set<String> = setOf(
+    "com.google.android.projection.gearhead",
+    "com.google.android.googlequicksearchbox",
+    "com.google.android.gms",
+    "com.google.android.wearable.app",
+    "com.google.android.wearable.sysui",
+    "com.android.systemui",
+    "com.android.bluetooth",
+    "com.google.android.bluetooth",
+    "com.android.car.media",
+    "com.android.settings",
+)
+
 internal fun isInternalMediaController(
     controllerPackage: String,
     controllerUid: Int,
     appPackage: String,
     appUid: Int,
 ): Boolean = controllerPackage == appPackage && controllerUid == appUid
+
+internal fun isAllowedMediaController(
+    controllerPackage: String,
+    controllerUid: Int,
+    appPackage: String,
+    appUid: Int,
+    isSystemApp: Boolean,
+    uidMatchesPackage: Boolean,
+): Boolean {
+    if (isInternalMediaController(controllerPackage, controllerUid, appPackage, appUid)) {
+        return true
+    }
+    if (controllerUid <= 0) return false
+    if (controllerUid in Process.SYSTEM_UID until Process.FIRST_APPLICATION_UID) {
+        return true
+    }
+    if (!uidMatchesPackage) return false
+    if (isSystemApp) return true
+    return controllerPackage in TRUSTED_EXTERNAL_MEDIA_PACKAGES
+}
+
+private fun AudiobookMediaService.isControllerAllowed(
+    controller: MediaSession.ControllerInfo,
+): Boolean {
+    val appUid = Process.myUid()
+    if (isInternalMediaController(controller.packageName, controller.uid, packageName, appUid)) {
+        return true
+    }
+    val appInfo = runCatching {
+        packageManager.getApplicationInfo(controller.packageName, 0)
+    }.getOrNull()
+    val uidMatchesPackage = appInfo?.uid == controller.uid
+    val isSystemApp = uidMatchesPackage &&
+        ((appInfo.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0)
+    return isAllowedMediaController(
+        controllerPackage = controller.packageName,
+        controllerUid = controller.uid,
+        appPackage = packageName,
+        appUid = appUid,
+        isSystemApp = isSystemApp,
+        uidMatchesPackage = uidMatchesPackage,
+    )
+}
+
+private fun AudiobookMediaService.buildConnectionResult(
+    session: MediaSession,
+    controller: MediaSession.ControllerInfo,
+): MediaSession.ConnectionResult {
+    if (!isControllerAllowed(controller)) {
+        return MediaSession.ConnectionResult.reject()
+    }
+    val isInternalController = isInternalMediaController(
+        controllerPackage = controller.packageName,
+        controllerUid = controller.uid,
+        appPackage = packageName,
+        appUid = Process.myUid(),
+    )
+    val sessionCommandsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+        .buildUpon()
+        .add(SessionCommand(AudiobookMediaService.CMD_REWIND, Bundle.EMPTY))
+        .add(SessionCommand(AudiobookMediaService.CMD_FORWARD, Bundle.EMPTY))
+        .add(SessionCommand(AudiobookMediaService.CMD_PREV_CHAPTER, Bundle.EMPTY))
+        .add(SessionCommand(AudiobookMediaService.CMD_NEXT_CHAPTER, Bundle.EMPTY))
+        .add(SessionCommand(AudiobookMediaService.CMD_CYCLE_SPEED, Bundle.EMPTY))
+
+    if (isInternalController) {
+        sessionCommandsBuilder
+            .add(SessionCommand(AudiobookMediaService.CMD_PLAY_BOOK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_PREV_TRACK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_NEXT_TRACK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SEEK_OVERALL, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SEEK_TRACK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SELECT_TRACK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SELECT_CHAPTER, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_JUMP_TO_BOOKMARK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_STAY_AT_BOOKMARK, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_JUMP_HISTORY_ENTRY, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SKIP, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_SPEED, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_VOLUME_BOOST, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_AUDIO_LEVELING, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_DRC_ENABLED, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_AUDIO_EQ, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_RESET_BOOK_AUDIO_OVERRIDE, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_MINUTES, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_SECONDS, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_PLAY_TONE_PREVIEW, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_DISMISS_BOOKS_WITHOUT_SYNC, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_RESUME_LAST, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_MEDIA_KEY, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_REFRESH_BOOK_METADATA, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_TOGGLE_PLAY, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_SYNC_REMOTE_PROGRESS, Bundle.EMPTY))
+            .add(SessionCommand(AudiobookMediaService.CMD_APPLY_REMOTE_PROGRESS, Bundle.EMPTY))
+    }
+
+    return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+        .setAvailablePlayerCommands(AudiobookMediaService.buildAvailablePlayerCommands(isInternalController))
+        .setAvailableSessionCommands(sessionCommandsBuilder.build())
+        .setMediaButtonPreferences(buildMediaButtonPreferences())
+        .build()
+}
 
 internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.Callback {
     val service = this
@@ -148,64 +270,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult {
-            val isInternalController = isInternalMediaController(
-                controllerPackage = controller.packageName,
-                controllerUid = controller.uid,
-                appPackage = packageName,
-                appUid = android.os.Process.myUid(),
-            )
-            val sessionCommandsBuilder = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-                .buildUpon()
-                .add(SessionCommand(AudiobookMediaService.CMD_REWIND, Bundle.EMPTY))
-                .add(SessionCommand(AudiobookMediaService.CMD_FORWARD, Bundle.EMPTY))
-                .add(SessionCommand(AudiobookMediaService.CMD_PREV_CHAPTER, Bundle.EMPTY))
-                .add(SessionCommand(AudiobookMediaService.CMD_NEXT_CHAPTER, Bundle.EMPTY))
-                .add(SessionCommand(AudiobookMediaService.CMD_CYCLE_SPEED, Bundle.EMPTY))
-
-            if (isInternalController) {
-                sessionCommandsBuilder
-                    .add(SessionCommand(AudiobookMediaService.CMD_PLAY_BOOK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_PREV_TRACK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_NEXT_TRACK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SEEK_OVERALL, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SEEK_TRACK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SELECT_TRACK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SELECT_CHAPTER, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_JUMP_TO_BOOKMARK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_STAY_AT_BOOKMARK, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_JUMP_HISTORY_ENTRY, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SKIP, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_SPEED, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_VOLUME_BOOST, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_AUDIO_LEVELING, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_DRC_ENABLED, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_AUDIO_EQ, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_RESET_BOOK_AUDIO_OVERRIDE, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_MINUTES, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_SECONDS, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_PLAY_TONE_PREVIEW, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_DISMISS_BOOKS_WITHOUT_SYNC, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_RESUME_LAST, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_MEDIA_KEY, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_REFRESH_BOOK_METADATA, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_TOGGLE_PLAY, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_SYNC_REMOTE_PROGRESS, Bundle.EMPTY))
-                    .add(SessionCommand(AudiobookMediaService.CMD_APPLY_REMOTE_PROGRESS, Bundle.EMPTY))
-            }
-
-            val sessionCommands = sessionCommandsBuilder.build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                .setAvailablePlayerCommands(AudiobookMediaService.buildAvailablePlayerCommands(isInternalController))
-                .setAvailableSessionCommands(sessionCommands)
-                .setMediaButtonPreferences(buildMediaButtonPreferences())
-                .build()
-        }
+        ): MediaSession.ConnectionResult = service.buildConnectionResult(session, controller)
 
         override fun onCustomCommand(
             session: MediaSession,
@@ -746,6 +811,9 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 }
                 if (bookId.isBlank()) {
                     throw IllegalStateException("Unable to resolve audiobook for request")
+                }
+                if (!AutoBrowseTree.isValidStrictEntityId(bookId)) {
+                    throw IllegalArgumentException("Invalid book ID")
                 }
                 val plan = prepareAndLoadBook(bookId, autoplay = true, applyToPlayer = false)
                     ?: throw IllegalStateException("Unable to load audiobook $bookId")

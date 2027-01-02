@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { isEbookFilename, stripBookFileExtension } from './ebook-formats';
 import { isInsideRoot, isRealPathInsideAnyRoot, toPosixRelative } from './path-safety';
@@ -418,7 +418,12 @@ export async function listBookScopedDirectory(
 
   const topAbs = resolve(audiobooksDir, topFolder);
   const targetAbs = resolve(audiobooksDir, normalizedReq);
-  if (!isInsideRoot(audiobooksDir, topAbs) || !isInsideRoot(topAbs, targetAbs)) {
+  if (
+    !isInsideRoot(audiobooksDir, topAbs) ||
+    !isInsideRoot(topAbs, targetAbs) ||
+    !isRealPathInsideAnyRoot([audiobooksDir], topAbs) ||
+    !isRealPathInsideAnyRoot([topAbs], targetAbs)
+  ) {
     return null;
   }
 
@@ -486,12 +491,25 @@ export async function resolveBookOwnedFile(
 
   let relInBook: string | undefined;
   if (bookStat.isDirectory()) {
-    if (!isInsideRoot(absBookPath, absPath) || absPath === absBookPath) {
+    if (
+      !isInsideRoot(absBookPath, absPath) ||
+      absPath === absBookPath ||
+      !isRealPathInsideAnyRoot([absBookPath], absPath)
+    ) {
+      return null;
+    }
+    let realBookRel: string;
+    try {
+      const realRoot = await realpath(audiobooksDir);
+      const realTarget = await realpath(absPath);
+      if (!isInsideRoot(realRoot, realTarget)) return null;
+      realBookRel = toPosixRelative(realRoot, realTarget);
+    } catch {
       return null;
     }
     if (isRootFolderBook) {
       // Root-level books may only access top-level files they own, never subdirectories.
-      if (normalized.includes('/')) {
+      if (normalized.includes('/') || realBookRel.includes('/')) {
         return null;
       }
       if (options?.ownedTrackRelativePaths && options.ownedTrackRelativePaths.length > 0) {
@@ -506,12 +524,18 @@ export async function resolveBookOwnedFile(
           }
         }
         if (!allowedAbs.has(absPath)) return null;
-      } else if (isPathInsideAnyExcluded(normalized, excludedPaths)) {
+      } else if (
+        isPathInsideAnyExcluded(normalized, excludedPaths) ||
+        isPathInsideAnyExcluded(realBookRel, excludedPaths)
+      ) {
         return null;
       }
       relInBook = normalized;
     } else {
-      if (isPathInsideAnyExcluded(normalized, excludedPaths)) {
+      if (
+        isPathInsideAnyExcluded(normalized, excludedPaths) ||
+        isPathInsideAnyExcluded(realBookRel, excludedPaths)
+      ) {
         return null;
       }
       relInBook = toPosixRelative(absBookPath, absPath);

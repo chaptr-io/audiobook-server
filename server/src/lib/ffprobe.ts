@@ -1,6 +1,7 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname } from 'node:path';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from './ffmpeg-safety';
 import { readId3v2MultiValueTagsAsync } from './id3v2';
 import { extractEmbeddedCoverBytes, inspectImageBytes } from './image-info';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
@@ -436,6 +437,7 @@ export async function probeAudioFile(
           'ffprobe',
           '-v',
           'error',
+          ...FFMPEG_FILE_PROTOCOL_ARGS,
           '-print_format',
           'json',
           '-show_format',
@@ -741,6 +743,7 @@ export async function extractAndResizeCover(
               '-v',
               'error',
               ...FFMPEG_SINGLE_THREAD_ARGS,
+              ...FFMPEG_FILE_PROTOCOL_ARGS,
               '-i',
               ffmpegInputPath,
               '-map',

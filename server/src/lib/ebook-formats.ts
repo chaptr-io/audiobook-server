@@ -1,5 +1,5 @@
 import { basename, extname } from 'node:path';
-import { unzipSync } from 'fflate';
+import { safeUnzipSync as unzipSync } from './zip-safety';
 
 export type EbookFormat = 'epub' | 'azw3' | 'mobi' | 'fb2' | 'cbz' | 'pdf';
 

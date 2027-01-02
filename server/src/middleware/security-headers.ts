@@ -10,7 +10,7 @@ export const DEFAULT_CSP = [
   "media-src 'self' blob: data:",
   "font-src 'self' data: blob:",
   "frame-src 'self' blob:",
-  "connect-src 'self'",
+  "connect-src 'self' blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

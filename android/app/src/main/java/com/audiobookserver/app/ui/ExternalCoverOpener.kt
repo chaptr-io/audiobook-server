@@ -93,6 +93,15 @@ private fun pruneSharedCovers(
     }
 }
 
+internal fun clearSharedCovers(cacheDir: File) {
+    runCatching {
+        val sharedDir = File(cacheDir, SHARED_COVERS_DIR_NAME)
+        if (sharedDir.exists()) {
+            sharedDir.deleteRecursively()
+        }
+    }
+}
+
 private fun sha256HexPrefix(bytes: ByteArray, hexChars: Int): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
     return digest.joinToString("") { "%02x".format(it) }.take(hexChars)

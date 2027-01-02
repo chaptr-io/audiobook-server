@@ -8425,6 +8425,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "507": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };

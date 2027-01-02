@@ -315,6 +315,23 @@ export function registerBookChapterRoutes(
   deps: AppDependencies
 ): void {
   router.use('/:id/chapters', requireAdmin);
+  router.use('/:id/chapters', async (c, next) => {
+    if (c.req.method !== 'PUT') {
+      return next();
+    }
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'chapter_edit',
+      bookId: c.req.param('id'),
+    });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409);
+    }
+    try {
+      await next();
+    } finally {
+      lock.release();
+    }
+  });
   router.use('/:id/chapters/*', requireAdmin);
 
   router.openapi(updateChaptersRoute, async (c) => {

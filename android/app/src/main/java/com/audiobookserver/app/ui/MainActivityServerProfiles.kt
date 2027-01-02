@@ -96,6 +96,7 @@ internal fun MainActivity.wipeOfflineStorageForUserSwitchSync(
     app.downloadStore.deleteAllForServer(serverId)
     app.playbackHistoryStore.clearForServer(serverId)
     CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+    clearSharedCovers(cacheDir)
     OfflineCoverCache.evictAll()
     CoverPaletteExtractor.clearCache()
     if (!resolvedUrl.isNullOrBlank()) {
@@ -329,6 +330,7 @@ internal fun MainActivity.removeSavedServer(serverId: String) {
                 app.offlineSyncStore.deleteForServer(serverId)
                 app.playbackHistoryStore.clearForServer(serverId)
                 CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+                clearSharedCovers(cacheDir)
                 OfflineCoverCache.evictAll()
                 CoverPaletteExtractor.clearCache()
                 clearWebCachesForRemovedServer(

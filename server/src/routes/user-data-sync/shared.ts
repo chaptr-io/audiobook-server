@@ -167,13 +167,7 @@ export function formatSyncDirectionShort(direction: UserDataRemoteDirection): st
   return 'Pull';
 }
 
-export function formatSyncHost(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).host;
-  } catch {
-    return rawUrl;
-  }
-}
+export { formatHostLabel as formatSyncHost } from '../../services/user-remote-sync/http';
 
 export function recordOneOffRemoteSyncActivity(
   deps: AppDependencies,

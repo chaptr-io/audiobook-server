@@ -9,8 +9,10 @@ export {
 export { createBackup } from './backup/create';
 export {
   applyPendingRestoreIfPresent,
+  isRestoreRestartPending,
   isRestoreStagingInFlight,
   onRestoreStagingEnded,
+  resetRestoreStateForTests,
   stageRestoreFromArchive,
 } from './backup/restore';
 export { estimateTarStreamBytes, resolveBackupFilePath } from './backup/tar';

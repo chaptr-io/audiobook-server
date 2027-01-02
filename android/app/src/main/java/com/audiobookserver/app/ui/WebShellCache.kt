@@ -24,12 +24,39 @@ class WebShellCache(
         }
     }
 
-    fun writeCachedHtml(serverUrl: String, htmlBytes: ByteArray): WebShellWriteResult {
+    fun readCachedCsp(serverUrl: String): String {
+        synchronized(lock) {
+            val file = cspFileFor(serverUrl)
+            if (!file.exists() || file.length() <= 0L) return DEFAULT_WEB_SHELL_CSP
+            return runCatching { file.readText(Charsets.UTF_8).trim() }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?: DEFAULT_WEB_SHELL_CSP
+        }
+    }
+
+    fun writeCachedHtml(
+        serverUrl: String,
+        htmlBytes: ByteArray,
+        cspHeader: String? = null,
+    ): WebShellWriteResult {
         if (htmlBytes.isEmpty()) {
             return WebShellWriteResult(updated = false, replacedPrevious = false)
         }
         synchronized(lock) {
             dir.mkdirs()
+            val normalizedCsp = cspHeader?.trim()?.takeIf { it.isNotEmpty() }
+            if (normalizedCsp != null) {
+                val cspFile = cspFileFor(serverUrl)
+                val existingCsp = if (cspFile.exists()) {
+                    runCatching { cspFile.readText(Charsets.UTF_8).trim() }.getOrNull()
+                } else {
+                    null
+                }
+                if (existingCsp != normalizedCsp) {
+                    FileAtomics.writeBytesAtomically(cspFile, normalizedCsp.toByteArray(Charsets.UTF_8))
+                }
+            }
             val file = cacheFileFor(serverUrl)
             val existing = if (file.exists() && file.length() > 0L) {
                 runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
@@ -53,6 +80,7 @@ class WebShellCache(
                 dir.deleteRecursively()
             } else {
                 cacheFileFor(serverUrl).delete()
+                cspFileFor(serverUrl).delete()
             }
         }
     }
@@ -62,7 +90,34 @@ class WebShellCache(
         return File(dir, "${sha256Hex(originKey.toByteArray(Charsets.UTF_8))}.html")
     }
 
+    private fun cspFileFor(serverUrl: String): File {
+        val originKey = normalizeOriginKey(serverUrl)
+        return File(dir, "${sha256Hex(originKey.toByteArray(Charsets.UTF_8))}.csp")
+    }
+
     companion object {
+        const val DEFAULT_WEB_SHELL_CSP: String =
+            "default-src 'self'; " +
+                "script-src 'self'; " +
+                "style-src 'self' 'unsafe-inline' blob:; " +
+                "img-src 'self' data: blob: https:; " +
+                "media-src 'self' blob: data:; " +
+                "font-src 'self' data: blob:; " +
+                "frame-src 'self' blob:; " +
+                "connect-src 'self' blob:; " +
+                "worker-src 'self' blob:; " +
+                "object-src 'none'; " +
+                "base-uri 'self'; " +
+                "form-action 'self'; " +
+                "frame-ancestors 'none'"
+
+        fun buildResponseHeaders(csp: String = DEFAULT_WEB_SHELL_CSP): Map<String, String> = mapOf(
+            "Cache-Control" to "no-cache",
+            "Content-Security-Policy" to csp.trim().ifEmpty { DEFAULT_WEB_SHELL_CSP },
+            "X-Content-Type-Options" to "nosniff",
+            "Referrer-Policy" to "strict-origin-when-cross-origin",
+            "Permissions-Policy" to "camera=(), microphone=(), geolocation=()",
+        )
         private fun effectivePort(uri: URI): Int {
             if (uri.port != -1) return uri.port
             return when (uri.scheme?.lowercase()) {

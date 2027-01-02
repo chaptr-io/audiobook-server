@@ -18,6 +18,7 @@ import com.audiobookserver.app.data.OfflineSyncWorker
 import com.audiobookserver.app.data.PlaybackHistoryStore
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.WebViewCookieSyncer
+import com.audiobookserver.app.ui.clearSharedCovers
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -60,6 +61,7 @@ class AudiobookApplication :
                 downloadStore.deleteAllForServer(serverId)
                 playbackHistoryStore.clearForServer(serverId)
                 CoverContentProvider.clearCacheForServer(cacheDir, serverId)
+                clearSharedCovers(cacheDir)
             },
         )
     }

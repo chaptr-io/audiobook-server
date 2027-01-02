@@ -4,12 +4,9 @@ package com.audiobookserver.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,12 +15,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,11 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.audiobookserver.app.R
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OfflineSpeedDialog(
     currentRate: Float,
@@ -186,7 +177,6 @@ internal fun OfflineSpeedDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OfflineVolumeBoostDialog(
     autoNormalizeEnabled: Boolean,
@@ -211,34 +201,11 @@ internal fun OfflineVolumeBoostDialog(
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
-    val boostPresets = listOf(
-        0 to "Off",
-        3 to "+3 dB",
-        6 to "+6 dB",
-        9 to "+9 dB",
-        12 to "+12 dB",
-    )
-    val eqPresets = listOf(
-        Triple("off", "Off", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["off"]!!),
-        Triple("vocal_clarity", "Vocal", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["vocal_clarity"]!!),
-        Triple("reduce_bass", "De-boom", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["reduce_bass"]!!),
-        Triple("treble_boost", "Crisp", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["treble_boost"]!!),
-        Triple("warm", "Warm", com.audiobookserver.app.media.SpeechAudioProcessor.EQ_PRESET_BANDS["warm"]!!),
-    )
-    val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
     val activeBands = remember(currentEqPreset, currentEqBands) {
-        if (currentEqPreset == "custom") {
-            if (currentEqBands.size == 5) currentEqBands else listOf(0f, 0f, 0f, 0f, 0f)
-        } else {
-            eqPresets.firstOrNull { it.first == currentEqPreset }?.third ?: listOf(0f, 0f, 0f, 0f, 0f)
-        }
+        com.audiobookserver.app.media.SpeechAudioProcessor.resolveEqPresetBands(currentEqPreset, currentEqBands)
     }
     val resolvedDefaultBands = remember(defaultEqPreset, defaultEqBands) {
-        if (defaultEqPreset == "custom") {
-            if (defaultEqBands.size == 5) defaultEqBands else listOf(0f, 0f, 0f, 0f, 0f)
-        } else {
-            eqPresets.firstOrNull { it.first == defaultEqPreset }?.third ?: listOf(0f, 0f, 0f, 0f, 0f)
-        }
+        com.audiobookserver.app.media.SpeechAudioProcessor.resolveEqPresetBands(defaultEqPreset, defaultEqBands)
     }
     val hasBookEqOverride = remember(
         hasExplicitEqOverride,
@@ -247,13 +214,14 @@ internal fun OfflineVolumeBoostDialog(
         defaultEqPreset,
         resolvedDefaultBands,
     ) {
-        hasExplicitEqOverride ||
-            currentEqPreset != defaultEqPreset ||
-            activeBands.indices.any { idx ->
-                kotlin.math.abs(activeBands[idx] - resolvedDefaultBands.getOrElse(idx) { 0f }) > 0.01f
-            }
+        hasEqOverride(
+            hasExplicitEqOverride = hasExplicitEqOverride,
+            currentEqPreset = currentEqPreset,
+            activeBands = activeBands,
+            defaultEqPreset = defaultEqPreset,
+            defaultBands = resolvedDefaultBands,
+        )
     }
-    fun encodeBands(bands: List<Float>): String = bands.joinToString(prefix = "[", postfix = "]") { ((it * 2f).roundToInt() / 2f).toString() }
 
     Surface(
         color = theme.bg,
@@ -396,30 +364,7 @@ internal fun OfflineVolumeBoostDialog(
                             autoNormalizeEnabled != defaultAutoNormalizeEnabled ||
                             drcEnabled != defaultDrcEnabled
                     if (hasLevelingOverride) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                color = theme.surfaceElevated,
-                                shape = RoundedCornerShape(999.dp),
-                                border = BorderStroke(1.dp, theme.border),
-                            ) {
-                                Text(
-                                    text = "Book override",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                            TextButton(
-                                onClick = { onResetOverride("leveling") },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            ) {
-                                Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
-                            }
-                        }
+                        BookOverrideBadgeRow(onReset = { onResetOverride("leveling") })
                     }
                 }
 
@@ -466,30 +411,10 @@ internal fun OfflineVolumeBoostDialog(
                         }
                     }
                 }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    boostPresets.forEach { (db, label) ->
-                        val selected = currentBoostDb == db
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSetBoostDb(db) },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = theme.accent,
-                                selectedLabelColor = theme.onAccent,
-                                labelColor = theme.textSecondary,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = theme.border,
-                                selectedBorderColor = theme.accent,
-                            ),
-                        )
-                    }
-                }
+                VolumeBoostChipRow(
+                    selectedDb = currentBoostDb,
+                    onSelectDb = onSetBoostDb,
+                )
 
                 HorizontalDivider(color = theme.border)
 
@@ -536,100 +461,14 @@ internal fun OfflineVolumeBoostDialog(
                         }
                     }
                 }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    eqPresets.forEach { (id, label, bands) ->
-                        val selected = currentEqPreset == id
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSetAudioEq(id, encodeBands(bands)) },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = theme.accent,
-                                selectedLabelColor = theme.onAccent,
-                                labelColor = theme.textSecondary,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = theme.border,
-                                selectedBorderColor = theme.accent,
-                            ),
-                        )
-                    }
-                    val customSelected = currentEqPreset == "custom"
-                    FilterChip(
-                        selected = customSelected,
-                        onClick = { onSetAudioEq("custom", encodeBands(activeBands)) },
-                        label = { Text("Custom") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = theme.accent,
-                            selectedLabelColor = theme.onAccent,
-                            labelColor = theme.textSecondary,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = customSelected,
-                            borderColor = theme.border,
-                            selectedBorderColor = theme.accent,
-                        ),
-                    )
-                }
-
-                var draftBands by remember { mutableStateOf(activeBands) }
-                LaunchedEffect(activeBands) {
-                    draftBands = activeBands
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    bandLabels.forEachIndexed { idx, label ->
-                        val db = draftBands.getOrElse(idx) { 0f }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = theme.muted,
-                                modifier = Modifier.width(52.dp),
-                            )
-                            PlayerSlider(
-                                value = db,
-                                onValueChange = { nextVal ->
-                                    val snapped = (kotlin.math.round(nextVal * 2f) / 2f).coerceIn(-12f, 12f)
-                                    val updated = draftBands.toMutableList()
-                                    if (idx < updated.size) {
-                                        updated[idx] = snapped
-                                        draftBands = updated
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    onSetAudioEq("custom", encodeBands(draftBands))
-                                },
-                                valueRange = -12f..12f,
-                                modifier = Modifier.weight(1f),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = theme.accent,
-                                    activeTrackColor = theme.accent,
-                                    inactiveTrackColor = theme.trackColor,
-                                ),
-                            )
-                            val formattedDb = if (db % 1f == 0f) {
-                                if (db > 0f) "+${db.toInt()}" else "${db.toInt()}"
-                            } else {
-                                if (db > 0f) "+${"%.1f".format(db)}" else "%.1f".format(db)
-                            }
-                            Text(
-                                text = formattedDb,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = theme.textSecondary,
-                                modifier = Modifier.width(36.dp),
-                            )
-                        }
-                    }
-                }
+                VocalEqControlsSection(
+                    selectedPreset = currentEqPreset,
+                    activeBands = activeBands,
+                    onSelectPreset = { id, bands -> onSetAudioEq(id, encodeEqBandsJson(bands)) },
+                    onBandsChanged = { bands -> onSetAudioEq("custom", encodeEqBandsJson(bands)) },
+                    labelWidthDp = 52,
+                    valueWidthDp = 40,
+                )
             }
         }
     }

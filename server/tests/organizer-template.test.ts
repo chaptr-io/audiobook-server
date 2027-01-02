@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
   extractSequenceMaxInt,
@@ -621,6 +623,66 @@ describe('Organizer Template Engine', () => {
       expect(validateAndNormalizeManualTrackFilename('NUL.m4b', 'orig.m4b').error).toContain(
         'reserved'
       );
+    });
+  });
+
+  describe('shared organizer-parity-cases.json', () => {
+    const fixture = JSON.parse(
+      readFileSync(resolve(import.meta.dir, 'fixtures/organizer-parity-cases.json'), 'utf8')
+    ) as {
+      formatBookNumberCases: Array<{
+        raw: string;
+        padding: 'auto' | '2' | '3' | 'none';
+        maxInt: number;
+        expected: string;
+      }>;
+      sanitizeSegmentCases: Array<{ raw: string; expected?: string; maxLen?: number }>;
+      folderRenderCases: Array<{
+        name: string;
+        template: string;
+        values: Record<string, string>;
+        expected: string;
+      }>;
+      distinctTitleCases: Array<{
+        title: string;
+        series: string;
+        seq: string | null;
+        expected: string;
+      }>;
+    };
+
+    it('matches formatBookNumber, sanitizePathSegment, and resolveDistinctTitle golden cases', () => {
+      for (const tc of fixture.formatBookNumberCases) {
+        expect(formatBookNumber(tc.raw, tc.padding, tc.maxInt)).toBe(tc.expected);
+      }
+      for (const tc of fixture.sanitizeSegmentCases) {
+        const result = sanitizePathSegment(tc.raw, tc.maxLen);
+        if (tc.expected !== undefined) {
+          expect(result).toBe(tc.expected);
+        } else {
+          expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(240);
+          expect(result.length).toBeLessThanOrEqual(tc.maxLen ?? 180);
+        }
+      }
+      for (const tc of fixture.distinctTitleCases) {
+        expect(resolveDistinctTitle(tc.title, tc.series, tc.seq)).toBe(tc.expected);
+      }
+      for (const tc of fixture.folderRenderCases) {
+        const rendered = renderBookFolderPath(
+          {
+            ...DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
+            seriesFolderTemplate: tc.template,
+          },
+          {
+            title: tc.values.title ?? '',
+            author: tc.values.author ?? null,
+            series: tc.values.series ?? null,
+            seriesIndex: tc.values.book_number ?? null,
+            dramatized: tc.values.edition === 'Dramatized',
+          }
+        );
+        expect(rendered.relativePath, tc.name).toBe(tc.expected);
+      }
     });
   });
 });

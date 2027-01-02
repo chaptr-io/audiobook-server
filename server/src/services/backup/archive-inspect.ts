@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { runTar, runTarWithGunzipLimit } from './tar';
+import { runTarWithGunzipLimit } from './tar';
 import {
   type BackupManifest,
   MAX_RESTORE_ARCHIVE_ENTRIES,
@@ -41,14 +41,21 @@ async function tryExtractManifest(
   archivePath: string,
   memberName: string
 ): Promise<BackupManifest | null> {
+  const maxBytes = MAX_RESTORE_UNCOMPRESSED_BYTES + TAR_HEADER_OVERHEAD_BYTES;
   try {
-    const { stdout } = await runTar(['--occurrence=1', '-xOzf', archivePath, memberName]);
+    const { stdout } = await runTarWithGunzipLimit(
+      archivePath,
+      ['--occurrence=1', '-xOf', '-', memberName],
+      { maxDecompressedBytes: maxBytes }
+    );
     const parsed = JSON.parse(stdout) as BackupManifest;
     return parsed && parsed.version === 1 ? parsed : null;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/unrecognized option|unknown option|illegal option/i.test(msg)) {
-      const { stdout } = await runTar(['-xOzf', archivePath, memberName]);
+      const { stdout } = await runTarWithGunzipLimit(archivePath, ['-xOf', '-', memberName], {
+        maxDecompressedBytes: maxBytes,
+      });
       const parsed = JSON.parse(stdout) as BackupManifest;
       return parsed && parsed.version === 1 ? parsed : null;
     }
@@ -84,7 +91,9 @@ export async function inspectArchiveSizes(archivePath: string): Promise<{
   let coverCount = 0;
   let manifestSizeBytes = 0;
   try {
-    const { stdout } = await runTar(['-tvzf', archivePath]);
+    const { stdout } = await runTarWithGunzipLimit(archivePath, ['-tvf', '-'], {
+      maxDecompressedBytes: MAX_RESTORE_UNCOMPRESSED_BYTES + TAR_HEADER_OVERHEAD_BYTES,
+    });
     for (const rawLine of stdout.split('\n')) {
       const parsed = parseTarVerboseLine(rawLine);
       if (parsed?.typeChar !== '-') continue;
@@ -111,7 +120,7 @@ export async function validateBackupArchiveEntries(
     maxEntries?: number;
     maxUncompressedBytes?: number;
   }
-): Promise<void> {
+): Promise<{ totalUncompressedBytes: number; entryCount: number }> {
   const maxEntries = options?.maxEntries ?? MAX_RESTORE_ARCHIVE_ENTRIES;
   const maxUncompressedBytes = options?.maxUncompressedBytes ?? MAX_RESTORE_UNCOMPRESSED_BYTES;
   const maxDecompressedBytes = maxUncompressedBytes + TAR_HEADER_OVERHEAD_BYTES;
@@ -248,4 +257,5 @@ export async function validateBackupArchiveEntries(
   if (!hasDatabase) {
     throw new Error('Backup archive is missing audiobooks.sqlite');
   }
+  return { totalUncompressedBytes, entryCount };
 }

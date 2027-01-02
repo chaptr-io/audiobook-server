@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
+import type { Context, Next } from 'hono';
 import { books, progress } from '../../db/schema';
 import { fetchAudibleCoverImage, fetchRemoteImage } from '../../lib/audible';
 import { normalizeMatchSourceUrl } from '../../lib/match-status';
@@ -184,6 +185,30 @@ const markBookManualMatchRoute = createRoute({
 });
 
 export function registerBookMatchApplyRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
+  const acquireBookMatchLock = async (c: Context<HonoEnv>, next: Next) => {
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'book_match',
+      bookId: c.req.param('id'),
+    });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409);
+    }
+    try {
+      await next();
+    } finally {
+      lock.release();
+    }
+  };
+  router.use('/:id/match', async (c, next) =>
+    c.req.method === 'DELETE' ? acquireBookMatchLock(c, next) : next()
+  );
+  router.use('/:id/match/manual', async (c, next) =>
+    c.req.method === 'POST' ? acquireBookMatchLock(c, next) : next()
+  );
+  router.use('/:id/audible/apply', async (c, next) =>
+    c.req.method === 'POST' ? acquireBookMatchLock(c, next) : next()
+  );
+
   router.openapi(clearBookMatchRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
@@ -334,19 +359,8 @@ export function registerBookMatchApplyRoutes(router: OpenAPIHono<HonoEnv>, deps:
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    if (
-      body.embedAudio &&
-      (deps.scanner.isRunning() ||
-        deps.batchJobs.hasScanConflictingJob(existing.libraryId ?? undefined))
-    ) {
-      return c.json(
-        {
-          error:
-            'Cannot embed audio metadata while a library scan or conflicting file job is running',
-        },
-        409
-      );
-    }
+    // Conflict checks (scan, organize, embedder, conflicting batch jobs, active sync mutations)
+    // are already enforced by `acquireBookMatchLock` middleware before entering this handler.
 
     const existingRel = loadBookRelationsMap(deps.db, [id]).get(id);
     const nowIso = new Date().toISOString();

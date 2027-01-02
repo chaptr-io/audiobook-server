@@ -11,6 +11,16 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <queries>
+        <package android:name="com.google.android.projection.gearhead" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.google.android.gms" />
+        <package android:name="com.google.android.wearable.app" />
+        <package android:name="com.google.android.wearable.sysui" />
+        <package android:name="com.google.android.bluetooth" />
+        <package android:name="com.android.car.media" />
+    </queries>
+
     <application
         android:name=".AudiobookApplication"
         android:allowBackup="false"
@@ -86,6 +96,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/now_playing_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false" />
 
         <provider
             android:name=".data.CoverContentProvider"

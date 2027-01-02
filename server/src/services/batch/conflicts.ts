@@ -37,6 +37,7 @@ export const SINGLETON_OR_PAUSABLE_KINDS = new Set<BatchJobKind>([
   'prune_missing',
   'merge_authors',
   'merge_narrators',
+  'server_sync',
   'backup',
   'backup_restore',
 ]);
@@ -61,6 +62,7 @@ export const FILE_OR_CATALOG_MUTATING_JOB_KINDS = new Set<BatchJobKind>([
   'prune_missing',
   'merge_authors',
   'merge_narrators',
+  'server_sync',
   'backup',
   'backup_restore',
 ]);

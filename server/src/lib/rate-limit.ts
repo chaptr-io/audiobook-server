@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { Context, MiddlewareHandler } from 'hono';
 import {
   extractPeerAddress,
@@ -94,13 +95,58 @@ export function createRateLimiter(options: {
   };
 }
 
+function canonicalizeRateLimitIp(rawIp: string): string {
+  const trimmed = rawIp.trim();
+  const mapped = trimmed.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (mapped) return mapped[1]!;
+  const noZone = trimmed.split('%')[0] ?? trimmed;
+  if (isIP(noZone) !== 6) return trimmed;
+
+  // Normalize IPv6 addresses to a canonical lowercase /64 prefix so alternate encodings
+  // and IID rotations within one subscriber allocation share a rate-limit bucket.
+  let addr = noZone.toLowerCase();
+  const lastColon = addr.lastIndexOf(':');
+  if (lastColon !== -1 && addr.includes('.')) {
+    const octets = addr
+      .slice(lastColon + 1)
+      .split('.')
+      .map((n) => Number.parseInt(n, 10));
+    if (octets.length === 4 && octets.every((n) => Number.isFinite(n) && n >= 0 && n <= 255)) {
+      const hi = (((octets[0]! << 8) | octets[1]!) >>> 0).toString(16);
+      const lo = (((octets[2]! << 8) | octets[3]!) >>> 0).toString(16);
+      addr = `${addr.slice(0, lastColon)}:${hi}:${lo}`;
+    }
+  }
+  const halves = addr.split('::');
+  if (halves.length > 2) return noZone.toLowerCase();
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  const groups = [...left, ...Array.from({ length: Math.max(0, missing) }, () => '0'), ...right];
+  if (groups.length !== 8) return noZone.toLowerCase();
+  const nums = groups.map((g) => Number.parseInt(g, 16));
+  if (nums.some((n) => !Number.isFinite(n))) return noZone.toLowerCase();
+  // Handle ::ffff:0:0/96 hex form (IPv4-mapped IPv6)
+  if (
+    nums[0] === 0 &&
+    nums[1] === 0 &&
+    nums[2] === 0 &&
+    nums[3] === 0 &&
+    nums[4] === 0 &&
+    nums[5] === 0xffff
+  ) {
+    return `${(nums[6]! >> 8) & 0xff}.${nums[6]! & 0xff}.${(nums[7]! >> 8) & 0xff}.${nums[7]! & 0xff}`;
+  }
+  return `${nums[0]!.toString(16)}:${nums[1]!.toString(16)}:${nums[2]!.toString(16)}:${nums[3]!.toString(16)}::/64`;
+}
+
 export function getClientIp(c: Context, trustProxy: boolean | TrustProxyPolicy): string {
   const peerIp = extractPeerAddress(c);
   const policy = normalizeTrustProxyPolicy(trustProxy);
   if (policy.enabled && isPeerTrustedProxy(peerIp, policy)) {
     if (policy.trustCfHeader) {
       const cfIp = c.req.header('cf-connecting-ip')?.trim();
-      if (cfIp) return cfIp;
+      if (cfIp) return canonicalizeRateLimitIp(cfIp);
     }
     const xff = c.req.header('x-forwarded-for');
     if (xff) {
@@ -109,12 +155,12 @@ export function getClientIp(c: Context, trustProxy: boolean | TrustProxyPolicy):
         .map((part) => part.trim())
         .filter(Boolean);
       const selected = parts[Math.max(0, parts.length - policy.hops)];
-      if (selected) return selected;
+      if (selected) return canonicalizeRateLimitIp(selected);
     }
     const realIp = c.req.header('x-real-ip')?.trim();
-    if (realIp) return realIp;
+    if (realIp) return canonicalizeRateLimitIp(realIp);
   }
-  return peerIp ?? 'direct';
+  return peerIp ? canonicalizeRateLimitIp(peerIp) : 'direct';
 }
 
 export function setRateLimitHeaders(c: Context, result: RateLimitResult): void {

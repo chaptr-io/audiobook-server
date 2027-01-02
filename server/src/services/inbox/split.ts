@@ -7,8 +7,8 @@ import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
 import { probeAudioFileFast } from '../../lib/fast-probe';
 import { createAbortError, isAbortError } from '../../lib/ffprobe';
-import { type MatchMethod, normalizeMatchSourceUrl } from '../../lib/match-status';
-import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
+import { type MatchMethod } from '../../lib/match-status';
+import { filterTranslatorAuthors } from '../../lib/metadata-utils';
 import {
   isRealPathInsideAnyRoot,
   isStrictlyInsideRoot,
@@ -21,16 +21,15 @@ import {
   SIDECAR_COVER_EXTENSIONS,
 } from '../../lib/sidecar';
 import type { BookGroup } from '../scanner';
+import { validateInboxPath } from './path-validation';
 import { previewInboxItems } from './preview';
 import { buildLibraryLookupContext, suggestTargetLibrary } from './routing';
+import { loadPersistedInboxScanCache, savePersistedInboxScanCache } from './scan-cache';
 import {
+  applyQuickMatchToStagedFields,
   buildInitialGroupMetadata,
-  loadPersistedInboxScanCache,
-  resolveAutoMatchCoverUrl,
   runAutoQuickMatchForStagedBook,
-  savePersistedInboxScanCache,
-  validateInboxPath,
-} from './scan';
+} from './staged-metadata';
 import {
   AUDIO_EXTENSIONS,
   type InboxDeps,
@@ -273,44 +272,67 @@ export async function splitInboxFolderItem(
           );
 
           if (quickRes.match) {
-            const m = quickRes.match;
+            const applied = applyQuickMatchToStagedFields(
+              {
+                title,
+                subtitle,
+                authors,
+                narrators,
+                series,
+                seriesIndex,
+                publishedYear,
+                publishedDate,
+                publisher,
+                description,
+                genres,
+                tags,
+                language,
+                asin,
+                isbn,
+                explicit,
+                abridged,
+                dramatized,
+                coverUrl,
+                matchedSource,
+                matchedSourceUrl,
+                matchedMethod,
+                matchedAt,
+                matchStatus,
+              },
+              quickRes.match,
+              quickRes.confidence,
+              {
+                excludeTranslators,
+                hasLocalCover,
+                confidentMatchThreshold: autoMatchSettings.confidentMatchThreshold,
+              }
+            );
             matchConfidence = quickRes.confidence;
             matchBreakdown = quickRes.breakdown;
-            title = m.title || title;
-            subtitle = m.subtitle ?? subtitle;
-            if (m.authors.length > 0) {
-              const normalizedMatchAuthors = normalizeAuthorNames(m.authors);
-              authors = excludeTranslators
-                ? filterTranslatorAuthors(normalizedMatchAuthors)
-                : normalizedMatchAuthors;
-            }
-            if (m.narrators.length > 0) narrators = m.narrators;
-            if (m.seriesList.length > 0) {
-              series = m.seriesList[0]!.name;
-              seriesIndex = m.seriesList[0]!.sequence;
-            }
-            publishedYear = m.publishedYear ?? publishedYear;
-            publishedDate = m.publishedDate ?? publishedDate;
-            publisher = m.publisher ?? publisher;
-            description = m.description ?? description;
-            if (m.genres.length > 0) genres = m.genres;
-            if (m.tags.length > 0) tags = m.tags;
-            language = m.language ?? language;
-            asin = m.asin || asin;
-            isbn = m.isbn ?? isbn;
-            explicit = m.explicit;
-            abridged = m.abridged;
-            dramatized = Boolean(m.dramatized);
-            coverUrl = resolveAutoMatchCoverUrl(m, hasLocalCover);
-            matchedSource =
-              m.source === 'audible' || m.source === 'audnexus' ? `audible:${m.region}` : m.source;
-            matchedSourceUrl = normalizeMatchSourceUrl(m.sourceUrl);
-            matchedMethod = 'quick';
-            matchedAt = new Date().toISOString();
-            matchStatus =
-              (quickRes.confidence ?? 0) >= autoMatchSettings.confidentMatchThreshold
-                ? 'matched'
-                : 'low_confidence';
+            title = applied.title;
+            subtitle = applied.subtitle;
+            authors = applied.authors;
+            narrators = applied.narrators;
+            series = applied.series;
+            seriesIndex = applied.seriesIndex;
+            publishedYear = applied.publishedYear;
+            publishedDate = applied.publishedDate;
+            publisher = applied.publisher;
+            description = applied.description;
+            genres = applied.genres;
+            tags = applied.tags;
+            language = applied.language;
+            asin = applied.asin;
+            isbn = applied.isbn;
+            explicit = applied.explicit;
+            abridged = applied.abridged;
+            dramatized = applied.dramatized;
+            coverUrl = applied.coverUrl;
+            matchedSource = applied.matchedSource;
+            matchedSourceUrl = applied.matchedSourceUrl;
+            matchedMethod = applied.matchedMethod;
+            matchedAt = applied.matchedAt;
+            matchStatus = applied.matchStatus;
           }
         } catch (err) {
           if (isAbortError(err) || options.signal?.aborted) throw err;

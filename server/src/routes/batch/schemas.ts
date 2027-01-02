@@ -18,7 +18,7 @@ export const ListPatchModeSchema = z.enum(['replace', 'add', 'remove']);
 
 export const StringListPatchSchema = z.object({
   mode: ListPatchModeSchema,
-  values: z.array(z.string().trim().min(1).max(200)),
+  values: z.array(z.string().trim().min(1).max(200)).max(100),
 });
 
 export const SeriesPatchSchema = z.object({

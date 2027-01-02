@@ -1216,7 +1216,12 @@ describe('Admin Backups & Restore API', () => {
       const validTar = join(dir, 'valid.tar.gz');
       const p1 = Bun.spawnSync(['tar', '-czf', validTar, '-C', validSrc, '.']);
       expect(p1.exitCode).toBe(0);
-      await expect(validateBackupArchiveEntries(validTar)).resolves.toBeUndefined();
+      await expect(validateBackupArchiveEntries(validTar)).resolves.toEqual(
+        expect.objectContaining({
+          entryCount: expect.any(Number),
+          totalUncompressedBytes: expect.any(Number),
+        })
+      );
 
       // Nested covers/authors/sub/evil.jpg must be rejected
       const nestedSrc = join(dir, 'nested');

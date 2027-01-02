@@ -1,4 +1,5 @@
 import { existsSync, statSync } from 'node:fs';
+import { FFMPEG_FILE_PIPE_PROTOCOL_ARGS, FFMPEG_FILE_PROTOCOL_ARGS } from './ffmpeg-safety';
 import { createAbortError } from './ffprobe';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import { FFMPEG_SINGLE_THREAD_ARGS } from './spawn-utils';
@@ -378,6 +379,7 @@ async function runFfmpegEbur128(
           '-nostdin',
           '-hide_banner',
           ...FFMPEG_SINGLE_THREAD_ARGS,
+          ...FFMPEG_FILE_PIPE_PROTOCOL_ARGS,
           '-f',
           'mp3',
           '-i',
@@ -414,7 +416,17 @@ async function runFfmpegEbur128(
   if (durationSec !== null && durationSec > 0) {
     args.push('-t', String(Math.ceil(durationSec)));
   }
-  args.push('-i', filePath, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-');
+  args.push(
+    ...FFMPEG_FILE_PROTOCOL_ARGS,
+    '-i',
+    filePath,
+    '-vn',
+    '-af',
+    'ebur128=peak=true',
+    '-f',
+    'null',
+    '-'
+  );
 
   return spawnFfmpegEbur128(args, undefined, signal, onTimeSec);
 }

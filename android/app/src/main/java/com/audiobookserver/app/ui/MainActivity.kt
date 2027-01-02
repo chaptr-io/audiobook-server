@@ -321,6 +321,9 @@ class MainActivity : ComponentActivity() {
                 onCrossUserSignIn = { serverId ->
                     resetLiveUiForUserSwitch(serverId)
                 },
+                onExplicitLogoutWipe = { serverId ->
+                    wipeOfflineStorageForUserSwitchSync(serverId, savedServerUrl)
+                },
                 onAuthCleared = {
                     handleExplicitLogout()
                 },

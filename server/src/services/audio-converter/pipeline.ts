@@ -9,6 +9,7 @@ import { getWriteSidecarMetadata } from '../../lib/app-settings';
 import { getMimeTypeForExt } from '../../lib/audio-formats';
 import { computeFileFingerprint, generateId } from '../../lib/crypto';
 import { assertSufficientDiskSpace } from '../../lib/disk-space';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from '../../lib/ffmpeg-safety';
 import { isAbortError, probeAudioFile } from '../../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshotFromProbe,
@@ -249,7 +250,14 @@ export async function prepareAndEncodeBookAudio(
 
     const isMultiFile = bookTracks.length > 1;
     if (isMultiFile) {
-      writeFileSync(concatPath, buildConcatList(bookTracks.map((t) => t.absPath)), 'utf8');
+      writeFileSync(
+        concatPath,
+        buildConcatList(
+          bookTracks.map((t) => t.absPath),
+          [folder.fullPath]
+        ),
+        'utf8'
+      );
     }
 
     // Omit -movflags +faststart during FFmpeg so moov stays at the end; mutagen then updates
@@ -344,8 +352,9 @@ export async function prepareAndEncodeBookAudio(
         'pipe:1',
         '-nostats',
         ...(isMultiFile
-          ? ['-f', 'concat', '-safe', '0', '-i', concatPath]
-          : ['-i', bookTracks[0]!.absPath]),
+          ? [...FFMPEG_FILE_PROTOCOL_ARGS, '-f', 'concat', '-safe', '0', '-i', concatPath]
+          : [...FFMPEG_FILE_PROTOCOL_ARGS, '-i', bookTracks[0]!.absPath]),
+        ...FFMPEG_FILE_PROTOCOL_ARGS,
         '-i',
         metaPath,
         '-vn',

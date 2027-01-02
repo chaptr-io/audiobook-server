@@ -91,6 +91,10 @@ const uploadInboxFileRoute = createRoute({
       description: 'File already exists at target inbox path',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    507: {
+      description: 'Insufficient free disk space for inbox upload',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -243,6 +247,7 @@ export function registerInboxImportUploadDeleteRoutes(
     } catch (err) {
       if (err instanceof InboxValidationError) {
         if (err.statusCode === 409) return c.json({ error: err.message }, 409);
+        if (err.statusCode === 507) return c.json({ error: err.message }, 507);
         return c.json({ error: err.message }, 400);
       }
       throw err;

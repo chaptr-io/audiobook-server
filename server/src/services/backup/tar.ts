@@ -242,6 +242,17 @@ export async function runTarWithGunzipLimit(
   let decompressedBytes = 0;
 
   const feedPromise = (async () => {
+    let stdinPipeClosed = false;
+    const isBrokenPipeError = (err: unknown): boolean => {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      const msg = err instanceof Error ? err.message : String(err);
+      return (
+        code === 'EPIPE' ||
+        code === 'ECONNRESET' ||
+        code === 'ERR_STREAM_DESTROYED' ||
+        /EPIPE|broken pipe|closed/i.test(msg)
+      );
+    };
     const limiter = new Transform({
       transform(chunk: Buffer, _enc, cb) {
         if (controller.signal.aborted) {
@@ -271,7 +282,12 @@ export async function runTarWithGunzipLimit(
         }
         Promise.resolve(sink.write(chunk))
           .then(() => cb())
-          .catch((err) => cb(err instanceof Error ? err : new Error(String(err))));
+          .catch((err) => {
+            if (isBrokenPipeError(err)) {
+              stdinPipeClosed = true;
+            }
+            cb(err instanceof Error ? err : new Error(String(err)));
+          });
       },
       final(cb) {
         Promise.resolve(sink.end())
@@ -287,7 +303,7 @@ export async function runTarWithGunzipLimit(
       } catch {
         // ignore sink close errors after abort
       }
-      if (decompressedLimitExceeded || controller.signal.aborted) {
+      if (decompressedLimitExceeded || controller.signal.aborted || stdinPipeClosed) {
         return;
       }
       terminateProc();

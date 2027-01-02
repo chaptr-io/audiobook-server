@@ -1,32 +1,12 @@
-import {
-  type AsyncUnzipOptions,
-  type AsyncZipOptions,
-  type AsyncZippable,
-  unzip,
-  type Unzipped,
-  zip,
-} from 'fflate';
+import { type AsyncZipOptions, type AsyncZippable, type Unzipped, zip } from 'fflate';
+import { type SafeUnzipOptions, safeUnzipAsync } from './zip-safety';
 
 /**
- * Non-blocking Promise wrapper around `fflate.unzip` so large EPUB/CBZ/FBZ archives
- * are inflated off the main event loop instead of stalling HTTP/SSE handlers.
+ * Non-blocking, entry-count- and output-byte-bounded ZIP reader (`F-15`).
+ * Uses native `node:zlib` `inflateRaw` with `maxOutputLength` off the main event loop.
  */
-export function unzipAsync(data: Uint8Array, opts?: AsyncUnzipOptions): Promise<Unzipped> {
-  return new Promise<Unzipped>((resolve, reject) => {
-    try {
-      const cb = (err: Error | null, result: Unzipped) => {
-        if (err) reject(err);
-        else resolve(result);
-      };
-      if (opts) {
-        unzip(data, opts, cb);
-      } else {
-        unzip(data, cb);
-      }
-    } catch (err) {
-      reject(err);
-    }
-  });
+export function unzipAsync(data: Uint8Array, opts?: SafeUnzipOptions): Promise<Unzipped> {
+  return safeUnzipAsync(data, opts);
 }
 
 /**

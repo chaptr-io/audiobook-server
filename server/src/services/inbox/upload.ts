@@ -15,6 +15,7 @@ import {
 import { open as openAsync } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { generateId } from '../../lib/crypto';
+import { assertSufficientDiskSpace } from '../../lib/disk-space';
 import { isEbookFilename } from '../../lib/ebook-formats';
 import { isRealPathInsideAnyRoot, isStrictlyInsideRoot } from '../../lib/path-safety';
 import { INBOX_UPLOAD_TMP_PREFIX } from '../../lib/temp-names';
@@ -234,6 +235,15 @@ export async function saveInboxUploadStream(
     throw new InboxValidationError(
       `Upload path escapes inbox root: ${normalizedRelativePath}`,
       400
+    );
+  }
+  try {
+    await assertSufficientDiskSpace(parentDir, 64 * 1024 * 1024, 'inbox upload');
+  } catch (err) {
+    activeInboxUploads.delete(reservationKey);
+    throw new InboxValidationError(
+      err instanceof Error ? err.message : 'Insufficient free disk space for inbox upload',
+      507
     );
   }
 

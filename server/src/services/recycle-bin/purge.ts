@@ -12,7 +12,11 @@ import {
 import { getRecycleBinRetentionDays } from '../../lib/app-settings';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { removeManagedEbookDir } from '../../lib/ebook-files';
-import { isStrictlyInsideRoot, resolveCoverPath } from '../../lib/path-safety';
+import {
+  isRealPathInsideAnyRoot,
+  isStrictlyInsideRoot,
+  resolveCoverPath,
+} from '../../lib/path-safety';
 import { chunkArray } from '../../lib/sql-chunks';
 import type { AppDependencies } from '../../types';
 import { purgeBookVersion } from '../book-versions';
@@ -49,7 +53,11 @@ async function purgeBookRowsAndFiles(
   for (const book of targetBooks) {
     const rootDir = resolve(resolveBookRootDirFromMap(folderRootMap, deps.config, book));
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
-    if (isStrictlyInsideRoot(rootDir, binBookAbsDir) && existsSync(binBookAbsDir)) {
+    if (
+      isStrictlyInsideRoot(rootDir, binBookAbsDir) &&
+      isRealPathInsideAnyRoot([rootDir], binBookAbsDir) &&
+      existsSync(binBookAbsDir)
+    ) {
       try {
         await rm(binBookAbsDir, { recursive: true, force: true });
         filesDeletedCount++;
@@ -136,7 +144,11 @@ async function purgeInboxRowsAndFiles(
   for (const item of targetItems) {
     const storedInboxRoot = resolve(item.inboxRootPath);
     const binItemAbsDir = resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME, item.id);
-    if (isStrictlyInsideRoot(storedInboxRoot, binItemAbsDir) && existsSync(binItemAbsDir)) {
+    if (
+      isStrictlyInsideRoot(storedInboxRoot, binItemAbsDir) &&
+      isRealPathInsideAnyRoot([storedInboxRoot], binItemAbsDir) &&
+      existsSync(binItemAbsDir)
+    ) {
       try {
         await rm(binItemAbsDir, { recursive: true, force: true });
         filesDeletedCount++;

@@ -223,6 +223,18 @@ export async function discoverOidcProvider(
     throw new Error('OIDC discovery document is missing required endpoints');
   }
 
+  let discoveredIssuer: string;
+  try {
+    discoveredIssuer = normalizeIssuerUrl(json.issuer);
+  } catch {
+    throw new Error('OIDC discovery document returned an invalid issuer URL');
+  }
+  if (discoveredIssuer !== normalized) {
+    throw new Error(
+      `OIDC discovery issuer mismatch: expected ${normalized}, received ${discoveredIssuer}`
+    );
+  }
+
   await validateOidcEndpointUrl(
     json.authorization_endpoint,
     'OIDC authorization_endpoint',
@@ -560,6 +572,12 @@ export async function verifyIdToken(
       : Array.isArray(aud) && aud.includes(params.expectedAudience);
   if (!audValid) {
     throw new Error('OIDC id_token audience mismatch');
+  }
+  if (payload.azp !== undefined && payload.azp !== params.expectedAudience) {
+    throw new Error('OIDC id_token authorized party (azp) mismatch');
+  }
+  if (Array.isArray(aud) && aud.length > 1 && payload.azp !== params.expectedAudience) {
+    throw new Error('OIDC id_token missing required authorized party (azp) for multiple audiences');
   }
 
   const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);

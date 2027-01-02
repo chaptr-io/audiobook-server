@@ -5,6 +5,7 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { bookEbooks, bookVersions } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
+import { resolveRealPathInsideRoot } from '../../lib/path-safety';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -38,9 +39,11 @@ export async function moveTrashedBookVersionsAcrossFolders(
     .all();
   for (const tv of trashedVersions) {
     if (!tv.trashedRecycleDir) continue;
-    const srcAbs = resolve(srcFolderRoot, tv.trashedRecycleDir);
-    const dstAbs = resolve(dstFolderRoot, tv.trashedRecycleDir);
-    if (srcAbs === dstAbs || !existsSync(srcAbs) || existsSync(dstAbs)) continue;
+    const srcAbs = resolveRealPathInsideRoot(srcFolderRoot, tv.trashedRecycleDir, { strict: true });
+    const dstAbs = resolveRealPathInsideRoot(dstFolderRoot, tv.trashedRecycleDir, { strict: true });
+    if (!srcAbs || !dstAbs || srcAbs === dstAbs || !existsSync(srcAbs) || existsSync(dstAbs)) {
+      continue;
+    }
     mkdirSync(dirname(dstAbs), { recursive: true });
     await movePathSafe(srcAbs, dstAbs, moveOptions);
     movedList.push({ from: srcAbs, to: dstAbs });
@@ -226,8 +229,8 @@ export async function stageBookFolderToTemp(
           .where(and(eq(bookEbooks.bookId, item.bookId), eq(bookEbooks.storageKind, 'library')))
           .all();
         for (const eb of libraryEbooks) {
-          const ebSrcAbs = resolve(folderRoot, eb.relativePath);
-          if (!existsSync(ebSrcAbs)) continue;
+          const ebSrcAbs = resolveRealPathInsideRoot(folderRoot, eb.relativePath, { strict: true });
+          if (!ebSrcAbs || !existsSync(ebSrcAbs)) continue;
           const ebDstAbs = join(tempAbs, eb.filename);
           if (ebSrcAbs !== ebDstAbs && !existsSync(ebDstAbs)) {
             await movePathSafe(ebSrcAbs, ebDstAbs, moveOptions);
@@ -247,10 +250,13 @@ export async function stageBookFolderToTemp(
           .all();
         for (const alt of activeAltVersions) {
           if (!alt.storageSubdir) continue;
-          const altSrcAbs = resolve(folderRoot, alt.storageSubdir);
-          if (!existsSync(altSrcAbs)) continue;
+          const altSrcAbs = resolveRealPathInsideRoot(folderRoot, alt.storageSubdir, {
+            strict: true,
+          });
+          if (!altSrcAbs || !existsSync(altSrcAbs)) continue;
           const altNewSubdir = `${tempRel}/.versions/${alt.id}`;
-          const altDstAbs = resolve(folderRoot, altNewSubdir);
+          const altDstAbs = resolveRealPathInsideRoot(folderRoot, altNewSubdir, { strict: true });
+          if (!altDstAbs) continue;
           mkdirSync(dirname(altDstAbs), { recursive: true });
           await movePathSafe(altSrcAbs, altDstAbs, moveOptions);
           movedToTemp.push({ from: altSrcAbs, to: altDstAbs });

@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useOptionalAuth } from './AuthContext';
 import { booksApi } from '../lib/api/books';
 import { registerDownloadsTeardownHandler } from '../lib/cross-user-cache-cleanup';
 import { DownloadSpeedTracker } from '../lib/download-speed';
@@ -118,6 +119,8 @@ const setIsOnline = (isOnline: boolean) =>
   useDownloadsStore.setState((state) => (state.isOnline === isOnline ? state : { isOnline }));
 
 export function DownloadsProvider({ children }: { children: ReactNode }) {
+  const optionalAuth = useOptionalAuth();
+  const canAutoSync = optionalAuth === null ? true : optionalAuth.authVerified;
   const hasDownloading = useDownloadsStore((s) => s.hasDownloading);
   const isOnline = useDownloadsStore((s) => s.isOnline);
   const downloadedCount = useDownloadsStore((s) => s.downloadedCount);
@@ -1268,6 +1271,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
+      if (!canAutoSync) return;
       void syncNow();
       void checkDownloadUpdates({ force: true });
       retryFailedWebDownloads();
@@ -1277,6 +1281,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     };
     const handleServerReconnected = () => {
       setIsOnline(true);
+      if (!canAutoSync) return;
       void syncNow();
       void checkDownloadUpdates({ force: true });
       retryFailedWebDownloads();
@@ -1285,7 +1290,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('offline', handleOffline);
     window.addEventListener(SERVER_RECONNECTED_EVENT, handleServerReconnected);
 
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
+    if (typeof navigator !== 'undefined' && navigator.onLine && canAutoSync) {
       if (isNativeAndroid()) {
         void syncNow();
       } else {
@@ -1306,7 +1311,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener(SERVER_RECONNECTED_EVENT, handleServerReconnected);
     };
-  }, [checkDownloadUpdates, retryFailedWebDownloads, syncNow]);
+  }, [canAutoSync, checkDownloadUpdates, retryFailedWebDownloads, syncNow]);
 
   useEffect(() => {
     if (isOnline && downloadedCount > 0) {

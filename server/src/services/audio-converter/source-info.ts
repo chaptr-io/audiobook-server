@@ -8,7 +8,7 @@ import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
 import { probeAudioFile } from '../../lib/ffprobe';
 import { MEDIA_PRIORITY_INTERACTIVE } from '../../lib/media-concurrency';
-import { resolvePathInsideRoot } from '../../lib/path-safety';
+import { resolveRealPathInsideRoot } from '../../lib/path-safety';
 import { ensurePrimaryVersionForBook, resolveBookVersion } from '../book-versions';
 import {
   buildAudioCodecArgs,
@@ -82,7 +82,7 @@ export function resolveBookContext(db: AppDatabase, bookId: string, sourceVersio
     });
 
   const resolvedTracks = bookTracks.map((t) => {
-    const absPath = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+    const absPath = resolveRealPathInsideRoot(folder.fullPath, t.relativePath, { strict: true });
     if (!absPath || !existsSync(absPath)) {
       throw new Error(`Track file missing on disk: ${t.relativePath}`);
     }

@@ -42,6 +42,8 @@ const SSO_ERROR_MESSAGES: Record<string, string> = {
   account_not_provisioned:
     'No account is provisioned for your email address. Ask your administrator to add you.',
   account_disabled: 'Your account has been disabled by an administrator.',
+  admin_auto_link_denied:
+    'Automatic SSO email linking is disabled for administrator accounts. Sign in with your password or link your SSO identity first.',
 };
 
 function SsoPresetIcon({ preset }: { preset: SsoProviderPreset }) {

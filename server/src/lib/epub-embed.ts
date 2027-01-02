@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix } from 'node:path';
-import { strFromU8, strToU8, type Unzipped, unzipSync, type Zippable, zipSync } from 'fflate';
+import { strFromU8, strToU8, type Unzipped, type Zippable, zipSync } from 'fflate';
+import { safeUnzipSync as unzipSync } from './zip-safety';
 import { MAX_EBOOK_BYTES, validateEbookBuffer } from './ebook-formats';
 import { parseXmlAttributes, resolveOpfRelativePath } from './epub-xml';
 import { unzipAsync, zipAsync } from './fflate-async';

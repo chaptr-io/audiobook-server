@@ -232,15 +232,23 @@ export function registerInboxMediaAndMetadataRoutes(
       });
     }
 
+    const ebookMime = getEbookMimeType(fullPath);
+    const isFb2 =
+      detectEbookFormat({ filename: basename(fullPath), mimeType: ebookMime }) === 'fb2' ||
+      ebookMime.toLowerCase().includes('fictionbook');
     const file = Bun.file(fullPath);
     return new Response(file, {
       status: 200,
       headers: {
-        'Content-Type': getEbookMimeType(fullPath),
+        'Content-Type': ebookMime,
         'Content-Length': String(st.size),
         ETag: etag,
         'Cache-Control': 'private, no-cache',
-        'Content-Disposition': buildContentDisposition('inline', basename(fullPath)),
+        'Content-Disposition': buildContentDisposition(
+          isFb2 ? 'attachment' : 'inline',
+          basename(fullPath)
+        ),
+        'Content-Security-Policy': 'sandbox',
       },
     });
   });

@@ -7,7 +7,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import com.audiobookserver.app.data.suspendRunCatching
-import com.audiobookserver.app.media.AudiobookMediaService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,28 +17,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 class NowPlayingWidgetReceiver : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            ACTION_TOGGLE_PLAY -> {
-                runAsyncBroadcast(context, "toggle play") { appContext ->
-                    sendWidgetServiceCommand(appContext, AudiobookMediaService.CMD_RESUME_LAST)
-                    WidgetUpdater.requestUpdate(appContext)
-                }
-                return
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            runAsyncBroadcast(context, "package replace") { appContext ->
+                NowPlayingWidget.updateAllWidgets(appContext)
             }
-
-            ACTION_REWIND -> {
-                runAsyncBroadcast(context, "rewind") { appContext ->
-                    sendWidgetServiceCommand(appContext, AudiobookMediaService.CMD_REWIND)
-                }
-                return
-            }
-
-            Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                runAsyncBroadcast(context, "package replace") { appContext ->
-                    NowPlayingWidget.updateAllWidgets(appContext)
-                }
-                return
-            }
+            return
         }
         super.onReceive(context, intent)
     }

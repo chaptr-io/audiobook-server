@@ -12,7 +12,7 @@ import okhttp3.Request
 import okhttp3.ResponseBody
 
 sealed class HtmlFetchResult {
-    data class Ok(val bytes: ByteArray) : HtmlFetchResult()
+    data class Ok(val bytes: ByteArray, val cspHeader: String? = null) : HtmlFetchResult()
     data class Redirect(val location: String, val upgradedServerUrl: String? = null) : HtmlFetchResult()
     data object Unreachable : HtmlFetchResult()
 }
@@ -112,7 +112,7 @@ internal class ApiWebProxyClient(
                 if (!head.contains("<!doctype html") && !head.contains("<html")) {
                     return@use HtmlFetchResult.Unreachable
                 }
-                HtmlFetchResult.Ok(bytes)
+                HtmlFetchResult.Ok(bytes, cspHeader = res.header("Content-Security-Policy"))
             }
         }.getOrDefault(HtmlFetchResult.Unreachable)
     }

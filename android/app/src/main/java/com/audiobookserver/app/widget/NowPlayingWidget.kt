@@ -135,8 +135,8 @@ object NowPlayingWidget {
         )
     }
 
-    private fun createActionPendingIntent(context: Context, action: String, requestCode: Int): PendingIntent {
-        val intent = Intent(context, NowPlayingWidgetReceiver::class.java).apply {
+    internal fun createActionPendingIntent(context: Context, action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(context, WidgetActionReceiver::class.java).apply {
             this.action = action
         }
         return PendingIntent.getBroadcast(

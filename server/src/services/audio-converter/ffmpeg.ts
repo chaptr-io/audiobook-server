@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { extname } from 'node:path';
 import { escapeFfmetadataValue } from '../../lib/chapters';
+import { assertSafeConcatPath } from '../../lib/ffmpeg-safety';
 import { createAbortError } from '../../lib/ffprobe';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from '../../lib/media-concurrency';
 import type {
@@ -42,8 +43,13 @@ export function buildFfmetadata(
 /**
  * Generates an FFmpeg concat demuxer file list.
  */
-export function buildConcatList(absPaths: string[]): string {
-  return `${absPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n')}\n`;
+export function buildConcatList(absPaths: string[], allowedRoots?: readonly string[]): string {
+  return `${absPaths
+    .map((p) => {
+      const safe = assertSafeConcatPath(p, allowedRoots);
+      return `file '${safe.replace(/'/g, "'\\''")}'`;
+    })
+    .join('\n')}\n`;
 }
 
 /**

@@ -62,7 +62,7 @@ export function createAbsAuthMiddleware(deps: AppDependencies) {
     }
 
     const payload = await verifyAccessToken(token, deps.config.JWT_SECRET);
-    if (!payload) {
+    if (!payload || payload.aud !== 'abs') {
       return c.json({ error: 'Invalid or expired token' }, 401);
     }
 
@@ -86,6 +86,7 @@ export function createAbsAuthMiddleware(deps: AppDependencies) {
         and(
           eq(sessions.id, payload.sid),
           eq(sessions.userId, payload.sub),
+          eq(sessions.audience, 'abs'),
           isNull(sessions.revokedAt)
         )
       )
@@ -306,10 +307,16 @@ export function registerAbsAuthRoutes(
 
     accountLockout.recordSuccess(usernameLower);
 
+    const returnTokens = c.req.header('x-return-tokens')?.toLowerCase() === 'true';
     const now = new Date();
     const ttlDays = Math.max(1, deps.config.REFRESH_TOKEN_TTL_DAYS);
-    const ttlSec = ttlDays * 86_400;
-    const expiresAt = new Date(now.getTime() + ttlSec * 1000).toISOString();
+    const sessionTtlSec = ttlDays * 86_400;
+    // Modern ABS clients opting into `x-return-tokens: true` support `/abs/auth/refresh`,
+    // so keep their access JWT short-lived; preserve session-length tokens for legacy clients.
+    const accessTokenTtlSec = returnTokens
+      ? Math.min(sessionTtlSec, Math.max(deps.config.ACCESS_TOKEN_TTL_SEC, 3600))
+      : sessionTtlSec;
+    const expiresAt = new Date(now.getTime() + sessionTtlSec * 1000).toISOString();
     const sessionId = randomUUID();
     const refreshToken = randomBytes(32).toString('hex');
     const refreshTokenHash = createHash('sha256').update(refreshToken).digest('hex');
@@ -338,7 +345,7 @@ export function registerAbsAuthRoutes(
         aud: 'abs',
       },
       deps.config.JWT_SECRET,
-      ttlSec
+      accessTokenTtlSec
     );
 
     const allowedLibraryIds =
@@ -354,7 +361,6 @@ export function registerAbsAuthRoutes(
       permissions: resolveEffectivePermissions(userRow, allowedLibraryIds),
     };
 
-    const returnTokens = c.req.header('x-return-tokens')?.toLowerCase() === 'true';
     const payload = buildAbsLoginResponse(deps, auth, token, refreshToken, returnTokens);
     if (!payload) {
       return c.json({ error: 'User not found' }, 404);

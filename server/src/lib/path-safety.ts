@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { dirname, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, posix, relative, resolve, sep } from 'node:path';
 
 export function toPosix(p: string): string {
   return sep === '/' ? p : p.split(sep).join(posix.sep);
@@ -63,12 +63,23 @@ export function resolvePathInsideRoot(
   return allowed ? full : null;
 }
 
+export function resolveRealPathInsideRoot(
+  rootDir: string,
+  relativePath: string,
+  options?: { strict?: boolean }
+): string | null {
+  const resolved = resolvePathInsideRoot(rootDir, relativePath, options);
+  if (!resolved) return null;
+  if (!isRealPathInsideAnyRoot([rootDir], resolved)) return null;
+  return resolved;
+}
+
 export function resolveCoverPath(
   coversDir: string,
   coverPath: string | null | undefined
 ): string | null {
   if (!coverPath) return null;
-  return resolvePathInsideRoot(coversDir, coverPath, { strict: true });
+  return resolveRealPathInsideRoot(coversDir, coverPath, { strict: true });
 }
 
 export function isInsideAnyRoot(roots: Iterable<string>, targetPath: string): boolean {
@@ -129,10 +140,43 @@ export function hasAnyPathInsideRoot(
   return childIdx < sortedResolvedPaths.length && sortedResolvedPaths[childIdx]!.startsWith(prefix);
 }
 
+function resolveRealPathWithMissingSuffix(rawPath: string): string | null {
+  let probe = resolve(rawPath);
+  const missingSegments: string[] = [];
+  while (true) {
+    try {
+      let realBase = realpathSync(probe);
+      for (let i = missingSegments.length - 1; i >= 0; i--) {
+        realBase = resolve(realBase, missingSegments[i]!);
+      }
+      return realBase;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code !== 'ENOENT') {
+        return null;
+      }
+      // Reject dangling symlinks inside the root that point to a non-existent path outside the root
+      try {
+        if (lstatSync(probe).isSymbolicLink()) {
+          return null;
+        }
+      } catch {
+        // Path truly does not exist yet; continue checking nearest existing ancestor
+      }
+      const parent = dirname(probe);
+      if (parent === probe) {
+        return null;
+      }
+      missingSegments.push(basename(probe));
+      probe = parent;
+    }
+  }
+}
+
 /**
  * Verify that `targetPath` is lexically inside one of `roots` AND that its symlink-resolved
- * realpath (or nearest existing ancestor's realpath for non-existent targets) stays inside
- * the realpath of one of `roots`. Fails closed on non-ENOENT filesystem errors.
+ * realpath (or nearest existing ancestor's realpath plus missing suffix) stays inside
+ * the resolved realpath of one of `roots`. Fails closed on non-ENOENT filesystem errors.
  */
 export function isRealPathInsideAnyRoot(roots: Iterable<string>, targetPath: string): boolean {
   const rootList = Array.from(roots);
@@ -142,39 +186,12 @@ export function isRealPathInsideAnyRoot(roots: Iterable<string>, targetPath: str
   if (!isInsideAnyRoot(rootList, targetPath)) {
     return false;
   }
-  const realRoots = rootList.map((r) => {
-    try {
-      return realpathSync(r);
-    } catch {
-      return resolve(r);
-    }
-  });
-
-  let probe = resolve(targetPath);
-  while (true) {
-    try {
-      const realProbe = realpathSync(probe);
-      return isInsideAnyRoot(realRoots, realProbe);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException | null)?.code;
-      if (code !== 'ENOENT') {
-        return false;
-      }
-      // Reject dangling symlinks inside the root that point to a non-existent path outside the root
-      try {
-        if (lstatSync(probe).isSymbolicLink()) {
-          return false;
-        }
-      } catch {
-        // Path truly does not exist yet; continue checking nearest existing ancestor
-      }
-      const parent = dirname(probe);
-      if (parent === probe) {
-        return false;
-      }
-      probe = parent;
-    }
+  const realRoots = rootList.map((r) => resolveRealPathWithMissingSuffix(r) ?? resolve(r));
+  const realTarget = resolveRealPathWithMissingSuffix(targetPath);
+  if (!realTarget) {
+    return false;
   }
+  return isInsideAnyRoot(realRoots, realTarget);
 }
 
 export function isEmptyDir(absPath: string): boolean {

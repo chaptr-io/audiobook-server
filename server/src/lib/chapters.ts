@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from './ffmpeg-safety';
 import type { ProbedChapter } from './ffprobe';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import type { SidecarChapterEntry } from './sidecar';
@@ -445,6 +446,7 @@ export async function detectSilenceChapters(
             '-nostdin',
             '-hide_banner',
             ...FFMPEG_SINGLE_THREAD_ARGS,
+            ...FFMPEG_FILE_PROTOCOL_ARGS,
             '-i',
             track.absPath,
             '-vn',

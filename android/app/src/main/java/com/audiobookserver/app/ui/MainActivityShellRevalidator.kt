@@ -20,8 +20,8 @@ internal fun MainActivity.revalidateShellCacheInBackground(
     val expectedServerId = app.serverConfigStore.activeServerId
     val nextJob = lifecycleScope.launch(Dispatchers.IO) {
         val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
-        val freshHtml = when (val fetchRes = app.apiClient.fetchHtmlDocumentDetailed(targetUrl, cookie)) {
-            is HtmlFetchResult.Ok -> fetchRes.bytes
+        val fetchPair = when (val fetchRes = app.apiClient.fetchHtmlDocumentDetailed(targetUrl, cookie)) {
+            is HtmlFetchResult.Ok -> fetchRes.bytes to fetchRes.cspHeader
 
             is HtmlFetchResult.Redirect -> {
                 val upgraded = fetchRes.upgradedServerUrl
@@ -64,6 +64,8 @@ internal fun MainActivity.revalidateShellCacheInBackground(
 
             HtmlFetchResult.Unreachable -> null
         }
+        val freshHtml = fetchPair?.first
+        val freshCsp = fetchPair?.second
         if (freshHtml == null) {
             if (reloadIfChanged) {
                 val hasDownloads = app.downloadStore.listDownloadedBooks().isNotEmpty()
@@ -117,7 +119,7 @@ internal fun MainActivity.revalidateShellCacheInBackground(
                 }
             }
         }
-        val result = webShellCache.writeCachedHtml(serverUrl, freshHtml)
+        val result = webShellCache.writeCachedHtml(serverUrl, freshHtml, freshCsp)
         webAssetCache.pruneToMaxFiles(
             serverUrl = serverUrl,
             keepFilenames = assetPaths.map { it.substringAfterLast('/') }.toSet(),

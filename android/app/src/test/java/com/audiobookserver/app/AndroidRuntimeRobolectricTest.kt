@@ -262,4 +262,36 @@ class AndroidRuntimeRobolectricTest {
             tempFile.delete()
         }
     }
+
+    @Test
+    fun `WidgetActionReceiver is non-exported and widget action PendingIntents target it instead of exported receiver (F-24)`() {
+        val app = ApplicationProvider.getApplicationContext<AudiobookApplication>()
+        val pm = app.packageManager
+        val widgetActionComponent = android.content.ComponentName(app, com.audiobookserver.app.widget.WidgetActionReceiver::class.java)
+        val widgetActionInfo = pm.getReceiverInfo(widgetActionComponent, 0)
+        assertFalse("WidgetActionReceiver must not be exported", widgetActionInfo.exported)
+
+        val pi = com.audiobookserver.app.widget.NowPlayingWidget.createActionPendingIntent(
+            app,
+            com.audiobookserver.app.widget.NowPlayingWidgetReceiver.ACTION_REWIND,
+            1,
+        )
+        val savedIntent = Shadows.shadowOf(pi).savedIntent
+        assertEquals(
+            com.audiobookserver.app.widget.WidgetActionReceiver::class.java.name,
+            savedIntent.component?.className,
+        )
+        assertEquals(
+            com.audiobookserver.app.widget.NowPlayingWidgetReceiver.ACTION_REWIND,
+            savedIntent.action,
+        )
+
+        // Exported NowPlayingWidgetReceiver must ignore custom widget actions without starting async work
+        val exportedReceiver = com.audiobookserver.app.widget.NowPlayingWidgetReceiver()
+        exportedReceiver.onReceive(
+            app,
+            Intent(com.audiobookserver.app.widget.NowPlayingWidgetReceiver.ACTION_TOGGLE_PLAY),
+        )
+        assertTrue(Shadows.shadowOf(app).broadcastIntents.isEmpty())
+    }
 }

@@ -30,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -38,7 +37,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,10 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookDetailDto
-import com.audiobookserver.app.media.ShakeIntensity
 import com.audiobookserver.app.media.formatOfflineClock
 import com.audiobookserver.app.media.parseCustomSleepTimerSeconds
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -263,67 +259,10 @@ internal fun OfflineSleepTimerDialog(
                         )
                     }
                     if (shakeToResetEnabled && onChangeShakeIntensity != null) {
-                        var draftShakeIntensity by remember {
-                            mutableIntStateOf(shakeIntensity.coerceIn(0, 100))
-                        }
-                        LaunchedEffect(shakeIntensity) {
-                            draftShakeIntensity = shakeIntensity.coerceIn(0, 100)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Sensitivity",
-                                    color = theme.muted,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                                Text(
-                                    text = "$draftShakeIntensity% · ${ShakeIntensity.labelFor(draftShakeIntensity)}",
-                                    color = theme.accent,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                            PlayerSlider(
-                                value = draftShakeIntensity.toFloat(),
-                                onValueChange = { raw ->
-                                    draftShakeIntensity = raw.roundToInt().coerceIn(0, 100)
-                                },
-                                onValueChangeFinished = {
-                                    if (draftShakeIntensity != shakeIntensity) {
-                                        onChangeShakeIntensity(draftShakeIntensity)
-                                    }
-                                },
-                                valueRange = 0f..100f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = theme.accent,
-                                    activeTrackColor = theme.accent,
-                                    inactiveTrackColor = theme.trackColor,
-                                ),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    stringResource(R.string.sleep_shake_light),
-                                    color = theme.muted,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                                Text(
-                                    stringResource(R.string.sleep_shake_medium),
-                                    color = theme.muted,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                                Text(
-                                    stringResource(R.string.sleep_shake_strong),
-                                    color = theme.muted,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
-                        }
+                        ShakeSensitivitySliderSection(
+                            intensity = shakeIntensity,
+                            onIntensityChange = onChangeShakeIntensity,
+                        )
                     }
                 }
                 if (activeLabel != null) {

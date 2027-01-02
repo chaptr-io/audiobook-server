@@ -8,6 +8,7 @@ import { HTTPException } from 'hono/http-exception';
 import serverPkg from '../package.json';
 import { createAbsCompatApp } from './compat/abs';
 import { resolvePathInsideRoot } from './lib/path-safety';
+import { isRestoreRestartPending } from './services/backup';
 import {
   createAccountLockoutTracker,
   createRateLimiter,
@@ -309,7 +310,7 @@ export function createApp(deps: AppDependencies) {
   const bodyLimitMiddleware = createBodyLimitMiddleware();
   const shutdownGuardMiddleware: Parameters<typeof app.use>[1] = async (c, next) => {
     if (
-      deps.isShuttingDown?.() &&
+      (deps.isShuttingDown?.() || isRestoreRestartPending()) &&
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method.toUpperCase())
     ) {
       return c.json({ error: 'Server is shutting down; please retry shortly.' }, 503);

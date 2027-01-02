@@ -92,7 +92,11 @@ export function createAuthMiddleware(deps: AppDependencies) {
     const userAgent = c.req.header('user-agent');
     const appVersionHeader = c.req.header('x-app-version');
     const cachedAuth = getCachedAuth(token, nowMs);
+    const expectedSyncUserId = c.req.header('x-sync-expected-user-id')?.trim();
     if (cachedAuth) {
+      if (expectedSyncUserId && expectedSyncUserId !== cachedAuth.userId) {
+        return c.json({ error: 'Sync user mismatch' }, 409);
+      }
       recordAndroidClientVersion(deps.db, cachedAuth.sessionId, userAgent, appVersionHeader, nowMs);
       c.set('auth', cachedAuth);
       await next();
@@ -151,6 +155,9 @@ export function createAuthMiddleware(deps: AppDependencies) {
       role: sessionRow.role,
       permissions: resolveEffectivePermissions(sessionRow, allowedLibraryIds),
     };
+    if (expectedSyncUserId && expectedSyncUserId !== authContext.userId) {
+      return c.json({ error: 'Sync user mismatch' }, 409);
+    }
     setCachedAuth(token, authContext, sessionRow.expiresAt, nowMs);
     recordAndroidClientVersion(deps.db, authContext.sessionId, userAgent, appVersionHeader, nowMs);
     c.set('auth', authContext);

@@ -155,6 +155,9 @@ function getActiveRestoreConflict(deps: AppDependencies): string | null {
   if (deps.embedder.getActiveJobs().length > 0) {
     return 'A metadata embed job is currently running; wait for it to finish before restoring';
   }
+  if (deps.batchJobs.hasActiveSyncMutation()) {
+    return 'A library file operation is currently running; wait for it to finish before restoring';
+  }
   if (
     activeJobs.some(
       (j) =>
@@ -166,7 +169,16 @@ function getActiveRestoreConflict(deps: AppDependencies): string | null {
         j.kind === 'recycle_delete' ||
         j.kind === 'prune_missing' ||
         j.kind === 'embed' ||
-        j.kind === 'convert'
+        j.kind === 'convert' ||
+        j.kind === 'rescan' ||
+        j.kind === 'merge_authors' ||
+        j.kind === 'merge_narrators' ||
+        j.kind === 'align_ebook' ||
+        j.kind === 'server_sync' ||
+        j.kind === 'quick_match' ||
+        j.kind === 'import_file_metadata' ||
+        j.kind === 'inbox_delete' ||
+        j.kind === 'inbox_split'
     )
   ) {
     return 'A mutating library job is currently running; wait for it to finish before restoring';

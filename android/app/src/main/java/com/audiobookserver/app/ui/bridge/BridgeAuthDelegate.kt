@@ -87,6 +87,17 @@ internal class BridgeAuthDelegate(
         }
     }
 
+    internal fun clearAuthAndOfflineData() {
+        val targetServerId = serverDeps.activeServerIdProvider()
+        playbackDeps.downloadManagerProvider().cancelAllActiveDownloads()
+        serverDeps.serverConfigStoreProvider?.invoke()?.setLastSignedInUsername(targetServerId, null)
+        authDeps.onExplicitLogoutWipe(targetServerId)
+        authDeps.authTokenStoreProvider().clear()
+        scope.launch(Dispatchers.Main) {
+            authDeps.onAuthCleared()
+        }
+    }
+
     internal fun refreshAuth(requestId: String) {
         val originServerId = serverDeps.activeServerIdProvider()
         val originWebView = webViewProvider()

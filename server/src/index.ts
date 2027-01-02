@@ -9,6 +9,7 @@ import { DEFAULT_ANDROID_APK_MOUNT_DIR } from './lib/android-apk';
 import { warmCoverPalettes } from './lib/cover-palette';
 import { warmCoverThumbnails } from './lib/cover-thumbs';
 import { queryInChunks } from './lib/sql-chunks';
+import { setBlockedInternalOrigins } from './lib/url-safety';
 import { AndroidApkWatcher } from './services/android-apk-watcher';
 import { applyPendingRestoreIfPresent } from './services/backup';
 import { BatchJobManager } from './services/batch-jobs';
@@ -38,6 +39,7 @@ import { UserRemoteSyncService } from './services/user-remote-sync';
 import type { AppDependencies } from './types';
 
 const config = createConfig();
+setBlockedInternalOrigins([config.DOCKER_PROXY_URL]);
 installConsoleLogCapture({ format: config.LOG_FORMAT });
 mkdirSync(config.DATA_DIR, { recursive: true });
 mkdirSync(config.coversDir, { recursive: true });

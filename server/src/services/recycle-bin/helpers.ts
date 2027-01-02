@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { bookVersions, tracks } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
+import { copyPathRecursiveWithProgress } from '../../lib/file-transfer';
 import {
   isStrictlyInsideRoot,
   resolvePathInsideRoot,
@@ -26,10 +27,24 @@ export async function movePathAsync(src: string, dest: string): Promise<void> {
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EXDEV' || code === 'EBUSY') {
+      // Guard against deleting the source if src and dest resolve to the same inode
+      // (e.g. case-only rename on CIFS/SMB where rename returned EBUSY).
+      const srcStat = await stat(src);
+      try {
+        const destStat = await stat(dest);
+        if (srcStat.dev === destStat.dev && srcStat.ino === destStat.ino) {
+          throw err;
+        }
+      } catch (statErr) {
+        if ((statErr as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          throw statErr;
+        }
+      }
+
       const destExistedBefore = existsSync(dest);
       const tmpDest = join(dirname(dest), `${MOVE_TMP_PREFIX}${generateId()}`);
       try {
-        await cp(src, tmpDest, { recursive: true, force: true });
+        await copyPathRecursiveWithProgress(src, tmpDest);
         await rename(tmpDest, dest);
       } catch (copyErr) {
         await rm(tmpDest, { recursive: true, force: true }).catch(() => {});

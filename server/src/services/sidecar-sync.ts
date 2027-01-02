@@ -5,7 +5,7 @@ import { books, bookVersions, chapters, tracks } from '../db/schema';
 import { getWriteSidecarMetadata } from '../lib/app-settings';
 import { createConcurrencyLimiter } from '../lib/concurrency';
 import { parseStringListJson } from '../lib/metadata-utils';
-import { resolvePathInsideRoot } from '../lib/path-safety';
+import { resolveRealPathInsideRoot } from '../lib/path-safety';
 import { queryInChunks } from '../lib/sql-chunks';
 import {
   resolveSidecarMetadataPath,
@@ -19,7 +19,7 @@ import { loadLibraryFolderRootMap, resolveBookRootDirFromMap } from './libraries
 import { loadBookRelationsMap } from './relations';
 
 export function resolveAuthorImageFullPath(coversDir: string, imagePath: string): string | null {
-  return resolvePathInsideRoot(coversDir, imagePath, { strict: true });
+  return resolveRealPathInsideRoot(coversDir, imagePath, { strict: true });
 }
 
 function buildBookSidecarChapters(

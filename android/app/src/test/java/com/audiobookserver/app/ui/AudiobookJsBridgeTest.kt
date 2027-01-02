@@ -582,4 +582,57 @@ class AudiobookJsBridgeTest {
         verify(exactly = 1) { controller.sendCustomCommand(capture(cmdSlot), any()) }
         assertEquals(AudiobookMediaService.CMD_CLOSE_PLAYER, cmdSlot.captured.customAction)
     }
+
+    @Test
+    fun `clearAuthAndOfflineData enforces origin, wipes offline data before clearing tokens, and clears owner (F-23)`() {
+        val authStore = mockk<AuthTokenStore>(relaxed = true)
+        val downloadManager = mockk<BookDownloadManager>(relaxed = true)
+        val offlineSyncStore = mockk<OfflineSyncStore>(relaxed = true)
+        val serverConfigStore = mockk<ServerConfigStore>(relaxed = true)
+        val events = mutableListOf<String>()
+        var currentUrl: String? = "https://evil.example.com/"
+        var clearedCalls = 0
+        val bridge = AudiobookJsBridge(
+            scope = CoroutineScope(SupervisorJob() + testDispatcher),
+            webViewProvider = { null },
+            authDeps = BridgeAuthDeps(
+                authTokenStoreProvider = { authStore },
+                apiClientProvider = { mockk(relaxed = true) },
+                onExplicitLogoutWipe = { serverId -> events.add("wipe:$serverId") },
+                onAuthCleared = {
+                    clearedCalls++
+                    events.add("onAuthCleared")
+                },
+                currentPageUrlProvider = { currentUrl },
+                expectedServerUrlProvider = { "https://books.example.com" },
+            ),
+            playbackDeps = BridgePlaybackDeps(
+                controllerProvider = { null },
+                downloadManagerProvider = { downloadManager },
+                downloadStoreProvider = { mockk(relaxed = true) },
+                offlineSyncStoreProvider = { offlineSyncStore },
+            ),
+            serverDeps = BridgeServerDeps(
+                activeServerIdProvider = { "server-1" },
+                serverConfigStoreProvider = { serverConfigStore },
+            ),
+            chromeDeps = BridgeChromeDeps(),
+        )
+        every { authStore.clear() } answers { events.add("clearTokens") }
+
+        // Blocked on untrusted origin
+        bridge.clearAuthAndOfflineData()
+        assertTrue(events.isEmpty())
+        verify(exactly = 0) { offlineSyncStore.deleteForServer(any()) }
+
+        // Allowed on trusted origin
+        currentUrl = "https://books.example.com/"
+        bridge.clearAuthAndOfflineData()
+
+        assertEquals(listOf("wipe:server-1", "clearTokens", "onAuthCleared"), events)
+        verify(exactly = 1) { downloadManager.cancelAllActiveDownloads() }
+        verify(exactly = 1) { serverConfigStore.setLastSignedInUsername("server-1", null) }
+        verify(exactly = 1) { authStore.clear() }
+        assertEquals(1, clearedCalls)
+    }
 }

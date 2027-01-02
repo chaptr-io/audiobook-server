@@ -75,7 +75,7 @@ class ApiClient(
         resolvedServerId = ::resolvedServerId,
         baseUrl = ::baseUrl,
         isSameOriginAsServer = ::isSameOriginAsServer,
-        enc = ::enc,
+        enc = ::encPath,
     )
     private val webProxyClient = ApiWebProxyClient(
         authTokenStore = authTokenStore,
@@ -261,10 +261,11 @@ class ApiClient(
     suspend fun fetchCoverBytes(bookId: String, width: Int = 512): ByteArray? = webProxyClient.fetchCoverBytes(bookId, width)
 
     suspend fun getBook(bookId: String, versionId: String? = null): BookDetailDto {
+        val safeBookId = encPath(bookId)
         val path = if (!versionId.isNullOrBlank()) {
-            "/api/books/$bookId?versionId=${enc(versionId)}"
+            "/api/books/$safeBookId?versionId=${enc(versionId)}"
         } else {
-            "/api/books/$bookId"
+            "/api/books/$safeBookId"
         }
         return getJson(path)
     }
@@ -295,21 +296,21 @@ class ApiClient(
 
     suspend fun listSeries(): List<SeriesSummaryDto> = getJson<SeriesListResponse>("/api/series?compact=true").items
 
-    suspend fun getSeries(seriesId: String): SeriesDetailDto = getJson("/api/series/$seriesId")
+    suspend fun getSeries(seriesId: String): SeriesDetailDto = getJson("/api/series/${encPath(seriesId)}")
 
-    suspend fun getNextInSeries(bookId: String, includeDecimals: Boolean = true): NextInSeriesResponse = getJson("/api/books/$bookId/next-in-series?includeDecimals=${if (includeDecimals) "true" else "false"}")
+    suspend fun getNextInSeries(bookId: String, includeDecimals: Boolean = true): NextInSeriesResponse = getJson("/api/books/${encPath(bookId)}/next-in-series?includeDecimals=${if (includeDecimals) "true" else "false"}")
 
     suspend fun listAuthors(): List<AuthorSummaryDto> = getJson<AuthorsListResponse>("/api/authors").items
 
-    suspend fun getAuthor(authorId: String): AuthorDetailDto = getJson("/api/authors/$authorId")
+    suspend fun getAuthor(authorId: String): AuthorDetailDto = getJson("/api/authors/${encPath(authorId)}")
 
-    suspend fun upsertProgress(bookId: String, req: UpsertProgressRequest): UpsertProgressResponse = sendJson("PUT", "/api/books/$bookId/progress", req)
+    suspend fun upsertProgress(bookId: String, req: UpsertProgressRequest): UpsertProgressResponse = sendJson("PUT", "/api/books/${encPath(bookId)}/progress", req)
 
     suspend fun getPreferences(): PlayerPreferencesDto = getJson("/api/preferences")
 
     suspend fun updatePreferences(req: PlayerPreferencesDto): PlayerPreferencesDto = sendJson("PATCH", "/api/preferences", req.toUpdateRequest())
 
-    suspend fun getBookmarks(bookId: String): List<BookmarkDto> = getJson<BookmarksListResponse>("/api/books/$bookId/bookmarks").items
+    suspend fun getBookmarks(bookId: String): List<BookmarkDto> = getJson<BookmarksListResponse>("/api/books/${encPath(bookId)}/bookmarks").items
 
     suspend fun createBookmark(
         bookId: String,
@@ -319,7 +320,7 @@ class ApiClient(
         timeSec: Double? = null,
     ): BookmarkDto = sendJson<CreateBookmarkRequest, BookmarkResponse>(
         "POST",
-        "/api/books/$bookId/bookmarks",
+        "/api/books/${encPath(bookId)}/bookmarks",
         CreateBookmarkRequest(
             trackId = trackId?.takeIf { it.isNotBlank() },
             positionSec = positionSec,
@@ -330,12 +331,12 @@ class ApiClient(
 
     suspend fun updateBookmark(bookId: String, bookmarkId: String, title: String): BookmarkDto = sendJson<UpdateBookmarkRequest, BookmarkResponse>(
         "PATCH",
-        "/api/books/$bookId/bookmarks/$bookmarkId",
+        "/api/books/${encPath(bookId)}/bookmarks/${encPath(bookmarkId)}",
         UpdateBookmarkRequest(title = title),
     ).bookmark
 
     suspend fun deleteBookmark(bookId: String, bookmarkId: String) {
-        executeAuthorized("/api/books/$bookId/bookmarks/$bookmarkId") { url, token ->
+        executeAuthorized("/api/books/${encPath(bookId)}/bookmarks/${encPath(bookmarkId)}") { url, token ->
             Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
@@ -344,7 +345,7 @@ class ApiClient(
         }
     }
 
-    suspend fun getPlaybackHistory(bookId: String): List<PlaybackPositionHistoryEntryDto> = getJson<PlaybackHistoryListResponse>("/api/books/$bookId/playback-history").items
+    suspend fun getPlaybackHistory(bookId: String): List<PlaybackPositionHistoryEntryDto> = getJson<PlaybackHistoryListResponse>("/api/books/${encPath(bookId)}/playback-history").items
 
     suspend fun recordPlaybackHistory(
         bookId: String,
@@ -355,7 +356,7 @@ class ApiClient(
         createdAt: String? = null,
     ): CreatePlaybackHistoryResponse = sendJson<CreatePlaybackHistoryRequest, CreatePlaybackHistoryResponse>(
         "POST",
-        "/api/books/$bookId/playback-history",
+        "/api/books/${encPath(bookId)}/playback-history",
         CreatePlaybackHistoryRequest(
             trackId = trackId?.takeIf { it.isNotBlank() },
             positionSec = positionSec.coerceAtLeast(0.0),
@@ -366,7 +367,7 @@ class ApiClient(
     )
 
     suspend fun clearPlaybackHistory(bookId: String) {
-        executeAuthorized("/api/books/$bookId/playback-history") { url, token ->
+        executeAuthorized("/api/books/${encPath(bookId)}/playback-history") { url, token ->
             Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
@@ -386,7 +387,7 @@ class ApiClient(
             playbackRate = req.playbackRate,
         )
         val payloadStr = json.encodeToString(body)
-        executeAuthorized("/api/stats/sessions/${req.id}") { url, token ->
+        executeAuthorized("/api/stats/sessions/${encPath(req.id)}") { url, token ->
             Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
@@ -412,7 +413,7 @@ class ApiClient(
         bookId: String,
         ebookId: String,
         req: UpsertReadingProgressRequest,
-    ): UpsertReadingProgressResponse = sendJson("PUT", "/api/books/${enc(bookId)}/ebooks/${enc(ebookId)}/reading-progress", req)
+    ): UpsertReadingProgressResponse = sendJson("PUT", "/api/books/${encPath(bookId)}/ebooks/${encPath(ebookId)}/reading-progress", req)
 
     suspend fun downloadEbookToFile(
         bookId: String,
@@ -429,7 +430,7 @@ class ApiClient(
     ): ByteArray? = withContext(Dispatchers.IO) {
         val base = baseUrl() ?: return@withContext null
         val query = versionId?.takeIf { it.isNotBlank() }?.let { "?versionId=${enc(it)}" }.orEmpty()
-        val url = "$base/api/books/${enc(bookId)}/ebooks/${enc(ebookId)}/alignment$query"
+        val url = "$base/api/books/${encPath(bookId)}/ebooks/${encPath(ebookId)}/alignment$query"
         fun executeCall(token: String): okhttp3.Response {
             val req = Request.Builder()
                 .url(url)
@@ -457,4 +458,6 @@ class ApiClient(
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun encPath(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, like } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { bookmarks, books, listeningSessions, progress } from '../../db/schema';
-import { canAccessBook } from '../../lib/permissions';
+import { canAccessBook, isContentRestricted } from '../../lib/permissions';
 import { queryInChunks } from '../../lib/sql-chunks';
 import type { AppDependencies, AuthContext } from '../../types';
 import { type AbsEnv, buildAbsLoginResponse } from './auth';
@@ -74,14 +74,34 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     return c.json({ libraryItems });
   });
 
+  function accessibleBookConditions(auth: AuthContext) {
+    const conds = [isNull(books.trashedAt)];
+    if (isContentRestricted(auth)) {
+      if (!auth.permissions.canAccessAllLibraries) {
+        const allowedIds = auth.permissions.allowedLibraryIds ?? [];
+        if (allowedIds.length > 0) {
+          conds.push(inArray(books.libraryId, allowedIds));
+        } else {
+          conds.push(sql`0 = 1`);
+        }
+      }
+      if (!auth.permissions.canAccessExplicit) {
+        conds.push(eq(books.explicit, false));
+      }
+    }
+    return conds;
+  }
+
   router.get('/api/me/listening-stats', (c) => {
     const auth = c.get('auth');
     const historyRows = deps.db
-      .select()
+      .select({ session: listeningSessions })
       .from(listeningSessions)
-      .where(eq(listeningSessions.userId, auth.userId))
+      .innerJoin(books, eq(listeningSessions.bookId, books.id))
+      .where(and(eq(listeningSessions.userId, auth.userId), ...accessibleBookConditions(auth)))
       .orderBy(desc(listeningSessions.startedAt))
-      .all();
+      .all()
+      .map((r) => r.session);
 
     let totalTime = 0;
     const days: Record<string, number> = {};
@@ -160,15 +180,29 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       : 10;
     const rawPage = Number(c.req.query('page') ?? 0);
     const page = Number.isFinite(rawPage) ? Math.max(0, Math.floor(rawPage)) : 0;
+    const whereClause = and(
+      eq(listeningSessions.userId, auth.userId),
+      ...accessibleBookConditions(auth)
+    );
 
-    const allRows = deps.db
-      .select()
+    const total =
+      deps.db
+        .select({ count: sql<number>`count(*)` })
+        .from(listeningSessions)
+        .innerJoin(books, eq(listeningSessions.bookId, books.id))
+        .where(whereClause)
+        .get()?.count ?? 0;
+
+    const slice = deps.db
+      .select({ session: listeningSessions })
       .from(listeningSessions)
-      .where(eq(listeningSessions.userId, auth.userId))
+      .innerJoin(books, eq(listeningSessions.bookId, books.id))
+      .where(whereClause)
       .orderBy(desc(listeningSessions.startedAt))
-      .all();
-
-    const slice = allRows.slice(page * itemsPerPage, (page + 1) * itemsPerPage);
+      .limit(itemsPerPage)
+      .offset(page * itemsPerPage)
+      .all()
+      .map((r) => r.session);
     const sessionsOut = slice.map((r) => {
       const startedTs = toUnixMs(r.startedAt);
       const updatedTs = toUnixMs(r.endedAt || r.updatedAt);
@@ -192,8 +226,8 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     });
 
     return c.json({
-      total: allRows.length,
-      numPages: Math.ceil(allRows.length / itemsPerPage),
+      total,
+      numPages: Math.ceil(total / itemsPerPage),
       page,
       itemsPerPage,
       sessions: sessionsOut,
@@ -284,6 +318,8 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     const dayTime = new Map<string, number>();
 
     for (const s of yearSessions) {
+      const b = s.bookId ? bookMap.get(s.bookId) : undefined;
+      if (!b) continue;
       const dur = Math.max(0, s.timeListeningSec ?? 0);
       totalListeningTime += dur;
       const d = new Date(s.startedAt);
@@ -292,17 +328,14 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
         const dayKey = s.startedAt.slice(0, 10);
         dayTime.set(dayKey, (dayTime.get(dayKey) ?? 0) + dur);
       }
-      const b = s.bookId ? bookMap.get(s.bookId) : undefined;
-      if (b) {
-        if (b.author) {
-          authorTime.set(b.author, (authorTime.get(b.author) ?? 0) + dur);
-        }
-        if (b.narrator) {
-          narratorTime.set(b.narrator, (narratorTime.get(b.narrator) ?? 0) + dur);
-        }
-        for (const g of parseJsonStringArray(b.genresJson)) {
-          genreTime.set(g, (genreTime.get(g) ?? 0) + dur);
-        }
+      if (b.author) {
+        authorTime.set(b.author, (authorTime.get(b.author) ?? 0) + dur);
+      }
+      if (b.narrator) {
+        narratorTime.set(b.narrator, (narratorTime.get(b.narrator) ?? 0) + dur);
+      }
+      for (const g of parseJsonStringArray(b.genresJson)) {
+        genreTime.set(g, (genreTime.get(g) ?? 0) + dur);
       }
     }
 
@@ -409,11 +442,11 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       c,
       z.object({
         time: z.number().finite().optional().catch(undefined),
-        title: z.string().optional().catch(undefined),
+        title: z.string().max(500).optional(),
       })
     );
     if (!parsed.ok) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
+      return c.json({ error: 'Invalid bookmark payload' }, 400);
     }
     const time = parsed.data.time !== undefined ? Math.max(0, parsed.data.time) : 0;
     const title = parsed.data.title?.trim() || 'Bookmark';
@@ -458,12 +491,12 @@ export function registerAbsUserRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     const parsed = await parseAbsJsonBody(
       c,
       z.object({
-        time: z.number().optional().catch(undefined),
-        title: z.string().optional().catch(undefined),
+        time: z.number().finite().optional().catch(undefined),
+        title: z.string().max(500).optional(),
       })
     );
     if (!parsed.ok) {
-      return c.json({ error: 'Invalid JSON body' }, 400);
+      return c.json({ error: 'Invalid bookmark payload' }, 400);
     }
     const time = parsed.data.time ?? -1;
     const title = parsed.data.title?.trim() ?? '';

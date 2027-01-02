@@ -162,6 +162,8 @@ export class SyncMutationLockRegistry {
         'recycle_delete',
         'prune_missing',
         'embed',
+        'align_ebook',
+        'server_sync',
         'rescan',
       ]);
       if (runningConflict) {
@@ -260,6 +262,8 @@ export class SyncMutationLockRegistry {
           'detect_silence',
           'merge_authors',
           'merge_narrators',
+          'align_ebook',
+          'server_sync',
         ])
       )
     );

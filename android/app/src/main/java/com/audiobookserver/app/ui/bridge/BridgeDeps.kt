@@ -15,6 +15,7 @@ data class BridgeAuthDeps(
     val onAuthTokensSaved: () -> Unit = {},
     val onBeforeCrossUserTokenSave: (String) -> Unit = {},
     val onCrossUserSignIn: (String) -> Unit = {},
+    val onExplicitLogoutWipe: (String) -> Unit = {},
     val onAuthCleared: () -> Unit = {},
     val currentPageUrlProvider: (() -> String?)? = null,
     val expectedServerUrlProvider: (() -> String?)? = null,

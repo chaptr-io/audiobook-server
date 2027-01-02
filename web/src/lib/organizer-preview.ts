@@ -190,6 +190,41 @@ const TOKEN_ALIASES: Record<string, string> = {
 
 const WINDOWS_RESERVED_REGEX = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
 const MAX_SEGMENT_LENGTH = 180;
+const MAX_SEGMENT_UTF8_BYTES = 240;
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
+
+function truncateUtf8Bytes(value: string, maxBytes: number): string {
+  if (utf8ByteLength(value) <= maxBytes) return value;
+  let end = value.length;
+  while (end > 0 && utf8ByteLength(value.slice(0, end)) > maxBytes) {
+    end--;
+  }
+  if (end > 0 && value.charCodeAt(end - 1) >= 0xd800 && value.charCodeAt(end - 1) <= 0xdbff) {
+    end--;
+  }
+  return value.slice(0, end);
+}
+
+function truncateSegment(value: string, maxLen: number): string {
+  const maxBytes = Math.min(MAX_SEGMENT_UTF8_BYTES, Math.max(24, maxLen * 3));
+  let cut = value.length > maxLen ? value.slice(0, maxLen) : value;
+  if (utf8ByteLength(cut) > maxBytes) {
+    cut = truncateUtf8Bytes(cut, maxBytes);
+  }
+  if (cut.length === value.length) return value;
+  const lastSpace = cut.lastIndexOf(' ');
+  if (lastSpace >= Math.floor(cut.length * 0.6)) {
+    cut = cut.slice(0, lastSpace);
+  }
+  return (
+    cut.replace(/[\s.-]+$/g, '').trim() ||
+    truncateUtf8Bytes(value.slice(0, maxLen), maxBytes).trim()
+  );
+}
 
 type AstNode =
   | { type: 'text'; value: string }
@@ -401,7 +436,11 @@ function sanitizeVal(raw: string): string {
     .trim();
 }
 
-function sanitizeSegment(raw: string): string {
+export function sanitizeSegmentClient(raw: string, maxLen = MAX_SEGMENT_LENGTH): string {
+  return sanitizeSegment(raw, maxLen);
+}
+
+function sanitizeSegment(raw: string, maxLen = MAX_SEGMENT_LENGTH): string {
   let s = raw
     .replace(/[<>:"/\\|?*\x00-\x1f\x7f]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -414,8 +453,11 @@ function sanitizeSegment(raw: string): string {
     .trim();
   s = s.replace(/^[\s.]+/, '').replace(/[\s.]+$/, '');
   if (!s || s === '.' || s === '..') return '';
-  if (WINDOWS_RESERVED_REGEX.test(s)) s = `${s}_`;
-  return s.slice(0, MAX_SEGMENT_LENGTH).trim();
+  if (WINDOWS_RESERVED_REGEX.test(s)) {
+    const dotIdx = s.indexOf('.');
+    s = dotIdx === -1 ? `${s}_` : `${s.slice(0, dotIdx)}_${s.slice(dotIdx)}`;
+  }
+  return Number.isFinite(maxLen) ? truncateSegment(s, maxLen) : s;
 }
 
 function stripSequencePrefix(raw: string): string {
@@ -903,8 +945,21 @@ export function resolveDistinctTitleClient(
   return working;
 }
 
+export function formatBookNumberClient(
+  raw: string | null | undefined,
+  padding: BookNumberPadding,
+  maxInt = 10
+): string {
+  return formatNum(raw ?? null, padding, maxInt);
+}
+
 function formatNum(raw: string | null, padding: BookNumberPadding, maxInt = 10): string {
   if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const cleaned = stripSequencePrefix(trimmed);
+  if (!cleaned) return '';
+  const maxVal = Number.isFinite(maxInt) && maxInt > 0 ? Math.floor(maxInt) : 0;
   const width =
     padding === 'none'
       ? 0
@@ -912,18 +967,30 @@ function formatNum(raw: string | null, padding: BookNumberPadding, maxInt = 10):
         ? 2
         : padding === '3'
           ? 3
-          : Math.max(2, String(maxInt).length);
+          : Math.min(6, Math.max(2, String(maxVal).length));
   const padPart = (i: string, f?: string) => {
-    const norm = String(Number.parseInt(i, 10));
+    const num = Number.parseInt(i, 10);
+    const norm = Number.isFinite(num) ? String(num) : i;
     const p = width > 0 ? norm.padStart(width, '0') : norm;
     return f !== undefined ? `${p}.${f}` : p;
   };
-  const range = raw.match(/^0*(\d+)(?:\.(\d+))?\s*[-–—]\s*0*(\d+)(?:\.(\d+))?$/);
+  const range = cleaned.match(/^0*(\d+)(?:\.(\d+))?\s*[-–—]\s*0*(\d+)(?:\.(\d+))?$/);
   if (range?.[1] && range[3])
     return `${padPart(range[1], range[2])}-${padPart(range[3], range[4])}`;
-  const single = raw.match(/^0*(\d+)(?:\.(\d+))?$/);
+  const single = cleaned.match(/^0*(\d+)(?:\.(\d+))?$/);
   if (single?.[1]) return padPart(single[1], single[2]);
-  return raw;
+  return trimmed;
+}
+
+export function renderFolderPreviewClient(
+  template: string,
+  values: Record<string, string>
+): string {
+  const sanitizedValues: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) {
+    sanitizedValues[k] = sanitizeVal(v);
+  }
+  return renderFolder(template, sanitizedValues).path;
 }
 
 function evalAst(

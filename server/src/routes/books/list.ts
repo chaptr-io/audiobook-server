@@ -54,7 +54,7 @@ const listBooksRoute = createRoute({
   request: {
     query: z.object({
       libraryId: z.string().uuid().optional(),
-      search: z.string().trim().optional(),
+      search: z.string().trim().max(300).optional(),
       author: z.string().trim().optional(),
       authorId: z.string().uuid().optional(),
       narratorId: z.string().uuid().optional(),

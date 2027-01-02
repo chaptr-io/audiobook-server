@@ -39,7 +39,7 @@ import {
 import { computeSeriesStatsFromBooks } from '../organizer/series-stats';
 import { MAX_WINDOWS_PATH_WARNING, type SeriesAggregateStats } from '../organizer/types';
 import { type BookRelationsDTO, loadBookRelationsMap, splitNames } from '../relations';
-import { normalizeInboxAudioFilename } from './scan';
+import { normalizeInboxAudioFilename } from './path-validation';
 import {
   type InboxConflictTarget,
   type InboxDeps,

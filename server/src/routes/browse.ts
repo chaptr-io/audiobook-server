@@ -8,6 +8,7 @@ import { registerNarratorBrowseRoutes } from './browse/narrators';
 import { registerReleaseBrowseRoutes } from './browse/releases';
 import { registerSeriesBrowseRoutes } from './browse/series';
 import { registerTrackedBookBrowseRoutes } from './browse/tracked-books';
+import { registerUnmonitoredMissingRoutes } from './browse/unmonitored-missing';
 
 export function createBrowseRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();
@@ -86,6 +87,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
   registerNarratorBrowseRoutes(router, deps);
   registerReleaseBrowseRoutes(router, deps);
   registerTrackedBookBrowseRoutes(router, deps);
+  registerUnmonitoredMissingRoutes(router, deps);
   registerMissingBookBrowseRoutes(router, deps);
   registerMissingSeriesBrowseRoutes(router, deps);
 

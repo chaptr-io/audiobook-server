@@ -460,6 +460,9 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
               if (!matchedUser.isActive) {
                 return { ok: false, code: 'account_disabled' };
               }
+              if (matchedUser.role === 'admin') {
+                return { ok: false, code: 'admin_auto_link_denied' };
+              }
               deps.db
                 .insert(userIdentities)
                 .values({

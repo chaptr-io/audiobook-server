@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { assertSufficientDiskSpace } from '../../lib/disk-space';
 import { createAbortError, isAbortError } from '../../lib/ffprobe';
 import type { AppDependencies } from '../../types';
 import { recordActivity } from '../activity-log';
@@ -41,6 +42,12 @@ export async function createBackup(
   };
 
   mkdirSync(config.backupsDir, { recursive: true });
+  const liveDbBytes = existsSync(config.databasePath) ? statSync(config.databasePath).size : 0;
+  await assertSufficientDiskSpace(
+    config.backupsDir,
+    Math.max(liveDbBytes * 2, 16 * 1024 * 1024),
+    'backup creation'
+  );
   const stageDir = uniqueTempDir(config.backupsDir, 'backup-stage');
   const baseFilename = `audiobook-backup-${formatBackupTimestamp(now)}-${options.trigger}.tar.gz`;
   let finalFilename = baseFilename;

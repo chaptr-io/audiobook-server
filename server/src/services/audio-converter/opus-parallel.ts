@@ -1,6 +1,7 @@
 import { rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from '../../lib/ffmpeg-safety';
 import { createAbortError } from '../../lib/ffprobe';
 import { FFMPEG_SINGLE_THREAD_ARGS } from '../../lib/spawn-utils';
 import { buildConcatList, runFfmpeg } from './ffmpeg';
@@ -299,7 +300,7 @@ export async function runParallelOpusEncode(opts: {
     });
 
     const chunkConcatPath = join(workDir, 'chunk-concat.txt');
-    writeFileSync(chunkConcatPath, buildConcatList(chunkPaths), 'utf8');
+    writeFileSync(chunkConcatPath, buildConcatList(chunkPaths, [workDir]), 'utf8');
 
     const concatArgs = [
       '-y',
@@ -309,12 +310,14 @@ export async function runParallelOpusEncode(opts: {
       '-progress',
       'pipe:1',
       '-nostats',
+      ...FFMPEG_FILE_PROTOCOL_ARGS,
       '-f',
       'concat',
       '-safe',
       '0',
       '-i',
       chunkConcatPath,
+      ...FFMPEG_FILE_PROTOCOL_ARGS,
       '-i',
       metaPath,
       '-vn',

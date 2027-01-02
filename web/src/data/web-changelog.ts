@@ -7,6 +7,25 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.105.11',
+    date: '2027-01-02',
+    title: 'Security & Production Hardening',
+    changes: [
+      'Hardened ebook reader sandboxing, CSP enforcement, and download permissions',
+      'Replaced docker-socket-proxy with an allowlisted internal sidecar and defaulted TRUST_PROXY to false',
+      'Hardened auth audiences, OIDC validation, filesystem/FFmpeg/ZIP limits, backup restore locking, and service worker account isolation',
+    ],
+  },
+  {
+    version: '1.105.10',
+    date: '2027-01-02',
+    title: 'Audit and polish all 17 UI locales',
+    changes: [
+      'Localized the ebook reader controls, settings sheet, table of contents, PDF toolbar, and multi-file switcher across all 17 languages.',
+      'Polished phrasing, compact button labels, typography, and CLDR plural forms (ar, he, pl, ru) while removing obsolete language selector keys.',
+    ],
+  },
+  {
     version: '1.105.9',
     date: '2027-01-01',
     title: 'Shared URL query-param helper',

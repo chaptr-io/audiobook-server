@@ -15,7 +15,11 @@ import {
 import { getRecycleBinRetentionDays } from '../lib/app-settings';
 import { generateId } from '../lib/crypto';
 import { UserFacingError } from '../lib/error-response';
-import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import {
+  isRealPathInsideAnyRoot,
+  isStrictlyInsideRoot,
+  resolvePathInsideRoot,
+} from '../lib/path-safety';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import {
   resolveSidecarCoverPath,
@@ -28,7 +32,12 @@ import { type BookHistoryActor, recordBookHistory } from './book-history';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin/types';
 
 function isSafeAlternateVersionDir(libraryRoot: string, dirAbs: string): boolean {
-  if (!isStrictlyInsideRoot(libraryRoot, dirAbs)) return false;
+  if (
+    !isStrictlyInsideRoot(libraryRoot, dirAbs) ||
+    !isRealPathInsideAnyRoot([libraryRoot], dirAbs)
+  ) {
+    return false;
+  }
   const relPosix = toPosixRel(libraryRoot, dirAbs);
   const segments = relPosix.split('/');
   const idx = segments.indexOf(VERSIONS_DIR_NAME);
@@ -37,7 +46,9 @@ function isSafeAlternateVersionDir(libraryRoot: string, dirAbs: string): boolean
 
 function isSafeRecycleBinVersionDir(libraryRoot: string, dirAbs: string): boolean {
   const recycleRoot = resolve(libraryRoot, RECYCLE_BIN_DIR_NAME);
-  return isStrictlyInsideRoot(recycleRoot, dirAbs);
+  return (
+    isStrictlyInsideRoot(recycleRoot, dirAbs) && isRealPathInsideAnyRoot([recycleRoot], dirAbs)
+  );
 }
 
 export const VERSIONS_DIR_NAME = '.versions';
@@ -605,7 +616,9 @@ export async function promoteVersionToPrimary(
         : basename(t.relativePath);
       const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
       const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
-      if (!destAbs) throw new Error(`Unsafe destination path: ${safeSubRel}`);
+      if (!destAbs || !isRealPathInsideAnyRoot([folder.fullPath], destAbs)) {
+        throw new Error(`Unsafe destination path: ${safeSubRel}`);
+      }
       if (srcAbs && existsSync(srcAbs)) {
         vacatingAbsPaths.add(srcAbs.toLowerCase());
       }

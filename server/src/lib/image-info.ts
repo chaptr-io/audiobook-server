@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from './ffmpeg-safety';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from './media-concurrency';
 import { readId3v2CoverBytesAsync } from './id3v2';
 import { readMp4CoverBytes } from './mp4';
@@ -323,6 +324,7 @@ export async function extractEmbeddedCoverBytes(
               '-v',
               'error',
               ...FFMPEG_SINGLE_THREAD_ARGS,
+              ...FFMPEG_FILE_PROTOCOL_ARGS,
               '-i',
               audioAbsPath,
               '-map',

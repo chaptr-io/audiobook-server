@@ -130,7 +130,7 @@ const envSchema = z.object({
     .optional()
     .transform((val): TrustProxyPolicy => {
       if (val === undefined || (typeof val === 'string' && val.trim() === '')) {
-        return parseTrustProxyEnv('private');
+        return parseTrustProxyEnv('false');
       }
       return parseTrustProxyEnv(val);
     }),
@@ -404,6 +404,11 @@ export function createConfig(env: Record<string, string | undefined> = process.e
     if (trustProxy && !parsed.PUBLIC_URL) {
       console.warn(
         '[config] Note: TRUST_PROXY is enabled without PUBLIC_URL. Set PUBLIC_URL=https://your.domain for canonical OIDC/SSO callback URLs.'
+      );
+    }
+    if (!trustProxy && parsed.PUBLIC_URL?.startsWith('https://')) {
+      console.warn(
+        `[config] Warning: PUBLIC_URL is "${parsed.PUBLIC_URL}" (https://) while TRUST_PROXY is disabled. If running behind a reverse proxy, set TRUST_PROXY (e.g. "private", proxy CIDR, or "cloudflare") so client IPs and rate limits work accurately.`
       );
     }
     try {

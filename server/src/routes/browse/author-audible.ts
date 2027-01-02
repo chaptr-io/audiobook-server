@@ -2,21 +2,15 @@ import { rmSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { authors, bookAuthors, books } from '../../db/schema';
-import {
-  fetchRemoteImage,
-  filterMissingAudibleAuthorBooks,
-  inferPreferredLanguage,
-  mergeHardcoverAuthorBooks,
-  searchAudibleAuthorBooks,
-  searchAudnexusAuthors,
-} from '../../lib/audible';
+import { fetchRemoteImage, searchAudnexusAuthors } from '../../lib/audible';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { safeClientError } from '../../lib/error-response';
-import { getSharedHardcoverClient } from '../../lib/hardcover-pool';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
+import { checkAuthorAudibleMissing } from '../../services/audible-missing-check';
+import { saveAuthorPortraitBytes } from '../../services/author-portrait';
 import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
-import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
+import { refreshBookSummaries } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import {
   AudibleRegionSchema,
@@ -25,13 +19,7 @@ import {
   BatchJobSchema,
   ErrorSchema,
 } from '../schemas';
-import { saveAuthorPortraitBytes } from './author-images';
-import {
-  countMonitoredReleasedMissingBooks,
-  idParam,
-  loadUnmonitoredMissingKeySet,
-  resolveAuthorImageFullPath,
-} from './shared';
+import { idParam, resolveAuthorImageFullPath } from './shared';
 import { syncBookSidecars } from '../../services/sidecar-sync';
 
 const getAuthorAudibleMissingRoute = createRoute({
@@ -408,32 +396,18 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       if (cached) authorMissingResponseCache.delete(cacheKey);
     }
 
-    const relMap = loadBookRelationsMap(
-      deps.db,
-      ownedRows.map((b) => b.id)
-    );
-
-    const preferredLanguage = inferPreferredLanguage(
-      ownedRows.map((b) => b.language),
-      region
-    );
-
     const lookupSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(12_000)]);
-
     const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
-    const hardcoverPromise = hardcoverToken
-      ? getSharedHardcoverClient(hardcoverToken, deps.fetchFn)
-          .searchAuthorBooks(a.name, lookupSignal)
-          .catch(() => [])
-      : Promise.resolve([]);
 
-    let audibleBooks;
+    let result;
     try {
-      audibleBooks = await searchAudibleAuthorBooks({
-        authorName: a.name,
+      result = await checkAuthorAudibleMissing(deps, {
+        authorRow: a,
+        ownedRows,
         region,
-        language: preferredLanguage,
-        fetchFn: deps.fetchFn,
+        libraryId,
+        persist: persist && auth.role === 'admin',
+        hardcoverToken,
         signal: lookupSignal,
       });
     } catch (err) {
@@ -448,73 +422,13 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       );
     }
 
-    const hardcoverBooks = await hardcoverPromise;
-    const combinedBooks = mergeHardcoverAuthorBooks(audibleBooks, hardcoverBooks, region);
-
-    const ownedForFilter = ownedRows.map((b) => ({
-      asin: b.asin,
-      title: b.title,
-      series: (relMap.get(b.id)?.seriesList ?? []).map((s) => ({
-        name: s.name,
-        sequence: s.sequence,
-      })),
-    }));
-
-    const missing = filterMissingAudibleAuthorBooks(combinedBooks, ownedForFilter);
-    const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
-    const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
-    const checkedAt = new Date().toISOString();
-
-    if (persist && auth.role === 'admin') {
-      let cacheMissing = missing;
-      let cacheReleasedCount = releasedCount;
-      if (libraryId) {
-        const allOwnedRows = deps.db
-          .select({ book: books })
-          .from(bookAuthors)
-          .innerJoin(
-            books,
-            and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
-          )
-          .where(eq(bookAuthors.authorId, id))
-          .all()
-          .map((r) => r.book);
-        const allRelMap = loadBookRelationsMap(
-          deps.db,
-          allOwnedRows.map((b) => b.id)
-        );
-        const allOwnedForFilter = allOwnedRows.map((b) => ({
-          asin: b.asin,
-          title: b.title,
-          series: (allRelMap.get(b.id)?.seriesList ?? []).map((s) => ({
-            name: s.name,
-            sequence: s.sequence,
-          })),
-        }));
-        cacheMissing = filterMissingAudibleAuthorBooks(combinedBooks, allOwnedForFilter);
-        cacheReleasedCount = countMonitoredReleasedMissingBooks(cacheMissing, unmonitoredKeys);
-      }
-
-      deps.db
-        .update(authors)
-        .set({
-          audibleMissingCount: cacheReleasedCount,
-          audibleMissingJson: JSON.stringify(cacheMissing),
-          audibleCheckedAt: checkedAt,
-          audibleCheckedRegion: region,
-          updatedAt: checkedAt,
-        })
-        .where(eq(authors.id, id))
-        .run();
-    }
-
     const responsePayload = {
       authorId: a.id,
       authorName: a.name,
       region,
-      checkedAt,
-      missingCount: releasedCount,
-      items: missing,
+      checkedAt: result.checkedAt,
+      missingCount: result.releasedCount,
+      items: result.missing,
     };
 
     if (useResponseCache) {

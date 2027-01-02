@@ -1,6 +1,4 @@
-import { rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq, isNull } from 'drizzle-orm';
 import { authors, bookAuthors, books } from '../../db/schema';
@@ -8,16 +6,10 @@ import { fetchRemoteImage } from '../../lib/audible';
 import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { safeClientError } from '../../lib/error-response';
 import { isNotModified } from '../../lib/etag';
-import { extractAndResizeCover } from '../../lib/ffprobe';
-import {
-  imageExtFromMime,
-  inspectImageBytes,
-  inspectImageFile,
-  inspectImageFileAsync,
-} from '../../lib/image-info';
+import { imageExtFromMime, inspectImageBytes, inspectImageFileAsync } from '../../lib/image-info';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
-import { toCoverHashToken } from '../../lib/serializers';
+import { saveAuthorPortraitBytes } from '../../services/author-portrait';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { ErrorSchema } from '../schemas';
 import { idParam, MAX_AUTHOR_IMAGE_BYTES, resolveAuthorImageFullPath } from './shared';
@@ -132,29 +124,6 @@ const deleteAuthorImageRoute = createRoute({
     },
   },
 });
-
-export async function saveAuthorPortraitBytes(
-  coversDir: string,
-  authorId: string,
-  bytes: Uint8Array,
-  ext: '.jpg' | '.png' | '.webp'
-): Promise<{ relImagePath: string; imageHash: string | null }> {
-  const tempPath = join(tmpdir(), `author-portrait-${authorId}-${Date.now()}${ext}`);
-  try {
-    writeFileSync(tempPath, bytes);
-    const relImagePath = `authors/${authorId}.jpg`;
-    const destPath = join(coversDir, relImagePath);
-    const ok = await extractAndResizeCover(tempPath, destPath);
-    if (!ok) {
-      throw new Error('Uploaded file is not a valid image');
-    }
-    const meta = inspectImageFile(destPath);
-    const imageHash = meta ? toCoverHashToken(meta.sha256) : null;
-    return { relImagePath, imageHash };
-  } finally {
-    rmSync(tempPath, { force: true });
-  }
-}
 
 export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   router.openapi(getAuthorImageRoute, async (c) => {

@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { readBoundedStreamText } from '../../lib/concurrency';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from '../../lib/ffmpeg-safety';
 import { createAbortError } from '../../lib/ffprobe';
 import { EMBED_TMP_PREFIX } from '../../lib/temp-names';
 import { SIGKILL_ESCALATION_MS } from './mutagen';
@@ -137,6 +138,7 @@ export async function remuxMp4Container(
       '-y',
       '-v',
       'error',
+      ...FFMPEG_FILE_PROTOCOL_ARGS,
       '-i',
       srcPath,
       '-map',

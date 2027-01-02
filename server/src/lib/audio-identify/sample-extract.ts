@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { FFMPEG_FILE_PROTOCOL_ARGS } from '../ffmpeg-safety';
 import { MEDIA_PRIORITY_BACKGROUND, mediaSubprocessLimiter } from '../media-concurrency';
 import { FFMPEG_SINGLE_THREAD_ARGS } from '../spawn-utils';
 import { formatSampleSizeKb } from './http';
@@ -23,7 +24,10 @@ function runFfmpegSlice(
           return;
         }
 
-        const ffmpegArgs = onOutTimeSec ? ['-progress', 'pipe:1', '-nostats', ...args] : args;
+        const ffmpegArgs = [
+          ...FFMPEG_FILE_PROTOCOL_ARGS,
+          ...(onOutTimeSec ? ['-progress', 'pipe:1', '-nostats', ...args] : args),
+        ];
         const child = spawn('ffmpeg', ffmpegArgs, {
           stdio: ['ignore', onOutTimeSec ? 'pipe' : 'ignore', 'pipe'],
         });

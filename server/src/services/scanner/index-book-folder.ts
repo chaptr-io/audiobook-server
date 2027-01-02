@@ -17,7 +17,7 @@ import {
 } from '../../lib/file-metadata-sync';
 import { extractEmbeddedCoverBytes } from '../../lib/image-info';
 import { compareTracks } from '../../lib/natural-sort';
-import { isStrictlyInsideRoot } from '../../lib/path-safety';
+import { isRealPathInsideAnyRoot, isStrictlyInsideRoot } from '../../lib/path-safety';
 import {
   readSidecarMetadataAsync,
   resolveSidecarMetadataPath,
@@ -75,7 +75,10 @@ export async function indexBookFolderEntry(
 
   const rootDir = resolve(folder.fullPath);
   const absBookPath = resolve(rootDir, params.relativePath);
-  if (!isStrictlyInsideRoot(rootDir, absBookPath)) {
+  if (
+    !isStrictlyInsideRoot(rootDir, absBookPath) ||
+    !isRealPathInsideAnyRoot([rootDir], absBookPath)
+  ) {
     return { ok: false, bookId: null, tracksScanned: 0, error: 'Book path escapes library root' };
   }
 

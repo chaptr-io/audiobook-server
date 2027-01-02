@@ -35,50 +35,51 @@ export interface AssetTransferOutcome {
   bookEbookAlignmentsFailed?: number;
 }
 
+export interface AssetProgressPayload {
+  completed: number;
+  total: number;
+  transferredBytes: number;
+  transferBytesPerSec: number | null;
+}
+
+interface StatBucket {
+  created: number;
+  updated: number;
+  skipped: number;
+}
+
+type AssetOutcomePair =
+  | ['bookCoversTransferred', 'bookCoversFailed']
+  | ['authorImagesTransferred', 'authorImagesFailed']
+  | ['bookEbooksTransferred', 'bookEbooksFailed']
+  | ['bookEbookAlignmentsTransferred', 'bookEbookAlignmentsFailed'];
+
 const ASSET_TRANSFER_CONCURRENCY = 4;
+
+function reconcileStatBucket(bucket: StatBucket | undefined, failedCount: number): void {
+  if (!bucket || failedCount <= 0) return;
+  let remaining = failedCount;
+  const decUpdated = Math.min(bucket.updated, remaining);
+  bucket.updated -= decUpdated;
+  remaining -= decUpdated;
+  const decCreated = Math.min(bucket.created, remaining);
+  bucket.created -= decCreated;
+  bucket.skipped += failedCount;
+}
 
 export function reconcileAssetStats(
   result: UserDataImportResult,
   outcome: AssetTransferOutcome
 ): void {
-  if (outcome.bookCoversFailed > 0 && result.stats.bookCovers) {
-    let remaining = outcome.bookCoversFailed;
-    const decUpdated = Math.min(result.stats.bookCovers.updated, remaining);
-    result.stats.bookCovers.updated -= decUpdated;
-    remaining -= decUpdated;
-    const decCreated = Math.min(result.stats.bookCovers.created, remaining);
-    result.stats.bookCovers.created -= decCreated;
-    result.stats.bookCovers.skipped += outcome.bookCoversFailed;
-  }
-  if (outcome.authorImagesFailed > 0 && result.stats.authorSeriesProfiles) {
-    let remaining = outcome.authorImagesFailed;
-    const decUpdated = Math.min(result.stats.authorSeriesProfiles.updated, remaining);
-    result.stats.authorSeriesProfiles.updated -= decUpdated;
-    remaining -= decUpdated;
-    const decCreated = Math.min(result.stats.authorSeriesProfiles.created, remaining);
-    result.stats.authorSeriesProfiles.created -= decCreated;
-    result.stats.authorSeriesProfiles.skipped += outcome.authorImagesFailed;
-  }
+  const stats = result.stats as Record<string, StatBucket | undefined>;
+  reconcileStatBucket(result.stats.bookCovers, outcome.bookCoversFailed);
+  reconcileStatBucket(result.stats.authorSeriesProfiles, outcome.authorImagesFailed);
+  reconcileStatBucket(stats.bookEbooks, outcome.bookEbooksFailed ?? 0);
+  reconcileStatBucket(stats.bookEbookAlignments, outcome.bookEbookAlignmentsFailed ?? 0);
 }
 
-export async function pullRemoteAssets(
-  deps: AppDependencies,
-  fetchImpl: NonNullable<AppDependencies['fetchFn']>,
-  baseUrl: string,
-  accessToken: string,
-  neededBookCovers: ReadonlyArray<NeededBookCoverTransfer>,
-  neededAuthorImages: ReadonlyArray<NeededAuthorImageTransfer>,
-  signal?: AbortSignal,
-  onAssetProgress?: (progress: {
-    completed: number;
-    total: number;
-    transferredBytes: number;
-    transferBytesPerSec: number | null;
-  }) => void,
-  neededBookEbooks: ReadonlyArray<NeededBookEbookTransfer> = [],
-  neededBookEbookAlignments: ReadonlyArray<NeededBookEbookAlignmentTransfer> = []
-): Promise<AssetTransferOutcome> {
-  const outcome: AssetTransferOutcome = {
+function createAssetTransferOutcome(): AssetTransferOutcome {
+  return {
     bookCoversTransferred: 0,
     bookCoversFailed: 0,
     authorImagesTransferred: 0,
@@ -88,15 +89,16 @@ export async function pullRemoteAssets(
     bookEbookAlignmentsTransferred: 0,
     bookEbookAlignmentsFailed: 0,
   };
-  const totalAssets =
-    neededBookCovers.length +
-    neededAuthorImages.length +
-    neededBookEbooks.length +
-    neededBookEbookAlignments.length;
+}
+
+function createAssetProgressReporter(
+  totalAssets: number,
+  onAssetProgress?: (progress: AssetProgressPayload) => void
+): (addedBytes?: number) => void {
   let completedAssets = 0;
   let transferredBytes = 0;
   const startedAtMs = Date.now();
-  const reportAssetProgress = (addedBytes = 0) => {
+  return (addedBytes = 0) => {
     completedAssets++;
     transferredBytes += addedBytes;
     const elapsedSec = (Date.now() - startedAtMs) / 1000;
@@ -109,228 +111,312 @@ export async function pullRemoteAssets(
       transferBytesPerSec: rate,
     });
   };
+}
 
-  await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
-    if (signal?.aborted) {
-      outcome.bookCoversFailed++;
-      reportAssetProgress();
-      return;
-    }
-    try {
-      const assetSignal = createTimeoutSignal(signal, 30_000);
-      const res = await fetchImpl(
-        `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.sourceBookKey)}`,
-        {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${accessToken}` },
-          redirect: 'error',
-          signal: assetSignal,
-        }
-      );
-      if (!res.ok || (res.status >= 300 && res.status < 400)) {
-        outcome.bookCoversFailed++;
-        reportAssetProgress();
-        return;
-      }
-      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES, assetSignal);
-      if (!bytes || bytes.byteLength === 0) {
-        outcome.bookCoversFailed++;
-        reportAssetProgress();
-        return;
-      }
-      const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
-      const mtimeMs =
-        Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
-      const headerCoverUpdatedAt = res.headers.get('x-asset-cover-updated-at');
-      const coverUpdatedAt =
-        headerCoverUpdatedAt !== null
-          ? headerCoverUpdatedAt || null
-          : item.expectedCoverUpdatedAt !== undefined
-            ? item.expectedCoverUpdatedAt
-            : null;
-      const written = await writeSyncBookCoverBytes(deps, item.targetBookId, bytes, {
-        mtimeMs,
-        mime: res.headers.get('content-type') ?? item.expectedMime,
-        coverUpdatedAt,
-      });
-      if (written) {
-        outcome.bookCoversTransferred++;
-        reportAssetProgress(bytes.byteLength);
-      } else {
-        outcome.bookCoversFailed++;
-        reportAssetProgress();
-      }
-    } catch (err) {
-      outcome.bookCoversFailed++;
-      reportAssetProgress();
-      if (signal?.aborted) return;
-      console.warn(
-        `[remote-sync] Failed to pull book cover ${item.targetBookId}:`,
-        err instanceof Error ? err.message : String(err)
-      );
-    }
-  });
+function recordOutcome(
+  outcome: AssetTransferOutcome,
+  pair: AssetOutcomePair,
+  succeeded: boolean
+): void {
+  const key = succeeded ? pair[0] : pair[1];
+  outcome[key] = (outcome[key] ?? 0) + 1;
+}
 
+interface PullBatchConfig<TItem> {
+  items: ReadonlyArray<TItem>;
+  concurrency: number;
+  timeoutMs: number;
+  maxBytes: number;
+  label: string;
+  outcomePair: AssetOutcomePair;
+  getPath: (item: TItem) => string;
+  getItemId: (item: TItem) => string;
+  writeAsset: (item: TItem, bytes: Uint8Array, res: Response) => unknown;
+}
+
+async function runAssetPullBatch<TItem>(
+  cfg: PullBatchConfig<TItem>,
+  fetchImpl: NonNullable<AppDependencies['fetchFn']>,
+  baseUrl: string,
+  accessToken: string,
+  outcome: AssetTransferOutcome,
+  reportAssetProgress: (addedBytes?: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  if (cfg.items.length === 0) return;
   if (signal?.aborted) {
-    outcome.authorImagesFailed += neededAuthorImages.length;
-    return outcome;
+    const [, failKey] = cfg.outcomePair;
+    outcome[failKey] = (outcome[failKey] ?? 0) + cfg.items.length;
+    return;
   }
-  await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
+  await runWithConcurrency(cfg.items, cfg.concurrency, async (item) => {
     if (signal?.aborted) {
-      outcome.authorImagesFailed++;
+      recordOutcome(outcome, cfg.outcomePair, false);
       reportAssetProgress();
       return;
     }
     try {
-      const assetSignal = createTimeoutSignal(signal, 30_000);
-      const res = await fetchImpl(
-        `${baseUrl}/api/user-data/assets/author-image/${encodeURIComponent(item.sourceAuthorId)}`,
-        {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${accessToken}` },
-          redirect: 'error',
-          signal: assetSignal,
-        }
-      );
+      const assetSignal = createTimeoutSignal(signal, cfg.timeoutMs);
+      const res = await fetchImpl(`${baseUrl}${cfg.getPath(item)}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: 'error',
+        signal: assetSignal,
+      });
       if (!res.ok || (res.status >= 300 && res.status < 400)) {
-        outcome.authorImagesFailed++;
+        recordOutcome(outcome, cfg.outcomePair, false);
         reportAssetProgress();
         return;
       }
-      const bytes = await readBinarySafe(res, SYNC_MAX_IMAGE_BYTES, assetSignal);
+      const bytes = await readBinarySafe(res, cfg.maxBytes, assetSignal);
       if (!bytes || bytes.byteLength === 0) {
-        outcome.authorImagesFailed++;
+        recordOutcome(outcome, cfg.outcomePair, false);
         reportAssetProgress();
         return;
       }
-      const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
-      const mtimeMs =
-        Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
-      const written = writeSyncAuthorImageBytes(deps, item.targetAuthorId, bytes, { mtimeMs });
+      const written = await cfg.writeAsset(item, bytes, res);
       if (written) {
-        outcome.authorImagesTransferred++;
+        recordOutcome(outcome, cfg.outcomePair, true);
         reportAssetProgress(bytes.byteLength);
       } else {
-        outcome.authorImagesFailed++;
+        recordOutcome(outcome, cfg.outcomePair, false);
         reportAssetProgress();
       }
     } catch (err) {
-      outcome.authorImagesFailed++;
+      recordOutcome(outcome, cfg.outcomePair, false);
       reportAssetProgress();
       if (signal?.aborted) return;
       console.warn(
-        `[remote-sync] Failed to pull author image ${item.targetAuthorId}:`,
+        `[remote-sync] Failed to pull ${cfg.label} ${cfg.getItemId(item)}:`,
         err instanceof Error ? err.message : String(err)
       );
     }
   });
+}
 
-  if (!signal?.aborted && neededBookEbooks.length > 0) {
-    await runWithConcurrency(neededBookEbooks, 2, async (item) => {
-      if (signal?.aborted) {
-        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
+interface PreparedPushPayload {
+  bytes: Uint8Array;
+  headers: Record<string, string>;
+}
+
+interface PushBatchConfig<TItem> {
+  items: ReadonlyArray<TItem>;
+  concurrency: number;
+  timeoutMs: number;
+  label: string;
+  outcomePair: AssetOutcomePair;
+  getPath: (item: TItem) => string;
+  getItemId: (item: TItem) => string;
+  readAsset: (item: TItem) => PreparedPushPayload | null | Promise<PreparedPushPayload | null>;
+}
+
+async function runAssetPushBatch<TItem>(
+  cfg: PushBatchConfig<TItem>,
+  fetchImpl: NonNullable<AppDependencies['fetchFn']>,
+  baseUrl: string,
+  accessToken: string,
+  outcome: AssetTransferOutcome,
+  reportAssetProgress: (addedBytes?: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  if (cfg.items.length === 0) return;
+  if (signal?.aborted) {
+    const [, failKey] = cfg.outcomePair;
+    outcome[failKey] = (outcome[failKey] ?? 0) + cfg.items.length;
+    return;
+  }
+  await runWithConcurrency(cfg.items, cfg.concurrency, async (item) => {
+    if (signal?.aborted) {
+      recordOutcome(outcome, cfg.outcomePair, false);
+      reportAssetProgress();
+      return;
+    }
+    const asset = await cfg.readAsset(item);
+    if (!asset) {
+      recordOutcome(outcome, cfg.outcomePair, false);
+      reportAssetProgress();
+      return;
+    }
+    try {
+      const pushRes = await fetchImpl(`${baseUrl}${cfg.getPath(item)}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          ...asset.headers,
+        },
+        body: new Uint8Array(asset.bytes),
+        redirect: 'error',
+        signal: createTimeoutSignal(signal, cfg.timeoutMs),
+      });
+      if (pushRes.ok) {
+        recordOutcome(outcome, cfg.outcomePair, true);
+        reportAssetProgress(asset.bytes.byteLength);
+      } else {
+        recordOutcome(outcome, cfg.outcomePair, false);
         reportAssetProgress();
-        return;
+        console.warn(
+          `[remote-sync] Failed to push ${cfg.label} ${cfg.getItemId(item)}: HTTP ${pushRes.status}`
+        );
       }
-      try {
-        const assetSignal = createTimeoutSignal(signal, 120_000);
+    } catch (err) {
+      recordOutcome(outcome, cfg.outcomePair, false);
+      reportAssetProgress();
+      if (signal?.aborted) return;
+      console.warn(
+        `[remote-sync] Failed to push ${cfg.label} ${cfg.getItemId(item)}:`,
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  });
+}
+
+export async function pullRemoteAssets(
+  deps: AppDependencies,
+  fetchImpl: NonNullable<AppDependencies['fetchFn']>,
+  baseUrl: string,
+  accessToken: string,
+  neededBookCovers: ReadonlyArray<NeededBookCoverTransfer>,
+  neededAuthorImages: ReadonlyArray<NeededAuthorImageTransfer>,
+  signal?: AbortSignal,
+  onAssetProgress?: (progress: AssetProgressPayload) => void,
+  neededBookEbooks: ReadonlyArray<NeededBookEbookTransfer> = [],
+  neededBookEbookAlignments: ReadonlyArray<NeededBookEbookAlignmentTransfer> = []
+): Promise<AssetTransferOutcome> {
+  const outcome = createAssetTransferOutcome();
+  const totalAssets =
+    neededBookCovers.length +
+    neededAuthorImages.length +
+    neededBookEbooks.length +
+    neededBookEbookAlignments.length;
+  const reportAssetProgress = createAssetProgressReporter(totalAssets, onAssetProgress);
+
+  await runAssetPullBatch(
+    {
+      items: neededBookCovers,
+      concurrency: ASSET_TRANSFER_CONCURRENCY,
+      timeoutMs: 30_000,
+      maxBytes: SYNC_MAX_IMAGE_BYTES,
+      label: 'book cover',
+      outcomePair: ['bookCoversTransferred', 'bookCoversFailed'],
+      getPath: (item) =>
+        `/api/user-data/assets/book-cover/${encodeURIComponent(item.sourceBookKey)}`,
+      getItemId: (item) => item.targetBookId,
+      writeAsset: (item, bytes, res) => {
+        const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
+        const mtimeMs =
+          Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
+        const headerCoverUpdatedAt = res.headers.get('x-asset-cover-updated-at');
+        const coverUpdatedAt =
+          headerCoverUpdatedAt !== null
+            ? headerCoverUpdatedAt || null
+            : item.expectedCoverUpdatedAt !== undefined
+              ? item.expectedCoverUpdatedAt
+              : null;
+        return writeSyncBookCoverBytes(deps, item.targetBookId, bytes, {
+          mtimeMs,
+          mime: res.headers.get('content-type') ?? item.expectedMime,
+          coverUpdatedAt,
+        });
+      },
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
+
+  await runAssetPullBatch(
+    {
+      items: neededAuthorImages,
+      concurrency: ASSET_TRANSFER_CONCURRENCY,
+      timeoutMs: 30_000,
+      maxBytes: SYNC_MAX_IMAGE_BYTES,
+      label: 'author image',
+      outcomePair: ['authorImagesTransferred', 'authorImagesFailed'],
+      getPath: (item) =>
+        `/api/user-data/assets/author-image/${encodeURIComponent(item.sourceAuthorId)}`,
+      getItemId: (item) => item.targetAuthorId,
+      writeAsset: (item, bytes, res) => {
+        const headerMtime = Number(res.headers.get('x-asset-mtime-ms') ?? '');
+        const mtimeMs =
+          Number.isFinite(headerMtime) && headerMtime > 0 ? headerMtime : item.expectedMtimeMs;
+        return writeSyncAuthorImageBytes(deps, item.targetAuthorId, bytes, { mtimeMs });
+      },
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
+
+  await runAssetPullBatch(
+    {
+      items: neededBookEbooks,
+      concurrency: 2,
+      timeoutMs: 120_000,
+      maxBytes: SYNC_MAX_EBOOK_BYTES,
+      label: 'book ebook',
+      outcomePair: ['bookEbooksTransferred', 'bookEbooksFailed'],
+      getPath: (item) => {
         const query = new URLSearchParams();
         if (item.sourceEbookId) query.set('ebookId', item.sourceEbookId);
         if (item.expectedSha256) query.set('sha256', item.expectedSha256);
         const qs = query.toString();
-        const res = await fetchImpl(
-          `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.sourceBookKey)}${qs ? `?${qs}` : ''}`,
-          {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${accessToken}` },
-            redirect: 'error',
-            signal: assetSignal,
-          }
-        );
-        if (!res.ok) {
-          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-          reportAssetProgress();
-          return;
-        }
-        const bytes = await readBinarySafe(res, SYNC_MAX_EBOOK_BYTES, assetSignal);
-        if (!bytes || bytes.byteLength === 0) {
-          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-          reportAssetProgress();
-          return;
-        }
-        const written = await writeSyncBookEbookBytes(deps, item.targetBookId, bytes, {
+        return `/api/user-data/assets/book-ebook/${encodeURIComponent(item.sourceBookKey)}${qs ? `?${qs}` : ''}`;
+      },
+      getItemId: (item) => item.targetBookId,
+      writeAsset: (item, bytes) =>
+        writeSyncBookEbookBytes(deps, item.targetBookId, bytes, {
           filename: item.expectedFilename,
           label: item.expectedLabel,
           isPrimary: item.expectedIsPrimary,
-        });
-        if (written) {
-          outcome.bookEbooksTransferred = (outcome.bookEbooksTransferred ?? 0) + 1;
-          reportAssetProgress(bytes.byteLength);
-        } else {
-          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-          reportAssetProgress();
-        }
-      } catch {
-        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-        reportAssetProgress();
-      }
-    });
-  }
+        }),
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
 
-  if (!signal?.aborted && neededBookEbookAlignments.length > 0) {
-    await runWithConcurrency(neededBookEbookAlignments, 2, async (item) => {
-      if (signal?.aborted) {
-        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-        reportAssetProgress();
-        return;
-      }
-      try {
-        const assetSignal = createTimeoutSignal(signal, 60_000);
+  await runAssetPullBatch(
+    {
+      items: neededBookEbookAlignments,
+      concurrency: 2,
+      timeoutMs: 60_000,
+      maxBytes: SYNC_MAX_ALIGNMENT_BYTES,
+      label: 'ebook alignment',
+      outcomePair: ['bookEbookAlignmentsTransferred', 'bookEbookAlignmentsFailed'],
+      getPath: (item) => {
         const query = new URLSearchParams();
         if (item.expectedEbookSha256) query.set('ebookSha256', item.expectedEbookSha256);
         if (item.expectedVersionId) query.set('versionId', item.expectedVersionId);
         const qs = query.toString();
-        const res = await fetchImpl(
-          `${baseUrl}/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.sourceBookKey)}${qs ? `?${qs}` : ''}`,
-          {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${accessToken}` },
-            redirect: 'error',
-            signal: assetSignal,
-          }
-        );
-        if (!res.ok) {
-          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-          reportAssetProgress();
-          return;
-        }
-        const bytes = await readBinarySafe(res, SYNC_MAX_ALIGNMENT_BYTES, assetSignal);
-        if (!bytes || bytes.byteLength === 0) {
-          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-          reportAssetProgress();
-          return;
-        }
-        const written = await writeSyncBookAlignmentBytes(deps, item.targetBookId, bytes, {
+        return `/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.sourceBookKey)}${qs ? `?${qs}` : ''}`;
+      },
+      getItemId: (item) => item.targetBookId,
+      writeAsset: (item, bytes) =>
+        writeSyncBookAlignmentBytes(deps, item.targetBookId, bytes, {
           ebookSha256: item.expectedEbookSha256,
           versionId: item.expectedVersionId,
           whisperModel: item.expectedWhisperModel,
           durationMs: item.expectedDurationMs,
           updatedAt: item.expectedUpdatedAt,
-        });
-        if (written) {
-          outcome.bookEbookAlignmentsTransferred =
-            (outcome.bookEbookAlignmentsTransferred ?? 0) + 1;
-          reportAssetProgress(bytes.byteLength);
-        } else {
-          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-          reportAssetProgress();
-        }
-      } catch {
-        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-        reportAssetProgress();
-      }
-    });
-  }
+        }),
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
+
   return outcome;
 }
 
@@ -342,216 +428,130 @@ export async function pushLocalAssets(
   neededBookCovers: ReadonlyArray<NeededBookCoverTransfer>,
   neededAuthorImages: ReadonlyArray<NeededAuthorImageTransfer>,
   signal?: AbortSignal,
-  onAssetProgress?: (progress: {
-    completed: number;
-    total: number;
-    transferredBytes: number;
-    transferBytesPerSec: number | null;
-  }) => void,
+  onAssetProgress?: (progress: AssetProgressPayload) => void,
   neededBookEbooks: ReadonlyArray<NeededBookEbookTransfer> = [],
   neededBookEbookAlignments: ReadonlyArray<NeededBookEbookAlignmentTransfer> = []
 ): Promise<AssetTransferOutcome> {
-  const outcome: AssetTransferOutcome = {
-    bookCoversTransferred: 0,
-    bookCoversFailed: 0,
-    authorImagesTransferred: 0,
-    authorImagesFailed: 0,
-    bookEbooksTransferred: 0,
-    bookEbooksFailed: 0,
-    bookEbookAlignmentsTransferred: 0,
-    bookEbookAlignmentsFailed: 0,
-  };
+  const outcome = createAssetTransferOutcome();
   const totalAssets =
     neededBookCovers.length +
     neededAuthorImages.length +
     neededBookEbooks.length +
     neededBookEbookAlignments.length;
-  let completedAssets = 0;
-  let transferredBytes = 0;
-  const startedAtMs = Date.now();
-  const reportAssetProgress = (addedBytes = 0) => {
-    completedAssets++;
-    transferredBytes += addedBytes;
-    const elapsedSec = (Date.now() - startedAtMs) / 1000;
-    const rate =
-      elapsedSec >= 0.1 && transferredBytes > 0 ? Math.round(transferredBytes / elapsedSec) : null;
-    onAssetProgress?.({
-      completed: completedAssets,
-      total: totalAssets,
-      transferredBytes,
-      transferBytesPerSec: rate,
-    });
-  };
+  const reportAssetProgress = createAssetProgressReporter(totalAssets, onAssetProgress);
 
-  await runWithConcurrency(neededBookCovers, ASSET_TRANSFER_CONCURRENCY, async (item) => {
-    if (signal?.aborted) {
-      outcome.bookCoversFailed++;
-      reportAssetProgress();
-      return;
-    }
-    const asset = readSyncBookCoverBytes(deps, item.sourceBookKey);
-    if (!asset) {
-      outcome.bookCoversFailed++;
-      reportAssetProgress();
-      return;
-    }
-    try {
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': asset.mime,
-        'X-Asset-Mtime-Ms': String(asset.mtimeMs),
-        'X-Asset-Cover-Updated-At': asset.coverUpdatedAt ?? '',
-      };
-      const pushRes = await fetchImpl(
-        `${baseUrl}/api/user-data/assets/book-cover/${encodeURIComponent(item.targetBookId)}`,
-        {
-          method: 'POST',
-          headers,
-          body: new Uint8Array(asset.bytes),
-          redirect: 'error',
-          signal: createTimeoutSignal(signal, 30_000),
-        }
-      );
-      if (pushRes.ok) {
-        outcome.bookCoversTransferred++;
-        reportAssetProgress(asset.bytes.byteLength);
-      } else {
-        outcome.bookCoversFailed++;
-        reportAssetProgress();
-        console.warn(
-          `[remote-sync] Failed to push book cover ${item.targetBookId}: HTTP ${pushRes.status}`
-        );
-      }
-    } catch (err) {
-      outcome.bookCoversFailed++;
-      reportAssetProgress();
-      if (signal?.aborted) return;
-      console.warn(
-        `[remote-sync] Failed to push book cover ${item.targetBookId}:`,
-        err instanceof Error ? err.message : String(err)
-      );
-    }
-  });
-
-  if (signal?.aborted) {
-    outcome.authorImagesFailed += neededAuthorImages.length;
-    return outcome;
-  }
-  await runWithConcurrency(neededAuthorImages, ASSET_TRANSFER_CONCURRENCY, async (item) => {
-    if (signal?.aborted) {
-      outcome.authorImagesFailed++;
-      reportAssetProgress();
-      return;
-    }
-    const asset = readSyncAuthorImageBytes(deps, item.sourceAuthorId);
-    if (!asset) {
-      outcome.authorImagesFailed++;
-      reportAssetProgress();
-      return;
-    }
-    try {
-      const pushRes = await fetchImpl(
-        `${baseUrl}/api/user-data/assets/author-image/${encodeURIComponent(item.targetAuthorId)}`,
-        {
-          method: 'POST',
+  await runAssetPushBatch(
+    {
+      items: neededBookCovers,
+      concurrency: ASSET_TRANSFER_CONCURRENCY,
+      timeoutMs: 30_000,
+      label: 'book cover',
+      outcomePair: ['bookCoversTransferred', 'bookCoversFailed'],
+      getPath: (item) =>
+        `/api/user-data/assets/book-cover/${encodeURIComponent(item.targetBookId)}`,
+      getItemId: (item) => item.targetBookId,
+      readAsset: (item) => {
+        const asset = readSyncBookCoverBytes(deps, item.sourceBookKey);
+        if (!asset) return null;
+        return {
+          bytes: asset.bytes,
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': asset.mime,
+            'X-Asset-Mtime-Ms': String(asset.mtimeMs),
+            'X-Asset-Cover-Updated-At': asset.coverUpdatedAt ?? '',
+          },
+        };
+      },
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
+
+  await runAssetPushBatch(
+    {
+      items: neededAuthorImages,
+      concurrency: ASSET_TRANSFER_CONCURRENCY,
+      timeoutMs: 30_000,
+      label: 'author image',
+      outcomePair: ['authorImagesTransferred', 'authorImagesFailed'],
+      getPath: (item) =>
+        `/api/user-data/assets/author-image/${encodeURIComponent(item.targetAuthorId)}`,
+      getItemId: (item) => item.targetAuthorId,
+      readAsset: (item) => {
+        const asset = readSyncAuthorImageBytes(deps, item.sourceAuthorId);
+        if (!asset) return null;
+        return {
+          bytes: asset.bytes,
+          headers: {
             'Content-Type': asset.mime,
             'X-Asset-Mtime-Ms': String(asset.mtimeMs),
           },
-          body: new Uint8Array(asset.bytes),
-          redirect: 'error',
-          signal: createTimeoutSignal(signal, 30_000),
-        }
-      );
-      if (pushRes.ok) {
-        outcome.authorImagesTransferred++;
-        reportAssetProgress(asset.bytes.byteLength);
-      } else {
-        outcome.authorImagesFailed++;
-        reportAssetProgress();
-        console.warn(
-          `[remote-sync] Failed to push author image ${item.targetAuthorId}: HTTP ${pushRes.status}`
-        );
-      }
-    } catch (err) {
-      outcome.authorImagesFailed++;
-      reportAssetProgress();
-      console.warn(
-        `[remote-sync] Failed to push author image ${item.targetAuthorId}:`,
-        err instanceof Error ? err.message : String(err)
-      );
-    }
-  });
+        };
+      },
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
 
-  if (!signal?.aborted && neededBookEbooks.length > 0) {
-    await runWithConcurrency(neededBookEbooks, 2, async (item) => {
-      if (signal?.aborted) {
-        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-        reportAssetProgress();
-        return;
-      }
-      const asset = await readSyncBookEbookBytes(deps, item.sourceBookKey, {
-        ebookId: item.sourceEbookId,
-        sha256: item.expectedSha256,
-      });
-      if (!asset) {
-        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-        reportAssetProgress();
-        return;
-      }
-      try {
-        const pushHeaders: Record<string, string> = {
-          Authorization: `Bearer ${accessToken}`,
+  await runAssetPushBatch(
+    {
+      items: neededBookEbooks,
+      concurrency: 2,
+      timeoutMs: 120_000,
+      label: 'book ebook',
+      outcomePair: ['bookEbooksTransferred', 'bookEbooksFailed'],
+      getPath: (item) =>
+        `/api/user-data/assets/book-ebook/${encodeURIComponent(item.targetBookId)}`,
+      getItemId: (item) => item.targetBookId,
+      readAsset: async (item) => {
+        const asset = await readSyncBookEbookBytes(deps, item.sourceBookKey, {
+          ebookId: item.sourceEbookId,
+          sha256: item.expectedSha256,
+        });
+        if (!asset) return null;
+        const headers: Record<string, string> = {
           'Content-Type': asset.mime,
           'X-Asset-Filename': encodeURIComponent(asset.filename),
           'X-Asset-Is-Primary': asset.isPrimary ? '1' : '0',
           'X-Asset-Updated-At': asset.updatedAt,
         };
-        if (asset.label) pushHeaders['X-Asset-Label'] = encodeURIComponent(asset.label);
-        const pushRes = await fetchImpl(
-          `${baseUrl}/api/user-data/assets/book-ebook/${encodeURIComponent(item.targetBookId)}`,
-          {
-            method: 'POST',
-            headers: pushHeaders,
-            body: new Uint8Array(asset.bytes),
-            redirect: 'error',
-            signal: createTimeoutSignal(signal, 120_000),
-          }
-        );
-        if (pushRes.ok) {
-          outcome.bookEbooksTransferred = (outcome.bookEbooksTransferred ?? 0) + 1;
-          reportAssetProgress(asset.bytes.byteLength);
-        } else {
-          outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-          reportAssetProgress();
-        }
-      } catch {
-        outcome.bookEbooksFailed = (outcome.bookEbooksFailed ?? 0) + 1;
-        reportAssetProgress();
-      }
-    });
-  }
+        if (asset.label) headers['X-Asset-Label'] = encodeURIComponent(asset.label);
+        return { bytes: asset.bytes, headers };
+      },
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
 
-  if (!signal?.aborted && neededBookEbookAlignments.length > 0) {
-    await runWithConcurrency(neededBookEbookAlignments, 2, async (item) => {
-      if (signal?.aborted) {
-        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-        reportAssetProgress();
-        return;
-      }
-      const asset = await readSyncBookAlignmentBytes(deps, item.sourceBookKey, {
-        ebookSha256: item.expectedEbookSha256,
-        versionId: item.expectedVersionId,
-      });
-      if (!asset) {
-        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-        reportAssetProgress();
-        return;
-      }
-      try {
+  await runAssetPushBatch(
+    {
+      items: neededBookEbookAlignments,
+      concurrency: 2,
+      timeoutMs: 60_000,
+      label: 'ebook alignment',
+      outcomePair: ['bookEbookAlignmentsTransferred', 'bookEbookAlignmentsFailed'],
+      getPath: (item) =>
+        `/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.targetBookId)}`,
+      getItemId: (item) => item.targetBookId,
+      readAsset: async (item) => {
+        const asset = await readSyncBookAlignmentBytes(deps, item.sourceBookKey, {
+          ebookSha256: item.expectedEbookSha256,
+          versionId: item.expectedVersionId,
+        });
+        if (!asset) return null;
         const headers: Record<string, string> = {
-          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json; charset=utf-8',
           'X-Asset-Ebook-Sha256': asset.ebookSha256,
           'X-Asset-Version-Id': asset.versionId,
@@ -559,29 +559,16 @@ export async function pushLocalAssets(
         };
         if (asset.whisperModel) headers['X-Asset-Whisper-Model'] = asset.whisperModel;
         if (asset.durationMs != null) headers['X-Asset-Duration-Ms'] = String(asset.durationMs);
-        const pushRes = await fetchImpl(
-          `${baseUrl}/api/user-data/assets/book-ebook-alignment/${encodeURIComponent(item.targetBookId)}`,
-          {
-            method: 'POST',
-            headers,
-            body: new Uint8Array(asset.bytes),
-            redirect: 'error',
-            signal: createTimeoutSignal(signal, 60_000),
-          }
-        );
-        if (pushRes.ok) {
-          outcome.bookEbookAlignmentsTransferred =
-            (outcome.bookEbookAlignmentsTransferred ?? 0) + 1;
-          reportAssetProgress(asset.bytes.byteLength);
-        } else {
-          outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-          reportAssetProgress();
-        }
-      } catch {
-        outcome.bookEbookAlignmentsFailed = (outcome.bookEbookAlignmentsFailed ?? 0) + 1;
-        reportAssetProgress();
-      }
-    });
-  }
+        return { bytes: asset.bytes, headers };
+      },
+    },
+    fetchImpl,
+    baseUrl,
+    accessToken,
+    outcome,
+    reportAssetProgress,
+    signal
+  );
+
   return outcome;
 }

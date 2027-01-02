@@ -104,6 +104,7 @@ export interface AudiobookNativeBridge {
   downloadAndInstallApk?: () => void;
   setAuthTokens(json: string): void;
   clearAuth(): void;
+  clearAuthAndOfflineData?: () => void;
   refreshAuth(requestId: string): void;
   openServerSettings(): void;
   playBook(bookId: string, trackId: string, positionSec: number, autoplay: boolean): void;
@@ -412,6 +413,17 @@ export function syncNativeAuthTokens(payload: {
 
 export function clearNativeAuth(): void {
   getNativeBridge()?.clearAuth();
+}
+
+export function clearNativeAuthAndOfflineData(): void {
+  const bridge = getNativeBridge();
+  if (!bridge) return;
+  if (typeof bridge.clearAuthAndOfflineData === 'function') {
+    bridge.clearAuthAndOfflineData();
+    return;
+  }
+  // COMPAT(android < 1.23.10): Older APKs lack clearAuthAndOfflineData(); fall back to clearAuth() (cross-user wipe still runs on next sign-in).
+  bridge.clearAuth();
 }
 
 export function openNativeServerSettings(): void {

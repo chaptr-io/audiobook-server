@@ -94,7 +94,7 @@ type ComponentShadowOverride = {
 };
 type ShadowComponentOverrides = Partial<Record<ShadowComponentKey, ComponentShadowOverride>>;
 
-const DEFAULT_THEME_STYLE: ThemeStyle = {
+export const DEFAULT_THEME_STYLE: ThemeStyle = {
   borders: 'subtle',
   borderStrength: 50,
   borderOverrides: {},

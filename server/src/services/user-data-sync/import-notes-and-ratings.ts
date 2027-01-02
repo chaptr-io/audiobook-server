@@ -109,6 +109,33 @@ export function importReadingProgressAndRatingsCategories(ctx: ImportCoreContext
         .map((b) => [b.id, b])
     );
 
+    const archivedReadingKey = (row: {
+      ebookSha256?: string | null;
+      asin?: string | null;
+      isbn?: string | null;
+      relativePathNorm?: string | null;
+      titleNorm: string;
+      authorNorm?: string | null;
+    }): string => {
+      if (row.ebookSha256) return `sha256:${row.ebookSha256.trim().toLowerCase()}`;
+      if (row.asin) return `asin:${row.asin.trim().toUpperCase()}`;
+      if (row.isbn) return `isbn:${row.isbn.trim().toUpperCase()}`;
+      if (row.relativePathNorm) return `path:${row.relativePathNorm.trim().toLowerCase()}`;
+      return `ta:${row.titleNorm.trim().toLowerCase()}::${(row.authorNorm ?? '').trim().toLowerCase()}`;
+    };
+    const existingArchivedByKey = new Map<string, typeof archivedReadingProgress.$inferSelect>();
+    for (const row of deps.db
+      .select()
+      .from(archivedReadingProgress)
+      .where(eq(archivedReadingProgress.userId, userId))
+      .all()) {
+      const k = archivedReadingKey(row);
+      const prev = existingArchivedByKey.get(k);
+      if (!prev || parseIsoMs(row.serverUpdatedAt) > parseIsoMs(prev.serverUpdatedAt)) {
+        existingArchivedByKey.set(k, row);
+      }
+    }
+
     for (const entry of snapshot.readingProgress) {
       const matched = bookMap.get(entry.bookKey);
       if (!matched) {
@@ -139,39 +166,100 @@ export function importReadingProgressAndRatingsCategories(ctx: ImportCoreContext
           stats.readingProgress.unmatched++;
           continue;
         }
+        const archCandidate = {
+          asin: localBook.asin?.trim().toUpperCase() || null,
+          isbn: localBook.isbn?.trim().toUpperCase() || null,
+          ebookSha256: entry.ebookSha256 ?? null,
+          ebookFilename: entry.ebookFilename ?? null,
+          titleNorm: normalizeIdentityText(localBook.title) ?? localBook.relativePath.toLowerCase(),
+          authorNorm: normalizeIdentityText(localBook.author),
+          relativePathNorm: localBook.relativePath.toLowerCase(),
+        };
+        const archKey = archivedReadingKey(archCandidate);
+        const existingArch = existingArchivedByKey.get(archKey);
+        const srcArchMs = Math.max(
+          parseIsoMs(entry.clientUpdatedAt),
+          parseIsoMs(entry.serverUpdatedAt)
+        );
+        const dstArchMs = Math.max(
+          parseIsoMs(existingArch?.clientUpdatedAt),
+          parseIsoMs(existingArch?.serverUpdatedAt)
+        );
+        if (
+          existingArch &&
+          mode === 'merge' &&
+          ((existingArch.cfi === (entry.cfi ?? null) &&
+            Math.abs(existingArch.fraction - entry.fraction) < 0.0001) ||
+            (dstArchMs > 0 && srcArchMs <= dstArchMs))
+        ) {
+          stats.readingProgress.skipped++;
+          continue;
+        }
         const pctLabel = `${Math.round(entry.fraction * 100)}%`;
-        stats.readingProgress.created++;
-        pushChange({
-          category: 'readingProgress',
-          action: 'created',
-          label: bookLabel,
-          detail: entry.chapterTitle ? `${entry.chapterTitle} (${pctLabel})` : pctLabel,
-          bookId: localBookId,
-        });
-        if (!dryRun) {
-          deps.db
-            .insert(archivedReadingProgress)
-            .values({
-              id: randomUUID(),
-              userId,
-              asin: localBook.asin?.trim().toUpperCase() || null,
-              isbn: localBook.isbn?.trim().toUpperCase() || null,
-              ebookSha256: entry.ebookSha256 ?? null,
-              ebookFilename: entry.ebookFilename ?? null,
-              titleNorm:
-                normalizeIdentityText(localBook.title) ?? localBook.relativePath.toLowerCase(),
-              authorNorm: normalizeIdentityText(localBook.author),
-              relativePathNorm: localBook.relativePath.toLowerCase(),
-              cfi: entry.cfi ?? null,
-              fraction: entry.fraction,
-              chapterIndex: entry.chapterIndex ?? null,
-              chapterTitle: entry.chapterTitle ?? null,
-              chapterFraction: entry.chapterFraction ?? null,
-              clientUpdatedAt: entry.clientUpdatedAt,
-              serverUpdatedAt: entry.serverUpdatedAt,
-              archivedAt: new Date().toISOString(),
-            })
-            .run();
+        const nowIso = new Date().toISOString();
+        if (existingArch) {
+          stats.readingProgress.updated++;
+          pushChange({
+            category: 'readingProgress',
+            action: 'updated',
+            label: bookLabel,
+            detail: entry.chapterTitle ? `${entry.chapterTitle} (${pctLabel})` : pctLabel,
+            bookId: localBookId,
+          });
+          if (!dryRun) {
+            deps.db
+              .update(archivedReadingProgress)
+              .set({
+                cfi: entry.cfi ?? null,
+                fraction: entry.fraction,
+                chapterIndex: entry.chapterIndex ?? null,
+                chapterTitle: entry.chapterTitle ?? null,
+                chapterFraction: entry.chapterFraction ?? null,
+                clientUpdatedAt: entry.clientUpdatedAt,
+                serverUpdatedAt: entry.serverUpdatedAt,
+                archivedAt: nowIso,
+              })
+              .where(eq(archivedReadingProgress.id, existingArch.id))
+              .run();
+          }
+          existingArchivedByKey.set(archKey, {
+            ...existingArch,
+            cfi: entry.cfi ?? null,
+            fraction: entry.fraction,
+            chapterIndex: entry.chapterIndex ?? null,
+            chapterTitle: entry.chapterTitle ?? null,
+            chapterFraction: entry.chapterFraction ?? null,
+            clientUpdatedAt: entry.clientUpdatedAt,
+            serverUpdatedAt: entry.serverUpdatedAt,
+            archivedAt: nowIso,
+          });
+        } else {
+          const newId = randomUUID();
+          stats.readingProgress.created++;
+          pushChange({
+            category: 'readingProgress',
+            action: 'created',
+            label: bookLabel,
+            detail: entry.chapterTitle ? `${entry.chapterTitle} (${pctLabel})` : pctLabel,
+            bookId: localBookId,
+          });
+          const newRow = {
+            id: newId,
+            userId,
+            ...archCandidate,
+            cfi: entry.cfi ?? null,
+            fraction: entry.fraction,
+            chapterIndex: entry.chapterIndex ?? null,
+            chapterTitle: entry.chapterTitle ?? null,
+            chapterFraction: entry.chapterFraction ?? null,
+            clientUpdatedAt: entry.clientUpdatedAt,
+            serverUpdatedAt: entry.serverUpdatedAt,
+            archivedAt: nowIso,
+          };
+          if (!dryRun) {
+            deps.db.insert(archivedReadingProgress).values(newRow).run();
+          }
+          existingArchivedByKey.set(archKey, newRow);
         }
         continue;
       }

@@ -387,10 +387,41 @@ function relocateBundleAnalysis(): Plugin {
   };
 }
 
+/**
+ * Removes `allow-scripts` from `foliate-js` chapter iframes because combining
+ * `allow-same-origin` with `allow-scripts` defeats iframe sandboxing on same-origin `blob:` URLs.
+ * The parent reader manipulates `iframe.contentDocument` directly without needing scripts inside chapters.
+ */
+function hardenFoliateSandbox(): Plugin {
+  return {
+    name: 'harden-foliate-sandbox',
+    transform(code, id) {
+      const normalized = id.replace(/\\/g, '/');
+      if (
+        !normalized.includes('node_modules/foliate-js/paginator.js') &&
+        !normalized.includes('node_modules/foliate-js/fixed-layout.js')
+      ) {
+        return null;
+      }
+      const updated = code.replaceAll("'allow-same-origin allow-scripts'", "'allow-same-origin'");
+      const updatedDouble = updated.replaceAll(
+        '"allow-same-origin allow-scripts"',
+        '"allow-same-origin"'
+      );
+      if (updatedDouble === code) return null;
+      return { code: updatedDouble, map: null };
+    },
+  };
+}
+
 export default defineConfig({
+  optimizeDeps: {
+    exclude: ['foliate-js'],
+  },
   plugins: [
     react(),
     tailwindcss(),
+    hardenFoliateSandbox(),
     suppressHmrDisconnectReload(),
     serveChangelogJson(),
     preloadInterFont(),

@@ -430,6 +430,25 @@ export function registerBookMetadataSourceRoutes(
     });
   });
 
+  router.use('/:id/metadata-sources/import', async (c, next) => {
+    if (c.req.method === 'POST') {
+      const lock = deps.batchJobs.tryAcquireSyncMutation({
+        kind: 'metadata_source_import',
+        bookId: c.req.param('id'),
+      });
+      if (!lock.ok) {
+        return c.json({ error: lock.reason }, 409 as never);
+      }
+      try {
+        await next();
+      } finally {
+        lock.release();
+      }
+      return;
+    }
+    return next();
+  });
+
   router.openapi(importMetadataSourceRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');

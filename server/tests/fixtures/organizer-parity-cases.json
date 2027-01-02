@@ -1,0 +1,75 @@
+{
+  "formatBookNumberCases": [
+    { "raw": "Book 1", "padding": "auto", "maxInt": 10, "expected": "01" },
+    { "raw": "Vol. 3", "padding": "auto", "maxInt": 10, "expected": "03" },
+    { "raw": "#2", "padding": "auto", "maxInt": 10, "expected": "02" },
+    { "raw": "1-3", "padding": "auto", "maxInt": 10, "expected": "01-03" },
+    { "raw": "Book 1", "padding": "2", "maxInt": 10, "expected": "01" },
+    { "raw": "Book 1", "padding": "3", "maxInt": 10, "expected": "001" },
+    { "raw": "Book 01", "padding": "none", "maxInt": 10, "expected": "1" },
+    { "raw": "  Prequel  ", "padding": "auto", "maxInt": 10, "expected": "Prequel" },
+    { "raw": "7", "padding": "auto", "maxInt": 10000000, "expected": "000007" }
+  ],
+  "sanitizeSegmentCases": [
+    { "raw": "CON", "expected": "CON_" },
+    { "raw": "CON.txt", "expected": "CON_.txt" },
+    { "raw": "NUL.m4b", "expected": "NUL_.m4b" },
+    { "raw": "Dune: Messiah/Special?", "expected": "Dune Messiah Special" },
+    {
+      "raw": "世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界世界",
+      "maxLen": 180
+    },
+    {
+      "raw": "A very long audiobook folder title with spaces across words that should trim cleanly on a word boundary before exceeding the maximum length limit imposed by SMB and Windows filesystems across desktop and NAS servers today",
+      "maxLen": 180
+    }
+  ],
+  "folderRenderCases": [
+    {
+      "name": "dramatized series edition",
+      "template": "{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]",
+      "values": {
+        "author": "Brandon Sanderson",
+        "series": "Mistborn",
+        "book_number": "01",
+        "title": "The Final Empire",
+        "distinct_title": "The Final Empire",
+        "edition": "Dramatized"
+      },
+      "expected": "Brandon Sanderson/Mistborn (Dramatized)/Mistborn 01 - The Final Empire"
+    },
+    {
+      "name": "redundant title omitted via distinct_title",
+      "template": "{author}/{series}[ ({edition})]/[{series} {book_number}][ - {distinct_title}]",
+      "values": {
+        "author": "OstensibleMammal",
+        "series": "Path of the Deathless",
+        "book_number": "01",
+        "title": "Path of the Deathless, Book One",
+        "distinct_title": "",
+        "edition": ""
+      },
+      "expected": "OstensibleMammal/Path of the Deathless/Path of the Deathless 01"
+    }
+  ],
+  "distinctTitleCases": [
+    {
+      "title": "Path of the Deathless, Book One",
+      "series": "Path of the Deathless",
+      "seq": "1",
+      "expected": ""
+    },
+    {
+      "title": "Leviathan Wakes (The Expanse, Book 1)",
+      "series": "The Expanse",
+      "seq": "1",
+      "expected": "Leviathan Wakes"
+    },
+    {
+      "title": "A Game of Thrones",
+      "series": "A Song of Ice and Fire",
+      "seq": "1",
+      "expected": "A Game of Thrones"
+    }
+  ]
+}

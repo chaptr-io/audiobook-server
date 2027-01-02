@@ -624,17 +624,22 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(pruneMissingRoute, (c) => {
     const { libraryId } = c.req.valid('query');
-    if (deps.scanner.isRunning() || deps.batchJobs.hasScanConflictingJob(libraryId)) {
-      return c.json(
-        { error: 'Cannot prune missing items while a library scan or file mutation is running' },
-        409 as never
-      );
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'prune_missing',
+      libraryId: libraryId ?? null,
+    });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409 as never);
     }
-    const result = deps.scanner.pruneMissing(libraryId);
-    if (result.booksPruned > 0 || result.tracksPruned > 0) {
-      deps.events.emitLibraryUpdated('prune', undefined, libraryId);
+    try {
+      const result = deps.scanner.pruneMissing(libraryId);
+      if (result.booksPruned > 0 || result.tracksPruned > 0) {
+        deps.events.emitLibraryUpdated('prune', undefined, libraryId);
+      }
+      return c.json(result, 200);
+    } finally {
+      lock.release();
     }
-    return c.json(result, 200);
   });
 
   const startPruneMissingRoute = createRoute({
@@ -662,17 +667,22 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(pruneMissingBookRoute, (c) => {
     const { id } = c.req.valid('param');
-    if (deps.scanner.isRunning()) {
-      return c.json(
-        { error: 'Cannot prune missing book while a library scan is running' },
-        409 as never
-      );
+    const lock = deps.batchJobs.tryAcquireSyncMutation({
+      kind: 'prune_missing',
+      bookId: id,
+    });
+    if (!lock.ok) {
+      return c.json({ error: lock.reason }, 409 as never);
     }
-    const result = deps.scanner.pruneMissingBook(id);
-    if (!result) {
-      return c.json({ error: 'Missing book not found' }, 404);
+    try {
+      const result = deps.scanner.pruneMissingBook(id);
+      if (!result) {
+        return c.json({ error: 'Missing book not found' }, 404);
+      }
+      deps.events.emitLibraryUpdated('prune', id);
+      return c.json(result, 200);
+    } finally {
+      lock.release();
     }
-    deps.events.emitLibraryUpdated('prune', id);
-    return c.json(result, 200);
   });
 }

@@ -1,6 +1,7 @@
 package com.audiobookserver.app.ui
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -59,6 +60,33 @@ class WebShellCacheTest {
 
         cache.clear(server)
         assertNull(cache.readCachedHtml(server))
+    }
+
+    @Test
+    fun `caches CSP sidecar header with fallback to DEFAULT_WEB_SHELL_CSP and builds security headers`() {
+        val cache = WebShellCache(tempFolder.newFolder("csp-cache"))
+        val server = "https://books.example.com"
+        val html = "<!doctype html><html><body>ok</body></html>".toByteArray()
+        val customCsp = "default-src 'self'; script-src 'self'; object-src 'none'"
+
+        // Fallback before any CSP is written (upgrade from older cached shell)
+        assertEquals(WebShellCache.DEFAULT_WEB_SHELL_CSP, cache.readCachedCsp(server))
+
+        cache.writeCachedHtml(server, html)
+        assertEquals(WebShellCache.DEFAULT_WEB_SHELL_CSP, cache.readCachedCsp(server))
+
+        cache.writeCachedHtml(server, html, customCsp)
+        assertEquals(customCsp, cache.readCachedCsp(server))
+
+        val headers = WebShellCache.buildResponseHeaders(cache.readCachedCsp(server))
+        assertEquals("no-cache", headers["Cache-Control"])
+        assertEquals(customCsp, headers["Content-Security-Policy"])
+        assertEquals("nosniff", headers["X-Content-Type-Options"])
+        assertEquals("strict-origin-when-cross-origin", headers["Referrer-Policy"])
+        assertEquals("camera=(), microphone=(), geolocation=()", headers["Permissions-Policy"])
+
+        cache.clear(server)
+        assertEquals(WebShellCache.DEFAULT_WEB_SHELL_CSP, cache.readCachedCsp(server))
     }
 
     @Test

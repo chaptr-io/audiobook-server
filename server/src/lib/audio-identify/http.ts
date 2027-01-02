@@ -13,7 +13,10 @@ import { API_REQUEST_TIMEOUT_MS, AudioIdentifyError, MAX_API_RESPONSE_BYTES } fr
  * Allows private LAN/Docker hostnames (e.g. `http://whisper:8000/v1`) while blocking
  * non-HTTP(S) schemes, embedded credentials, loopback, link-local/metadata IPs, and `localhost`.
  */
-export function validateAudioIdentifyBaseUrlSyntax(rawUrl: string): URL {
+export function validateAudioIdentifyBaseUrlSyntax(
+  rawUrl: string,
+  options?: { allowQuery?: boolean }
+): URL {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
     throw new OutboundUrlError('OpenAI-compatible base URL is required.', 'INVALID_URL');
@@ -31,6 +34,15 @@ export function validateAudioIdentifyBaseUrlSyntax(rawUrl: string): URL {
     throw new OutboundUrlError(
       'Base URL must not contain embedded credentials.',
       'CREDENTIALS_NOT_ALLOWED'
+    );
+  }
+  if (parsed.hash || trimmed.includes('#')) {
+    throw new OutboundUrlError('Base URL must not contain URL fragments.', 'INVALID_URL');
+  }
+  if (!options?.allowQuery && (parsed.search || trimmed.includes('?'))) {
+    throw new OutboundUrlError(
+      'Base URL must not contain query parameters or URL fragments.',
+      'INVALID_URL'
     );
   }
   const host = parsed.hostname
@@ -85,7 +97,7 @@ export async function fetchOpenAICompatibleSafe(
   },
   customFetchFn?: FetchLike
 ): Promise<Response> {
-  validateAudioIdentifyBaseUrlSyntax(endpointUrl);
+  validateAudioIdentifyBaseUrlSyntax(endpointUrl, { allowQuery: true });
 
   if (customFetchFn) {
     return customFetchFn(endpointUrl, {

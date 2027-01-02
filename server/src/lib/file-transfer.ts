@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readlinkSync,
-  rmSync,
-  symlinkSync,
-} from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { type FileHandle, open, utimes } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createAbortError } from './ffprobe';
@@ -263,10 +255,7 @@ function collectDirectoryEntries(
         ? resolve(linkTarget)
         : resolve(dirname(srcEntry), linkTarget);
       const lexicalSafe = isInsideRoot(srcRoot, resolvedTarget);
-      const realSafe = existsSync(resolvedTarget)
-        ? isRealPathInsideAnyRoot([srcRoot], resolvedTarget)
-        : !existsSync(dirname(resolvedTarget)) ||
-          isRealPathInsideAnyRoot([srcRoot], dirname(resolvedTarget));
+      const realSafe = isRealPathInsideAnyRoot([srcRoot], resolvedTarget);
       if (!lexicalSafe || !realSafe) {
         throw new Error(`Refusing to copy escaping symlink "${rel}" -> "${linkTarget}"`);
       }

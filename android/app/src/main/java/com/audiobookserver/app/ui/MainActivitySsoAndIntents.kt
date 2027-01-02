@@ -166,6 +166,7 @@ internal fun MainActivity.handleLaunchIntent(launchIntent: Intent?) {
 
 internal fun MainActivity.handleExplicitLogout() {
     app.downloadManager.cancelAllActiveDownloads()
+    app.downloadManager.onActiveServerChanged()
     pendingNativeExpandPlayer = false
     offlinePlayerExpanded = false
     app.serverConfigStore.lastPlayed = null

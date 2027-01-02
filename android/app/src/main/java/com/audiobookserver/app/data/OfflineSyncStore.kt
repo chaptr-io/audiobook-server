@@ -1,15 +1,11 @@
 package com.audiobookserver.app.data
 
-import android.util.Log
 import java.io.File
 import java.time.Instant
 import java.time.OffsetDateTime
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -33,7 +29,7 @@ class OfflineSyncStore(
     )
 
     private val fileLock = Any()
-    private val flushMutex = Mutex()
+    private val flusher = OfflineSyncFlusher(this)
 
     @Volatile
     private var cachedQueue: CachedQueue? = null
@@ -336,7 +332,33 @@ class OfflineSyncStore(
 
     fun hasPendingBookmarksForBook(bookId: String): Boolean = readSnapshot().pendingBookmarks.any { it.bookId == bookId }
 
-    private fun removePendingBookmarkOp(opId: String, serverId: String?, rewriteTempId: Pair<String, String>? = null) {
+    internal fun activeServerId(): String? = activeServerIdProvider?.invoke()
+
+    internal fun readQueueSnapshot(serverId: String?): OfflineSyncQueueSnapshot = readSnapshot(serverId)
+
+    internal fun computePendingCountFor(serverId: String?): Int = computePendingCount(serverId)
+
+    internal fun updatePendingCountIfActive(serverId: String?, count: Int) {
+        if (serverId == null || serverId == activeServerIdProvider?.invoke()) {
+            _pendingCountFlow.value = count
+        }
+    }
+
+    internal fun setInFlightCreateBookmarkOpId(opId: String?) {
+        synchronized(fileLock) {
+            inFlightCreateBookmarkOpId = opId
+        }
+    }
+
+    internal fun clearInFlightCreateBookmarkOpIdIfMatches(opId: String) {
+        synchronized(fileLock) {
+            if (inFlightCreateBookmarkOpId == opId) {
+                inFlightCreateBookmarkOpId = null
+            }
+        }
+    }
+
+    internal fun removePendingBookmarkOp(opId: String, serverId: String?, rewriteTempId: Pair<String, String>? = null) {
         synchronized(fileLock) {
             val cur = readSnapshot(serverId)
             val nextOps = cur.pendingBookmarks
@@ -356,7 +378,7 @@ class OfflineSyncStore(
         }
     }
 
-    private fun clearPendingPreferencesIfUnchanged(expected: PlayerPreferencesDto, serverId: String?) {
+    internal fun clearPendingPreferencesIfUnchanged(expected: PlayerPreferencesDto, serverId: String?) {
         synchronized(fileLock) {
             val cur = readSnapshot(serverId)
             if (cur.pendingPreferences == expected) {
@@ -369,9 +391,7 @@ class OfflineSyncStore(
         }
     }
 
-    private fun isPermanentHttpStatus(code: Int): Boolean = code == 400 || code == 404 || code == 410 || code == 422
-
-    private fun removePendingProgressIfUnchanged(
+    internal fun removePendingProgressIfUnchanged(
         bookId: String,
         expectedUpdatedAt: String,
         serverId: String?,
@@ -393,7 +413,7 @@ class OfflineSyncStore(
         }
     }
 
-    private fun removePendingSession(session: ListeningSessionRequest, serverId: String?) {
+    internal fun removePendingSession(session: ListeningSessionRequest, serverId: String?) {
         synchronized(fileLock) {
             val cur = readSnapshot(serverId)
             val nextSessions = cur.pendingSessions.filterNot {
@@ -424,7 +444,7 @@ class OfflineSyncStore(
         downloadStore: DownloadStore? = null,
         onBookmarksSynced: ((bookId: String, bookmarks: List<BookmarkDto>) -> Unit)? = null,
         onProgressSynced: ((bookId: String, response: UpsertProgressResponse) -> Unit)? = null,
-    ): FlushOutcome = flushInternal(
+    ): FlushOutcome = flusher.flush(
         targetServerId = activeServerIdProvider?.invoke(),
         abortIfActiveServerChanges = activeServerIdProvider != null,
         apiClient = apiClient,
@@ -439,7 +459,7 @@ class OfflineSyncStore(
         downloadStore: DownloadStore? = null,
         onBookmarksSynced: ((bookId: String, bookmarks: List<BookmarkDto>) -> Unit)? = null,
         onProgressSynced: ((bookId: String, response: UpsertProgressResponse) -> Unit)? = null,
-    ): FlushOutcome = flushInternal(
+    ): FlushOutcome = flusher.flush(
         targetServerId = serverId,
         abortIfActiveServerChanges = false,
         apiClient = apiClient,
@@ -447,297 +467,6 @@ class OfflineSyncStore(
         onProgressSynced = onProgressSynced,
         onBookmarksSynced = onBookmarksSynced,
     )
-
-    private suspend fun flushInternal(
-        targetServerId: String?,
-        abortIfActiveServerChanges: Boolean,
-        apiClient: ApiClient,
-        downloadStore: DownloadStore?,
-        onProgressSynced: ((bookId: String, response: UpsertProgressResponse) -> Unit)?,
-        onBookmarksSynced: ((bookId: String, bookmarks: List<BookmarkDto>) -> Unit)?,
-    ): FlushOutcome = flushMutex.withLock {
-        fun serverChanged(): Boolean = abortIfActiveServerChanges &&
-            targetServerId != null &&
-            activeServerIdProvider?.invoke() != targetServerId
-        fun finishWith(authExpired: Boolean): FlushOutcome {
-            val remaining = computePendingCount(targetServerId)
-            if (targetServerId == null || targetServerId == activeServerIdProvider?.invoke()) {
-                _pendingCountFlow.value = remaining
-            }
-            return FlushOutcome(remaining = remaining, authExpired = authExpired)
-        }
-        val initial = readSnapshot(targetServerId)
-
-        for ((bookId, entry) in initial.pendingProgress) {
-            if (serverChanged()) {
-                return@withLock FlushOutcome(computePendingCount(targetServerId))
-            }
-            try {
-                val result = apiClient.upsertProgress(bookId, entry.request)
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                val removed = removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
-                if (removed) {
-                    downloadStore?.updateLocalBookProgressForServer(targetServerId, bookId, result.progress)
-                }
-                onProgressSynced?.invoke(bookId, result)
-            } catch (e: AuthExpiredException) {
-                Log.w("OfflineSyncStore", "Auth expired flushing progress for $bookId", e)
-                return@withLock finishWith(authExpired = true)
-            } catch (e: ApiHttpException) {
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                if (e.statusCode == 400 && entry.request.trackId != null) {
-                    try {
-                        val fallbackPos = entry.request.overallPositionSec ?: entry.request.positionSec
-                        val retryResult = apiClient.upsertProgress(
-                            bookId,
-                            entry.request.copy(trackId = null, positionSec = fallbackPos),
-                        )
-                        if (serverChanged()) {
-                            return@withLock FlushOutcome(computePendingCount(targetServerId))
-                        }
-                        val removed = removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
-                        if (removed) {
-                            downloadStore?.updateLocalBookProgressForServer(targetServerId, bookId, retryResult.progress)
-                        }
-                        onProgressSynced?.invoke(bookId, retryResult)
-                    } catch (retryAuth: AuthExpiredException) {
-                        Log.w("OfflineSyncStore", "Auth expired retrying progress sync for $bookId", retryAuth)
-                        return@withLock finishWith(authExpired = true)
-                    } catch (retryErr: ApiHttpException) {
-                        if (isPermanentHttpStatus(retryErr.statusCode)) {
-                            removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        Log.w("OfflineSyncStore", "Transient error retrying progress sync for $bookId", e)
-                    }
-                } else if (isPermanentHttpStatus(e.statusCode)) {
-                    removePendingProgressIfUnchanged(bookId, entry.request.updatedAt, targetServerId)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Log.w("OfflineSyncStore", "Transient error flushing progress for $bookId", e)
-            }
-        }
-
-        for ((ebookId, entry) in initial.pendingReadingProgress) {
-            if (serverChanged()) {
-                return@withLock FlushOutcome(computePendingCount(targetServerId))
-            }
-            try {
-                val res = apiClient.putReadingProgress(entry.bookId, entry.ebookId, entry.request)
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                removePendingReadingProgressIfUnchanged(ebookId, entry.request.updatedAt, targetServerId)
-                downloadStore?.updateLocalReadingProgress(
-                    bookId = entry.bookId,
-                    ebookId = entry.ebookId,
-                    readingProgress = res.readingProgress,
-                    serverId = targetServerId,
-                )
-            } catch (e: AuthExpiredException) {
-                Log.w("OfflineSyncStore", "Auth expired flushing reading progress for ${entry.bookId}/${entry.ebookId}", e)
-                return@withLock finishWith(authExpired = true)
-            } catch (e: ApiHttpException) {
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                if (isPermanentHttpStatus(e.statusCode)) {
-                    removePendingReadingProgressIfUnchanged(ebookId, entry.request.updatedAt, targetServerId)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Log.w("OfflineSyncStore", "Transient error flushing reading progress for ${entry.bookId}/${entry.ebookId}", e)
-            }
-        }
-
-        for (session in initial.pendingSessions) {
-            if (serverChanged()) {
-                return@withLock FlushOutcome(computePendingCount(targetServerId))
-            }
-            try {
-                apiClient.putListeningSession(session)
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                removePendingSession(session, targetServerId)
-            } catch (e: AuthExpiredException) {
-                Log.w("OfflineSyncStore", "Auth expired flushing listening session", e)
-                return@withLock finishWith(authExpired = true)
-            } catch (e: ApiHttpException) {
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                if (isPermanentHttpStatus(e.statusCode)) {
-                    removePendingSession(session, targetServerId)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Log.w("OfflineSyncStore", "Transient error flushing listening session", e)
-            }
-        }
-
-        val pendingPrefs = initial.pendingPreferences
-        if (pendingPrefs != null) {
-            if (serverChanged()) {
-                return@withLock FlushOutcome(computePendingCount(targetServerId))
-            }
-            try {
-                apiClient.updatePreferences(pendingPrefs)
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                clearPendingPreferencesIfUnchanged(pendingPrefs, targetServerId)
-            } catch (e: AuthExpiredException) {
-                Log.w("OfflineSyncStore", "Auth expired flushing preferences", e)
-                return@withLock finishWith(authExpired = true)
-            } catch (e: ApiHttpException) {
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                if (isPermanentHttpStatus(e.statusCode)) {
-                    clearPendingPreferencesIfUnchanged(pendingPrefs, targetServerId)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Log.w("OfflineSyncStore", "Transient error flushing preferences", e)
-            }
-        }
-
-        val tempBookmarkIdMap = mutableMapOf<String, String>()
-        val activeLocalCreates = initial.pendingBookmarks
-            .filter { it.op == "create" }
-            .mapTo(mutableSetOf()) { it.bookmarkId }
-        val syncedBookmarkBooks = mutableSetOf<String>()
-        for (op in initial.pendingBookmarks) {
-            if (serverChanged()) {
-                return@withLock FlushOutcome(computePendingCount(targetServerId))
-            }
-            try {
-                when (op.op) {
-                    "create" -> {
-                        synchronized(fileLock) {
-                            inFlightCreateBookmarkOpId = op.id
-                        }
-                        val created = try {
-                            try {
-                                apiClient.createBookmark(
-                                    bookId = op.bookId,
-                                    trackId = op.trackId,
-                                    positionSec = op.positionSec ?: 0.0,
-                                    title = op.title,
-                                    timeSec = op.timeSec,
-                                )
-                            } catch (e: ApiHttpException) {
-                                if (e.statusCode == 400 && op.trackId != null && op.timeSec != null) {
-                                    apiClient.createBookmark(
-                                        bookId = op.bookId,
-                                        trackId = null,
-                                        positionSec = op.positionSec ?: 0.0,
-                                        title = op.title,
-                                        timeSec = op.timeSec,
-                                    )
-                                } else {
-                                    throw e
-                                }
-                            }
-                        } finally {
-                            synchronized(fileLock) {
-                                if (inFlightCreateBookmarkOpId == op.id) {
-                                    inFlightCreateBookmarkOpId = null
-                                }
-                            }
-                        }
-                        if (serverChanged()) {
-                            return@withLock FlushOutcome(computePendingCount(targetServerId))
-                        }
-                        tempBookmarkIdMap[op.bookmarkId] = created.id
-                        activeLocalCreates.remove(op.bookmarkId)
-                        removePendingBookmarkOp(op.id, targetServerId, op.bookmarkId to created.id)
-                        syncedBookmarkBooks.add(op.bookId)
-                    }
-
-                    "update" -> {
-                        val resolvedId = tempBookmarkIdMap[op.bookmarkId] ?: op.bookmarkId
-                        if (resolvedId.startsWith("local-bm-")) {
-                            if (resolvedId !in activeLocalCreates) {
-                                // Orphaned update whose create was permanently dropped: remove to avoid infinite retry
-                                removePendingBookmarkOp(op.id, targetServerId)
-                            }
-                            continue
-                        }
-                        apiClient.updateBookmark(op.bookId, resolvedId, op.title.orEmpty())
-                        if (serverChanged()) {
-                            return@withLock FlushOutcome(computePendingCount(targetServerId))
-                        }
-                        removePendingBookmarkOp(op.id, targetServerId)
-                        syncedBookmarkBooks.add(op.bookId)
-                    }
-
-                    "delete" -> {
-                        val resolvedId = tempBookmarkIdMap[op.bookmarkId] ?: op.bookmarkId
-                        if (resolvedId.startsWith("local-bm-")) {
-                            if (resolvedId !in activeLocalCreates) {
-                                // Only discard orphaned deletes whose create was permanently dropped;
-                                // if create transiently failed and is still pending, keep the delete queued.
-                                removePendingBookmarkOp(op.id, targetServerId)
-                            }
-                        } else {
-                            apiClient.deleteBookmark(op.bookId, resolvedId)
-                            if (serverChanged()) {
-                                return@withLock FlushOutcome(computePendingCount(targetServerId))
-                            }
-                            removePendingBookmarkOp(op.id, targetServerId)
-                            syncedBookmarkBooks.add(op.bookId)
-                        }
-                    }
-
-                    else -> removePendingBookmarkOp(op.id, targetServerId)
-                }
-            } catch (e: AuthExpiredException) {
-                Log.w("OfflineSyncStore", "Auth expired flushing bookmark op ${op.op} for ${op.bookId}", e)
-                return@withLock finishWith(authExpired = true)
-            } catch (e: ApiHttpException) {
-                if (serverChanged()) {
-                    return@withLock FlushOutcome(computePendingCount(targetServerId))
-                }
-                if (isPermanentHttpStatus(e.statusCode)) {
-                    if (op.op == "create") {
-                        activeLocalCreates.remove(op.bookmarkId)
-                    }
-                    removePendingBookmarkOp(op.id, targetServerId)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Log.w("OfflineSyncStore", "Transient error flushing bookmark op ${op.op} for ${op.bookId}", e)
-            }
-        }
-
-        for (bookId in syncedBookmarkBooks) {
-            if (serverChanged()) break
-            if (readSnapshot(targetServerId).pendingBookmarks.any { it.bookId == bookId }) {
-                continue
-            }
-            val freshBookmarks = suspendRunCatching { apiClient.getBookmarks(bookId) }.getOrNull()
-            if (freshBookmarks != null && !readSnapshot(targetServerId).pendingBookmarks.any { it.bookId == bookId }) {
-                downloadStore?.updateLocalBookBookmarksForServer(targetServerId, bookId, freshBookmarks)
-                onBookmarksSynced?.invoke(bookId, freshBookmarks)
-            }
-        }
-
-        finishWith(authExpired = false)
-    }
 
     companion object {
         fun reconcileProgress(

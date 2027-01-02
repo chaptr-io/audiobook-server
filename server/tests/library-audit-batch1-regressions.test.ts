@@ -446,19 +446,27 @@ describe('Library Audit Batch 1 Server Regressions', () => {
     expect(audioRes.items.map((b) => b.id)).not.toContain(bookPercentId);
     expect(audioRes.items.map((b) => b.id)).toContain(bookActiveId);
 
-    // M5: ABS items excludes missingAt books even for admin, and parses unencoded filter values
+    // M5: ABS items excludes missingAt books even for admin, and parses unencoded filter values (requires ABS-scoped token per F-10)
+    const absLoginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'password1234' }),
+    });
+    expect(absLoginRes.status).toBe(200);
+    const absLogin = (await absLoginRes.json()) as { user: { token: string } };
+    const absHeaders = { Authorization: `Bearer ${absLogin.user.token}` };
     const absItems = (await (
       await ctx.app.request(
         `/abs/api/libraries/${defaultLib.id}/items?filter=progress.in-progress`,
         {
-          headers,
+          headers: absHeaders,
         }
       )
     ).json()) as { results: Array<{ id: string }> };
     expect(absItems.results.map((b) => b.id)).toEqual([bookActiveId]);
 
     const absAllItems = (await (
-      await ctx.app.request(`/abs/api/libraries/${defaultLib.id}/items`, { headers })
+      await ctx.app.request(`/abs/api/libraries/${defaultLib.id}/items`, { headers: absHeaders })
     ).json()) as { results: Array<{ id: string }> };
     expect(absAllItems.results.map((b) => b.id)).not.toContain(bookMissingId);
 

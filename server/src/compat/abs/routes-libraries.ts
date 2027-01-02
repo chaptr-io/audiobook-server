@@ -594,7 +594,7 @@ export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependen
       return c.json({ error: 'Library not found' }, 404);
     }
 
-    const rawQuery = (c.req.query('q') ?? '').trim();
+    const rawQuery = (c.req.query('q') ?? '').trim().slice(0, 300);
     const q = rawQuery.toLowerCase();
     if (!q) {
       return c.json({ book: [], authors: [], series: [], tags: [], narrators: [] });

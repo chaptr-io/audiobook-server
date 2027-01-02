@@ -8,9 +8,10 @@ import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import { removeManagedEbookDir } from '../../../lib/ebook-files';
 import {
   hasAnyPathInsideRoot,
+  isRealPathInsideAnyRoot,
   isStrictlyInsideRoot,
   resolveCoverPath,
-  resolvePathInsideRoot,
+  resolveRealPathInsideRoot,
   sortResolvedPaths,
 } from '../../../lib/path-safety';
 import { isStandaloneBookFileRelativePath, isStandaloneFileBook } from '../../../lib/series-folder';
@@ -212,7 +213,7 @@ export function startBatchDeleteJob(
                 const rootDir = resolve(
                   resolveBookRootDirFromMap(folderRootMap, host.config, book)
                 );
-                const absBookPath = resolvePathInsideRoot(rootDir, book.relativePath, {
+                const absBookPath = resolveRealPathInsideRoot(rootDir, book.relativePath, {
                   strict: true,
                 });
                 if (!absBookPath) {
@@ -232,17 +233,25 @@ export function startBatchDeleteJob(
                       )
                       .all();
                     for (const eb of libraryEbooks) {
-                      const ebAbs = resolvePathInsideRoot(rootDir, eb.relativePath, {
+                      const ebAbs = resolveRealPathInsideRoot(rootDir, eb.relativePath, {
                         strict: true,
                       });
                       if (ebAbs && existsSync(ebAbs)) rmSync(ebAbs, { force: true });
                     }
                     const sidecarMeta = resolveSidecarMetadataPath(rootDir, book.relativePath);
-                    if (sidecarMeta && existsSync(sidecarMeta))
+                    if (
+                      sidecarMeta &&
+                      isRealPathInsideAnyRoot([rootDir], sidecarMeta) &&
+                      existsSync(sidecarMeta)
+                    )
                       rmSync(sidecarMeta, { force: true });
                     for (const ext of ['.jpg', '.png', '.webp'] as const) {
                       const sidecarCover = resolveSidecarCoverPath(rootDir, book.relativePath, ext);
-                      if (sidecarCover && existsSync(sidecarCover)) {
+                      if (
+                        sidecarCover &&
+                        isRealPathInsideAnyRoot([rootDir], sidecarCover) &&
+                        existsSync(sidecarCover)
+                      ) {
                         rmSync(sidecarCover, { force: true });
                       }
                     }
@@ -269,6 +278,7 @@ export function startBatchDeleteJob(
                         const trackAbs = resolve(trackRoot, t.relativePath);
                         if (
                           isStrictlyInsideRoot(trackRoot, trackAbs) &&
+                          isRealPathInsideAnyRoot([trackRoot], trackAbs) &&
                           existsSync(trackAbs) &&
                           statSync(trackAbs).isFile()
                         ) {
@@ -283,7 +293,7 @@ export function startBatchDeleteJob(
                         )
                         .all();
                       for (const eb of libraryEbooks) {
-                        const ebAbs = resolvePathInsideRoot(rootDir, eb.relativePath, {
+                        const ebAbs = resolveRealPathInsideRoot(rootDir, eb.relativePath, {
                           strict: true,
                         });
                         if (ebAbs && existsSync(ebAbs) && statSync(ebAbs).isFile()) {
@@ -291,7 +301,10 @@ export function startBatchDeleteJob(
                         }
                       }
                       warnings.push('Kept shared folder (deleted book files only)');
-                    } else if (existsSync(absBookPath)) {
+                    } else if (
+                      existsSync(absBookPath) &&
+                      isRealPathInsideAnyRoot([rootDir], absBookPath)
+                    ) {
                       rmSync(absBookPath, { recursive: true, force: true });
                     }
                   }

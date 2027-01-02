@@ -9,6 +9,25 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.23.10',
+    date: '2027-01-02',
+    title: 'Security & IPC Hardening',
+    changes: [
+      'Enforced WebView shell CSP replay and stricter MediaSession/widget IPC boundaries',
+      'Added explicit logout offline storage and shared-cover cleanup with path-encoded API requests',
+      'Validated Android Auto browse IDs to block traversal and query injection',
+    ],
+  },
+  {
+    version: '1.23.9',
+    date: '2027-01-02',
+    title: 'Audit and polish all 17 Android locales',
+    changes: [
+      'Localized Android Auto book count plurals, unknown author fallback, and rewind/forward media action labels across all 17 languages (using values-iw for Hebrew).',
+      'Polished phrasing, XML escaping, and compact Android Auto tab labels to avoid truncation.',
+    ],
+  },
+  {
     version: '1.23.8',
     date: '2027-01-02',
     title: 'Keep Hebrew translations in built APKs',

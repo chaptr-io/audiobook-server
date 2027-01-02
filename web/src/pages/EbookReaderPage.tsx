@@ -57,6 +57,7 @@ import {
 } from '../lib/ebook-swipe';
 import type { EpubStructure, ReadingPositionSnapshot } from '../lib/ebook-sync';
 import { buildEpubChapters, type FoliateBookLike } from '../lib/ebook-toc';
+import { openSanitizedFoliateBook } from '../lib/foliate-safe-open';
 import { getNativeBridge, hideNativeNavState, isNativeAndroid } from '../lib/native-bridge';
 import {
   getOfflineEbook,
@@ -79,7 +80,7 @@ interface FoliateRelocateDetail {
 }
 
 interface FoliateViewElement extends HTMLElement {
-  open: (file: File | Blob | string) => Promise<void>;
+  open: (file: File | Blob | string | object) => Promise<void>;
   init: (opts?: { lastLocation?: string; showTextStart?: boolean }) => Promise<void>;
   goTo: (target: string | number | { fraction: number }) => Promise<void>;
   goToFraction: (fraction: number) => Promise<void>;
@@ -415,7 +416,7 @@ export function EbookReaderPage() {
         const ebookFile = new File([ebookBlob], normalizeFilenameForFoliate(ebookMeta.filename), {
           type: getEbookMimeType(ebookMeta),
         });
-        await view.open(ebookFile);
+        await openSanitizedFoliateBook(view, ebookFile);
         if (cancelled) {
           view.close();
           return;

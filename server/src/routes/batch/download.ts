@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { bookEbooks, books, bookVersions, progress, tracks } from '../../db/schema';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { resolveBookEbookAbsPath } from '../../lib/ebook-files';
-import { resolvePathInsideRoot } from '../../lib/path-safety';
+import { isRealPathInsideAnyRoot, resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
 import { buildAttachmentDisposition } from '../../lib/range';
 import { queryInChunks } from '../../lib/sql-chunks';
@@ -271,7 +271,7 @@ export function registerBatchDownloadRoutes(router: OpenAPIHono<HonoEnv>, deps: 
           resolveTrackRootDirFromMap(folderRootMap, bookFolderIdByBookId, deps.config, track)
         );
         const absPath = resolvePathInsideRoot(trackRoot, track.relativePath, { strict: true });
-        if (!absPath) continue;
+        if (!absPath || !isRealPathInsideAnyRoot([trackRoot], absPath)) continue;
         candidates.push({
           folderName,
           safeName: sanitizeZipSegment(track.filename, `track-${track.trackIndex + 1}`),
