@@ -21,7 +21,7 @@
     "equalizer": "معادل الصوت",
     "tracks": "المقاطع",
     "navigationTabs": "علامات تبويب المشغّل",
-    "rewindHold": "ترجيع {{seconds}} ثانية، اضغط مطوّلاً للترجيع {{longDuration}}"
+    "rewindHold": "ترجيع {{seconds}} ثانية، اضغط مطوّلاً لمدة {{longDuration}}"
   },
   "modals": {
     "noChapters": "لا توجد فصول متاحة لهذا الكتاب الصوتي.",
@@ -36,8 +36,8 @@
     "bookmarkDefaultTitle": "إشارة مرجعية",
     "bookmarkSaveTitleAria": "حفظ عنوان الإشارة المرجعية",
     "bookmarkCancelEditAria": "إلغاء التعديل",
-    "bookmarkEditAria": "تعديل الإشارة المرجعية \"{{title}}\"",
-    "bookmarkDeleteAria": "حذف الإشارة المرجعية \"{{title}}\"",
+    "bookmarkEditAria": "تعديل الإشارة المرجعية «{{title}}»",
+    "bookmarkDeleteAria": "حذف الإشارة المرجعية «{{title}}»",
     "bookmarkCreateFailed": "فشل إنشاء الإشارة المرجعية",
     "bookmarkUpdateFailed": "فشل تحديث الإشارة المرجعية",
     "bookmarkDeleteFailed": "فشل حذف الإشارة المرجعية",

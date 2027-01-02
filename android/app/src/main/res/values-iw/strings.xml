@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ספרי שמע</string>
-    <string name="widget_description">פקדי מתנגן כעת עבור Advanced Audiobooks</string>
+    <string name="widget_description">פקדי \"מתנגן כעת\" עבור Advanced Audiobooks</string>
     <string name="action_close">סגור</string>
     <string name="action_keep">שמור</string>
     <string name="action_remove">הסר</string>
@@ -26,7 +26,7 @@
     <string name="auto_fallback_series">סדרה</string>
     <string name="auto_fallback_author">מחבר</string>
     <string name="download_channel_name">הורדות ספרי שמע</string>
-    <string name="download_channel_description">מציג התקדמות עבור הורדות ספרי שמע להאזנה לא מקוונת</string>
+    <string name="download_channel_description">מציג את התקדמות ההורדה של ספרי שמע להאזנה לא מקוונת</string>
     <string name="action_cancel">ביטול</string>
     <string name="action_delete">מחק</string>
     <string name="offline_delete_download_title">למחוק את ההורדה?</string>
@@ -34,11 +34,11 @@
     <string name="offline_server_button">שרת</string>
     <string name="player_dismiss_error">סגור שגיאת השמעה</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="two">%d books</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">ספר אחד (%d)</item>
+        <item quantity="two">שני ספרים (%d)</item>
+        <item quantity="other">%d ספרים</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">מחבר לא ידוע</string>
+    <string name="media_action_rewind">אחורה %1$d שנ׳</string>
+    <string name="media_action_forward">קדימה %1$d שנ׳</string>
 </resources>

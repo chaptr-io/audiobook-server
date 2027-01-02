@@ -25,15 +25,23 @@
     "unknown": "غير معروف"
   },
   "units": {
+    "book_zero": "لا توجد كتب ({{count}})",
     "book_one": "كتاب واحد ({{count}})",
-    "book_other": "{{count}} كتب",
+    "book_two": "كتابان ({{count}})",
+    "book_few": "{{count}} كتب",
+    "book_many": "{{count}} كتاباً",
+    "book_other": "{{count}} كتاب",
+    "chapter_zero": "لا توجد فصول ({{count}})",
     "chapter_one": "فصل واحد ({{count}})",
-    "chapter_other": "{{count}} فصول",
+    "chapter_two": "فصلان ({{count}})",
+    "chapter_few": "{{count}} فصول",
+    "chapter_many": "{{count}} فصلاً",
+    "chapter_other": "{{count}} فصل",
     "dayShort": "{{count}} ي",
     "hourShort": "{{count}} س",
     "minuteShort": "{{count}} د",
     "secondShort": "{{count}} ث",
-    "left": "متبقي {{time}}"
+    "left": "المتبقي {{time}}"
   },
   "relativeTime": {
     "justNow": "الآن",

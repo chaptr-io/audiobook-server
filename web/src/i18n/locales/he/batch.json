@@ -12,8 +12,10 @@
     "sync_summary": "{{created}} נוצרו • {{updated}} עודכנו • {{skipped}} דולגו",
     "remote_sync_pulled_pushed": "נמשכו {{pulled}} • נשלחו {{pushed}}",
     "remote_sync_pulled_one": "נמשך שינוי אחד ({{count}})",
+    "remote_sync_pulled_two": "נמשכו שני שינויים ({{count}})",
     "remote_sync_pulled_other": "נמשכו {{count}} שינויים",
     "remote_sync_pushed_one": "נשלח שינוי אחד ({{count}})",
+    "remote_sync_pushed_two": "נשלחו שני שינויים ({{count}})",
     "remote_sync_pushed_other": "נשלחו {{count}} שינויים",
     "remote_sync_up_to_date": "מעודכן"
   },
@@ -22,7 +24,7 @@
     "CONFLICT": "פעולה מתנגשת כבר נמצאת בביצוע.",
     "FORBIDDEN": "אין לך הרשאה לבצע פעולה זו.",
     "NOT_FOUND": "הפריט המבוקש לא נמצא.",
-    "PAYLOAD_TOO_LARGE": "גודל הנתונים שהועלו גדול מדי.",
+    "PAYLOAD_TOO_LARGE": "הנתונים שהועלו גדולים מדי.",
     "RATE_LIMITED": "יותר מדי בקשות. נסה שוב בעוד רגע.",
     "VALIDATION_ERROR": "בדוק את הקלט ונסה שוב.",
     "INTERNAL_ERROR": "משהו השתבש בשרת."

@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">الكتب الصوتية</string>
-    <string name="widget_description">عناصر تحكم قيد التشغيل الآن لتطبيق Advanced Audiobooks</string>
+    <string name="widget_description">عناصر التحكم في «قيد التشغيل الآن» لتطبيق Advanced Audiobooks</string>
     <string name="action_close">إغلاق</string>
     <string name="action_keep">الإبقاء</string>
     <string name="action_remove">إزالة</string>
     <string name="download_cancel_title">إلغاء التنزيل؟</string>
-    <string name="download_cancel_message">هل تريد إيقاف تنزيل \"%1$s\" للاستماع دون اتصال؟</string>
+    <string name="download_cancel_message">هل تريد إيقاف تنزيل «%1$s» للاستماع دون اتصال؟</string>
     <string name="download_cancel_confirm">إلغاء التنزيل</string>
     <string name="download_remove_title">إزالة التنزيل؟</string>
-    <string name="download_remove_message">هل تريد إزالة النسخة المحفوظة دون اتصال من \"%1$s\" من هذا الجهاز؟</string>
+    <string name="download_remove_message">هل تريد إزالة النسخة المحفوظة دون اتصال من «%1$s» من هذا الجهاز؟</string>
     <string name="sleep_shake_light">خفيف</string>
     <string name="sleep_shake_medium">متوسط</string>
     <string name="sleep_shake_strong">قوي</string>
@@ -30,18 +30,18 @@
     <string name="action_cancel">إلغاء</string>
     <string name="action_delete">حذف</string>
     <string name="offline_delete_download_title">حذف التنزيل؟</string>
-    <string name="offline_delete_download_message">هل تريد إزالة \"%1$s\" من هذا الجهاز؟ عند الاتصال بالإنترنت، سيعود إلى وضع البث المباشر.</string>
+    <string name="offline_delete_download_message">هل تريد إزالة «%1$s» من هذا الجهاز؟ عند الاتصال بالإنترنت، سيعود إلى وضع البث.</string>
     <string name="offline_server_button">الخادم</string>
     <string name="player_dismiss_error">إغلاق خطأ التشغيل</string>
     <plurals name="auto_book_count">
-        <item quantity="zero">%d books</item>
-        <item quantity="one">%d book</item>
-        <item quantity="two">%d books</item>
-        <item quantity="few">%d books</item>
-        <item quantity="many">%d books</item>
-        <item quantity="other">%d books</item>
+        <item quantity="zero">لا توجد كتب (%d)</item>
+        <item quantity="one">كتاب واحد (%d)</item>
+        <item quantity="two">كتابان (%d)</item>
+        <item quantity="few">%d كتب</item>
+        <item quantity="many">%d كتاباً</item>
+        <item quantity="other">%d كتاب</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">مؤلف غير معروف</string>
+    <string name="media_action_rewind">ترجيع %1$d ث</string>
+    <string name="media_action_forward">تقديم %1$d ث</string>
 </resources>

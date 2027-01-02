@@ -21,7 +21,7 @@
     "equalizer": "אקולייזר",
     "tracks": "רצועות",
     "navigationTabs": "לשוניות ניווט של הנגן",
-    "rewindHold": "אחורה {{seconds}} שניות, החזק לחוץ ל-{{longDuration}}"
+    "rewindHold": "אחורה {{seconds}} שניות, החזק ל-{{longDuration}}"
   },
   "modals": {
     "noChapters": "אין פרקים זמינים עבור ספר שמע זה.",

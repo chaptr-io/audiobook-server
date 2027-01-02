@@ -40,7 +40,7 @@
     "resultsLabel": "תוצאות חיפוש כללי",
     "allLibraries": "חפש בכל הספריות",
     "currentLibrary": "הספרייה הנוכחית",
-    "librariesCount": "{{count}} ספריות",
+    "librariesCount": "ספריות ({{count}})",
     "ariaLabel": "חיפוש בספרייה"
   },
   "auth": {

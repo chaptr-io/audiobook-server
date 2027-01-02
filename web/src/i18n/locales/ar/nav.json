@@ -40,7 +40,7 @@
     "resultsLabel": "نتائج البحث الشامل",
     "allLibraries": "البحث في كل المكتبات",
     "currentLibrary": "المكتبة الحالية",
-    "librariesCount": "{{count}} مكتبات",
+    "librariesCount": "المكتبات ({{count}})",
     "ariaLabel": "البحث في المكتبة"
   },
   "auth": {

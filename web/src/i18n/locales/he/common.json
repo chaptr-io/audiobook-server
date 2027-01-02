@@ -25,9 +25,11 @@
     "unknown": "לא ידוע"
   },
   "units": {
-    "book_one": "ספר {{count}}",
+    "book_one": "ספר אחד ({{count}})",
+    "book_two": "שני ספרים ({{count}})",
     "book_other": "{{count}} ספרים",
-    "chapter_one": "פרק {{count}}",
+    "chapter_one": "פרק אחד ({{count}})",
+    "chapter_two": "שני פרקים ({{count}})",
     "chapter_other": "{{count}} פרקים",
     "dayShort": "{{count}} י׳",
     "hourShort": "{{count}} ש׳",
