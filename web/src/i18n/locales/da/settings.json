@@ -16,8 +16,6 @@
     "languageDescription": "Vælg visningssprog for menuer, kontroller og datoer. Lydbogskatalogets metadata og søgeregioner forbliver uafhængige.",
     "languageLabel": "Visningssprog",
     "languageAuto": "Automatisk (Browser / Enhed — {{resolved}})",
-    "languageEnglish": "English",
-    "languageSpanish": "Español (spansk)",
     "languagePseudo": "Pseudosprog (Dev QA)",
     "appearanceTitle": "Udseende og temaer",
     "appearanceDescription": "Tilpas farver, overfladedybde og brugerfladestil.",

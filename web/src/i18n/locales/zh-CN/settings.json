@@ -16,8 +16,6 @@
     "languageDescription": "选择菜单、控件和日期的显示语言。有声书目录元数据和搜索区域保持独立。",
     "languageLabel": "显示语言",
     "languageAuto": "自动（浏览器 / 设备 — {{resolved}}）",
-    "languageEnglish": "English（英语）",
-    "languageSpanish": "Español（西班牙语）",
     "languagePseudo": "伪语言环境（开发测试）",
     "appearanceTitle": "外观与主题",
     "appearanceDescription": "自定义配色、界面层级与边框风格。",

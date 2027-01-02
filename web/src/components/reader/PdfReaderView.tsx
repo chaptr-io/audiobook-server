@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { EpubChapterEntry } from '../../lib/ebook-sync';
 import type { ReaderPageInfo } from '../../lib/ebook-page-info';
 import { classifyReaderTapZone } from '../../lib/ebook-swipe';
@@ -402,6 +403,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(fun
     }
   };
 
+  const { t } = useTranslation('book');
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
       {/* Compact floating zoom & page toolbar */}
@@ -415,7 +417,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(fun
             type="button"
             onClick={prevPage}
             disabled={page <= 1}
-            aria-label="Previous PDF page"
+            aria-label={t('reader.pdfPrevPage')}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 text-stone-300 transition hover:bg-stone-800 disabled:opacity-40"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -427,7 +429,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(fun
             type="button"
             onClick={nextPage}
             disabled={numPages <= 0 || page >= numPages}
-            aria-label="Next PDF page"
+            aria-label={t('reader.pdfNextPage')}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 text-stone-300 transition hover:bg-stone-800 disabled:opacity-40"
           >
             <ChevronRight className="h-4 w-4" />
@@ -441,7 +443,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(fun
               setFitMode('custom');
               setZoom((z) => Math.max(0.5, Math.round((z - 0.15) * 100) / 100));
             }}
-            aria-label="Zoom out"
+            aria-label={t('reader.pdfZoomOut')}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 text-stone-300 transition hover:bg-stone-800"
           >
             <ZoomOut className="h-3.5 w-3.5" />
@@ -449,14 +451,16 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(fun
           <button
             type="button"
             onClick={() => setFitMode((m) => (m === 'width' ? 'page' : 'width'))}
-            title={fitMode === 'width' ? 'Switch to Fit Page' : 'Switch to Fit Width'}
+            title={
+              fitMode === 'width' ? t('reader.pdfSwitchToFitPage') : t('reader.pdfSwitchToFitWidth')
+            }
             className="inline-flex h-7 items-center gap-1 rounded-lg border border-stone-800 px-2 text-[11px] font-medium text-stone-300 transition hover:bg-stone-800"
           >
             <Maximize2 className="h-3 w-3" />
             {fitMode === 'width'
-              ? 'Fit Width'
+              ? t('reader.pdfFitWidth')
               : fitMode === 'page'
-                ? 'Fit Page'
+                ? t('reader.pdfFitPage')
                 : `${Math.round(zoom * 100)}%`}
           </button>
           <button
@@ -465,7 +469,7 @@ export const PdfReaderView = forwardRef<PdfReaderHandle, PdfReaderViewProps>(fun
               setFitMode('custom');
               setZoom((z) => Math.min(3, Math.round((z + 0.15) * 100) / 100));
             }}
-            aria-label="Zoom in"
+            aria-label={t('reader.pdfZoomIn')}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 text-stone-300 transition hover:bg-stone-800"
           >
             <ZoomIn className="h-3.5 w-3.5" />

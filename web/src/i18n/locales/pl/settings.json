@@ -16,8 +16,6 @@
     "languageDescription": "Wybierz język wyświetlania menu, kontrolek i dat. Metadane katalogu audiobooków i regiony wyszukiwania pozostają niezależne.",
     "languageLabel": "Język wyświetlania",
     "languageAuto": "Automatyczny (Przeglądarka / Urządzenie — {{resolved}})",
-    "languageEnglish": "English",
-    "languageSpanish": "Español (Hiszpański)",
     "languagePseudo": "Pseudo-locale (Dev QA)",
     "appearanceTitle": "Wygląd i motywy",
     "appearanceDescription": "Dostosuj kolory, głębię powierzchni i styl interfejsu.",

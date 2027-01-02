@@ -16,8 +16,6 @@
     "languageDescription": "Wählen Sie die Anzeigesprache für Menüs, Steuerelemente und Datumsangaben. Katalog-Metadaten und Suchregionen bleiben davon unabhängig.",
     "languageLabel": "Anzeigesprache",
     "languageAuto": "Automatisch (Browser / Gerät — {{resolved}})",
-    "languageEnglish": "English (Englisch)",
-    "languageSpanish": "Español (Spanisch)",
     "languagePseudo": "Pseudo-Gebietsschema (Dev QA)",
     "appearanceTitle": "Darstellung & Designs",
     "appearanceDescription": "Passen Sie Farben, Oberflächentiefe und Benutzeroberfläche an.",

@@ -1,6 +1,7 @@
 import { Check, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   parsePdfPageFromCfi,
@@ -103,6 +104,7 @@ interface FoliateViewElement extends HTMLElement {
 const MODAL_DISMISS_TAP_GUARD_MS = 400;
 
 export function EbookReaderPage() {
+  const { t } = useTranslation('book');
   const { id: bookId, ebookId: ebookIdParam } = useParams<{ id: string; ebookId?: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -238,13 +240,13 @@ export function EbookReaderPage() {
         if (cancelled || !detail) return;
         setBook(detail);
         if (!detail.ebooks || detail.ebooks.length === 0) {
-          setError('This book does not have any ebooks attached.');
+          setError(t('reader.noEbooksAttached'));
           setLoading(false);
           return;
         }
       } catch (err) {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Failed to load book.');
+        setError(err instanceof Error ? err.message : t('reader.loadFailed'));
         setLoading(false);
       }
     })();
@@ -940,7 +942,7 @@ export function EbookReaderPage() {
 
   const safeFraction = readingPos && Number.isFinite(readingPos.fraction) ? readingPos.fraction : 0;
   const percentText = `${Math.round(safeFraction * 100)}%`;
-  const chapterText = readingPos?.chapterTitle ?? book?.title ?? 'Reader';
+  const chapterText = readingPos?.chapterTitle ?? book?.title ?? t('reader.defaultTitle');
   const effectivePageInfo: ReaderPageInfo = pageInfo ?? {
     bookPage: null,
     bookTotalPages: null,
@@ -952,7 +954,10 @@ export function EbookReaderPage() {
   const chromePageSummary = formatChromePageSummary(effectivePageInfo);
   const chapterPageSuffix =
     effectivePageInfo.chapterPage !== null && effectivePageInfo.chapterTotalPages !== null
-      ? ` · Page ${effectivePageInfo.chapterPage} of ${effectivePageInfo.chapterTotalPages}`
+      ? ` · ${t('reader.chapterPageProgress', {
+          current: effectivePageInfo.chapterPage,
+          total: effectivePageInfo.chapterTotalPages,
+        })}`
       : '';
   const readingFooter = formatReaderFooter(
     effectivePageInfo,
@@ -1023,7 +1028,7 @@ export function EbookReaderPage() {
         <div className="relative min-h-0 flex-1 overflow-hidden pt-7">
           {loading && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-stone-950/90 text-sm text-stone-400">
-              Loading ebook…
+              {t('reader.loadingEbook')}
             </div>
           )}
           {error && (
@@ -1034,7 +1039,7 @@ export function EbookReaderPage() {
                 onClick={() => navigate(bookId ? `/books/${bookId}` : '/')}
                 className="rounded-full bg-stone-800 px-4 py-2 text-xs font-semibold text-stone-100 hover:bg-stone-700"
               >
-                Return to Book
+                {t('reader.returnToBook')}
               </button>
             </div>
           )}
@@ -1110,22 +1115,22 @@ export function EbookReaderPage() {
       {switcherOpen && book && book.ebooks.length > 1 && (
         <Modal
           onClose={handleCloseSwitcher}
-          ariaLabel="Switch Ebook"
+          ariaLabel={t('reader.switchEbookModalTitle')}
           variant="sheet"
           backdropClassName="animate-backdrop-in"
           panelClassName="animate-modal-in max-w-md rounded-t-2xl sm:rounded-2xl border border-stone-800 bg-stone-900 theme-sheet-shadow"
         >
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-5 py-3.5">
             <div>
-              <h2 className="text-sm font-semibold text-stone-100">Switch Ebook</h2>
-              <p className="mt-0.5 text-xs text-stone-400">
-                Reading progress is saved separately for each file.
-              </p>
+              <h2 className="text-sm font-semibold text-stone-100">
+                {t('reader.switchEbookModalTitle')}
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-400">{t('reader.switchEbookSubtitle')}</p>
             </div>
             <button
               type="button"
               onClick={handleCloseSwitcher}
-              aria-label="Close ebook switcher"
+              aria-label={t('reader.closeSwitcher')}
               className="inline-flex h-8 w-8 items-center justify-center rounded-full text-stone-400 hover:bg-stone-800 hover:text-stone-100"
             >
               <X className="h-4 w-4" />
@@ -1164,14 +1169,18 @@ export function EbookReaderPage() {
                       </span>
                       {eb.isPrimary && (
                         <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                          Primary
+                          {t('reader.primaryBadge')}
                         </span>
                       )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-stone-400">
                       {eb.label && <span className="truncate">{eb.filename}</span>}
                       <span>{formatBytes(eb.sizeBytes)}</span>
-                      {rpPct > 0 && <span className="text-amber-300">{rpPct}% read</span>}
+                      {rpPct > 0 && (
+                        <span className="text-amber-300">
+                          {t('reader.percentRead', { percent: rpPct })}
+                        </span>
+                      )}
                     </div>
                   </div>
                   {isActive && <Check className="h-4 w-4 shrink-0 text-amber-400" />}

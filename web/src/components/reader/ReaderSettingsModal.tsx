@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { DEFAULT_READER_SETTINGS, type ReaderSettingsValue } from '../../lib/reader-settings';
 import { LockableSlider } from '../settings/LockableSlider';
 import { Modal } from '../ui/Modal';
@@ -22,6 +23,7 @@ export function ReaderSettingsModal({
   onChange,
   onClose,
 }: ReaderSettingsModalProps) {
+  const { t } = useTranslation('book');
   const update = <K extends keyof ReaderSettingsValue>(key: K, val: ReaderSettingsValue[K]) => {
     onChange({ ...value, [key]: val });
   };
@@ -31,17 +33,17 @@ export function ReaderSettingsModal({
   return (
     <Modal
       onClose={onClose}
-      ariaLabel="Reader Settings"
+      ariaLabel={t('reader.settingsTitle')}
       variant="sheet"
       backdropClassName="animate-backdrop-in"
       panelClassName="animate-modal-in max-w-md rounded-t-2xl border border-stone-800 bg-stone-900 theme-sheet-shadow sm:rounded-2xl"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-4 py-3">
-        <span className="text-sm font-semibold text-stone-100">Reader Settings</span>
+        <span className="text-sm font-semibold text-stone-100">{t('reader.settingsTitle')}</span>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close reader settings"
+          aria-label={t('reader.closeSettings')}
           className="inline-flex h-8 w-8 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
         >
           <X className="h-4 w-4" />
@@ -51,15 +53,15 @@ export function ReaderSettingsModal({
         {/* Theme Mode */}
         <div className="space-y-2">
           <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-            Page Theme
+            {t('reader.pageTheme')}
           </span>
           <div className="grid grid-cols-4 gap-2">
             {(
               [
-                ['app', 'App'],
-                ['sepia', 'Sepia'],
-                ['light', 'Light'],
-                ['dark', 'Dark'],
+                ['app', t('reader.themeApp')],
+                ['sepia', t('reader.themeSepia')],
+                ['light', t('reader.themeLight')],
+                ['dark', t('reader.themeDark')],
               ] as const
             ).map(([mode, label]) => (
               <button
@@ -84,15 +86,15 @@ export function ReaderSettingsModal({
             {/* Font Family */}
             <div className="space-y-2">
               <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-                Font Family
+                {t('reader.fontFamily')}
               </span>
               <div className="grid grid-cols-4 gap-2">
                 {(
                   [
-                    ['serif', 'Serif'],
-                    ['sans', 'Sans'],
-                    ['mono', 'Mono'],
-                    ['publisher', 'Publisher'],
+                    ['serif', t('reader.fontSerif')],
+                    ['sans', t('reader.fontSans')],
+                    ['mono', t('reader.fontMono')],
+                    ['publisher', t('reader.fontPublisher')],
                   ] as const
                 ).map(([family, label]) => (
                   <button
@@ -118,7 +120,7 @@ export function ReaderSettingsModal({
                   htmlFor="reader-font-size"
                   className="text-xs font-semibold uppercase tracking-wide text-stone-400"
                 >
-                  Font Size
+                  {t('reader.fontSize')}
                 </label>
                 <span className="text-xs font-medium tabular-nums text-stone-300">
                   {value.fontSize}%
@@ -131,7 +133,7 @@ export function ReaderSettingsModal({
                 step={5}
                 value={value.fontSize}
                 onChange={(e) => update('fontSize', Number(e.target.value))}
-                lockLabel="font size"
+                lockLabel={t('reader.fontSizeLockLabel')}
                 size="sm"
               />
             </div>
@@ -143,7 +145,7 @@ export function ReaderSettingsModal({
                   htmlFor="reader-line-height"
                   className="text-xs font-semibold uppercase tracking-wide text-stone-400"
                 >
-                  Line Spacing
+                  {t('reader.lineSpacing')}
                 </label>
                 <span className="text-xs font-medium tabular-nums text-stone-300">
                   {value.lineHeight.toFixed(1)}×
@@ -156,7 +158,7 @@ export function ReaderSettingsModal({
                 step={0.1}
                 value={value.lineHeight}
                 onChange={(e) => update('lineHeight', Number(e.target.value))}
-                lockLabel="line spacing"
+                lockLabel={t('reader.lineSpacingLockLabel')}
                 size="sm"
               />
             </div>
@@ -165,13 +167,13 @@ export function ReaderSettingsModal({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-                  Reading Flow
+                  {t('reader.readingFlow')}
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
-                      ['paginated', 'Pages'],
-                      ['scrolled', 'Scroll'],
+                      ['paginated', t('reader.flowPages')],
+                      ['scrolled', t('reader.flowScroll')],
                     ] as const
                   ).map(([flow, label]) => (
                     <button
@@ -192,14 +194,14 @@ export function ReaderSettingsModal({
 
               <div className="space-y-2">
                 <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-                  Margins
+                  {t('reader.margins')}
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      ['narrow', 'S'],
-                      ['medium', 'M'],
-                      ['wide', 'L'],
+                      ['narrow', t('reader.marginSmall')],
+                      ['medium', t('reader.marginMedium')],
+                      ['wide', t('reader.marginLarge')],
                     ] as const
                   ).map(([margin, label]) => (
                     <button
@@ -225,14 +227,14 @@ export function ReaderSettingsModal({
         {hasAudio && (
           <div className="space-y-2 border-t border-stone-800 pt-4">
             <span className="block text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Audio Position Sync
+              {t('reader.audioSyncTitle')}
             </span>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  ['off', 'Prompt Only'],
-                  ['forward', 'Forward Auto'],
-                  ['bidirectional', 'Always Auto'],
+                  ['off', t('reader.audioSyncOff')],
+                  ['forward', t('reader.audioSyncForward')],
+                  ['bidirectional', t('reader.audioSyncBidirectional')],
                 ] as const
               ).map(([mode, label]) => (
                 <button
@@ -251,10 +253,10 @@ export function ReaderSettingsModal({
             </div>
             <p className="text-xs text-stone-400">
               {value.autoSync === 'off'
-                ? 'Keep reading and listening positions separate, with a one-tap banner to sync when they differ.'
+                ? t('reader.audioSyncOffHelp')
                 : value.autoSync === 'forward'
-                  ? 'Automatically jump forward to match whichever position is further ahead.'
-                  : 'Automatically keep reading and paused audio positions synchronized.'}
+                  ? t('reader.audioSyncForwardHelp')
+                  : t('reader.audioSyncBidirectionalHelp')}
             </p>
           </div>
         )}

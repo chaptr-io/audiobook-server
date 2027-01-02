@@ -1,5 +1,8 @@
 package com.audiobookserver.app.media
 
+import android.content.Context
+import android.content.res.Resources
+import com.audiobookserver.app.R
 import com.audiobookserver.app.data.ApiClient
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.BookSummaryDto
@@ -9,6 +12,7 @@ import com.audiobookserver.app.data.DownloadedBookRecord
 import com.audiobookserver.app.data.LibrarySummaryDto
 import com.audiobookserver.app.data.ProgressDto
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
@@ -178,5 +182,39 @@ class AutoBrowseTreeTest {
         assertEquals(listOf("BOOK:b-hobbit"), tree.search("tolkien").map { it.mediaId })
         assertEquals(listOf("BOOK:b-hobbit"), tree.search("middle-earth").map { it.mediaId })
         assertTrue(tree.search("nonexistent").isEmpty())
+    }
+
+    @Test
+    fun `book count subtitle handles singular and plural fallback and localized resources`() = runTest {
+        val api = mockk<ApiClient>()
+        coEvery { api.listLibraries() } returns listOf(
+            LibrarySummaryDto(id = "l1", name = "Single", bookCount = 1),
+            LibrarySummaryDto(id = "l2", name = "Many", bookCount = 10),
+        )
+
+        val fallbackTree = AutoBrowseTree(api)
+        val fallbackLibs = fallbackTree.getChildren(AutoBrowseTree.TAB_LIBRARIES)
+        assertEquals("1 book", fallbackLibs[0].mediaMetadata.subtitle.toString())
+        assertEquals("10 books", fallbackLibs[1].mediaMetadata.subtitle.toString())
+        val fallbackBook = fallbackTree.bookToPlayableItem(
+            BookSummaryDto(id = "b1", libraryId = "l1", title = "No Author"),
+        )
+        assertEquals("Unknown Author", fallbackBook.mediaMetadata.artist.toString())
+
+        val mockResources = mockk<Resources>()
+        every { mockResources.getQuantityString(R.plurals.auto_book_count, 1, 1) } returns "1 livre"
+        every { mockResources.getQuantityString(R.plurals.auto_book_count, 10, 10) } returns "10 livres"
+        val mockContext = mockk<Context>()
+        every { mockContext.resources } returns mockResources
+        every { mockContext.getString(R.string.auto_unknown_author) } returns "Auteur inconnu"
+
+        val localizedTree = AutoBrowseTree(api, context = mockContext)
+        val localizedLibs = localizedTree.getChildren(AutoBrowseTree.TAB_LIBRARIES)
+        assertEquals("1 livre", localizedLibs[0].mediaMetadata.subtitle.toString())
+        assertEquals("10 livres", localizedLibs[1].mediaMetadata.subtitle.toString())
+        val localizedBook = localizedTree.bookToPlayableItem(
+            BookSummaryDto(id = "b1", libraryId = "l1", title = "No Author"),
+        )
+        assertEquals("Auteur inconnu", localizedBook.mediaMetadata.artist.toString())
     }
 }

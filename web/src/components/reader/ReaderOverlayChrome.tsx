@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { FormattedReaderFooter } from '../../lib/ebook-page-info';
 
 export function ReaderOverlayChrome({
@@ -92,6 +93,10 @@ export function ReaderOverlayChrome({
   onToggleAudio: () => void;
   children: ReactNode;
 }) {
+  const { t } = useTranslation(['book', 'common']);
+  const bannerParts = t('book:reader.audioPositionBanner', {
+    target: '__TARGET__',
+  }).split('__TARGET__');
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Top Reader Chrome (overlay) */}
@@ -107,14 +112,14 @@ export function ReaderOverlayChrome({
           <button
             type="button"
             onClick={onBack}
-            aria-label="Back to book"
+            aria-label={t('book:reader.backToBook')}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-stone-100">
-              {bookTitle ?? 'Loading…'}
+              {bookTitle ?? t('common:states.loading')}
             </p>
             <p className="truncate text-xs text-stone-400">
               {chapterText}
@@ -128,8 +133,8 @@ export function ReaderOverlayChrome({
             <button
               type="button"
               onClick={onOpenSwitcher}
-              aria-label="Switch ebook file"
-              title={`Switch ebook (${ebookCount} files)`}
+              aria-label={t('book:reader.switchEbookAria')}
+              title={t('book:reader.switchEbookCountTitle', { count: ebookCount })}
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-800 bg-stone-900 px-3 text-xs font-semibold text-stone-200 hover:border-amber-500/40 hover:text-amber-300"
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
@@ -144,11 +149,15 @@ export function ReaderOverlayChrome({
               type="button"
               onClick={onToggleFollowAudio}
               aria-pressed={followAudio}
-              aria-label={followAudio ? 'Follow Audio on' : 'Follow Audio off'}
+              aria-label={
+                followAudio
+                  ? t('book:reader.followAudioOnAria')
+                  : t('book:reader.followAudioOffAria')
+              }
               title={
                 followAudio
-                  ? 'Auto-following audio highlights (click to pause following)'
-                  : 'Click to follow audio highlights automatically'
+                  ? t('book:reader.followAudioOnTitle')
+                  : t('book:reader.followAudioOffTitle')
               }
               className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
                 followAudio
@@ -157,7 +166,9 @@ export function ReaderOverlayChrome({
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{followAudio ? 'Following' : 'Follow'}</span>
+              <span className="hidden sm:inline">
+                {followAudio ? t('book:reader.following') : t('book:reader.follow')}
+              </span>
             </button>
           )}
           {canSyncAudio && (
@@ -165,18 +176,18 @@ export function ReaderOverlayChrome({
               type="button"
               disabled={syncingAudio}
               onClick={onPushReadingToAudio}
-              title="Update audiobook position to match current reading location"
+              title={t('book:reader.syncAudioTitle')}
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-800 bg-stone-900 px-3 text-xs font-medium text-stone-200 hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingAudio ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Sync Audio</span>
+              <span className="hidden sm:inline">{t('book:reader.syncAudio')}</span>
             </button>
           )}
           <button
             type="button"
             onClick={onOpenToc}
-            aria-label="Table of contents"
-            title="Table of contents"
+            aria-label={t('book:reader.toc')}
+            title={t('book:reader.toc')}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
           >
             <List className="h-5 w-5" />
@@ -184,8 +195,8 @@ export function ReaderOverlayChrome({
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="Reader settings"
-            title="Reader settings"
+            aria-label={t('book:reader.settings')}
+            title={t('book:reader.settings')}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
           >
             <Settings2 className="h-5 w-5" />
@@ -203,7 +214,9 @@ export function ReaderOverlayChrome({
           <div className="flex min-w-0 items-center gap-2 text-stone-200">
             <Headphones className="h-4 w-4 shrink-0 text-amber-400" />
             <span className="truncate">
-              Audio is at <strong className="text-amber-300">{audioTargetLabel}</strong>
+              {bannerParts[0]}
+              <strong className="text-amber-300">{audioTargetLabel}</strong>
+              {bannerParts.slice(1).join('')}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -212,12 +225,12 @@ export function ReaderOverlayChrome({
               onClick={onJumpToAudioPosition}
               className="rounded-full bg-amber-500 px-3 py-1 font-semibold text-stone-950 hover:bg-amber-400"
             >
-              Jump here
+              {t('book:reader.jumpHere')}
             </button>
             <button
               type="button"
               onClick={onDismissSyncBanner}
-              aria-label="Dismiss sync banner"
+              aria-label={t('book:reader.dismissSyncBanner')}
               className="inline-flex h-7 w-7 items-center justify-center rounded-full text-stone-400 hover:bg-stone-800 hover:text-stone-200"
             >
               <X className="h-3.5 w-3.5" />
@@ -237,8 +250,10 @@ export function ReaderOverlayChrome({
           aria-hidden={chromeVisible}
           aria-label={
             readingFooter
-              ? `Reading progress: ${[readingFooter.left, readingFooter.right].filter(Boolean).join(', ')}. Tap to change display.`
-              : 'Reading footer hidden. Tap to show page numbers.'
+              ? t('book:reader.footerProgressAria', {
+                  summary: [readingFooter.left, readingFooter.right].filter(Boolean).join(', '),
+                })
+              : t('book:reader.footerHiddenAria')
           }
           className="flex h-7 w-full shrink-0 items-center justify-between gap-3 px-4 text-[11px] font-medium tabular-nums select-none transition-opacity"
           style={{
@@ -252,7 +267,7 @@ export function ReaderOverlayChrome({
               <span className="shrink-0 opacity-60">{readingFooter.right}</span>
             </>
           ) : (
-            <span className="sr-only">Show page numbers</span>
+            <span className="sr-only">{t('book:reader.showPageNumbers')}</span>
           )}
         </button>
       ) : (
@@ -277,7 +292,7 @@ export function ReaderOverlayChrome({
             <button
               type="button"
               onClick={onPrevPage}
-              aria-label="Previous page"
+              aria-label={t('book:reader.previousPage')}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
             >
               <ChevronLeft className="h-5 w-5" />
@@ -288,7 +303,7 @@ export function ReaderOverlayChrome({
             <button
               type="button"
               onClick={onNextPage}
-              aria-label="Next page"
+              aria-label={t('book:reader.nextPage')}
               className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
             >
               <ChevronRight className="h-5 w-5" />
@@ -302,7 +317,7 @@ export function ReaderOverlayChrome({
                 <button
                   type="button"
                   onClick={onRewindAudio}
-                  aria-label="Rewind audio"
+                  aria-label={t('book:reader.rewindAudio')}
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
                 >
                   <RotateCcw className="h-4 w-4" />
@@ -311,18 +326,20 @@ export function ReaderOverlayChrome({
               <button
                 type="button"
                 onClick={onToggleAudio}
-                aria-label={isAudioPlaying ? 'Pause audio' : 'Play audio'}
+                aria-label={
+                  isAudioPlaying ? t('book:reader.pauseAudio') : t('book:reader.playAudio')
+                }
                 className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 hover:bg-amber-400"
               >
                 {isAudioPlaying ? (
                   <>
                     <Pause className="h-3.5 w-3.5" />
-                    <span>Pause</span>
+                    <span>{t('book:actions.pause')}</span>
                   </>
                 ) : (
                   <>
                     <Play className="h-3.5 w-3.5" />
-                    <span>Listen</span>
+                    <span>{t('book:reader.listen')}</span>
                   </>
                 )}
               </button>
@@ -330,7 +347,7 @@ export function ReaderOverlayChrome({
                 <button
                   type="button"
                   onClick={onForwardAudio}
-                  aria-label="Forward audio"
+                  aria-label={t('book:reader.forwardAudio')}
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-300 hover:bg-stone-800 hover:text-stone-100"
                 >
                   <RotateCw className="h-4 w-4" />

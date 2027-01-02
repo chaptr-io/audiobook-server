@@ -16,8 +16,6 @@
     "languageDescription": "Escolha o idioma de exibição para menus, controles e datas. Os metadados do catálogo de audiolivros e as regiões de busca permanecem independentes.",
     "languageLabel": "Idioma de exibição",
     "languageAuto": "Automático (Navegador / Dispositivo — {{resolved}})",
-    "languageEnglish": "English (Inglês)",
-    "languageSpanish": "Español (Espanhol)",
     "languagePseudo": "Pseudo-idioma (Dev QA)",
     "appearanceTitle": "Aparência e Temas",
     "appearanceDescription": "Personalize cores, elevação de superfícies e estilo da interface.",

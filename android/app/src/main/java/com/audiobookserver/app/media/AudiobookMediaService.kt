@@ -999,6 +999,7 @@ class AudiobookMediaService : MediaLibraryService() {
     internal fun buildMediaButtonPreferences(): ImmutableList<CommandButton> = buildMediaButtonPreferences(
         rewindSec = app.serverConfigStore.rewindSec,
         forwardSec = app.serverConfigStore.forwardSec,
+        context = this,
     )
 
     internal fun stopTicker() {
@@ -1597,15 +1598,22 @@ class AudiobookMediaService : MediaLibraryService() {
         fun buildMediaButtonPreferences(
             rewindSec: Int,
             forwardSec: Int,
+            context: Context? = null,
         ): ImmutableList<CommandButton> = ImmutableList.of(
             CommandButton.Builder(CommandButton.ICON_REWIND)
-                .setDisplayName("Rewind ${rewindSec}s")
+                .setDisplayName(
+                    context?.getString(R.string.media_action_rewind, rewindSec)
+                        ?: "Rewind ${rewindSec}s",
+                )
                 .setCustomIconResId(R.drawable.ic_rewind)
                 .setSessionCommand(SessionCommand(CMD_REWIND, Bundle()))
                 .setSlots(CommandButton.SLOT_BACK)
                 .build(),
             CommandButton.Builder(CommandButton.ICON_FAST_FORWARD)
-                .setDisplayName("Forward ${forwardSec}s")
+                .setDisplayName(
+                    context?.getString(R.string.media_action_forward, forwardSec)
+                        ?: "Forward ${forwardSec}s",
+                )
                 .setCustomIconResId(R.drawable.ic_forward)
                 .setSessionCommand(SessionCommand(CMD_FORWARD, Bundle()))
                 .setSlots(CommandButton.SLOT_FORWARD)

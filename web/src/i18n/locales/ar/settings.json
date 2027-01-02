@@ -16,8 +16,6 @@
     "languageDescription": "اختر لغة العرض للقوائم وعناصر التحكم والتواريخ. تبقى البيانات الوصفية لفهرس الكتب الصوتية ومناطق البحث مستقلة.",
     "languageLabel": "لغة العرض",
     "languageAuto": "تلقائي (المتصفح / الجهاز — {{resolved}})",
-    "languageEnglish": "English",
-    "languageSpanish": "Español (الإسبانية)",
     "languagePseudo": "لغة تجريبية (Dev QA)",
     "appearanceTitle": "المظهر والسمات",
     "appearanceDescription": "خصّص الألوان وبروز الأسطح ونمط الواجهة.",

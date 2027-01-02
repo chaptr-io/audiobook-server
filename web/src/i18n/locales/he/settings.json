@@ -16,8 +16,6 @@
     "languageDescription": "בחר את שפת התצוגה עבור תפריטים, פקדים ותאריכים. מטא-נתוני קטלוג ספרי השמע ואזורי החיפוש נשארים עצמאיים.",
     "languageLabel": "שפת תצוגה",
     "languageAuto": "אוטומטי (דפדפן / מכשיר — {{resolved}})",
-    "languageEnglish": "English",
-    "languageSpanish": "Español (ספרדית)",
     "languagePseudo": "שפת דמה (Dev QA)",
     "appearanceTitle": "מראה וערכות עיצוב",
     "appearanceDescription": "התאם אישית צבעים, עומק משטחים וסגנון ממשק.",

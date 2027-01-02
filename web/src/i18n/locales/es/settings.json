@@ -16,8 +16,6 @@
     "languageDescription": "Elige el idioma de los menús, controles y fechas. Los metadatos y regiones de búsqueda de audiolibros permanecen independientes.",
     "languageLabel": "Idioma de pantalla",
     "languageAuto": "Automático (Navegador / Dispositivo — {{resolved}})",
-    "languageEnglish": "English (Inglés)",
-    "languageSpanish": "Español",
     "languagePseudo": "Pseudo-idioma (QA Dev)",
     "appearanceTitle": "Apariencia y temas",
     "appearanceDescription": "Personaliza colores, elevación de superficies y estilo de interfaz.",

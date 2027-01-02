@@ -16,8 +16,6 @@
     "languageDescription": "Choisissez la langue d'affichage des menus, commandes et dates. Les métadonnées du catalogue et les régions de recherche restent indépendantes.",
     "languageLabel": "Langue d'affichage",
     "languageAuto": "Automatique (Navigateur / Appareil — {{resolved}})",
-    "languageEnglish": "English (Anglais)",
-    "languageSpanish": "Español (Espagnol)",
     "languagePseudo": "Pseudo-locale (Dev QA)",
     "appearanceTitle": "Apparence et thèmes",
     "appearanceDescription": "Personnalisez les couleurs, le relief des surfaces et le style de l'interface.",

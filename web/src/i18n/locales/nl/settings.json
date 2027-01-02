@@ -16,8 +16,6 @@
     "languageDescription": "Kies de weergavetaal voor menu's, bedieningselementen en datums. Metadata van luisterboeken en zoekregio's blijven onafhankelijk.",
     "languageLabel": "Weergavetaal",
     "languageAuto": "Automatisch (Browser / Apparaat — {{resolved}})",
-    "languageEnglish": "English",
-    "languageSpanish": "Español (Spaans)",
     "languagePseudo": "Pseudo-locale (Dev QA)",
     "appearanceTitle": "Weergave en thema's",
     "appearanceDescription": "Pas kleuren, oppervlaktediepte en interface-stijl aan.",

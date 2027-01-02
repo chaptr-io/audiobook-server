@@ -16,8 +16,6 @@
     "languageDescription": "メニュー、操作ボタン、日付の表示言語を選択します。オーディオブックのカタログ情報や検索地域は独立して維持されます。",
     "languageLabel": "表示言語",
     "languageAuto": "自動（ブラウザ / デバイス — {{resolved}}）",
-    "languageEnglish": "English",
-    "languageSpanish": "Español（スペイン語）",
     "languagePseudo": "疑似ロケール (Dev QA)",
     "appearanceTitle": "外観とテーマ",
     "appearanceDescription": "カラー、サーフェスの立体感、UIスタイルをカスタマイズします。",

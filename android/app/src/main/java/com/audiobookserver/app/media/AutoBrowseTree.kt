@@ -24,6 +24,9 @@ class AutoBrowseTree(
     private val context: Context? = null,
 ) {
     private fun str(resId: Int, fallback: String): String = context?.getString(resId) ?: fallback
+
+    private fun bookCountSubtitle(count: Int): String = context?.resources?.getQuantityString(R.plurals.auto_book_count, count, count)
+        ?: if (count == 1) "1 book" else "$count books"
     fun buildRootExtras(existing: Bundle? = null): Bundle {
         val bundle = if (existing != null) Bundle(existing) else Bundle()
         bundle.putInt(
@@ -72,19 +75,19 @@ class AutoBrowseTree(
             mediaId.startsWith(PREFIX_LIBRARY) -> {
                 val libId = mediaId.removePrefix(PREFIX_LIBRARY)
                 val lib = suspendRunCatching { apiClient.listLibraries().firstOrNull { it.id == libId } }.getOrNull()
-                browsableItem(mediaId, lib?.name ?: str(R.string.auto_fallback_library, "Library"), lib?.let { "${it.bookCount} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                browsableItem(mediaId, lib?.name ?: str(R.string.auto_fallback_library, "Library"), lib?.let { bookCountSubtitle(it.bookCount) }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             }
 
             mediaId.startsWith(PREFIX_SERIES) -> {
                 val seriesId = mediaId.removePrefix(PREFIX_SERIES)
                 val series = suspendRunCatching { apiClient.getSeries(seriesId) }.getOrNull()
-                browsableItem(mediaId, series?.name ?: str(R.string.auto_fallback_series, "Series"), series?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                browsableItem(mediaId, series?.name ?: str(R.string.auto_fallback_series, "Series"), series?.let { bookCountSubtitle(it.books.size) }, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             }
 
             mediaId.startsWith(PREFIX_AUTHOR) -> {
                 val authorId = mediaId.removePrefix(PREFIX_AUTHOR)
                 val author = suspendRunCatching { apiClient.getAuthor(authorId) }.getOrNull()
-                browsableItem(mediaId, author?.name ?: str(R.string.auto_fallback_author, "Author"), author?.let { "${it.books.size} books" }, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
+                browsableItem(mediaId, author?.name ?: str(R.string.auto_fallback_author, "Author"), author?.let { bookCountSubtitle(it.books.size) }, MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
             }
 
             mediaId.startsWith(PREFIX_BOOK) -> {
@@ -177,7 +180,7 @@ class AutoBrowseTree(
                         browsableItem(
                             id = "$PREFIX_LIBRARY${lib.id}",
                             title = lib.name,
-                            subtitle = "${lib.bookCount} books",
+                            subtitle = bookCountSubtitle(lib.bookCount),
                             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                         )
                     }
@@ -194,7 +197,7 @@ class AutoBrowseTree(
                         browsableItem(
                             id = "$PREFIX_SERIES${series.id}",
                             title = series.name,
-                            subtitle = "${series.bookCount} books",
+                            subtitle = bookCountSubtitle(series.bookCount),
                             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                         )
                     }
@@ -211,7 +214,7 @@ class AutoBrowseTree(
                         browsableItem(
                             id = "$PREFIX_AUTHOR${author.id}",
                             title = author.name,
-                            subtitle = "${author.bookCount} books",
+                            subtitle = bookCountSubtitle(author.bookCount),
                             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
                         )
                     }
@@ -394,7 +397,7 @@ class AutoBrowseTree(
                 browsableItem(
                     id = "$PREFIX_LIBRARY$libId",
                     title = resolvedName ?: str(R.string.auto_fallback_library, "Library"),
-                    subtitle = "${recs.size} books",
+                    subtitle = bookCountSubtitle(recs.size),
                     mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                 )
             }
@@ -419,7 +422,7 @@ class AutoBrowseTree(
             browsableItem(
                 id = "$PREFIX_SERIES$id",
                 title = pair.first,
-                subtitle = "${pair.second} books",
+                subtitle = bookCountSubtitle(pair.second),
                 mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
             )
         }
@@ -444,7 +447,7 @@ class AutoBrowseTree(
             browsableItem(
                 id = "$PREFIX_AUTHOR$id",
                 title = pair.first,
-                subtitle = "${pair.second} books",
+                subtitle = bookCountSubtitle(pair.second),
                 mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
             )
         }
@@ -482,7 +485,7 @@ class AutoBrowseTree(
 
     fun bookToPlayableItem(book: BookSummaryDto): MediaItem {
         val authorText = book.author?.takeIf { it.isNotBlank() }
-            ?: book.authors.joinToString(", ") { it.name }.ifBlank { "Unknown Author" }
+            ?: book.authors.joinToString(", ") { it.name }.ifBlank { str(R.string.auto_unknown_author, "Unknown Author") }
         val seriesText = book.series?.let { s ->
             if (!book.seriesIndex.isNullOrBlank()) "$s #${book.seriesIndex}" else s
         }

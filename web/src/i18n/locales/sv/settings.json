@@ -16,8 +16,6 @@
     "languageDescription": "Välj visningsspråk för menyer, kontroller och datum. Metadata för ljudbokskatalogen och sökregioner förblir oberoende.",
     "languageLabel": "Visningsspråk",
     "languageAuto": "Automatiskt (Webbläsare / Enhet — {{resolved}})",
-    "languageEnglish": "English (Engelska)",
-    "languageSpanish": "Español (Spanska)",
     "languagePseudo": "Pseudospråk (Utvecklings-QA)",
     "appearanceTitle": "Utseende och teman",
     "appearanceDescription": "Anpassa färger, djup och gränssnittsstil.",

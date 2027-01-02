@@ -33,4 +33,10 @@
     <string name="offline_delete_download_message">要从此设备移除“%1$s”吗？联网后将恢复为在线流式播放模式。</string>
     <string name="offline_server_button">服务器</string>
     <string name="player_dismiss_error">忽略播放错误</string>
+    <plurals name="auto_book_count">
+        <item quantity="other">%d books</item>
+    </plurals>
+    <string name="auto_unknown_author">Unknown Author</string>
+    <string name="media_action_rewind">Rewind %1$ds</string>
+    <string name="media_action_forward">Forward %1$ds</string>
 </resources>

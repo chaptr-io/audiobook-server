@@ -16,8 +16,6 @@
     "languageDescription": "Scegli la lingua di visualizzazione per menu, controlli e date. I metadati del catalogo audiolibri e le regioni di ricerca restano indipendenti.",
     "languageLabel": "Lingua di visualizzazione",
     "languageAuto": "Automatica (Browser / Dispositivo — {{resolved}})",
-    "languageEnglish": "English",
-    "languageSpanish": "Español (Spagnolo)",
     "languagePseudo": "Pseudo-locale (Dev QA)",
     "appearanceTitle": "Aspetto e temi",
     "appearanceDescription": "Personalizza colori, elevazione delle superfici e stile dell'interfaccia.",

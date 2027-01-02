@@ -1,11 +1,14 @@
 package com.audiobookserver.app.media
 
+import android.content.Context
 import android.view.KeyEvent
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import com.audiobookserver.app.R
 import com.google.common.primitives.ImmutableIntArray
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,6 +43,22 @@ class MediaButtonPreferencesTest {
         assertEquals(ImmutableIntArray.of(CommandButton.SLOT_FORWARD), forward.slots)
         assertEquals("Forward 30s", forward.displayName.toString())
         assertEquals(R.drawable.ic_forward, forward.iconResId)
+    }
+
+    @Test
+    fun `buildMediaButtonPreferences resolves localized labels when context is provided`() {
+        val context = mockk<Context>()
+        every { context.getString(R.string.media_action_rewind, 15) } returns "Reculer de 15 s"
+        every { context.getString(R.string.media_action_forward, 30) } returns "Avancer de 30 s"
+
+        val buttons = AudiobookMediaService.buildMediaButtonPreferences(
+            rewindSec = 15,
+            forwardSec = 30,
+            context = context,
+        )
+
+        assertEquals("Reculer de 15 s", buttons[0].displayName.toString())
+        assertEquals("Avancer de 30 s", buttons[1].displayName.toString())
     }
 
     @Test

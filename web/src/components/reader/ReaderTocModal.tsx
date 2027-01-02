@@ -1,5 +1,6 @@
 import { Headphones, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { EpubChapterEntry } from '../../lib/ebook-sync';
 import { Modal } from '../ui/Modal';
 
@@ -20,6 +21,7 @@ export function ReaderTocModal({
   onSelectChapter,
   onClose,
 }: ReaderTocModalProps) {
+  const { t } = useTranslation('book');
   const activeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -35,17 +37,17 @@ export function ReaderTocModal({
   return (
     <Modal
       onClose={onClose}
-      ariaLabel="Table of Contents"
+      ariaLabel={t('reader.tocTitle')}
       variant="sheet"
       backdropClassName="animate-backdrop-in"
       panelClassName="animate-modal-in max-w-md rounded-t-2xl border border-stone-800 bg-stone-900 theme-sheet-shadow sm:rounded-2xl"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 px-4 py-3">
-        <span className="text-sm font-semibold text-stone-100">Table of Contents</span>
+        <span className="text-sm font-semibold text-stone-100">{t('reader.tocTitle')}</span>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close table of contents"
+          aria-label={t('reader.closeToc')}
           className="inline-flex h-8 w-8 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
         >
           <X className="h-4 w-4" />
@@ -53,9 +55,7 @@ export function ReaderTocModal({
       </div>
       <div className="min-h-0 flex-1 divide-y divide-stone-800/70 overflow-y-auto">
         {chapters.length === 0 ? (
-          <p className="p-6 text-center text-sm text-stone-400">
-            No table of contents entries found in this ebook.
-          </p>
+          <p className="p-6 text-center text-sm text-stone-400">{t('reader.tocEmpty')}</p>
         ) : (
           chapters.map((chapter) => {
             const isActive = activeChapterIndex === chapter.index;
@@ -81,7 +81,7 @@ export function ReaderTocModal({
                   <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-stone-400">
                     {hasAudioMatch && (
                       <span
-                        title="Matched with audiobook chapter"
+                        title={t('reader.matchedAudioChapter')}
                         className="inline-flex items-center text-amber-400/80"
                       >
                         <Headphones className="h-3.5 w-3.5" />

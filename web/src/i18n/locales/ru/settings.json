@@ -16,8 +16,6 @@
     "languageDescription": "Выберите язык отображения меню, элементов управления и дат. Метаданные каталога аудиокниг и регионы поиска остаются независимыми.",
     "languageLabel": "Язык интерфейса",
     "languageAuto": "Авто (Браузер / Устройство — {{resolved}})",
-    "languageEnglish": "English (Английский)",
-    "languageSpanish": "Español (Испанский)",
     "languagePseudo": "Псевдолокаль (QA разработчика)",
     "appearanceTitle": "Внешний вид и темы",
     "appearanceDescription": "Настройте цвета, глубину поверхностей и стиль интерфейса.",

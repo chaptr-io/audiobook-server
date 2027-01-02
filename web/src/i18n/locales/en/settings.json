@@ -16,8 +16,6 @@
     "languageDescription": "Choose the display language for menus, controls, and dates. Audiobook catalog metadata and search regions stay independent.",
     "languageLabel": "Display language",
     "languageAuto": "Auto (Browser / Device — {{resolved}})",
-    "languageEnglish": "English",
-    "languageSpanish": "Español (Spanish)",
     "languagePseudo": "Pseudo-locale (Dev QA)",
     "appearanceTitle": "Appearance & Themes",
     "appearanceDescription": "Customize colors, surface elevation, and chrome style.",

@@ -103,6 +103,40 @@ describe('i18n locale resolution & switching', () => {
     );
     expect(localizeServerError('UNKNOWN_CODE', 'Raw fallback')).toBe('Raw fallback');
   });
+
+  it('exposes ebook reader keys and omits stale languageEnglish/languageSpanish keys', () => {
+    expect(i18n.t('book:reader.settingsTitle')).toBe('Reader Settings');
+    expect(i18n.t('book:reader.switchEbookCountTitle', { count: 3 })).toBe(
+      'Switch ebook (3 files)'
+    );
+    expect(i18n.t('book:reader.chapterPageProgress', { current: 2, total: 9 })).toBe('Page 2 of 9');
+    expect(i18n.exists('settings:display.languageEnglish')).toBe(false);
+    expect(i18n.exists('settings:display.languageSpanish')).toBe(false);
+  });
+
+  it('resolves CLDR plural suffixes including optional few/many forms', async () => {
+    const ns = '__plural_test__';
+    i18n.addResourceBundle(
+      'ru',
+      ns,
+      {
+        item_one: '{{count}} один',
+        item_few: '{{count}} несколько',
+        item_many: '{{count}} много',
+        item_other: '{{count}} другое',
+      },
+      true,
+      true
+    );
+    try {
+      await setAppUiLocale('ru');
+      expect(i18n.t(`${ns}:item` as never, { count: 1 } as never) as unknown).toBe('1 один');
+      expect(i18n.t(`${ns}:item` as never, { count: 2 } as never) as unknown).toBe('2 несколько');
+      expect(i18n.t(`${ns}:item` as never, { count: 5 } as never) as unknown).toBe('5 много');
+    } finally {
+      i18n.removeResourceBundle('ru', ns);
+    }
+  });
 });
 
 describe('i18n test preload guards', () => {

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 const LOCALES_ROOT = resolve(import.meta.dir, '../src/i18n/locales');
 const SOURCE_LOCALE = 'en';
 const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
+const OPTIONAL_PLURAL_SUFFIX_RE = /^(.*)_(zero|two|few|many)$/;
 
 function flattenMessages(obj: Record<string, unknown>, prefix = ''): Record<string, string> {
   const out: Record<string, string> = {};
@@ -108,10 +109,29 @@ for (const locale of localeDirs) {
       }
     }
 
-    for (const key of Object.keys(targetMessages)) {
-      if (!(key in sourceMessages)) {
-        errors.push(`[${locale}/${file}] Extra/stale key not in ${SOURCE_LOCALE}: ${key}`);
+    for (const [key, targetValue] of Object.entries(targetMessages)) {
+      if (key in sourceMessages) continue;
+      const pluralMatch = OPTIONAL_PLURAL_SUFFIX_RE.exec(key);
+      if (pluralMatch) {
+        const base = pluralMatch[1];
+        const oneKey = `${base}_one`;
+        const otherKey = `${base}_other`;
+        if (oneKey in sourceMessages && otherKey in sourceMessages) {
+          if (!targetValue.trim()) {
+            errors.push(`[${locale}/${file}] Empty translation for plural key: ${key}`);
+            continue;
+          }
+          const srcVars = extractPlaceholders(sourceMessages[otherKey]!);
+          const tgtVars = extractPlaceholders(targetValue);
+          if (srcVars.join(',') !== tgtVars.join(',')) {
+            errors.push(
+              `[${locale}/${file}] Placeholder mismatch for "${key}": expected [${srcVars.join(', ')}], got [${tgtVars.join(', ')}]`
+            );
+          }
+          continue;
+        }
       }
+      errors.push(`[${locale}/${file}] Extra/stale key not in ${SOURCE_LOCALE}: ${key}`);
     }
   }
 

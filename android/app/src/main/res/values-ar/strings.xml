@@ -33,4 +33,15 @@
     <string name="offline_delete_download_message">هل تريد إزالة \"%1$s\" من هذا الجهاز؟ عند الاتصال بالإنترنت، سيعود إلى وضع البث المباشر.</string>
     <string name="offline_server_button">الخادم</string>
     <string name="player_dismiss_error">إغلاق خطأ التشغيل</string>
+    <plurals name="auto_book_count">
+        <item quantity="zero">%d books</item>
+        <item quantity="one">%d book</item>
+        <item quantity="two">%d books</item>
+        <item quantity="few">%d books</item>
+        <item quantity="many">%d books</item>
+        <item quantity="other">%d books</item>
+    </plurals>
+    <string name="auto_unknown_author">Unknown Author</string>
+    <string name="media_action_rewind">Rewind %1$ds</string>
+    <string name="media_action_forward">Forward %1$ds</string>
 </resources>
