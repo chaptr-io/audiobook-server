@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lydbøker</string>
-    <string name="widget_description">Spiller nå-kontroller for Advanced Audiobooks</string>
+    <string name="widget_description">Avspillingskontroller for Advanced Audiobooks</string>
     <string name="action_close">Lukk</string>
     <string name="action_keep">Behold</string>
     <string name="action_remove">Fjern</string>
@@ -34,10 +34,10 @@
     <string name="offline_server_button">Server</string>
     <string name="player_dismiss_error">Lukk avspillingsfeil</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d bok</item>
+        <item quantity="other">%d bøker</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Ukjent forfatter</string>
+    <string name="media_action_rewind">Tilbake %1$d s</string>
+    <string name="media_action_forward">Frem %1$d s</string>
 </resources>

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lydbøger</string>
-    <string name="widget_description">Afspiller nu-kontroller til Advanced Audiobooks</string>
+    <string name="widget_description">Afspilningskontroller til Advanced Audiobooks</string>
     <string name="action_close">Luk</string>
     <string name="action_keep">Behold</string>
     <string name="action_remove">Fjern</string>
     <string name="download_cancel_title">Annuller download?</string>
-    <string name="download_cancel_message">Vil du stoppe download af \"%1$s\" til offline lytning?</string>
+    <string name="download_cancel_message">Vil du stoppe download af \"%1$s\" til offlinelytning?</string>
     <string name="download_cancel_confirm">Annuller download</string>
     <string name="download_remove_title">Fjern download?</string>
     <string name="download_remove_message">Vil du fjerne offlinekopien af \"%1$s\" fra denne enhed?</string>
@@ -26,7 +26,7 @@
     <string name="auto_fallback_series">Serie</string>
     <string name="auto_fallback_author">Forfatter</string>
     <string name="download_channel_name">Lydbogsdownloads</string>
-    <string name="download_channel_description">Viser status for offline lydbogsdownloads</string>
+    <string name="download_channel_description">Viser status for offline-lydbogsdownloads</string>
     <string name="action_cancel">Annuller</string>
     <string name="action_delete">Slet</string>
     <string name="offline_delete_download_title">Slet download?</string>
@@ -34,10 +34,10 @@
     <string name="offline_server_button">Server</string>
     <string name="player_dismiss_error">Luk afspilningsfejl</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d bog</item>
+        <item quantity="other">%d bøger</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Ukendt forfatter</string>
+    <string name="media_action_rewind">Tilbage %1$d s</string>
+    <string name="media_action_forward">Frem %1$d s</string>
 </resources>

@@ -7,17 +7,17 @@
   "actions": {
     "configure": "Konfigurer",
     "configureAria": "Konfigurer indbakke",
-    "scan": "Scan indbakke",
-    "scanShort": "Scan",
-    "scanning": "Scanner…",
-    "scanningAria": "Scanner indbakke",
+    "scan": "Skan indbakke",
+    "scanShort": "Skan",
+    "scanning": "Skanner…",
+    "scanningAria": "Skanner indbakke",
     "upload": "Upload bøger",
     "uploading": "Uploader…",
     "deleteSelected": "Slet valgte ({{count}})",
     "deleteShort": "Slet ({{count}})",
     "importSelected": "Importer valgte ({{count}})",
     "importShort": "Importer ({{count}})",
-    "matchAll": "Match alle"
+    "matchAll": "Find alle match"
   },
   "states": {
     "emptyTitle": "Indbakken er tom",

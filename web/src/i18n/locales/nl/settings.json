@@ -15,10 +15,10 @@
     "languageTitle": "Interfacetaal",
     "languageDescription": "Kies de weergavetaal voor menu's, bedieningselementen en datums. Metadata van luisterboeken en zoekregio's blijven onafhankelijk.",
     "languageLabel": "Weergavetaal",
-    "languageAuto": "Automatisch (Browser / Apparaat — {{resolved}})",
-    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "languageAuto": "Automatisch (browser / apparaat — {{resolved}})",
+    "languagePseudo": "Pseudotaal (ontwikkel-QA)",
     "appearanceTitle": "Weergave en thema's",
-    "appearanceDescription": "Pas kleuren, oppervlaktediepte en interface-stijl aan.",
+    "appearanceDescription": "Pas kleuren, oppervlaktediepte en interfacestijl aan.",
     "openThemes": "Thema's openen",
     "pageTransitionsTitle": "Paginaovergangen",
     "pageTransitionsDescription": "Bepaal de animatiesnelheid bij het navigeren tussen weergaven.",
@@ -29,7 +29,7 @@
     "on": "Aan",
     "off": "Uit",
     "reloadDiagnosticsHeading": "Meldingen tonen voor oorzaken van herladen en flikkeren",
-    "reloadDiagnosticsBody": "Toont een diagnostische melding wanneer de pagina opnieuw wordt geladen of de Android WebView knippert bij hervatten (bijv. beëindiging van OS-renderer, opnieuw aanmaken van Activity, time-out voor opnieuw tekenen of Vite full-reload). Lokaal opgeslagen op dit apparaat."
+    "reloadDiagnosticsBody": "Toont een diagnostische melding wanneer de pagina opnieuw wordt geladen of de Android WebView knippert bij hervatten (bijv. beëindiging van OS-renderer, opnieuw aanmaken van Activity, time-out voor opnieuw tekenen of volledige Vite-herlading). Lokaal opgeslagen op dit apparaat."
   },
   "devices": {
     "title": "Actieve apparaten",

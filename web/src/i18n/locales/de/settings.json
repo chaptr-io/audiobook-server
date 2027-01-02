@@ -16,9 +16,9 @@
     "languageDescription": "Wählen Sie die Anzeigesprache für Menüs, Steuerelemente und Datumsangaben. Katalog-Metadaten und Suchregionen bleiben davon unabhängig.",
     "languageLabel": "Anzeigesprache",
     "languageAuto": "Automatisch (Browser / Gerät — {{resolved}})",
-    "languagePseudo": "Pseudo-Gebietsschema (Dev QA)",
+    "languagePseudo": "Pseudo-Gebietsschema (Entwickler-QA)",
     "appearanceTitle": "Darstellung & Designs",
-    "appearanceDescription": "Passen Sie Farben, Oberflächentiefe und Benutzeroberfläche an.",
+    "appearanceDescription": "Passen Sie Farben, Oberflächentiefe und Designstil an.",
     "openThemes": "Designs öffnen",
     "pageTransitionsTitle": "Seitenübergänge",
     "pageTransitionsDescription": "Steuern Sie die Animationsgeschwindigkeit beim Wechseln zwischen Ansichten.",
@@ -29,7 +29,7 @@
     "on": "Ein",
     "off": "Aus",
     "reloadDiagnosticsHeading": "Hinweise zu Neuladen & Flackern anzeigen",
-    "reloadDiagnosticsBody": "Zeigt eine Diagnosemeldung an, wenn die Seite neu geladen wird oder die Android-WebView beim Fortsetzen flackert (z. B. Beendigung des OS-Renderers, Neuerstellung der Activity, Surface-Neuzeichnungs-Timeout oder Vite-Full-Reload). Lokal auf diesem Gerät gespeichert."
+    "reloadDiagnosticsBody": "Zeigt eine Diagnosemeldung an, wenn die Seite neu geladen wird oder die Android-WebView beim Fortsetzen flackert (z. B. Beendigung des OS-Renderers, Neuerstellung der Activity, Surface-Neuzeichnungs-Timeout oder vollständiges Vite-Neuladen). Lokal auf diesem Gerät gespeichert."
   },
   "devices": {
     "title": "Aktive Geräte",

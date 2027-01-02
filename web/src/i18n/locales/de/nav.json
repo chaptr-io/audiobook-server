@@ -36,7 +36,7 @@
   "search": {
     "placeholder": "Bücher, Reihen, Autoren, Sprecher suchen…",
     "placeholderAllLibraries": "Alle Bibliotheken durchsuchen…",
-    "clearLabel": "Suche löschen",
+    "clearLabel": "Suche leeren",
     "resultsLabel": "Globale Suchergebnisse",
     "allLibraries": "Alle Bibliotheken durchsuchen",
     "currentLibrary": "Aktuelle Bibliothek",

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ljudböcker</string>
-    <string name="widget_description">Spelas nu-kontroller för Advanced Audiobooks</string>
+    <string name="widget_description">Uppspelningskontroller för Advanced Audiobooks</string>
     <string name="action_close">Stäng</string>
     <string name="action_keep">Behåll</string>
     <string name="action_remove">Ta bort</string>
@@ -34,10 +34,10 @@
     <string name="offline_server_button">Server</string>
     <string name="player_dismiss_error">Stäng uppspelningsfel</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d bok</item>
+        <item quantity="other">%d böcker</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Okänd författare</string>
+    <string name="media_action_rewind">Bakåt %1$d s</string>
+    <string name="media_action_forward">Framåt %1$d s</string>
 </resources>
