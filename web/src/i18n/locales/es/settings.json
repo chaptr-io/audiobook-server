@@ -14,9 +14,9 @@
   "display": {
     "languageTitle": "Idioma de la interfaz",
     "languageDescription": "Elige el idioma de los menús, controles y fechas. Los metadatos y regiones de búsqueda de audiolibros permanecen independientes.",
-    "languageLabel": "Idioma de pantalla",
+    "languageLabel": "Idioma de visualización",
     "languageAuto": "Automático (Navegador / Dispositivo — {{resolved}})",
-    "languagePseudo": "Pseudo-idioma (QA Dev)",
+    "languagePseudo": "Pseudoidioma (QA de desarrollo)",
     "appearanceTitle": "Apariencia y temas",
     "appearanceDescription": "Personaliza colores, elevación de superficies y estilo de interfaz.",
     "openThemes": "Abrir temas",
@@ -28,8 +28,8 @@
     "visualThemeLabel": "Tema visual",
     "on": "Activado",
     "off": "Desactivado",
-    "reloadDiagnosticsHeading": "Mostrar avisos de causa de recarga",
-    "reloadDiagnosticsBody": "Muestra un aviso de diagnóstico cuando la página se recarga o el WebView de Android parpadea al reanudar. Guardado localmente en este dispositivo."
+    "reloadDiagnosticsHeading": "Mostrar avisos de recarga y parpadeo",
+    "reloadDiagnosticsBody": "Muestra un aviso de diagnóstico cuando la página se recarga o el WebView de Android parpadea al reanudar (p. ej., cierre del motor de renderizado por el sistema, recreación de la Activity, tiempo de espera agotado al redibujar la superficie o recarga completa de Vite). Se guarda localmente en este dispositivo."
   },
   "devices": {
     "title": "Dispositivos activos",

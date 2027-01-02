@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Audiolibros</string>
-    <string name="widget_description">Controles de reproducción para Advanced Audiobooks</string>
+    <string name="widget_description">Controles de reproducción actual para Advanced Audiobooks</string>
     <string name="action_close">Cerrar</string>
     <string name="action_keep">Mantener</string>
     <string name="action_remove">Quitar</string>
@@ -13,7 +13,7 @@
     <string name="sleep_shake_light">Suave</string>
     <string name="sleep_shake_medium">Media</string>
     <string name="sleep_shake_strong">Fuerte</string>
-    <string name="sleep_turn_off_timer">Apagar temporizador</string>
+    <string name="sleep_turn_off_timer">Desactivar temporizador</string>
     <string name="auto_root_title">Advanced Audiobooks</string>
     <string name="auto_tab_continue">Seguir escuchando</string>
     <string name="auto_tab_downloads">Descargas</string>
@@ -30,15 +30,15 @@
     <string name="action_cancel">Cancelar</string>
     <string name="action_delete">Eliminar</string>
     <string name="offline_delete_download_title">¿Eliminar descarga?</string>
-    <string name="offline_delete_download_message">¿Quitar \"%1$s\" de este dispositivo? Cuando vuelvas a conectarte, volverá al modo de reproducción en línea.</string>
+    <string name="offline_delete_download_message">¿Quitar \"%1$s\" de este dispositivo? Al conectarte, volverá al modo en línea.</string>
     <string name="offline_server_button">Servidor</string>
     <string name="player_dismiss_error">Descartar error de reproducción</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="many">%d books</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d libro</item>
+        <item quantity="many">%d de libros</item>
+        <item quantity="other">%d libros</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Autor desconocido</string>
+    <string name="media_action_rewind">Retroceder %1$ds</string>
+    <string name="media_action_forward">Avanzar %1$ds</string>
 </resources>

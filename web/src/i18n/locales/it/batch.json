@@ -19,7 +19,7 @@
   },
   "errors": {
     "AUTH_REQUIRED": "Accesso richiesto.",
-    "CONFLICT": "Un'operazione in conflitto è già in corso.",
+    "CONFLICT": "È già in corso un'operazione in conflitto.",
     "FORBIDDEN": "Non hai i permessi per eseguire questa azione.",
     "NOT_FOUND": "L'elemento richiesto non è stato trovato.",
     "PAYLOAD_TOO_LARGE": "Il file o i dati caricati sono troppo grandi.",

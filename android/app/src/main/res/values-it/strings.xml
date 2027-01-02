@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Audiolibri</string>
-    <string name="widget_description">Controlli In riproduzione per Advanced Audiobooks</string>
+    <string name="widget_description">Controlli di riproduzione per Advanced Audiobooks</string>
     <string name="action_close">Chiudi</string>
     <string name="action_keep">Mantieni</string>
     <string name="action_remove">Rimuovi</string>
@@ -15,7 +15,7 @@
     <string name="sleep_shake_strong">Forte</string>
     <string name="sleep_turn_off_timer">Disattiva timer</string>
     <string name="auto_root_title">Advanced Audiobooks</string>
-    <string name="auto_tab_continue">Continua ad ascoltare</string>
+    <string name="auto_tab_continue">Continua l\'ascolto</string>
     <string name="auto_tab_downloads">Download</string>
     <string name="auto_tab_libraries">Librerie</string>
     <string name="auto_tab_browse">Esplora</string>
@@ -34,11 +34,11 @@
     <string name="offline_server_button">Server</string>
     <string name="player_dismiss_error">Ignora errore di riproduzione</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="many">%d books</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d libro</item>
+        <item quantity="many">%d di libri</item>
+        <item quantity="other">%d libri</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Autore sconosciuto</string>
+    <string name="media_action_rewind">Indietro %1$ds</string>
+    <string name="media_action_forward">Avanti %1$ds</string>
 </resources>

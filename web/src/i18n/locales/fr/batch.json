@@ -2,7 +2,7 @@
   "jobs": {
     "running": "En cours…",
     "completed": "Terminé",
-    "failed": "Échoué",
+    "failed": "Échec",
     "cancelled": "Annulé",
     "cancel": "Annuler la tâche",
     "dismiss": "Fermer"
@@ -19,7 +19,7 @@
   },
   "errors": {
     "AUTH_REQUIRED": "Connexion requise.",
-    "CONFLICT": "Une opération en conflit est déjà en cours.",
+    "CONFLICT": "Une opération concurrente est déjà en cours.",
     "FORBIDDEN": "Vous n'avez pas l'autorisation d'effectuer cette action.",
     "NOT_FOUND": "L'élément demandé est introuvable.",
     "PAYLOAD_TOO_LARGE": "Les données envoyées sont trop volumineuses.",

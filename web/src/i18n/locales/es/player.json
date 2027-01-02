@@ -21,7 +21,7 @@
     "equalizer": "Ecualizador",
     "tracks": "Pistas",
     "navigationTabs": "Pestañas de navegación del reproductor",
-    "rewindHold": "Retroceder {{seconds}} segundos, mantén para {{longDuration}}"
+    "rewindHold": "Retroceder {{seconds}} segundos, mantén pulsado para {{longDuration}}"
   },
   "modals": {
     "noChapters": "No hay capítulos disponibles para este audiolibro.",
@@ -30,7 +30,7 @@
     "playerSettingsSubtitle": "Sincronizado con tu cuenta entre dispositivos.",
     "closePlayerSettings": "Cerrar ajustes del reproductor",
     "bookmarksPlaceholderOnline": "Añadir nota (opcional)",
-    "bookmarksPlaceholderOffline": "Añadir marcador sin conexión (se sincronizará al conectar)",
+    "bookmarksPlaceholderOffline": "Añadir marcador sin conexión (se sincronizará al conectarte)",
     "bookmarksAdd": "Añadir",
     "bookmarksEmpty": "Aún no hay marcadores. Guarda tu posición actual arriba para volver cuando quieras.",
     "bookmarkDefaultTitle": "Marcador",

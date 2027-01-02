@@ -21,12 +21,12 @@
     "equalizer": "Equalizador",
     "tracks": "Faixas",
     "navigationTabs": "Abas de navegação do player",
-    "rewindHold": "Voltar {{seconds}} segundos, segure para {{longDuration}}"
+    "rewindHold": "Voltar {{seconds}} segundos, mantenha pressionado para {{longDuration}}"
   },
   "modals": {
     "noChapters": "Nenhum capítulo disponível para este audiolivro.",
-    "playbackHistoryTitle": "Histórico de Posição de Reprodução",
-    "playerSettingsTitle": "Configurações do Player",
+    "playbackHistoryTitle": "Histórico de posição de reprodução",
+    "playerSettingsTitle": "Configurações do player",
     "playerSettingsSubtitle": "Sincronizadas com sua conta em todos os dispositivos.",
     "closePlayerSettings": "Fechar configurações do player",
     "bookmarksPlaceholderOnline": "Adicionar nota (opcional)",

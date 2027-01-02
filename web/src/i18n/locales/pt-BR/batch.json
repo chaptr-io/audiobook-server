@@ -2,7 +2,7 @@
   "jobs": {
     "running": "Em execução…",
     "completed": "Concluído",
-    "failed": "Falhou",
+    "failed": "Falha",
     "cancelled": "Cancelado",
     "cancel": "Cancelar tarefa",
     "dismiss": "Dispensar"

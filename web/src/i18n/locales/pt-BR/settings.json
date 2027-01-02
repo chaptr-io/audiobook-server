@@ -6,25 +6,25 @@
     "audio": "Áudio",
     "sleepTimer": "Temporizador",
     "display": "Exibição",
-    "searchLinks": "Links de Busca",
+    "searchLinks": "Links de busca",
     "hardcover": "Hardcover",
     "devices": "Dispositivos",
     "password": "Senha"
   },
   "display": {
-    "languageTitle": "Idioma da Interface",
+    "languageTitle": "Idioma da interface",
     "languageDescription": "Escolha o idioma de exibição para menus, controles e datas. Os metadados do catálogo de audiolivros e as regiões de busca permanecem independentes.",
     "languageLabel": "Idioma de exibição",
     "languageAuto": "Automático (Navegador / Dispositivo — {{resolved}})",
-    "languagePseudo": "Pseudo-idioma (Dev QA)",
-    "appearanceTitle": "Aparência e Temas",
+    "languagePseudo": "Pseudoidioma (QA de desenvolvimento)",
+    "appearanceTitle": "Aparência e temas",
     "appearanceDescription": "Personalize cores, elevação de superfícies e estilo da interface.",
-    "openThemes": "Abrir Temas",
-    "pageTransitionsTitle": "Transições de Página",
+    "openThemes": "Abrir temas",
+    "pageTransitionsTitle": "Transições de página",
     "pageTransitionsDescription": "Controle a velocidade da animação ao navegar entre telas.",
     "diagnosticsTitle": "Diagnóstico",
-    "diagnosticsDescription": "Ativar registro de diagnóstico de recarregamento para solução de problemas.",
-    "visualThemeTitle": "Tema Visual",
+    "diagnosticsDescription": "Ative o registro de diagnóstico de recarregamento para solução de problemas.",
+    "visualThemeTitle": "Tema visual",
     "visualThemeLabel": "Tema visual",
     "on": "Ativado",
     "off": "Desativado",
@@ -32,7 +32,7 @@
     "reloadDiagnosticsBody": "Exibe um aviso de diagnóstico quando a página recarrega ou a WebView do Android pisca ao retomar (ex.: encerramento do renderizador pelo sistema, recriação da Activity, tempo limite de redesenho de superfície ou recarregamento completo do Vite). Armazenado localmente neste dispositivo."
   },
   "devices": {
-    "title": "Dispositivos Ativos",
+    "title": "Dispositivos ativos",
     "empty": "Nenhuma sessão ativa encontrada.",
     "unnamed": "Dispositivo sem nome",
     "thisDevice": "Este dispositivo",
@@ -40,13 +40,13 @@
     "revoke": "Revogar"
   },
   "password": {
-    "title": "Alterar Senha",
-    "currentLabel": "Senha Atual",
-    "newLabel": "Nova Senha",
-    "confirmLabel": "Confirmar Nova Senha",
+    "title": "Alterar senha",
+    "currentLabel": "Senha atual",
+    "newLabel": "Nova senha",
+    "confirmLabel": "Confirmar nova senha",
     "newPlaceholder": "Pelo menos 8 caracteres",
     "confirmPlaceholder": "Digite a nova senha novamente",
     "signOutNote": "Alterar sua senha desconectará todos os outros dispositivos, mantendo este dispositivo conectado.",
-    "updateButton": "Atualizar Senha"
+    "updateButton": "Atualizar senha"
   }
 }
