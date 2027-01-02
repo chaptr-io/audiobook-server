@@ -2,7 +2,7 @@
   "title": "Skrzynka odbiorcza",
   "status": {
     "invalidPath": "Nieprawidłowa ścieżka",
-    "notConfigured": "Nieskonfigurowano"
+    "notConfigured": "Nie skonfigurowano"
   },
   "actions": {
     "configure": "Konfiguruj",

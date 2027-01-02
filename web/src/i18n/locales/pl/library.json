@@ -9,7 +9,7 @@
     "viewAllCount": "Zobacz wszystko ({{count}})",
     "fullLibrary": "Cała biblioteka",
     "fullLibraryCount": "Cała biblioteka ({{count}})",
-    "nextInSeries": "Następny w serii {{series}}",
+    "nextInSeries": "Dalej w serii „{{series}}”",
     "finishListening": "Posłuchaj ponownie",
     "discover": "Odkrywaj"
   },
@@ -38,6 +38,6 @@
     "removedFromServer": "Usunięto z serwera",
     "clearFilters": "Wyczyść filtry",
     "emptyTitle": "Brak pobranych książek",
-    "emptyDescription": "Pobierz książki z ich strony szczegółów, aby słuchać offline."
+    "emptyDescription": "Pobierz książki ze stron szczegółów, aby słuchać offline."
   }
 }

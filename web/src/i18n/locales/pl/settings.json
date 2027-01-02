@@ -16,7 +16,7 @@
     "languageDescription": "Wybierz język wyświetlania menu, kontrolek i dat. Metadane katalogu audiobooków i regiony wyszukiwania pozostają niezależne.",
     "languageLabel": "Język wyświetlania",
     "languageAuto": "Automatyczny (Przeglądarka / Urządzenie — {{resolved}})",
-    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "languagePseudo": "Pseudolokalizacja (QA deweloperskie)",
     "appearanceTitle": "Wygląd i motywy",
     "appearanceDescription": "Dostosuj kolory, głębię powierzchni i styl interfejsu.",
     "openThemes": "Otwórz motywy",
@@ -36,7 +36,7 @@
     "empty": "Nie znaleziono aktywnych sesji.",
     "unnamed": "Urządzenie bez nazwy",
     "thisDevice": "To urządzenie",
-    "lastActive": "Ostatnia aktywność {{last}} • Zalogowano {{created}}",
+    "lastActive": "Ostatnia aktywność: {{last}} • Zalogowano: {{created}}",
     "revoke": "Odwołaj"
   },
   "password": {
@@ -46,7 +46,7 @@
     "confirmLabel": "Potwierdź nowe hasło",
     "newPlaceholder": "Co najmniej 8 znaków",
     "confirmPlaceholder": "Wpisz ponownie nowe hasło",
-    "signOutNote": "Zmiana hasła wyloguje wszystkie inne urządzenia, pozostawiając to urządzenie zalogowane.",
+    "signOutNote": "Zmiana hasła wyloguje wszystkie pozostałe urządzenia; to urządzenie pozostanie zalogowane.",
     "updateButton": "Zaktualizuj hasło"
   }
 }
