@@ -21,7 +21,7 @@
     "equalizer": "Эквалайзер",
     "tracks": "Треки",
     "navigationTabs": "Вкладки навигации плеера",
-    "rewindHold": "Перемотать назад на {{seconds}} с, удерживайте для {{longDuration}}"
+    "rewindHold": "Перемотать назад на {{seconds}} с; удерживайте, чтобы перемотать на {{longDuration}}"
   },
   "modals": {
     "noChapters": "Для этой аудиокниги нет доступных глав.",

@@ -19,7 +19,7 @@
     "history": "Afspeelgeschiedenis",
     "audioSettings": "Audio- en spelerinstellingen",
     "equalizer": "Equalizer",
-    "tracks": "Nummers",
+    "tracks": "Bestanden",
     "navigationTabs": "Navigatietabs van speler",
     "rewindHold": "{{seconds}} seconden terugspoelen, ingedrukt houden voor {{longDuration}}"
   },

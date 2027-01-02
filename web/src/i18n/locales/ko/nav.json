@@ -45,7 +45,7 @@
   },
   "auth": {
     "appTitle": "Advanced Audiobook Server",
-    "appSubtitle": "웹과 모바일에서 매끄럽게 동기화되는 자체 호스팅 오디오북 라이브러리",
+    "appSubtitle": "웹과 모바일에서 매끄럽게 동기화되는 자체 호스팅 라이브러리",
     "savedAccounts": "저장된 계정",
     "signIn": "로그인",
     "createAccount": "계정 만들기",

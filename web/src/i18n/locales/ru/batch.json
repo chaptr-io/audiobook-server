@@ -12,9 +12,13 @@
     "sync_summary": "Создано: {{created}} • обновлено: {{updated}} • пропущено: {{skipped}}",
     "remote_sync_pulled_pushed": "Получено: {{pulled}} • отправлено: {{pushed}}",
     "remote_sync_pulled_one": "Получено {{count}} изменение",
-    "remote_sync_pulled_other": "Получено изменений: {{count}}",
+    "remote_sync_pulled_few": "Получено {{count}} изменения",
+    "remote_sync_pulled_many": "Получено {{count}} изменений",
+    "remote_sync_pulled_other": "Получено {{count}} изменения",
     "remote_sync_pushed_one": "Отправлено {{count}} изменение",
-    "remote_sync_pushed_other": "Отправлено изменений: {{count}}",
+    "remote_sync_pushed_few": "Отправлено {{count}} изменения",
+    "remote_sync_pushed_many": "Отправлено {{count}} изменений",
+    "remote_sync_pushed_other": "Отправлено {{count}} изменения",
     "remote_sync_up_to_date": "Актуально"
   },
   "errors": {

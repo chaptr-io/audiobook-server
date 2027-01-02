@@ -29,7 +29,7 @@
     "book_other": "{{count}} Bücher",
     "chapter_one": "{{count}} Kapitel",
     "chapter_other": "{{count}} Kapitel",
-    "dayShort": "{{count}} T",
+    "dayShort": "{{count}} T.",
     "hourShort": "{{count}} Std.",
     "minuteShort": "{{count}} Min.",
     "secondShort": "{{count}} Sek.",
@@ -39,6 +39,6 @@
     "justNow": "Gerade eben",
     "minutesAgo": "vor {{count}} Min.",
     "hoursAgo": "vor {{count}} Std.",
-    "daysAgo": "vor {{count}} T"
+    "daysAgo": "vor {{count}} T."
   }
 }

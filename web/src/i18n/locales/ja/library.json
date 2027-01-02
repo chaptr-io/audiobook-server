@@ -6,9 +6,9 @@
     "upNext": "次に聴く",
     "upNextInSeries": "シリーズの続編",
     "allLibraries": "すべてのライブラリ",
-    "viewAllCount": "すべて見る ({{count}})",
+    "viewAllCount": "すべて見る（{{count}}）",
     "fullLibrary": "すべての作品",
-    "fullLibraryCount": "すべての作品 ({{count}})",
+    "fullLibraryCount": "すべての作品（{{count}}）",
     "nextInSeries": "{{series}} の次巻",
     "finishListening": "もう一度聴く",
     "discover": "見つける"

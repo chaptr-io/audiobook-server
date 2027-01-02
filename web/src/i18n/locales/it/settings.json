@@ -16,7 +16,7 @@
     "languageDescription": "Scegli la lingua di visualizzazione per menu, controlli e date. I metadati del catalogo audiolibri e le regioni di ricerca restano indipendenti.",
     "languageLabel": "Lingua di visualizzazione",
     "languageAuto": "Automatica (Browser / Dispositivo — {{resolved}})",
-    "languagePseudo": "Pseudo-locale (Dev QA)",
+    "languagePseudo": "Pseudo-lingua (QA sviluppo)",
     "appearanceTitle": "Aspetto e temi",
     "appearanceDescription": "Personalizza colori, elevazione delle superfici e stile dell'interfaccia.",
     "openThemes": "Apri temi",
@@ -29,7 +29,7 @@
     "on": "Attivo",
     "off": "Disattivo",
     "reloadDiagnosticsHeading": "Mostra notifiche per cause di ricaricamento e lampeggio",
-    "reloadDiagnosticsBody": "Mostra una notifica diagnostica quando la pagina si ricarica o la WebView Android lampeggia alla ripresa (ad es. chiusura renderer OS, ricreazione Activity, timeout ridisegno superficie o full-reload di Vite). Salvato localmente su questo dispositivo."
+    "reloadDiagnosticsBody": "Mostra una notifica diagnostica quando la pagina si ricarica o la WebView Android lampeggia alla ripresa (ad es. chiusura del renderer di sistema, ricreazione dell'Activity, timeout di ridisegno della superficie o ricaricamento completo di Vite). Salvato localmente su questo dispositivo."
   },
   "devices": {
     "title": "Dispositivi attivi",

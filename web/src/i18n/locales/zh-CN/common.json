@@ -18,7 +18,7 @@
     "viewAll": "查看全部"
   },
   "states": {
-    "empty": "这里暂时空空如也",
+    "empty": "暂无内容",
     "loading": "加载中…",
     "offline": "离线",
     "online": "在线",

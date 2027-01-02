@@ -19,11 +19,11 @@
     "filterPlaceholder": "Filtrer bøger…",
     "sortBy": "Sortér efter",
     "emptyTitle": "Ingen lydbøger fundet",
-    "emptyDescription": "Prøv at justere dine filtre eller scanne dit bibliotek."
+    "emptyDescription": "Prøv at justere dine filtre eller skanne dit bibliotek."
   },
   "downloads": {
     "title": "Downloads",
-    "subtitle": "Offline lydbøger gemt på denne enhed",
+    "subtitle": "Offline-lydbøger gemt på denne enhed",
     "groupBySeries": "Gruppér efter serie",
     "filterStatusLabel": "Filtrer efter lyttestatus",
     "filterAuthorLabel": "Filtrer efter forfatter",
@@ -37,7 +37,7 @@
     "updateAvailable": "Opdatering tilgængelig",
     "removedFromServer": "Fjernet fra serveren",
     "clearFilters": "Ryd filtre",
-    "emptyTitle": "Ingen downloadede bøger",
-    "emptyDescription": "Download bøger fra deres detaljeside for at lytte offline."
+    "emptyTitle": "Ingen hentede bøger",
+    "emptyDescription": "Hent bøger fra deres detaljeside for at lytte offline."
   }
 }

@@ -1,21 +1,21 @@
 {
   "home": {
     "title": "Início",
-    "continueListening": "Continuar Ouvindo",
-    "recentlyAdded": "Adicionados Recentemente",
-    "upNext": "A Seguir",
-    "upNextInSeries": "A Seguir nas Suas Séries",
+    "continueListening": "Continuar ouvindo",
+    "recentlyAdded": "Adicionados recentemente",
+    "upNext": "A seguir",
+    "upNextInSeries": "A seguir nas suas séries",
     "allLibraries": "Todas as bibliotecas",
     "viewAllCount": "Ver tudo ({{count}})",
     "fullLibrary": "Biblioteca completa",
     "fullLibraryCount": "Biblioteca completa ({{count}})",
     "nextInSeries": "Próximo em {{series}}",
-    "finishListening": "Ouvir Novamente",
+    "finishListening": "Ouvir novamente",
     "discover": "Descobrir"
   },
   "library": {
     "title": "Biblioteca",
-    "allBooks": "Todos os Livros",
+    "allBooks": "Todos os livros",
     "filterPlaceholder": "Filtrar livros…",
     "sortBy": "Ordenar por",
     "emptyTitle": "Nenhum audiolivro encontrado",

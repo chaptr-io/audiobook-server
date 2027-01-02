@@ -6,16 +6,16 @@
     <string name="action_keep">Zachowaj</string>
     <string name="action_remove">Usuń</string>
     <string name="download_cancel_title">Anulować pobieranie?</string>
-    <string name="download_cancel_message">Zatrzymać pobieranie \"%1$s\" do słuchania offline?</string>
+    <string name="download_cancel_message">Zatrzymać pobieranie „%1$s” do słuchania offline?</string>
     <string name="download_cancel_confirm">Anuluj pobieranie</string>
     <string name="download_remove_title">Usunąć pobrane?</string>
-    <string name="download_remove_message">Usunąć kopię offline \"%1$s\" z tego urządzenia?</string>
+    <string name="download_remove_message">Usunąć kopię offline „%1$s” z tego urządzenia?</string>
     <string name="sleep_shake_light">Lekkie</string>
     <string name="sleep_shake_medium">Średnie</string>
     <string name="sleep_shake_strong">Mocne</string>
     <string name="sleep_turn_off_timer">Wyłącz timer</string>
     <string name="auto_root_title">Advanced Audiobooks</string>
-    <string name="auto_tab_continue">Kontynuuj słuchanie</string>
+    <string name="auto_tab_continue">Kontynuuj</string>
     <string name="auto_tab_downloads">Pobrane</string>
     <string name="auto_tab_libraries">Biblioteki</string>
     <string name="auto_tab_browse">Przeglądaj</string>
@@ -30,16 +30,16 @@
     <string name="action_cancel">Anuluj</string>
     <string name="action_delete">Usuń</string>
     <string name="offline_delete_download_title">Usunąć pobrany plik?</string>
-    <string name="offline_delete_download_message">Usunąć \"%1$s\" z tego urządzenia? Po połączeniu z siecią powróci do trybu strumieniowania.</string>
+    <string name="offline_delete_download_message">Usunąć „%1$s” z tego urządzenia? Po połączeniu z siecią powróci do trybu strumieniowania.</string>
     <string name="offline_server_button">Serwer</string>
     <string name="player_dismiss_error">Zamknij błąd odtwarzania</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="few">%d books</item>
-        <item quantity="many">%d books</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d książka</item>
+        <item quantity="few">%d książki</item>
+        <item quantity="many">%d książek</item>
+        <item quantity="other">%d książki</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Nieznany autor</string>
+    <string name="media_action_rewind">Cofnij o %1$d s</string>
+    <string name="media_action_forward">Przewiń o %1$d s</string>
 </resources>

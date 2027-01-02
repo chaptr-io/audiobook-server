@@ -34,9 +34,9 @@
     <string name="offline_server_button">サーバー</string>
     <string name="player_dismiss_error">再生エラーを閉じる</string>
     <plurals name="auto_book_count">
-        <item quantity="other">%d books</item>
+        <item quantity="other">%d 冊</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">著者不明</string>
+    <string name="media_action_rewind">%1$d 秒戻る</string>
+    <string name="media_action_forward">%1$d 秒進む</string>
 </resources>

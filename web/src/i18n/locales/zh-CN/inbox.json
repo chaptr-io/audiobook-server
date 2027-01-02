@@ -13,10 +13,10 @@
     "scanningAria": "正在扫描收件箱",
     "upload": "上传书籍",
     "uploading": "上传中…",
-    "deleteSelected": "删除所选 ({{count}})",
-    "deleteShort": "删除 ({{count}})",
-    "importSelected": "导入所选 ({{count}})",
-    "importShort": "导入 ({{count}})",
+    "deleteSelected": "删除所选（{{count}}）",
+    "deleteShort": "删除（{{count}}）",
+    "importSelected": "导入所选（{{count}}）",
+    "importShort": "导入（{{count}}）",
     "matchAll": "全部匹配"
   },
   "states": {

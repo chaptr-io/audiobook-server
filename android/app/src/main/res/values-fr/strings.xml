@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Livres audio</string>
-    <string name="widget_description">Commandes de lecture pour Advanced Audiobooks</string>
+    <string name="widget_description">Commandes de lecture en cours pour Advanced Audiobooks</string>
     <string name="action_close">Fermer</string>
     <string name="action_keep">Conserver</string>
     <string name="action_remove">Retirer</string>
@@ -34,11 +34,11 @@
     <string name="offline_server_button">Serveur</string>
     <string name="player_dismiss_error">Ignorer l\'erreur de lecture</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="many">%d books</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d livre</item>
+        <item quantity="many">%d de livres</item>
+        <item quantity="other">%d livres</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Auteur inconnu</string>
+    <string name="media_action_rewind">Reculer %1$d s</string>
+    <string name="media_action_forward">Avancer %1$d s</string>
 </resources>

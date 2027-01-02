@@ -15,7 +15,7 @@
     <string name="sleep_shake_strong">Forte</string>
     <string name="sleep_turn_off_timer">Desativar temporizador</string>
     <string name="auto_root_title">Advanced Audiobooks</string>
-    <string name="auto_tab_continue">Continuar Ouvindo</string>
+    <string name="auto_tab_continue">Continuar ouvindo</string>
     <string name="auto_tab_downloads">Downloads</string>
     <string name="auto_tab_libraries">Bibliotecas</string>
     <string name="auto_tab_browse">Explorar</string>
@@ -25,7 +25,7 @@
     <string name="auto_fallback_library">Biblioteca</string>
     <string name="auto_fallback_series">Série</string>
     <string name="auto_fallback_author">Autor</string>
-    <string name="download_channel_name">Downloads de Audiolivros</string>
+    <string name="download_channel_name">Downloads de audiolivros</string>
     <string name="download_channel_description">Mostra o progresso dos downloads de audiolivros offline</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_delete">Excluir</string>
@@ -34,11 +34,11 @@
     <string name="offline_server_button">Servidor</string>
     <string name="player_dismiss_error">Dispensar erro de reprodução</string>
     <plurals name="auto_book_count">
-        <item quantity="one">%d book</item>
-        <item quantity="many">%d books</item>
-        <item quantity="other">%d books</item>
+        <item quantity="one">%d livro</item>
+        <item quantity="many">%d de livros</item>
+        <item quantity="other">%d livros</item>
     </plurals>
-    <string name="auto_unknown_author">Unknown Author</string>
-    <string name="media_action_rewind">Rewind %1$ds</string>
-    <string name="media_action_forward">Forward %1$ds</string>
+    <string name="auto_unknown_author">Autor desconhecido</string>
+    <string name="media_action_rewind">Voltar %1$ds</string>
+    <string name="media_action_forward">Avançar %1$ds</string>
 </resources>

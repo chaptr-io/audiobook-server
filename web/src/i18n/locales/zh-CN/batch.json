@@ -10,7 +10,7 @@
   "stages": {
     "sync_up_to_date": "已是最新 • 已跳过 {{skipped}} 项",
     "sync_summary": "已创建 {{created}} 项 • 已更新 {{updated}} 项 • 已跳过 {{skipped}} 项",
-    "remote_sync_pulled_pushed": "已拉取 {{pulled}} • 已推送 {{pushed}}",
+    "remote_sync_pulled_pushed": "已拉取 {{pulled}} 项 • 已推送 {{pushed}} 项",
     "remote_sync_pulled_one": "已拉取 {{count}} 项更改",
     "remote_sync_pulled_other": "已拉取 {{count}} 项更改",
     "remote_sync_pushed_one": "已推送 {{count}} 项更改",

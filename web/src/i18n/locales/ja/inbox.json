@@ -13,10 +13,10 @@
     "scanningAria": "受信トレイをスキャン中",
     "upload": "ブックをアップロード",
     "uploading": "アップロード中…",
-    "deleteSelected": "選択項目を削除 ({{count}})",
-    "deleteShort": "削除 ({{count}})",
-    "importSelected": "選択項目をインポート ({{count}})",
-    "importShort": "インポート ({{count}})",
+    "deleteSelected": "選択項目を削除（{{count}}）",
+    "deleteShort": "削除（{{count}}）",
+    "importSelected": "選択項目をインポート（{{count}}）",
+    "importShort": "インポート（{{count}}）",
     "matchAll": "すべて照合"
   },
   "states": {

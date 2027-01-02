@@ -46,7 +46,7 @@
     "confirmLabel": "确认新密码",
     "newPlaceholder": "至少 8 个字符",
     "confirmPlaceholder": "再次输入新密码",
-    "signOutNote": "修改密码将退出所有其他设备的登录状态，同时保持当前设备在线。",
+    "signOutNote": "修改密码将退出所有其他设备的登录状态，同时保持当前设备登录。",
     "updateButton": "更新密码"
   }
 }

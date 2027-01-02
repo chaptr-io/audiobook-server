@@ -17,7 +17,7 @@
     "deleteShort": "Slett ({{count}})",
     "importSelected": "Importer valgte ({{count}})",
     "importShort": "Importer ({{count}})",
-    "matchAll": "Match alle"
+    "matchAll": "Finn alle treff"
   },
   "states": {
     "emptyTitle": "Innboksen er tom",

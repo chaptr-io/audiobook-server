@@ -5,8 +5,8 @@
     "users": "Usuários",
     "integrations": "Integrações",
     "schedules": "Agendamentos",
-    "backups": "Backups",
-    "dataSync": "Sincronização de Dados",
+    "backups": "Cópias de segurança",
+    "dataSync": "Sincronização de dados",
     "recycleBin": "Lixeira",
     "system": "Sistema"
   },
@@ -14,12 +14,12 @@
     "title": "Problemas"
   },
   "history": {
-    "title": "Histórico de Atividades"
+    "title": "Histórico de atividades"
   },
   "themes": {
     "title": "Temas"
   },
   "changelog": {
-    "title": "Registro de Alterações"
+    "title": "Registro de alterações"
   }
 }
