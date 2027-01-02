@@ -23,7 +23,7 @@
     "pageTransitionsTitle": "페이지 전환 효과",
     "pageTransitionsDescription": "화면 간 이동 시 애니메이션 속도를 제어합니다.",
     "diagnosticsTitle": "진단",
-    "diagnosticsDescription": "문제 해결을 위해 새로고침 진단 로깅을 활성화합니다.",
+    "diagnosticsDescription": "문제 해결을 위해 새로고침 진단 로그를 활성화합니다.",
     "visualThemeTitle": "비주얼 테마",
     "visualThemeLabel": "비주얼 테마",
     "on": "켜짐",

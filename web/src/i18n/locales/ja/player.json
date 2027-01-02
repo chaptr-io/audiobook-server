@@ -21,7 +21,7 @@
     "equalizer": "イコライザー",
     "tracks": "トラック",
     "navigationTabs": "プレーヤーナビゲーションタブ",
-    "rewindHold": "{{seconds}} 秒戻る、長押しで {{longDuration}}"
+    "rewindHold": "{{seconds}} 秒戻る（長押しで {{longDuration}}）"
   },
   "modals": {
     "noChapters": "このオーディオブックにはチャプター情報がありません。",
@@ -55,7 +55,7 @@
     "buffering": "バッファリング中…",
     "playingOffline": "オフライン再生中",
     "chapterProgress": "チャプター {{current}} / {{total}}",
-    "sleepTimerRemaining": "スリープタイマー: {{time}}",
+    "sleepTimerRemaining": "スリープタイマー：{{time}}",
     "endOfChapter": "チャプター終了時"
   }
 }

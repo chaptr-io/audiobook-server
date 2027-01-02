@@ -6,11 +6,11 @@
     "upNext": "接下来",
     "upNextInSeries": "系列续听",
     "allLibraries": "全部书库",
-    "viewAllCount": "查看全部 ({{count}})",
+    "viewAllCount": "查看全部（{{count}}）",
     "fullLibrary": "完整书库",
-    "fullLibraryCount": "完整书库 ({{count}})",
+    "fullLibraryCount": "完整书库（{{count}}）",
     "nextInSeries": "《{{series}}》下一本",
-    "finishListening": "重温经典",
+    "finishListening": "再次收听",
     "discover": "发现"
   },
   "library": {
