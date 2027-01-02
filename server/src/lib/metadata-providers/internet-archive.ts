@@ -1,8 +1,10 @@
 import {
   type AudibleBookMatch,
   type AudibleRegion,
+  AudibleUpstreamError,
   cleanString,
   fetchJsonWithTimeout,
+  isAbortError,
   stripHtmlToText,
 } from '../audible';
 import { normalizeStringList } from '../metadata-utils';
@@ -117,9 +119,11 @@ export async function searchInternetArchiveMetadata(
 
   const title = cleanString(opts.title);
   const author = cleanString(opts.author);
-  const isbn = cleanString(opts.isbn);
+  const rawIsbn = cleanString(opts.isbn)?.replace(/[^0-9Xx]/g, '') ?? '';
+  const isbn = /^(?:\d{9}[\dX]|\d{13})$/i.test(rawIsbn) ? rawIsbn.toUpperCase() : '';
 
-  const queryParts: string[] = ['mediatype:(texts OR audio)'];
+  const mediaClause = opts.preferEbookEdition ? 'mediatype:texts' : 'mediatype:(texts OR audio)';
+  const queryParts: string[] = [mediaClause];
   if (isbn) {
     const cleanIsbn = escapeLuceneTerm(isbn);
     if (cleanIsbn) queryParts.push(`"${cleanIsbn}"`);
@@ -165,24 +169,38 @@ export async function searchInternetArchiveMetadata(
   try {
     data = await fetchJsonWithTimeout<InternetArchiveResponse>(url, 12_000, fetchFn, opts.signal, {
       throwOnError: true,
+      providerName: 'Internet Archive',
     });
   } catch (err) {
-    opts.onRequest?.({
-      provider: 'internet_archive',
-      mode: traceMode,
-      params: traceParams,
-      url,
-      resultCount: 0,
-      status: 'error',
-      error: err instanceof Error ? err.message : 'Request failed',
-    });
+    if (!isAbortError(err) && !opts.signal?.aborted) {
+      const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+      opts.onRequest?.({
+        provider: 'internet_archive',
+        mode: traceMode,
+        params: traceParams,
+        url,
+        resultCount: 0,
+        status: isRateLimited ? 'rate_limited' : 'error',
+        error:
+          err instanceof AudibleUpstreamError && err.status
+            ? `HTTP ${err.status}`
+            : err instanceof Error
+              ? err.message
+              : 'Request failed',
+      });
+    }
     throw err;
   }
   const docs = data?.response?.docs ?? [];
+  const seen = new Set<string>();
   const matches: AudibleBookMatch[] = [];
   for (const doc of docs) {
     const parsed = parseInternetArchiveDoc(doc, region);
-    if (parsed) matches.push(parsed);
+    if (!parsed) continue;
+    const key = parsed.externalId ?? parsed.title;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    matches.push(parsed);
     if (matches.length >= limit) break;
   }
 

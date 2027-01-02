@@ -135,12 +135,14 @@ export interface AudibleAuthorBookItem extends AudibleSeriesBookItem {
 
 export function normalizeSeriesMatchKey(name: string): string {
   return name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/\bvs\.?(?=\s|$)/g, 'versus')
     .replace(/\bdramatized(?:\s+adaptation)?\b/g, ' ')
     .replace(/\b(the|a|an)\b/g, ' ')
     .replace(/\b(series|trilogy|duology|quartet|saga|cycle|chronicles)\b/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 

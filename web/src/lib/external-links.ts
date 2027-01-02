@@ -382,8 +382,9 @@ export interface CustomSearchTemplateParams {
   sequence?: string | number;
 }
 
-function encodeSearchParam(value: string): string {
-  return encodeURIComponent(value.toLowerCase()).replace(/%20/g, '+');
+function encodeSearchParam(value: string, usePlus: boolean): string {
+  const encoded = encodeURIComponent(value.toLowerCase());
+  return usePlus ? encoded.replace(/%20/g, '+') : encoded;
 }
 
 export function buildCustomSearchUrl(
@@ -403,21 +404,27 @@ export function buildCustomSearchUrl(
           .filter(Boolean)
           .join(' ')
       : (params.title ?? '');
-  const replacements: Record<string, string> = {
-    '{title}': encodeSearchParam(effectiveTitle),
-    '{author}': encodeSearchParam(params.author ?? ''),
-    '{author_first}': encodeSearchParam(authorFirst),
-    '{author_last}': encodeSearchParam(authorLast),
-    '{series}': encodeSearchParam(params.series ?? ''),
-    '{sequence}': encodeSearchParam(params.sequence != null ? String(params.sequence) : ''),
+  const rawValues: Record<string, string> = {
+    '{title}': effectiveTitle,
+    '{author}': params.author ?? '',
+    '{author_first}': authorFirst,
+    '{author_last}': authorLast,
+    '{series}': params.series ?? '',
+    '{sequence}': params.sequence != null ? String(params.sequence) : '',
   };
-  return urlTemplate.replace(CUSTOM_SEARCH_ADJACENT_PLACEHOLDERS_RE, (run) => {
-    const tokens = run.match(CUSTOM_SEARCH_PLACEHOLDER_RE) ?? [];
-    return tokens
-      .map((token) => replacements[token] ?? '')
-      .filter(Boolean)
-      .join('+');
-  });
+  const queryStartIdx = urlTemplate.indexOf('?');
+  const built = urlTemplate.replace(
+    CUSTOM_SEARCH_ADJACENT_PLACEHOLDERS_RE,
+    (run, offset: number) => {
+      const inQuery = queryStartIdx !== -1 && offset > queryStartIdx;
+      const tokens = run.match(CUSTOM_SEARCH_PLACEHOLDER_RE) ?? [];
+      return tokens
+        .map((token) => encodeSearchParam(rawValues[token] ?? '', inQuery))
+        .filter(Boolean)
+        .join(inQuery ? '+' : '%20');
+    }
+  );
+  return sanitizeHttpUrl(built) ? built : '';
 }
 
 export interface BookExternalLinkInput {
@@ -1131,12 +1138,14 @@ export function buildMissingBookExternalLinks(
   ]);
 
   for (const custom of item.customSearchLinks) {
+    const safeHref = sanitizeHttpUrl(custom.href);
+    if (!safeHref) continue;
     const id = makeCustomSearchLinkLayoutId(custom.id);
     byId.set(id, {
       id,
       siteId: 'custom',
       label: custom.label,
-      href: custom.href,
+      href: safeHref,
       description: 'Custom search',
       kind: 'search',
     });

@@ -748,7 +748,7 @@ class ApiClient(
         getJson<LibrariesResponse>("/api/libraries").items
 
     suspend fun listSeries(): List<SeriesSummaryDto> =
-        getJson<SeriesListResponse>("/api/series").items
+        getJson<SeriesListResponse>("/api/series?compact=true").items
 
     suspend fun getSeries(seriesId: String): SeriesDetailDto =
         getJson("/api/series/$seriesId")

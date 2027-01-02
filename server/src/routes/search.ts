@@ -1,17 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import {
-  and,
-  asc,
-  eq,
-  getTableColumns,
-  inArray,
-  isNotNull,
-  isNull,
-  like,
-  or,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { searchBookIdsFts } from '../db/fts';
 import {
   authors,
@@ -33,7 +21,15 @@ import {
   getAccessScopeEtagKey,
 } from '../lib/permissions';
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
-import { parseCachedAudibleMissingBooks } from './browse/shared';
+import {
+  escapeLikePattern,
+  isJsonSyntaxOnlyQuery,
+  matchesAllSearchTokens,
+  normalizeSearchText,
+  normalizeUnicodeWordKey,
+  tokenizeSearchQuery,
+} from '../lib/text-search';
+import { loadUnmonitoredMissingKeySet, parseCachedAudibleMissingBooks } from './browse/shared';
 import { buildBookCoverUrl, serializeBookSummary } from '../lib/serializers';
 import { queryInChunks } from '../lib/sql-chunks';
 import { createAuthMiddleware } from '../middleware/auth';
@@ -119,6 +115,7 @@ const searchRoute = createRoute({
     query: z.object({
       q: z.string().trim().min(1).max(300),
       libraryId: z.string().uuid().optional(),
+      preferredLibraryId: z.string().uuid().optional(),
       bookLimit: z.coerce.number().int().min(1).max(500).optional().default(200),
       entityLimit: z.coerce.number().int().min(1).max(500).optional().default(100),
     }),
@@ -141,14 +138,11 @@ const searchRoute = createRoute({
 });
 
 function normalize(value: string | null | undefined): string {
-  return (value ?? '').trim().toLowerCase();
+  return normalizeSearchText(value);
 }
 
 function matchesAllTokens(haystack: string, tokens: string[]): boolean {
-  for (const token of tokens) {
-    if (!haystack.includes(token)) return false;
-  }
-  return true;
+  return matchesAllSearchTokens(haystack, tokens);
 }
 
 function scoreFieldMatch(
@@ -213,9 +207,16 @@ export function createSearchRoutes(deps: AppDependencies) {
 
   router.openapi(searchRoute, (c) => {
     const auth = c.get('auth');
-    const { q: rawQuery, libraryId, bookLimit, entityLimit } = c.req.valid('query');
+    const {
+      q: rawQuery,
+      libraryId,
+      preferredLibraryId,
+      bookLimit,
+      entityLimit,
+    } = c.req.valid('query');
     const fullQuery = normalize(rawQuery);
-    const tokens = fullQuery.split(/\s+/).filter(Boolean);
+    const tokens = tokenizeSearchQuery(rawQuery);
+    const effectivePreferredLibId = libraryId ?? preferredLibraryId ?? null;
     const scope = buildAccessibleBooksConditions(auth, libraryId);
     const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -275,11 +276,12 @@ export function createSearchRoutes(deps: AppDependencies) {
       .get();
 
     const etag = computeWeakEtag([
-      'search-v2',
+      'search-v3',
       auth.userId,
       getAccessScopeEtagKey(auth),
       fullQuery,
       libraryId,
+      preferredLibraryId,
       bookLimit,
       entityLimit,
       todayIso,
@@ -374,32 +376,41 @@ export function createSearchRoutes(deps: AppDependencies) {
         }
       }
     } else {
-      const pattern = `%${rawQuery}%`;
-      const matchedBookRows = deps.db
-        .select(searchBookColumns)
-        .from(books)
-        .where(
-          and(
-            ...bookConditions,
-            or(
-              like(books.title, pattern),
-              like(books.subtitle, pattern),
-              like(books.author, pattern),
-              like(books.narrator, pattern),
-              like(books.series, pattern),
-              like(books.publisher, pattern),
-              like(books.description, pattern),
-              like(books.genresJson, pattern),
-              like(books.tagsJson, pattern),
-              like(books.asin, pattern),
-              like(books.isbn, pattern)
-            )
-          )
-        )
-        .orderBy(asc(books.title))
-        .all();
-      totalBooks = matchedBookRows.length;
-      pagedBooks = matchedBookRows.slice(0, bookLimit);
+      const pattern = `%${escapeLikePattern(rawQuery)}%`;
+      const likeCols: Array<SQL<unknown>> = [
+        sql`${books.title} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.subtitle} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.author} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.narrator} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.series} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.publisher} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.description} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.asin} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${books.isbn} LIKE ${pattern} ESCAPE '\\'`,
+      ];
+      if (!isJsonSyntaxOnlyQuery(rawQuery)) {
+        likeCols.push(
+          sql`${books.genresJson} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.tagsJson} LIKE ${pattern} ESCAPE '\\'`
+        );
+      }
+      const fallbackWhere = and(...bookConditions, or(...likeCols));
+      totalBooks =
+        deps.db
+          .select({ count: sql<number>`count(*)` })
+          .from(books)
+          .where(fallbackWhere)
+          .get()?.count ?? 0;
+      pagedBooks =
+        totalBooks > 0
+          ? deps.db
+              .select(searchBookColumns)
+              .from(books)
+              .where(fallbackWhere)
+              .orderBy(asc(books.title))
+              .limit(bookLimit)
+              .all()
+          : [];
     }
 
     const pagedBookIds = pagedBooks.map((b) => b.id);
@@ -420,6 +431,19 @@ export function createSearchRoutes(deps: AppDependencies) {
         trackOffsetSec: trackOffsets.get(b.id) ?? 0,
       })
     );
+
+    // Helper to record library IDs while preferring the caller's active/preferred library
+    const recordPreferredLibrary = (
+      map: Map<string, string | null>,
+      entityId: string,
+      bookLibId: string | null
+    ) => {
+      if (!bookLibId) return;
+      const existing = map.get(entityId);
+      if (!existing || (effectivePreferredLibId && bookLibId === effectivePreferredLibId)) {
+        map.set(entityId, bookLibId);
+      }
+    };
 
     // 2. Series
     const bookJoinCond = and(isNull(books.missingAt), ...scope.conditions);
@@ -457,24 +481,40 @@ export function createSearchRoutes(deps: AppDependencies) {
       }
       list.push({ book: row.book, sequence: row.sequence });
 
-      if (!seriesLibraryIdMap.has(row.seriesId) && row.book.libraryId) {
-        seriesLibraryIdMap.set(row.seriesId, row.book.libraryId);
-      }
-      const extra = [row.book.author, row.book.narrator].filter(Boolean).join(' ').toLowerCase();
+      recordPreferredLibrary(seriesLibraryIdMap, row.seriesId, row.book.libraryId);
+      const extra = normalize([row.book.author, row.book.narrator].filter(Boolean).join(' '));
       if (extra) {
         const prev = seriesExtraText.get(row.seriesId);
         seriesExtraText.set(row.seriesId, prev ? `${prev} ${extra}` : extra);
       }
     }
 
-    const allSeriesRows = deps.db.select().from(series).orderBy(asc(series.nameLower)).all();
+    const allSeriesRows = deps.db
+      .select({
+        id: series.id,
+        name: series.name,
+        nameLower: series.nameLower,
+        audibleMissingCount: series.audibleMissingCount,
+        audibleCheckedAt: series.audibleCheckedAt,
+        audibleCheckedRegion: series.audibleCheckedRegion,
+        audibleMissingJson: series.audibleMissingJson,
+        ignoreMissingReleased: series.ignoreMissingReleased,
+        tracked: series.tracked,
+        trackedLibraryId: series.trackedLibraryId,
+        trackedAuthorHint: series.trackedAuthorHint,
+        createdAt: series.createdAt,
+        updatedAt: series.updatedAt,
+      })
+      .from(series)
+      .orderBy(asc(series.nameLower))
+      .all();
     const accessibleTrackedSeriesIds = new Set<string>();
     for (const s of allSeriesRows) {
       if (s.tracked && canAccessTrackedSeries(auth, s.trackedLibraryId, libraryId)) {
         accessibleTrackedSeriesIds.add(s.id);
       }
     }
-    const matchedSeriesRaw: Array<{ row: typeof series.$inferSelect; score: number }> = [];
+    const matchedSeriesRaw: Array<{ row: (typeof allSeriesRows)[number]; score: number }> = [];
     for (const s of allSeriesRows) {
       if (!seriesBooksMap.has(s.id) && !accessibleTrackedSeriesIds.has(s.id)) continue;
       const name = normalize(s.name);
@@ -522,7 +562,7 @@ export function createSearchRoutes(deps: AppDependencies) {
       return {
         id: s.id,
         name: s.name,
-        description: s.description ?? null,
+        description: null,
         fallbackDescription: null,
         fallbackDescriptionBookTitle: null,
         audibleMissingCount: s.audibleMissingCount ?? null,
@@ -555,46 +595,77 @@ export function createSearchRoutes(deps: AppDependencies) {
       };
     });
 
-    // 3. Authors
-    const authorLinks = deps.db
+    // 3. Authors (omit large bio column; only load links for matched or missing-bearing authors)
+    const allAuthorRows = deps.db
       .select({
-        authorId: bookAuthors.authorId,
-        book: {
-          id: books.id,
-          libraryId: books.libraryId,
-          title: books.title,
-          coverPath: books.coverPath,
-          coverHash: books.coverHash,
-          updatedAt: books.updatedAt,
-          durationSec: books.durationSec,
-        },
+        id: authors.id,
+        name: authors.name,
+        nameLower: authors.nameLower,
+        imagePath: authors.imagePath,
+        createdAt: authors.createdAt,
+        updatedAt: authors.updatedAt,
+        audibleMissingCount: authors.audibleMissingCount,
+        audibleCheckedAt: authors.audibleCheckedAt,
+        audibleCheckedRegion: authors.audibleCheckedRegion,
+        audibleMissingJson: authors.audibleMissingJson,
       })
-      .from(bookAuthors)
-      .innerJoin(books, and(eq(bookAuthors.bookId, books.id), bookJoinCond))
+      .from(authors)
+      .orderBy(asc(authors.nameLower))
       .all();
 
-    const authorBooksMap = new Map<string, Array<(typeof authorLinks)[number]['book']>>();
-    const authorLibraryIdMap = new Map<string, string | null>();
-    for (const row of authorLinks) {
-      let list = authorBooksMap.get(row.authorId);
-      if (!list) {
-        list = [];
-        authorBooksMap.set(row.authorId, list);
+    const candidateAuthorNameIds = new Set<string>();
+    const missingBearingAuthorIds = new Set<string>();
+    const authorMatchScoreMap = new Map<string, number>();
+    for (const a of allAuthorRows) {
+      const name = normalize(a.name);
+      if (matchesAllTokens(name, tokens)) {
+        candidateAuthorNameIds.add(a.id);
+        authorMatchScoreMap.set(a.id, scoreFieldMatch(name, fullQuery, tokens, 100) || 1);
       }
-      list.push(row.book);
-      if (!authorLibraryIdMap.has(row.authorId) && row.book.libraryId) {
-        authorLibraryIdMap.set(row.authorId, row.book.libraryId);
+      if (a.audibleMissingJson) {
+        missingBearingAuthorIds.add(a.id);
       }
     }
 
-    const allAuthorRows = deps.db.select().from(authors).orderBy(asc(authors.nameLower)).all();
-    const matchedAuthorsRaw: Array<{ row: typeof authors.$inferSelect; score: number }> = [];
+    const authorIdsToJoin = Array.from(
+      new Set([...candidateAuthorNameIds, ...missingBearingAuthorIds])
+    );
+    const authorBooksMap = new Map<
+      string,
+      Array<{ id: string; libraryId: string | null; durationSec: number }>
+    >();
+    const authorLibraryIdMap = new Map<string, string | null>();
+    if (authorIdsToJoin.length > 0) {
+      const authorLinks = queryInChunks(authorIdsToJoin, (chunk) =>
+        deps.db
+          .select({
+            authorId: bookAuthors.authorId,
+            book: {
+              id: books.id,
+              libraryId: books.libraryId,
+              durationSec: books.durationSec,
+            },
+          })
+          .from(bookAuthors)
+          .innerJoin(books, and(eq(bookAuthors.bookId, books.id), bookJoinCond))
+          .where(inArray(bookAuthors.authorId, chunk))
+          .all()
+      );
+      for (const row of authorLinks) {
+        let list = authorBooksMap.get(row.authorId);
+        if (!list) {
+          list = [];
+          authorBooksMap.set(row.authorId, list);
+        }
+        list.push(row.book);
+        recordPreferredLibrary(authorLibraryIdMap, row.authorId, row.book.libraryId);
+      }
+    }
+
+    const matchedAuthorsRaw: Array<{ row: (typeof allAuthorRows)[number]; score: number }> = [];
     for (const a of allAuthorRows) {
-      if (!authorBooksMap.has(a.id)) continue;
-      const name = normalize(a.name);
-      if (!matchesAllTokens(name, tokens)) continue;
-      const score = scoreFieldMatch(name, fullQuery, tokens, 100) || 1;
-      matchedAuthorsRaw.push({ row: a, score });
+      if (!candidateAuthorNameIds.has(a.id) || !authorBooksMap.has(a.id)) continue;
+      matchedAuthorsRaw.push({ row: a, score: authorMatchScoreMap.get(a.id) ?? 1 });
     }
     matchedAuthorsRaw.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -608,7 +679,7 @@ export function createSearchRoutes(deps: AppDependencies) {
       return {
         id: a.id,
         name: a.name,
-        bio: a.bio ?? null,
+        bio: null,
         imageUrl: a.imagePath
           ? `/api/authors/${a.id}/image?v=${encodeURIComponent(a.updatedAt)}`
           : null,
@@ -626,46 +697,71 @@ export function createSearchRoutes(deps: AppDependencies) {
       };
     });
 
-    // 4. Narrators
-    const narratorLinks = deps.db
-      .select({
-        narratorId: bookNarrators.narratorId,
-        book: {
-          id: books.id,
-          libraryId: books.libraryId,
-          durationSec: books.durationSec,
-        },
-      })
-      .from(bookNarrators)
-      .innerJoin(books, and(eq(bookNarrators.bookId, books.id), bookJoinCond))
-      .all();
-
-    const narratorBooksMap = new Map<string, Array<(typeof narratorLinks)[number]['book']>>();
-    const narratorLibraryIdMap = new Map<string, string | null>();
-    for (const row of narratorLinks) {
-      let list = narratorBooksMap.get(row.narratorId);
-      if (!list) {
-        list = [];
-        narratorBooksMap.set(row.narratorId, list);
-      }
-      list.push(row.book);
-      if (!narratorLibraryIdMap.has(row.narratorId) && row.book.libraryId) {
-        narratorLibraryIdMap.set(row.narratorId, row.book.libraryId);
-      }
-    }
-
+    // 4. Narrators (only load links for matched or missing-bearing narrators)
     const allNarratorRows = deps.db
-      .select()
+      .select({
+        id: narrators.id,
+        name: narrators.name,
+        nameLower: narrators.nameLower,
+        audibleMissingJson: narrators.audibleMissingJson,
+      })
       .from(narrators)
       .orderBy(asc(narrators.nameLower))
       .all();
-    const matchedNarratorsRaw: Array<{ row: typeof narrators.$inferSelect; score: number }> = [];
+
+    const candidateNarratorNameIds = new Set<string>();
+    const missingBearingNarratorIds = new Set<string>();
+    const narratorMatchScoreMap = new Map<string, number>();
     for (const n of allNarratorRows) {
-      if (!narratorBooksMap.has(n.id)) continue;
       const name = normalize(n.name);
-      if (!matchesAllTokens(name, tokens)) continue;
-      const score = scoreFieldMatch(name, fullQuery, tokens, 100) || 1;
-      matchedNarratorsRaw.push({ row: n, score });
+      if (matchesAllTokens(name, tokens)) {
+        candidateNarratorNameIds.add(n.id);
+        narratorMatchScoreMap.set(n.id, scoreFieldMatch(name, fullQuery, tokens, 100) || 1);
+      }
+      if (n.audibleMissingJson) {
+        missingBearingNarratorIds.add(n.id);
+      }
+    }
+
+    const narratorIdsToJoin = Array.from(
+      new Set([...candidateNarratorNameIds, ...missingBearingNarratorIds])
+    );
+    const narratorBooksMap = new Map<
+      string,
+      Array<{ id: string; libraryId: string | null; durationSec: number }>
+    >();
+    const narratorLibraryIdMap = new Map<string, string | null>();
+    if (narratorIdsToJoin.length > 0) {
+      const narratorLinks = queryInChunks(narratorIdsToJoin, (chunk) =>
+        deps.db
+          .select({
+            narratorId: bookNarrators.narratorId,
+            book: {
+              id: books.id,
+              libraryId: books.libraryId,
+              durationSec: books.durationSec,
+            },
+          })
+          .from(bookNarrators)
+          .innerJoin(books, and(eq(bookNarrators.bookId, books.id), bookJoinCond))
+          .where(inArray(bookNarrators.narratorId, chunk))
+          .all()
+      );
+      for (const row of narratorLinks) {
+        let list = narratorBooksMap.get(row.narratorId);
+        if (!list) {
+          list = [];
+          narratorBooksMap.set(row.narratorId, list);
+        }
+        list.push(row.book);
+        recordPreferredLibrary(narratorLibraryIdMap, row.narratorId, row.book.libraryId);
+      }
+    }
+
+    const matchedNarratorsRaw: Array<{ row: (typeof allNarratorRows)[number]; score: number }> = [];
+    for (const n of allNarratorRows) {
+      if (!candidateNarratorNameIds.has(n.id) || !narratorBooksMap.has(n.id)) continue;
+      matchedNarratorsRaw.push({ row: n, score: narratorMatchScoreMap.get(n.id) ?? 1 });
     }
     matchedNarratorsRaw.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -687,24 +783,30 @@ export function createSearchRoutes(deps: AppDependencies) {
     });
 
     // 5. Missing & Upcoming Books (filter before building entries)
-    const ownedAsinRows = deps.db
-      .select({ asin: books.asin })
+    const ownedBookRows = deps.db
+      .select({
+        asin: books.asin,
+        isbn: books.isbn,
+        title: books.title,
+        author: books.author,
+      })
       .from(books)
-      .where(and(...scope.conditions, isNull(books.missingAt), isNotNull(books.asin)))
+      .where(and(...scope.conditions, isNull(books.missingAt)))
       .all();
     const ownedAsins = new Set<string>();
-    for (const r of ownedAsinRows) {
-      const asin = normalize(r.asin);
+    const ownedIsbns = new Set<string>();
+    const ownedTitleAuthors = new Set<string>();
+    for (const r of ownedBookRows) {
+      const asin = r.asin?.trim().toUpperCase();
       if (asin) ownedAsins.add(asin);
+      const isbn = r.isbn?.replace(/[^0-9Xx]/g, '').toUpperCase();
+      if (isbn) ownedIsbns.add(isbn);
+      const tKey = normalizeUnicodeWordKey(r.title);
+      const aKey = normalizeUnicodeWordKey(r.author?.split(',')[0]);
+      if (tKey && aKey) ownedTitleAuthors.add(`${tKey}|${aKey}`);
     }
 
-    const unmonitoredKeys = new Set(
-      deps.db
-        .select({ key: unmonitoredMissingBooks.key })
-        .from(unmonitoredMissingBooks)
-        .all()
-        .map((r) => r.key)
-    );
+    const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
 
     const seriesByName = new Map<
       string,
@@ -757,21 +859,36 @@ export function createSearchRoutes(deps: AppDependencies) {
       if (!bookTitle) return;
 
       const asin = rawBook.asin?.trim() || null;
+      const asinUpper = asin ? asin.toUpperCase() : null;
       const asinKey = asin ? asin.toLowerCase() : null;
-      if (asinKey) {
-        if (ownedAsins.has(asinKey)) return;
-        const existingByAsin = seenAsinEntries.get(asinKey);
+      if (asinUpper) {
+        if (ownedAsins.has(asinUpper)) return;
+        const existingByAsin = seenAsinEntries.get(asinUpper);
         if (existingByAsin) {
           if (!existingByAsin.trackedBookId && meta.trackedBookId) {
             existingByAsin.trackedBookId = meta.trackedBookId;
           }
           return;
         }
-        if (unmonitoredKeys.has(`asin:${asin}`)) return;
+        if (
+          unmonitoredKeys.has(`asin:${asinUpper}`) ||
+          (asin && unmonitoredKeys.has(`asin:${asin}`))
+        ) {
+          return;
+        }
       }
 
       const bookAuthorsList = Array.isArray(rawBook.authors) ? rawBook.authors : [];
       const bookNarratorsList = Array.isArray(rawBook.narrators) ? rawBook.narrators : [];
+      const titleWordKey = normalizeUnicodeWordKey(bookTitle);
+      const primaryAuthorWordKey = normalizeUnicodeWordKey(bookAuthorsList[0] ?? meta.authorName);
+      if (
+        titleWordKey &&
+        primaryAuthorWordKey &&
+        ownedTitleAuthors.has(`${titleWordKey}|${primaryAuthorWordKey}`)
+      ) {
+        return;
+      }
       const titleNorm = normalize(bookTitle);
       const subtitleNorm = normalize(rawBook.subtitle);
       const authorNorm = normalize(
@@ -836,7 +953,7 @@ export function createSearchRoutes(deps: AppDependencies) {
         score,
       };
 
-      if (asinKey) seenAsinEntries.set(asinKey, entry);
+      if (asinUpper) seenAsinEntries.set(asinUpper, entry);
       if (taKey !== '|') seenTitleAuthorEntries.set(taKey, entry);
 
       if (isUpcoming) {
@@ -884,10 +1001,30 @@ export function createSearchRoutes(deps: AppDependencies) {
       }
     }
 
+    for (const n of allNarratorRows) {
+      if (!narratorBooksMap.has(n.id) || !n.audibleMissingJson) continue;
+      const missingList = parseAudibleMissingJson(n.audibleMissingJson);
+      for (const b of missingList) {
+        const matchedSeries = b.seriesName ? seriesByName.get(normalize(b.seriesName)) : undefined;
+        if (matchedSeries?.ignoreMissingReleased) continue;
+        considerMissingBook(b, {
+          seriesId: matchedSeries?.id ?? null,
+          seriesName: matchedSeries?.name ?? b.seriesName ?? null,
+          authorId: null,
+          authorName: b.authors?.[0] ?? null,
+          libraryId:
+            matchedSeries?.libraryId ?? libraryId ?? narratorLibraryIdMap.get(n.id) ?? null,
+          fallbackKeyPrefix: `search-missing-narrator-${n.id}`,
+        });
+      }
+    }
+
     // Tracked standalone & single series books
     const allTrackedBookRows = deps.db.select().from(trackedBooks).all();
     for (const tb of allTrackedBookRows) {
       if (!canAccessTrackedSeries(auth, tb.libraryId, libraryId)) continue;
+      const tbIsbn = tb.isbn?.replace(/[^0-9Xx]/g, '').toUpperCase();
+      if (tbIsbn && ownedIsbns.has(tbIsbn)) continue;
       let tbAuthors: string[] = [];
       let tbNarrators: string[] = [];
       try {

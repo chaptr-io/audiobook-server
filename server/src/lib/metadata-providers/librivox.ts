@@ -1,8 +1,10 @@
 import {
   type AudibleBookMatch,
   type AudibleRegion,
+  AudibleUpstreamError,
   cleanString,
   fetchJsonWithTimeout,
+  isAbortError,
   stripHtmlToText,
 } from '../audible';
 import { normalizeStringList } from '../metadata-utils';
@@ -132,8 +134,9 @@ export async function searchLibriVoxMetadata(
 
   const traceParams: Record<string, string> = { limit: String(limit) };
   if (title) {
-    params.set('title', `^${title}`);
-    traceParams.title = `^${title}`;
+    const strippedTitle = title.replace(/^(?:the|an?)\s+/i, '').trim() || title;
+    params.set('title', `^${strippedTitle}`);
+    traceParams.title = `^${strippedTitle}`;
   } else if (author) {
     params.set('author', author);
     traceParams.author = author;
@@ -144,17 +147,26 @@ export async function searchLibriVoxMetadata(
   try {
     data = await fetchJsonWithTimeout<LibriVoxResponse>(url, 12_000, fetchFn, opts.signal, {
       throwOnError: true,
+      providerName: 'LibriVox',
     });
   } catch (err) {
-    opts.onRequest?.({
-      provider: 'librivox',
-      mode: 'title',
-      params: traceParams,
-      url,
-      resultCount: 0,
-      status: 'error',
-      error: err instanceof Error ? err.message : 'Request failed',
-    });
+    if (!isAbortError(err) && !opts.signal?.aborted) {
+      const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+      opts.onRequest?.({
+        provider: 'librivox',
+        mode: 'title',
+        params: traceParams,
+        url,
+        resultCount: 0,
+        status: isRateLimited ? 'rate_limited' : 'error',
+        error:
+          err instanceof AudibleUpstreamError && err.status
+            ? `HTTP ${err.status}`
+            : err instanceof Error
+              ? err.message
+              : 'Request failed',
+      });
+    }
     throw err;
   }
   // LibriVox returns 404 when no matches exist (fetchJsonWithTimeout returns null on 404)
@@ -171,10 +183,15 @@ export async function searchLibriVoxMetadata(
   }
 
   const rawBooks = Array.isArray(data.books) ? data.books : Object.values(data.books);
+  const seen = new Set<string>();
   const matches: AudibleBookMatch[] = [];
   for (const book of rawBooks) {
     const parsed = parseLibriVoxBook(book, region);
-    if (parsed) matches.push(parsed);
+    if (!parsed) continue;
+    const key = parsed.externalId ?? parsed.title;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    matches.push(parsed);
     if (matches.length >= limit) break;
   }
 

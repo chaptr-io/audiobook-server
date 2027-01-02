@@ -625,11 +625,24 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         query: String,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> {
+        val normalizedQuery = query.trim().lowercase()
         return serviceScope.future {
-            val results = suspendRunCatching { browseTree.search(query) }.getOrDefault(emptyList())
-            searchCache[scopedSearchKey(query)] = results
-            session.notifySearchResultChanged(browser, query, results.size, params)
-            LibraryResult.ofVoid()
+            suspendRunCatching { browseTree.search(query) }.fold(
+                onSuccess = { results ->
+                    searchCache[scopedSearchKey(normalizedQuery)] = results
+                    session.notifySearchResultChanged(browser, query, results.size, params)
+                    LibraryResult.ofVoid()
+                },
+                onFailure = { err ->
+                    if (err is AuthExpiredException) {
+                        LibraryResult.ofError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED)
+                    } else {
+                        searchCache[scopedSearchKey(normalizedQuery)] = emptyList()
+                        session.notifySearchResultChanged(browser, query, 0, params)
+                        LibraryResult.ofVoid()
+                    }
+                },
+            )
         }
     }
 
@@ -641,17 +654,29 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         pageSize: Int,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-        val cached = searchCache[scopedSearchKey(query)]
+        val cacheKey = scopedSearchKey(query.trim().lowercase())
+        val cached = searchCache[cacheKey]
         if (cached != null) {
             val paged = AutoBrowseTree.slicePage(cached, page, pageSize)
             grantCoverPermissions(browser, paged)
             return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(paged), params))
         }
         return serviceScope.future {
-            val results = suspendRunCatching { browseTree.search(query) }.getOrDefault(emptyList())
-            val paged = AutoBrowseTree.slicePage(results, page, pageSize)
-            grantCoverPermissions(browser, paged)
-            LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
+            suspendRunCatching { browseTree.search(query) }.fold(
+                onSuccess = { results ->
+                    searchCache[cacheKey] = results
+                    val paged = AutoBrowseTree.slicePage(results, page, pageSize)
+                    grantCoverPermissions(browser, paged)
+                    LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
+                },
+                onFailure = { err ->
+                    if (err is AuthExpiredException) {
+                        LibraryResult.ofError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED)
+                    } else {
+                        LibraryResult.ofItemList(ImmutableList.of(), params)
+                    }
+                },
+            )
         }
     }
 

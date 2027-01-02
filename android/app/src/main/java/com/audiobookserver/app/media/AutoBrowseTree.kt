@@ -293,22 +293,51 @@ class AutoBrowseTree(
         }
             .getOrElse { err ->
                 if (err is AuthExpiredException) throw err
-                val needle = clean.lowercase()
+                val normQuery = normalizeOfflineSearchText(clean)
+                val tokens = normQuery.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (tokens.isEmpty()) return emptyList()
                 withContext(Dispatchers.IO) {
                     downloadStore?.listDownloadedBooks()
                         ?.filter { hasPlayableAudio(it) }
-                        ?.map { downloadedBookToSummary(it) }
-                        ?.filter { book ->
-                            book.title.lowercase().contains(needle) ||
-                                (book.author?.lowercase()?.contains(needle) == true) ||
-                                book.authors.any { it.name.lowercase().contains(needle) } ||
-                                (book.series?.lowercase()?.contains(needle) == true)
+                        ?.mapNotNull { rec ->
+                            val summary = downloadedBookToSummary(rec)
+                            val titleNorm = normalizeOfflineSearchText(summary.title)
+                            val subtitleNorm = normalizeOfflineSearchText(summary.subtitle)
+                            val authorsNorm = normalizeOfflineSearchText(
+                                (listOfNotNull(summary.author) + summary.authors.map { it.name }).joinToString(" ")
+                            )
+                            val seriesNorm = normalizeOfflineSearchText(
+                                (listOfNotNull(summary.series) + rec.book.seriesList.map { it.name }).joinToString(" ")
+                            )
+                            val haystack = "$titleNorm $subtitleNorm $authorsNorm $seriesNorm"
+                            if (!tokens.all { haystack.contains(it) }) return@mapNotNull null
+                            val rank = when {
+                                titleNorm == normQuery -> 0
+                                titleNorm.startsWith(normQuery) -> 1
+                                titleNorm.contains(normQuery) -> 2
+                                seriesNorm.contains(normQuery) -> 3
+                                authorsNorm.contains(normQuery) -> 4
+                                else -> 5
+                            }
+                            rank to summary
                         }
+                        ?.sortedWith(compareBy({ it.first }, { it.second.title.lowercase() }))
                         ?.take(25)
+                        ?.map { it.second }
                         .orEmpty()
                 }
             }
         return books.filter { it.hasAudio }.map { bookToPlayableItem(it) }
+    }
+
+    private fun normalizeOfflineSearchText(value: String?): String {
+        if (value.isNullOrBlank()) return ""
+        val decomposed = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKD)
+        return decomposed
+            .replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[\u2018\u2019\u201A\u201B\u2032\u02BC`]"), "'")
+            .trim()
+            .lowercase()
     }
 
     private fun downloadedBookToSummary(rec: com.audiobookserver.app.data.DownloadedBookRecord): BookSummaryDto =
@@ -340,9 +369,10 @@ class AutoBrowseTree(
         playable.groupBy { it.book.libraryId }.entries
             .filter { !it.key.isNullOrBlank() }
             .map { (libId, recs) ->
+                val resolvedName = recs.firstNotNullOfOrNull { it.libraryName?.takeIf(String::isNotBlank) }
                 browsableItem(
                     id = "$PREFIX_LIBRARY$libId",
-                    title = str(R.string.auto_fallback_library, "Library"),
+                    title = resolvedName ?: str(R.string.auto_fallback_library, "Library"),
                     subtitle = "${recs.size} books",
                     mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                 )

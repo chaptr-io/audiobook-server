@@ -648,6 +648,7 @@ data class DownloadedBookRecord(
     val trackFiles: Map<String, String> = emptyMap(),
     val ebookFiles: Map<String, String> = emptyMap(),
     val alignmentFiles: Map<String, String> = emptyMap(),
+    val libraryName: String? = null,
 )
 
 @Serializable

@@ -22,9 +22,14 @@ import {
   fetchRemoteImage,
   searchAudibleBooksWithMeta,
 } from '../lib/audible';
-import { buildSuggestedSearchQueries, type QuickMatchBookInput } from '../lib/audible-match';
+import {
+  buildSuggestedSearchQueries,
+  extractLocalSequenceInfo,
+  type QuickMatchBookInput,
+} from '../lib/audible-match';
 import { runAutoMatchForBook, searchAudibleAcrossRegions } from '../lib/auto-match';
-import { HardcoverClient, scoreBookMatch } from '../lib/hardcover';
+import { type HardcoverClient, scoreBookMatch } from '../lib/hardcover';
+import { getSharedHardcoverClient } from '../lib/hardcover-pool';
 import { normalizeMatchSourceUrl } from '../lib/match-status';
 import {
   getMatchKey,
@@ -132,6 +137,10 @@ const audibleSearchRoute = createRoute({
     },
     403: {
       description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Upstream Audible search failed',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -333,23 +342,8 @@ const hardcoverBookIdCache = new Map<
   string,
   { expiresAt: number; hardcoverBookId: number | null }
 >();
-const sharedHardcoverReviewClients = new Map<
-  string,
-  { client: HardcoverClient; fetchFn: FetchLike }
->();
-
 function getSharedHardcoverReviewClient(token: string, fetchFn: FetchLike): HardcoverClient {
-  const existing = sharedHardcoverReviewClients.get(token);
-  if (existing && existing.fetchFn === fetchFn) {
-    return existing.client;
-  }
-  if (sharedHardcoverReviewClients.size >= 32) {
-    const oldest = sharedHardcoverReviewClients.keys().next().value;
-    if (oldest) sharedHardcoverReviewClients.delete(oldest);
-  }
-  const client = new HardcoverClient({ token, fetchFn });
-  sharedHardcoverReviewClients.set(token, { client, fetchFn });
-  return client;
+  return getSharedHardcoverClient(token, fetchFn);
 }
 
 const clearBookMatchRoute = createRoute({
@@ -456,20 +450,33 @@ export function registerBookMatchRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       );
     }
 
-    const res = await searchAudibleBooksWithMeta(
-      {
-        title: query.title,
-        author: query.author,
-        narrator: query.narrator,
-        publisher: query.publisher,
-        series: query.series,
-        seriesIndex: query.seriesIndex,
-        asin: query.asin,
-        region: query.region,
-      },
-      deps.fetchFn ?? fetch,
-      c.req.raw.signal
-    );
+    let res: Awaited<ReturnType<typeof searchAudibleBooksWithMeta>>;
+    try {
+      res = await searchAudibleBooksWithMeta(
+        {
+          title: query.title,
+          author: query.author,
+          narrator: query.narrator,
+          publisher: query.publisher,
+          series: query.series,
+          seriesIndex: query.seriesIndex,
+          asin: query.asin,
+          region: query.region,
+        },
+        deps.fetchFn ?? fetch,
+        c.req.raw.signal
+      );
+    } catch (err) {
+      return c.json(
+        {
+          error: safeClientError(err, 'Audible search failed', {
+            logContext: 'audible-catalog-search',
+            nodeEnv: deps.config.NODE_ENV,
+          }),
+        },
+        502
+      );
+    }
 
     const items = res.items;
 
@@ -694,6 +701,7 @@ export function registerBookMatchRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       seriesList: existingSeries,
       publishedYear: book.publishedYear,
       durationSec: isEbookOnly ? null : book.durationSec,
+      dramatized: book.dramatized,
       asin: book.asin,
       relativePath: book.relativePath,
       primaryTrackFilename: trackFilenames[0] ?? null,
@@ -730,25 +738,22 @@ export function registerBookMatchRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const scoreAndSort = (candidates: AudibleBookMatch[]) =>
       interactiveScorer.rankAndFormat(candidates);
 
-    const bookHasSequence = Boolean(
-      book.seriesIndex?.trim() ||
-      existingSeries.some((s) => s.sequence?.trim()) ||
-      /\b\d+\b/.test(book.title)
-    );
+    const bookHasSequence = extractLocalSequenceInfo(matchInput) !== null;
 
     const confidentThreshold = autoMatchSettings.confidentMatchThreshold;
 
     const isConfidentTopMatch = (rankedRes: ReturnType<typeof scoreAndSort>): boolean => {
       const top = rankedRes.items[0];
       if (!top) return false;
-      const conf = rankedRes.confidences[getMatchKey(top)];
-      if (!conf || conf.sequenceStatus === 'conflict') return false;
+      const scored = interactiveScorer.getScore(top);
+      if (scored.disqualified || scored.sequenceStatus === 'conflict') return false;
       if (bookHasSequence) {
         return (
-          conf.score >= Math.max(40, confidentThreshold - 5) && conf.sequenceStatus === 'match'
+          scored.confidencePercent >= Math.max(40, confidentThreshold - 5) &&
+          scored.sequenceStatus === 'match'
         );
       }
-      return conf.score >= confidentThreshold;
+      return scored.confidencePercent >= confidentThreshold;
     };
 
     const runAutoFallbackProviders = async (
@@ -772,6 +777,7 @@ export function registerBookMatchRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         isEbookOnly,
         title: fallbackTitle,
         author: fallbackAuthor,
+        durationSec: isEbookOnly ? null : book.durationSec,
         isbn: fallbackIsbn,
         asin: query.asin || (book.asin ?? undefined),
         region: query.region,
@@ -846,12 +852,28 @@ export function registerBookMatchRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           region: query.region,
           limit: 12,
           fetchFn,
+          durationSec: isEbookOnly ? null : book.durationSec,
           signal: requestSignal,
           googleBooksApiKey,
           hardcoverToken,
           preferEbookEdition: isEbookOnly,
           onRequest: (trace) => providerRequests.push(trace),
         });
+        if (rawItems.length === 0 && effectiveIsbn && effectiveTitle && !requestSignal.aborted) {
+          rawItems = await searchExternalMetadataProvider(query.provider, {
+            title: effectiveTitle,
+            author: effectiveAuthor,
+            durationSec: isEbookOnly ? null : book.durationSec,
+            region: query.region,
+            limit: 12,
+            fetchFn,
+            signal: requestSignal,
+            googleBooksApiKey,
+            hardcoverToken,
+            preferEbookEdition: isEbookOnly,
+            onRequest: (trace) => providerRequests.push(trace),
+          });
+        }
       } catch (err) {
         return c.json(
           {
@@ -943,28 +965,28 @@ export function registerBookMatchRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
           200
         );
       }
-      if (query.provider === 'auto' && isEbookOnly) {
+      if (query.provider === 'auto') {
         const hardcoverToken =
           getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
-        const ebookProviders = resolveAutoMatchProvidersForMedia(
+        const configuredProviders = resolveAutoMatchProvidersForMedia(
           autoMatchSettings,
           Boolean(hardcoverToken),
-          'ebook'
+          isEbookOnly ? 'ebook' : 'audiobook'
         );
-        if (!ebookProviders.includes('audible')) {
-          const ebookRequests: ProviderSearchRequestTrace[] = [];
-          const manualEbookTitle = combineTitleWithSeries(query.title);
-          const ebookRes = await runAutoFallbackProviders(
-            manualEbookTitle,
+        if (!configuredProviders.includes('audible')) {
+          const extRequests: ProviderSearchRequestTrace[] = [];
+          const manualTitle = combineTitleWithSeries(query.title);
+          const extRes = await runAutoFallbackProviders(
+            manualTitle,
             query.author,
             query.isbn || undefined,
             0,
             [],
-            ebookRequests,
-            true
+            extRequests,
+            isEbookOnly
           );
-          if (ebookRes) {
-            return c.json(ebookRes, 200);
+          if (extRes) {
+            return c.json(extRes, 200);
           }
           return c.json(
             {
@@ -972,43 +994,71 @@ export function registerBookMatchRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
               confidences: {},
               suggestedQueries,
               searchInfo: {
-                appliedTitle: manualEbookTitle ?? query.isbn ?? '',
+                appliedTitle: manualTitle ?? query.isbn ?? '',
                 appliedAuthor: query.author ?? '',
                 mode: 'title' as const,
                 fallbackUsed: false,
                 note: null,
-                attempts: Math.max(1, ebookRequests.length),
-                requests: ebookRequests,
+                attempts: Math.max(1, extRequests.length),
+                requests: extRequests,
               },
             },
             200
           );
         }
       }
-      const res = await searchAudibleAcrossRegions({
-        title: query.title,
-        author: query.author,
-        narrator: query.narrator,
-        publisher: query.publisher,
-        series: query.series,
-        seriesIndex: query.seriesIndex,
-        asin: query.asin,
-        primaryRegion: query.region,
-        language: book.language,
-        numResults: 10,
-        scoreBookInput: scoreInput,
-        confidentThreshold,
-        allowRegionFallback: query.provider === 'auto',
-        fetchFn,
-        signal: requestSignal,
-      });
+      let res: Awaited<ReturnType<typeof searchAudibleAcrossRegions>>;
+      try {
+        res = await searchAudibleAcrossRegions({
+          title: query.title,
+          author: query.author,
+          narrator: query.narrator,
+          publisher: query.publisher,
+          series: query.series,
+          seriesIndex: query.seriesIndex,
+          asin: query.asin,
+          primaryRegion: query.region,
+          language: book.language,
+          numResults: 10,
+          scoreBookInput: scoreInput,
+          confidentThreshold,
+          allowRegionFallback: query.provider === 'auto',
+          enrichWithAudnexus: autoMatchSettings.enrichAudibleWithAudnexus,
+          fetchFn,
+          signal: requestSignal,
+        });
+      } catch (err) {
+        const safeMsg = safeClientError(err, 'Audible search failed', {
+          logContext: 'book-audible-search',
+          nodeEnv: deps.config.NODE_ENV,
+        });
+        if (query.provider === 'auto') {
+          res = {
+            items: [],
+            info: {
+              originalTitle: query.title ?? '',
+              originalAuthor: query.author ?? '',
+              appliedTitle: query.title ?? '',
+              appliedAuthor: query.author ?? '',
+              mode: 'title' as const,
+              fallbackUsed: true,
+              reason: 'raw_fallback' as const,
+              note: safeMsg,
+              attempts: 0,
+              requests: [],
+            },
+          };
+        } else {
+          return c.json({ error: safeMsg }, 502);
+        }
+      }
       const ranked = scoreAndSort(res.items);
       const manualRequests: ProviderSearchRequestTrace[] = [...(res.info.requests ?? [])];
       const manualFallbackTitle = combineTitleWithSeries(query.title);
       if (
         query.provider === 'auto' &&
         !isConfidentTopMatch(ranked) &&
-        (manualFallbackTitle || query.author || query.isbn)
+        (manualFallbackTitle || query.author || query.isbn || query.asin)
       ) {
         const fallbackRes = await runAutoFallbackProviders(
           manualFallbackTitle,

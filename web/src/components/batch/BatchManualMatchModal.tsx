@@ -70,7 +70,7 @@ export function BatchManualMatchModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (books.length === 0 || affectedCount === 0) return;
+    if (submitting || books.length === 0 || affectedCount === 0) return;
 
     setSubmitting(true);
     setError(null);

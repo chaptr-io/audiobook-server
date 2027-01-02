@@ -557,6 +557,12 @@ class BookDownloadManager(
             if (activeServerIdProvider() != serverIdAtStart) {
                 return
             }
+            val resolvedLibraryName = previousRecord?.libraryName?.takeIf(String::isNotBlank)
+                ?: detail.libraryId?.let { libId ->
+                    suspendRunCatching {
+                        apiClient.listLibraries().firstOrNull { it.id == libId }?.name
+                    }.getOrNull()
+                }
             val record = DownloadedBookRecord(
                 book = detail,
                 downloadedAt = Instant.now().toString(),
@@ -564,6 +570,7 @@ class BookDownloadManager(
                 trackFiles = trackFiles,
                 ebookFiles = ebookFiles,
                 alignmentFiles = alignmentFiles,
+                libraryName = resolvedLibraryName,
             )
             downloadStore.saveDownloadedBook(record)
             if (previousRecord != null) {

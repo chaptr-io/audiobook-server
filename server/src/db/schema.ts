@@ -145,6 +145,7 @@ export const books = sqliteTable(
     narrator: text('narrator'),
     series: text('series'),
     seriesIndex: text('series_index'),
+    allSeriesText: text('all_series_text'),
     publisher: text('publisher'),
     description: text('description'),
     publishedYear: integer('published_year'),

@@ -4,6 +4,7 @@ import {
   AudibleUpstreamError,
   cleanString,
   fetchJsonWithTimeout,
+  isAbortError,
   normalizeRating,
   normalizeRatingCount,
   sanitizeAudibleHtml,
@@ -112,10 +113,24 @@ export function parseGoogleBooksVolume(
   const rawLang = cleanString(info.language)?.toLowerCase() ?? null;
   const language = rawLang ? (ISO_LANG_MAP[rawLang] ?? rawLang.toUpperCase()) : null;
 
+  const rawSourceUrl = cleanString(info.infoLink) ?? cleanString(info.canonicalVolumeLink);
+  let sourceUrl: string | null = null;
+  if (rawSourceUrl) {
+    try {
+      const parsedUrl = new URL(rawSourceUrl);
+      if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+        if (parsedUrl.protocol === 'http:') parsedUrl.protocol = 'https:';
+        sourceUrl = parsedUrl.toString();
+      }
+    } catch {
+      sourceUrl = null;
+    }
+  }
+
   return {
     asin: '',
     externalId: vol.id ? `gb:${vol.id}` : `gb:${title.toLowerCase()}`,
-    sourceUrl: cleanString(info.infoLink) ?? cleanString(info.canonicalVolumeLink),
+    sourceUrl,
     region,
     title,
     subtitle: cleanString(info.subtitle),
@@ -146,13 +161,14 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
   const limit = Math.min(Math.max(opts.limit ?? 12, 1), 25);
 
   const queryParts: string[] = [];
-  const isbn = cleanString(opts.isbn)?.replace(/[^0-9Xx]/g, '');
+  const rawIsbn = cleanString(opts.isbn)?.replace(/[^0-9Xx]/g, '') ?? '';
+  const isbn = /^(?:\d{9}[\dX]|\d{13})$/i.test(rawIsbn) ? rawIsbn.toUpperCase() : '';
   const title = cleanString(opts.title);
   const author = cleanString(opts.author);
 
   const formatGoogleTerm = (value: string) => {
     const cleaned = value.replace(/"/g, ' ').replace(/\s+/g, ' ').trim();
-    return cleaned.includes(' ') ? `"${cleaned}"` : cleaned;
+    return /[\s:-]/.test(cleaned) ? `"${cleaned}"` : cleaned;
   };
   if (isbn) {
     queryParts.push(`isbn:${isbn}`);
@@ -182,13 +198,15 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
     params.set('key', apiKey);
   }
 
+  const scrubApiKey = (msg: string) => msg.replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]');
+
   try {
     const data = await fetchJsonWithTimeout<GoogleBooksResponse>(
       `https://www.googleapis.com/books/v1/volumes?${params.toString()}`,
       12000,
       fetchFn,
       opts.signal,
-      { throwOnError: true }
+      { throwOnError: true, providerName: 'Google Books' }
     );
     const volumes = Array.isArray(data?.items) ? data.items : [];
     const seen = new Set<string>();
@@ -211,21 +229,22 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
     });
     return items;
   } catch (err) {
-    const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
-    opts.onRequest?.({
-      provider: 'google_books',
-      mode: traceMode,
-      params: traceParams,
-      url: sanitizedUrl,
-      resultCount: 0,
-      status: isRateLimited ? 'rate_limited' : 'error',
-      error:
-        err instanceof AudibleUpstreamError && err.status
-          ? `HTTP ${err.status}`
-          : err instanceof Error
-            ? err.message
-            : 'Request failed',
-    });
+    const safeErrorMessage = err instanceof Error ? scrubApiKey(err.message) : 'Request failed';
+    if (!isAbortError(err) && !opts.signal?.aborted) {
+      const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+      opts.onRequest?.({
+        provider: 'google_books',
+        mode: traceMode,
+        params: traceParams,
+        url: sanitizedUrl,
+        resultCount: 0,
+        status: isRateLimited ? 'rate_limited' : 'error',
+        error:
+          err instanceof AudibleUpstreamError && err.status
+            ? `HTTP ${err.status}`
+            : safeErrorMessage,
+      });
+    }
     if (err instanceof AudibleUpstreamError) {
       if (err.status === 429) {
         throw new Error(
@@ -235,7 +254,7 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
       throw new Error(
         err.status
           ? `Google Books search failed (HTTP ${err.status})`
-          : `Google Books search failed: ${err.message}`
+          : `Google Books search failed: ${safeErrorMessage}`
       );
     }
     throw err;

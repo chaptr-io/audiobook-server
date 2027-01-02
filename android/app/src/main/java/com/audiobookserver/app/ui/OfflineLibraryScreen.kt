@@ -33,6 +33,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,9 +99,41 @@ fun OfflineLibraryScreen(
     onChangeServer: () -> Unit,
     isReconnecting: Boolean = false,
     reconnectError: String? = null,
+    initialSearchQuery: String = "",
+    onSearchQueryConsumed: () -> Unit = {},
 ) {
-    val downloaded = remember(snapshot.items) {
+    var searchQuery by remember { mutableStateOf(initialSearchQuery) }
+    LaunchedEffect(initialSearchQuery) {
+        if (initialSearchQuery.isNotBlank()) {
+            searchQuery = initialSearchQuery
+            onSearchQueryConsumed()
+        }
+    }
+    val allDownloaded = remember(snapshot.items) {
         snapshot.items.filter { it.status == "downloaded" }
+    }
+    val downloaded = remember(allDownloaded, searchQuery) {
+        val tokens = normalizeOfflineFilterText(searchQuery)
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) {
+            allDownloaded
+        } else {
+            allDownloaded.filter { item ->
+                val detail = bookDetailProvider(item.bookId)
+                val haystack = normalizeOfflineFilterText(
+                    listOfNotNull(
+                        item.title,
+                        item.author,
+                        detail?.subtitle,
+                        detail?.series,
+                        detail?.seriesList?.joinToString(" ") { it.name },
+                        detail?.authors?.joinToString(" ") { it.name },
+                    ).joinToString(" ")
+                )
+                tokens.all { haystack.contains(it) }
+            }
+        }
     }
     val failedOrIncomplete = remember(snapshot.items) {
         snapshot.items.filter { it.status != "downloaded" }
@@ -157,7 +191,7 @@ fun OfflineLibraryScreen(
             .background(theme.bg)
     ) {
         // Book list scrolls underneath the translucent top bar and mini player
-        if (downloaded.isEmpty() && failedOrIncomplete.isEmpty()) {
+        if (allDownloaded.isEmpty() && failedOrIncomplete.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -237,7 +271,7 @@ fun OfflineLibraryScreen(
                     val syncText = if (snapshot.pendingSyncCount > 0) {
                         "${snapshot.pendingSyncCount} pending sync • ${formatBytes(snapshot.totalBytes)} used"
                     } else {
-                        "${downloaded.size} books • ${formatBytes(snapshot.totalBytes)} used"
+                        "${allDownloaded.size} books • ${formatBytes(snapshot.totalBytes)} used"
                     }
                     Text(
                         text = syncText,
@@ -275,6 +309,40 @@ fun OfflineLibraryScreen(
                         )
                     }
                 }
+            }
+            if (allDownloaded.isNotEmpty()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "Filter offline books…",
+                            color = theme.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            TextButton(onClick = { searchQuery = "" }) {
+                                Text("Clear", color = theme.accent, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = theme.text,
+                        unfocusedTextColor = theme.text,
+                        focusedBorderColor = theme.accent,
+                        unfocusedBorderColor = theme.border,
+                        cursorColor = theme.accent,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                )
             }
             HorizontalDivider(color = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA), thickness = 1.dp)
         }
@@ -1015,4 +1083,14 @@ private fun formatBytes(bytes: Long): String {
         mb < 1.0 -> "< 1 MB"
         else -> "${mb.roundToInt()} MB"
     }
+}
+
+internal fun normalizeOfflineFilterText(value: String?): String {
+    if (value.isNullOrBlank()) return ""
+    val decomposed = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKD)
+    return decomposed
+        .replace(Regex("\\p{M}+"), "")
+        .replace(Regex("[\u2018\u2019\u201A\u201B\u2032\u02BC`]"), "'")
+        .trim()
+        .lowercase()
 }

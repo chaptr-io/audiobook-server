@@ -161,7 +161,11 @@ export function registerInboxAudibleSearchRoutes(
       if (!top) return false;
       if (!cleanTitle && !cleanAuthor) return true;
       const scored = getScored(top);
-      return scored.sequenceStatus !== 'conflict' && scored.confidencePercent >= threshold;
+      return (
+        !scored.disqualified &&
+        scored.sequenceStatus !== 'conflict' &&
+        scored.confidencePercent >= threshold
+      );
     };
 
     if (provider !== 'audible' && provider !== 'auto') {
@@ -170,21 +174,39 @@ export function registerInboxAudibleSearchRoutes(
       }
       const providerRequests: ProviderSearchRequestTrace[] = [];
       try {
-        const rawItems = await searchExternalMetadataProvider(provider, {
+        const googleBooksApiKey = getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined;
+        const hardcoverToken =
+          getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
+        let rawItems = await searchExternalMetadataProvider(provider, {
           title: externalQueryTitle,
           author: cleanAuthor,
           isbn: cleanIsbn,
           asin: cleanAsin,
+          durationSec: isEbookOnly ? null : (scoreBookInput.durationSec ?? null),
           region,
           limit: 12,
           fetchFn,
           signal: requestSignal,
-          googleBooksApiKey: getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined,
-          hardcoverToken:
-            getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
+          googleBooksApiKey,
+          hardcoverToken,
           preferEbookEdition: isEbookOnly,
           onRequest: (trace) => providerRequests.push(trace),
         });
+        if (rawItems.length === 0 && cleanIsbn && externalQueryTitle && !requestSignal.aborted) {
+          rawItems = await searchExternalMetadataProvider(provider, {
+            title: externalQueryTitle,
+            author: cleanAuthor,
+            durationSec: isEbookOnly ? null : (scoreBookInput.durationSec ?? null),
+            region,
+            limit: 12,
+            fetchFn,
+            signal: requestSignal,
+            googleBooksApiKey,
+            hardcoverToken,
+            preferEbookEdition: isEbookOnly,
+            onRequest: (trace) => providerRequests.push(trace),
+          });
+        }
         const rankedItems = scoreItems(rawItems);
         const formatted = formatSearchPayload(rankedItems);
         return c.json(
@@ -314,19 +336,19 @@ export function registerInboxAudibleSearchRoutes(
       );
     }
 
-    if (provider === 'auto' && isEbookOnly) {
+    if (provider === 'auto') {
       const hardcoverToken =
         getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
-      const ebookProviders = resolveAutoMatchProvidersForMedia(
+      const configuredProviders = resolveAutoMatchProvidersForMedia(
         autoMatchSettings,
         Boolean(hardcoverToken),
-        'ebook'
+        isEbookOnly ? 'ebook' : 'audiobook'
       );
-      if (!ebookProviders.includes('audible')) {
-        const ebookRequests: ProviderSearchRequestTrace[] = [];
-        const ebookRes = await runAutoFallbacks(0, [], ebookRequests, true);
-        if (ebookRes) {
-          return c.json(ebookRes, 200);
+      if (!configuredProviders.includes('audible')) {
+        const extRequests: ProviderSearchRequestTrace[] = [];
+        const extRes = await runAutoFallbacks(0, [], extRequests, isEbookOnly);
+        if (extRes) {
+          return c.json(extRes, 200);
         }
         return c.json(
           {
@@ -338,8 +360,8 @@ export function registerInboxAudibleSearchRoutes(
               mode: 'title' as const,
               fallbackUsed: false,
               note: null,
-              attempts: Math.max(1, ebookRequests.length),
-              requests: ebookRequests,
+              attempts: Math.max(1, extRequests.length),
+              requests: extRequests,
             },
           },
           200
@@ -362,6 +384,7 @@ export function registerInboxAudibleSearchRoutes(
         scoreBookInput,
         confidentThreshold: autoMatchSettings.confidentMatchThreshold,
         allowRegionFallback: provider === 'auto',
+        enrichWithAudnexus: autoMatchSettings.enrichAudibleWithAudnexus,
         fetchFn,
         signal: requestSignal,
       });

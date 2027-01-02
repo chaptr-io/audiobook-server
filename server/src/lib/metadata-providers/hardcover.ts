@@ -2,39 +2,20 @@ import {
   type AudibleBookMatch,
   type AudibleRegion,
   cleanString,
+  isAbortError,
   normalizeRating,
   normalizeRatingCount,
   sanitizeAudibleHtml,
 } from '../audible';
 import {
+  HardcoverApiError,
   type HardcoverBookCandidate,
-  HardcoverClient,
   isAudioEdition,
   pickBestEdition,
 } from '../hardcover';
+import { getSharedHardcoverClient } from '../hardcover-pool';
 import { normalizeStringList } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
-
-const metadataHardcoverClients = new Map<string, HardcoverClient>();
-
-function getMetadataHardcoverClient(
-  token: string,
-  fetchFn?: ProviderSearchOptions['fetchFn']
-): HardcoverClient {
-  if (fetchFn && fetchFn !== fetch) {
-    return new HardcoverClient({ token, fetchFn, minRequestIntervalMs: 0 });
-  }
-  let client = metadataHardcoverClients.get(token);
-  if (!client) {
-    if (metadataHardcoverClients.size >= 50) {
-      const oldestKey = metadataHardcoverClients.keys().next().value;
-      if (oldestKey !== undefined) metadataHardcoverClients.delete(oldestKey);
-    }
-    client = new HardcoverClient({ token, minRequestIntervalMs: 1050 });
-    metadataHardcoverClients.set(token, client);
-  }
-  return client;
-}
 
 function normalizeForCompare(s: string): string {
   return s
@@ -78,9 +59,11 @@ export function mapHardcoverBookToMatch(
 
   const bestEdition = pickBestEdition(book.editions, editionOpts);
   const isbn = cleanString(bestEdition?.isbn13 ?? bestEdition?.isbn10 ?? null);
-  const asin = editionOpts?.preferEbookEdition
-    ? ''
-    : (cleanString(bestEdition?.asin ?? null) ?? '');
+  // Only copy ASIN for audio editions (avoid leaking Kindle/print ASINs onto audiobook matches)
+  const asin =
+    editionOpts?.preferEbookEdition || !bestEdition || !isAudioEdition(bestEdition)
+      ? ''
+      : (cleanString(bestEdition.asin ?? null) ?? '');
   const durationSec = editionOpts?.preferEbookEdition
     ? null
     : typeof bestEdition?.audioSeconds === 'number' && bestEdition.audioSeconds > 0
@@ -170,7 +153,7 @@ export async function searchHardcoverMetadata(
   const isbn = cleanString(opts.isbn);
   const asin = cleanString(opts.asin);
 
-  const client = getMetadataHardcoverClient(token, opts.fetchFn);
+  const client = getSharedHardcoverClient(token, opts.fetchFn);
 
   const editionOpts = {
     localDurationSec: opts.durationSec ?? null,
@@ -189,23 +172,29 @@ export async function searchHardcoverMetadata(
       ...(asin ? { asin } : {}),
     };
     let byId: Awaited<ReturnType<typeof client.findEditionsByIdentifiers>>;
+    let enriched: Awaited<ReturnType<typeof client.getBooksWithEditions>> = [];
     try {
       byId = await client.findEditionsByIdentifiers({ isbn, asin }, opts.signal);
+      if (byId.length > 0) {
+        const uniqueIds = Array.from(new Set(byId.map((h) => h.id))).slice(0, limit);
+        enriched = await client.getBooksWithEditions(uniqueIds, opts.signal);
+      }
     } catch (err) {
-      opts.onRequest?.({
-        provider: 'hardcover',
-        mode: idMode,
-        params: idParams,
-        url: hardcoverEndpoint,
-        resultCount: 0,
-        status: 'error',
-        error: err instanceof Error ? err.message : 'Request failed',
-      });
+      if (!isAbortError(err) && !opts.signal?.aborted) {
+        const isRateLimited = err instanceof HardcoverApiError && err.isRateLimited;
+        opts.onRequest?.({
+          provider: 'hardcover',
+          mode: idMode,
+          params: idParams,
+          url: hardcoverEndpoint,
+          resultCount: 0,
+          status: isRateLimited ? 'rate_limited' : 'error',
+          error: err instanceof Error ? err.message : 'Request failed',
+        });
+      }
       throw err;
     }
     if (byId.length > 0) {
-      const uniqueIds = Array.from(new Set(byId.map((h) => h.id))).slice(0, limit);
-      const enriched = await client.getBooksWithEditions(uniqueIds, opts.signal);
       const sourceBooks = enriched.length > 0 ? enriched : byId;
       const seen = new Set<number>();
       const matches: AudibleBookMatch[] = [];
@@ -246,15 +235,18 @@ export async function searchHardcoverMetadata(
   try {
     books = await client.searchBooks(query, limit, opts.signal);
   } catch (err) {
-    opts.onRequest?.({
-      provider: 'hardcover',
-      mode: 'graphql',
-      params: { operation: 'search_books', query, perPage: String(limit) },
-      url: hardcoverEndpoint,
-      resultCount: 0,
-      status: 'error',
-      error: err instanceof Error ? err.message : 'Request failed',
-    });
+    if (!isAbortError(err) && !opts.signal?.aborted) {
+      const isRateLimited = err instanceof HardcoverApiError && err.isRateLimited;
+      opts.onRequest?.({
+        provider: 'hardcover',
+        mode: 'graphql',
+        params: { operation: 'search_books', query, perPage: String(limit) },
+        url: hardcoverEndpoint,
+        resultCount: 0,
+        status: isRateLimited ? 'rate_limited' : 'error',
+        error: err instanceof Error ? err.message : 'Request failed',
+      });
+    }
     throw err;
   }
 

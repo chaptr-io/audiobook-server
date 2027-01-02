@@ -355,7 +355,28 @@ export function WorkspaceRoutes({
         }
       />
 
-      {/* Global Search Results */}
+      {/* Global Search Results (unprefixed /search supports Android MEDIA_PLAY_FROM_SEARCH intents) */}
+      <Route
+        path="/search"
+        element={
+          <SearchResultsPage
+            libraryId={activeLibraryId}
+            libraries={libraries}
+            isAdmin={isAdmin}
+            refreshKey={refreshKey}
+            searchAllLibraries={player.searchAllLibraries}
+            onToggleSearchAllLibraries={(enabled) =>
+              player.updatePreferences({ searchAllLibraries: enabled })
+            }
+            books={books}
+            seriesList={seriesList}
+            authorsList={authorsList}
+            narratorsList={narratorsList}
+            trackedBooks={trackedBooks}
+            coverVersions={coverVersions}
+          />
+        }
+      />
       <Route
         path="/library/:libraryId/search"
         element={

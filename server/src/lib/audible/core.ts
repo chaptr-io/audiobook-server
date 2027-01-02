@@ -191,6 +191,10 @@ export function parseReleaseDate(raw: unknown): {
   return parsePublishedDateString(isoPrefix);
 }
 
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
 export function normalizeRating(value: unknown): number | null {
   const num =
     typeof value === 'number'
@@ -355,10 +359,11 @@ export async function fetchJsonWithTimeout<T>(
   timeoutMs: number,
   fetchFn: FetchLike,
   signal?: AbortSignal,
-  opts?: { throwOnError?: boolean; maxBytes?: number }
+  opts?: { throwOnError?: boolean; maxBytes?: number; providerName?: string }
 ): Promise<T | null> {
+  const providerName = opts?.providerName ?? 'Audible';
   if (signal?.aborted) {
-    throw createAbortError('Audible request cancelled');
+    throw createAbortError(`${providerName} request cancelled`);
   }
   const throwOnError = opts?.throwOnError ?? false;
   const maxBytes = opts?.maxBytes ?? MAX_AUDIBLE_JSON_BYTES;
@@ -407,29 +412,29 @@ export async function fetchJsonWithTimeout<T>(
       }
     }
     if (signal?.aborted) {
-      throw createAbortError('Audible request cancelled');
+      throw createAbortError(`${providerName} request cancelled`);
     }
     return JSON.parse(rawText) as T;
   } catch (err) {
     if (signal?.aborted) {
-      throw createAbortError('Audible request cancelled');
+      throw createAbortError(`${providerName} request cancelled`);
     }
     if (err instanceof AudibleUpstreamError) {
       throw err;
     }
     if (throwOnError) {
       if (err instanceof BodyTooLargeError) {
-        throw new AudibleUpstreamError('Audible response exceeded maximum allowed size', {
+        throw new AudibleUpstreamError(`${providerName} response exceeded maximum allowed size`, {
           isTransient: false,
         });
       }
       const isTimeout = err instanceof Error && err.name === 'AbortError';
       throw new AudibleUpstreamError(
         isTimeout
-          ? `Audible request timed out after ${timeoutMs}ms`
+          ? `${providerName} request timed out after ${timeoutMs}ms`
           : err instanceof Error
-            ? `Audible request failed: ${err.message}`
-            : 'Audible request failed',
+            ? `${providerName} request failed: ${err.message}`
+            : `${providerName} request failed`,
         { isTransient: true }
       );
     }

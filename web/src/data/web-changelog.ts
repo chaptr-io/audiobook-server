@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.105.4',
+    date: '2027-01-01',
+    title: 'Search & metadata matching audit fixes',
+    changes: [
+      'Harden library FTS5, /api/search, and browse access controls with secondary-series indexing, LIKE escaping, and diacritic/multi-token parity',
+      'Fix external metadata provider pooling, rate-limit gates, disqualified score capping, abort propagation, and Hardcover/Match UI stale states',
+      'Improve Unicode book/series discovery clustering and add /search route support for Android voice search',
+    ],
+  },
+  {
     version: '1.105.3',
     date: '2027-01-01',
     title: 'Library Audit Security, Stability & Offline Fixes',

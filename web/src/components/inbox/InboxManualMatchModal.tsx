@@ -489,6 +489,19 @@ export function InboxManualMatchModal({
   const [searchFieldsExpanded, setSearchFieldsExpanded] = useState(true);
   const wasSearchingRef = useRef(false);
 
+  // Clear staged selection whenever a new search starts or provider/region/mediaType changes
+  useEffect(() => {
+    setSelectedMatch(null);
+    setStagedDraft(null);
+  }, [matchProvider, matchRegion, matchMediaType]);
+
+  useEffect(() => {
+    if (matchSearching) {
+      setSelectedMatch(null);
+      setStagedDraft(null);
+    }
+  }, [matchSearching]);
+
   const seriesInput = matchQuerySeries !== undefined ? matchQuerySeries : localSeriesInput;
   const setSeriesInput = (val: string) => {
     if (onSeriesChange) {
@@ -785,10 +798,20 @@ export function InboxManualMatchModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const hasAnyQuery = Boolean(
+              matchQueryTitle.trim() ||
+              matchQueryAuthor.trim() ||
+              matchQueryNarrator.trim() ||
+              matchQueryAsin.trim() ||
+              seriesInput.trim() ||
+              publisherInput.trim()
+            );
+            if (!hasAnyQuery) return;
             setSearchFieldsExpanded(false);
             onSearch({
               series: seriesInput,
               seriesIndex: seriesIndexInput,
+              publisher: publisherInput,
             });
           }}
           className="grid grid-cols-1 gap-2.5 border-b border-stone-800 bg-stone-950/60 p-4 sm:grid-cols-12"

@@ -194,12 +194,7 @@ export function BookMatchPanel({
   const [searchSeriesIndex, setSearchSeriesIndex] = useState(
     detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? ''
   );
-
-  useEffect(() => {
-    setSearchSeries(detail.seriesList[0]?.name ?? detail.series ?? '');
-    setSearchSeriesIndex(detail.seriesList[0]?.sequence ?? detail.seriesIndex ?? '');
-    setSearchPublisher(detail.publisher ?? '');
-  }, [detail.id, detail.seriesList, detail.series, detail.seriesIndex, detail.publisher]);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [results, setResults] = useState<AudibleBookMatch[]>([]);
@@ -303,40 +298,53 @@ export function BookMatchPanel({
         return;
       }
       const seq = ++searchSeqRef.current;
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
       setSearching(true);
       setSearchError(null);
       setSelectedMatch(null);
       setApplyError(null);
       setLastSearchMode(opts.mode);
       try {
-        const res = await api.searchBookAudible(detail.id, {
-          mode: opts.mode,
-          title: opts.mode === 'manual' ? opts.title : undefined,
-          author: opts.mode === 'manual' ? opts.author : undefined,
-          narrator: opts.mode === 'manual' && !effectiveIsEbook ? opts.narrator : undefined,
-          publisher: opts.mode === 'manual' ? opts.publisher : undefined,
-          series: opts.mode === 'manual' ? opts.series : undefined,
-          seriesIndex: opts.mode === 'manual' ? opts.seriesIndex : undefined,
-          asin:
-            opts.mode === 'manual' &&
-            (effectiveProvider === 'audible' || effectiveProvider === 'auto')
-              ? opts.asin
-              : undefined,
-          isbn: opts.mode === 'manual' && effectiveProvider !== 'audible' ? opts.isbn : undefined,
-          region: opts.region,
-          provider: effectiveProvider,
-          mediaType: effectiveMediaType,
-        });
-        if (seq !== searchSeqRef.current) return;
+        const res = await api.searchBookAudible(
+          detail.id,
+          {
+            mode: opts.mode,
+            title: opts.mode === 'manual' ? opts.title : undefined,
+            author: opts.mode === 'manual' ? opts.author : undefined,
+            narrator: opts.mode === 'manual' && !effectiveIsEbook ? opts.narrator : undefined,
+            publisher: opts.mode === 'manual' ? opts.publisher : undefined,
+            series: opts.mode === 'manual' ? opts.series : undefined,
+            seriesIndex: opts.mode === 'manual' ? opts.seriesIndex : undefined,
+            asin:
+              opts.mode === 'manual' &&
+              (effectiveProvider === 'audible' || effectiveProvider === 'auto')
+                ? opts.asin
+                : undefined,
+            isbn: opts.mode === 'manual' && effectiveProvider !== 'audible' ? opts.isbn : undefined,
+            region: opts.region,
+            provider: effectiveProvider,
+            mediaType: effectiveMediaType,
+          },
+          controller.signal
+        );
+        if (seq !== searchSeqRef.current || controller.signal.aborted) return;
         setResults(res.items);
         setConfidences(res.confidences);
         setSearchInfo(res.searchInfo);
         setHasSearched(true);
       } catch (err) {
-        if (seq !== searchSeqRef.current) return;
+        if (seq !== searchSeqRef.current || controller.signal.aborted) return;
+        setResults([]);
+        setConfidences({});
+        setSearchInfo(null);
         setSearchError(err instanceof ApiError ? err.message : 'Metadata search failed');
       } finally {
         if (seq === searchSeqRef.current) {
+          if (searchAbortRef.current === controller) {
+            searchAbortRef.current = null;
+          }
           setSearching(false);
         }
       }
@@ -358,6 +366,11 @@ export function BookMatchPanel({
     setSearchSeriesIndex(currentDetail.seriesList[0]?.sequence ?? currentDetail.seriesIndex ?? '');
     setSearchAsin(currentDetail.asin ?? '');
     setSearchIsbn(currentDetail.isbn ?? '');
+    setResults([]);
+    setConfidences({});
+    setSearchInfo(null);
+    setHasSearched(false);
+    setSearchError(null);
     const initialMediaType: 'audiobook' | 'ebook' =
       currentDetail.hasAudio === false ? 'ebook' : 'audiobook';
     setMatchMediaType(initialMediaType);
@@ -367,6 +380,11 @@ export function BookMatchPanel({
       provider: DEFAULT_MATCH_PROVIDER,
       mediaType: initialMediaType,
     });
+    return () => {
+      searchSeqRef.current += 1;
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+    };
     // Only reset inputs and auto-search when navigating to a different book
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.id]);
@@ -736,10 +754,19 @@ export function BookMatchPanel({
     : 0;
 
   const scoredResults = useMemo(() => {
-    return results.map((match) => ({
-      match,
-      confidence: confidences[getMatchKey(match)] ?? FALLBACK_CONFIDENCE,
-    }));
+    return results.map((match) => {
+      const baseKey = getMatchKey(match);
+      const regionKey = `${match.source}:${match.region}:${baseKey}`;
+      const qualifiedKey = `${match.source}:${baseKey}`;
+      return {
+        match,
+        confidence:
+          confidences[regionKey] ??
+          confidences[qualifiedKey] ??
+          confidences[baseKey] ??
+          FALLBACK_CONFIDENCE,
+      };
+    });
   }, [results, confidences]);
 
   const primaryFilePath = detail.tracks[0]?.fullPath ?? detail.fullPath ?? null;

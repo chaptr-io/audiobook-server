@@ -316,18 +316,21 @@ class AudiobookMediaService : MediaLibraryService() {
 
         app.downloadManager.onDownloadDeleted = { deletedBookId ->
             serviceScope.launch(Dispatchers.Main.immediate) {
+                searchCache.clear()
                 switchActiveBookToStreaming(deletedBookId)
                 notifyBrowseTreeChanged()
             }
         }
         app.downloadManager.onDownloadCompleted = { downloadedBookId ->
             serviceScope.launch(Dispatchers.Main.immediate) {
+                searchCache.clear()
                 switchActiveBookToLocal(downloadedBookId)
                 notifyBrowseTreeChanged()
             }
         }
         serviceScope.launch(Dispatchers.Main.immediate) {
             app.serverConfigStore.activeServerIdFlow.drop(1).collectLatest {
+                searchCache.clear()
                 closePlaybackForProfileOrAuthChange(clearLastPlayed = false)
                 refreshPreferencesFromServer()
             }

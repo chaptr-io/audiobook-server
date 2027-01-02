@@ -9,6 +9,24 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.23.4',
+    date: '2027-01-01',
+    title: 'Offline library search & voice intent support',
+    changes: [
+      'Add multi-token filter bar to Offline Downloads and forward offline voice search queries directly into it',
+      'Persist library names on downloaded books so offline Android Auto library folders show real names',
+    ],
+  },
+  {
+    version: '1.23.3',
+    date: '2027-01-01',
+    title: 'Android Auto & offline search fixes',
+    changes: [
+      'Upgrade offline Android Auto search to ranked multi-token Unicode matching with cache invalidation and auth-expiry error handling',
+      'Reduce Android Auto series payload with compact=true and display real library names for offline library folders',
+    ],
+  },
+  {
     version: '1.23.2',
     date: '2027-01-01',
     title: 'Keep Offline Mini-Player Visible for Buffered Streams',

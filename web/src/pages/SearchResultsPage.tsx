@@ -276,6 +276,7 @@ export function SearchResultsPage({
     {
       bookLimit: 200,
       entityLimit: 200,
+      preferredLibraryId: libraryId,
       debounceMs: 0,
       enabled: query.length > 0,
       refreshKey,
@@ -515,6 +516,12 @@ export function SearchResultsPage({
         </div>
       ) : (
         <div className="space-y-8">
+          {results.totalBooks > results.books.length && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
+              Showing top {results.books.length} of {results.totalBooks} matching books. Refine your
+              search query to narrow results.
+            </div>
+          )}
           {/* Books */}
           {showBooks && (
             <div className="space-y-3">

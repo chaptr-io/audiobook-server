@@ -65,7 +65,14 @@ export function mapServerSearchToGlobalResults(
   const isMonitored = (entry: ServerSearchMissingBookItem) => {
     if (!unmonitoredKeys || unmonitoredKeys.size === 0) return true;
     const asin = entry.book.asin?.trim();
-    if (asin && unmonitoredKeys.has(`asin:${asin}`)) return false;
+    if (
+      asin &&
+      (unmonitoredKeys.has(`asin:${asin}`) ||
+        unmonitoredKeys.has(`asin:${asin.toUpperCase()}`) ||
+        unmonitoredKeys.has(`asin:${asin.toLowerCase()}`))
+    ) {
+      return false;
+    }
     return true;
   };
 
@@ -129,6 +136,7 @@ export function mapServerSearchToGlobalResults(
 export interface UseServerSearchOptions {
   bookLimit?: number;
   entityLimit?: number;
+  preferredLibraryId?: string | null;
   debounceMs?: number;
   enabled?: boolean;
   refreshKey?: number;
@@ -152,6 +160,7 @@ export function useServerSearch(
   const {
     bookLimit = 200,
     entityLimit = 100,
+    preferredLibraryId = null,
     debounceMs = 150,
     enabled = true,
     refreshKey = 0,
@@ -177,6 +186,7 @@ export function useServerSearch(
   const query = useAppQuery({
     queryKey: [
       ...queryKeys.search.server(debouncedQuery, libraryId, bookLimit, entityLimit),
+      preferredLibraryId ?? '',
       refreshKey,
     ] as const,
     queryFn: ({ signal }) =>
@@ -184,6 +194,7 @@ export function useServerSearch(
         {
           q: debouncedQuery,
           libraryId: libraryId ?? undefined,
+          preferredLibraryId: preferredLibraryId ?? undefined,
           bookLimit,
           entityLimit,
         },

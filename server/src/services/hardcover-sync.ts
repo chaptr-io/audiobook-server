@@ -15,6 +15,7 @@ import {
 } from '../db/schema';
 import type { FetchLike } from '../lib/audible';
 import { decryptSecret, encryptSecret, generateId } from '../lib/crypto';
+import { getSharedHardcoverClient, invalidateSharedHardcoverClient } from '../lib/hardcover-pool';
 import {
   buildHardcoverAutoMatchQueries,
   computeHardcoverProgressPayload,
@@ -344,11 +345,8 @@ export class HardcoverSyncService {
   }
 
   private createClientForToken(token: string): HardcoverClient {
-    return new HardcoverClient({
-      token,
-      fetchFn: this.getFetchFn(),
-      minRequestIntervalMs: this.config.NODE_ENV === 'test' ? 0 : 1050,
-      retryBaseDelayMs: this.config.NODE_ENV === 'test' ? 0 : 1500,
+    return getSharedHardcoverClient(token, this.getFetchFn(), {
+      isTest: this.config.NODE_ENV === 'test',
     });
   }
 
@@ -470,6 +468,8 @@ export class HardcoverSyncService {
       nextHardcoverUsername = null;
       nextLastError = null;
       shouldResetRemoteMappings = true;
+      const prevToken = this.getDecryptedToken(existing);
+      if (prevToken) invalidateSharedHardcoverClient(prevToken);
       this.clients.delete(userId);
     } else if (typeof patch.token === 'string' && patch.token.trim().length > 0) {
       const normalized = normalizeHardcoverToken(patch.token);
@@ -601,7 +601,8 @@ export class HardcoverSyncService {
   async searchBooksForUser(
     userId: string,
     query: string,
-    limit = 8
+    limit = 8,
+    signal?: AbortSignal
   ): Promise<HardcoverBookCandidate[]> {
     const resolved = this.getClientForUser(userId);
     if (!resolved) {
@@ -611,11 +612,11 @@ export class HardcoverSyncService {
     }
     const trimmed = query.trim();
     const normalized = normalizeHardcoverSearchQuery(trimmed);
-    const results = await resolved.client.searchBooks(normalized, limit);
-    if (results.length > 0 || normalized === trimmed) {
+    const results = await resolved.client.searchBooks(normalized, limit, signal);
+    if (results.length > 0 || normalized === trimmed || signal?.aborted) {
       return results;
     }
-    return resolved.client.searchBooks(trimmed, limit);
+    return resolved.client.searchBooks(trimmed, limit, signal);
   }
 
   async setManualMatch(

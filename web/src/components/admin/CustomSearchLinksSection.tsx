@@ -421,7 +421,8 @@ export function CustomSearchLinksSection({
                           </label>
                           <ClearableInput
                             id={editUrlInputId}
-                            type="url"
+                            type="text"
+                            inputMode="url"
                             value={editUrlTemplate}
                             maxLength={500}
                             clearSize="sm"
@@ -590,7 +591,7 @@ export function CustomSearchLinksSection({
           space. Tap any placeholder below to append it to your URL template.
         </p>
 
-        <form onSubmit={handleAdd} className="mt-4 space-y-4">
+        <form onSubmit={handleAdd} noValidate className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label htmlFor={labelInputId} className="block text-xs font-medium text-stone-300">

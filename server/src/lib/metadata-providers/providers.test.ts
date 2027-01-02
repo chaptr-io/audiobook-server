@@ -732,7 +732,7 @@ describe('metadata-providers error & boundary handling', () => {
           title: 'Dune',
           fetchFn: async () => new Response('{not valid json', { status: 200 }),
         })
-      ).rejects.toThrow(/Apple Books search failed: Audible request failed:/);
+      ).rejects.toThrow(/Apple Books search failed: Apple Books request failed:/);
     });
 
     it('returns empty array on missing/non-array results or empty inputs', async () => {
@@ -788,7 +788,7 @@ describe('metadata-providers error & boundary handling', () => {
           title: 'Dune',
           fetchFn: async () => new Response('<html>broken</html>', { status: 200 }),
         })
-      ).rejects.toThrow(/Google Books search failed: Audible request failed:/);
+      ).rejects.toThrow(/Google Books search failed: Google Books request failed:/);
     });
 
     it('returns empty array when items is missing or non-array', async () => {
@@ -864,7 +864,7 @@ describe('metadata-providers error & boundary handling', () => {
           title: 'Dune',
           fetchFn: async () => new Response('not-json', { status: 200 }),
         })
-      ).rejects.toThrow(/Open Library search failed: Audible request failed:/);
+      ).rejects.toThrow(/Open Library search failed: Open Library request failed:/);
     });
 
     it('returns empty array on missing/non-array docs and builds ISBN query when isbn is provided', async () => {

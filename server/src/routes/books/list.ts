@@ -33,6 +33,7 @@ import { getDefaultOrganizationConfig } from '../../lib/app-settings';
 import { compareSemver, extractAndroidAppVersion } from '../../lib/android-client-version';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { evaluateBookFileMetadataStatus } from '../../lib/file-metadata-sync';
+import { escapeLikePattern, isJsonSyntaxOnlyQuery } from '../../lib/text-search';
 import { parseStringListJson } from '../../lib/metadata-utils';
 import { naturalCompare } from '../../lib/natural-sort';
 import { buildAccessibleBooksConditions, getAccessScopeEtagKey } from '../../lib/permissions';
@@ -96,10 +97,6 @@ const listBooksRoute = createRoute({
     },
   },
 });
-
-function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, '\\$&');
-}
 
 function buildFormatSqlCondition(
   format: 'audio' | 'ebook' | 'audio_only' | 'ebook_only' | 'hybrid'
@@ -458,21 +455,24 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         }
       } else {
         const pattern = `%${escapeLikePattern(query.search)}%`;
-        conditions.push(
-          or(
-            sql`${books.title} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.subtitle} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.author} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.narrator} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.series} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.publisher} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.description} LIKE ${pattern} ESCAPE '\\'`,
+        const likeConditions: Array<SQL<unknown>> = [
+          sql`${books.title} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.subtitle} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.author} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.narrator} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.series} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.publisher} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.description} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.asin} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${books.isbn} LIKE ${pattern} ESCAPE '\\'`,
+        ];
+        if (!isJsonSyntaxOnlyQuery(query.search)) {
+          likeConditions.push(
             sql`${books.genresJson} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.tagsJson} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.asin} LIKE ${pattern} ESCAPE '\\'`,
-            sql`${books.isbn} LIKE ${pattern} ESCAPE '\\'`
-          )
-        );
+            sql`${books.tagsJson} LIKE ${pattern} ESCAPE '\\'`
+          );
+        }
+        conditions.push(or(...likeConditions));
       }
     }
     if (query.author) {
@@ -597,11 +597,9 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       if (slicedIds.length === 0) {
         return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
       }
-      const hydrated = deps.db
-        .select(listBookColumns)
-        .from(books)
-        .where(inArray(books.id, slicedIds))
-        .all();
+      const hydrated = queryInChunks(slicedIds, (chunk) =>
+        deps.db.select(listBookColumns).from(books).where(inArray(books.id, chunk)).all()
+      );
       const hydratedById = new Map(hydrated.map((b) => [b.id, b]));
       paged = slicedIds
         .map((id) => hydratedById.get(id))
@@ -687,6 +685,30 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
             return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
           });
         }
+      } else if (largeFtsIdSet !== null || largeAllowedIdSet !== null) {
+        // Chunked fetches bypass SQL ORDER BY; apply deterministic JS ordering for all other sorts
+        const cmpStr = (a: string | null | undefined, b: string | null | undefined) => {
+          const sa = a ?? '';
+          const sb = b ?? '';
+          if (sa === sb) return 0;
+          return sa < sb ? -1 : 1;
+        };
+        allMatched.sort((a, b) => {
+          let primary = 0;
+          if (effectiveSort === 'recent') {
+            primary = cmpStr(b.createdAt, a.createdAt);
+          } else if (effectiveSort === 'duration') {
+            primary = (b.durationSec ?? 0) - (a.durationSec ?? 0);
+          } else if (effectiveSort === 'duration_asc') {
+            primary = (a.durationSec ?? 0) - (b.durationSec ?? 0);
+          } else if (effectiveSort === 'author') {
+            primary = cmpStr(a.author, b.author);
+          } else {
+            primary = cmpStr(a.title, b.title);
+          }
+          if (primary !== 0) return primary;
+          return cmpStr(a.title, b.title);
+        });
       }
 
       if (query.tag) {
@@ -746,29 +768,31 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     if (orgStatusMap === null && auth.role === 'admin' && shouldIncludeOrgStatus) {
       orgStatusMap = evaluateBooksOrganizationStatus(deps.db, paged, relMap);
     }
-    const userProgressRows = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, pagedIds)))
-      .all();
+    const userProgressRows = queryInChunks(pagedIds, (chunk) =>
+      deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, chunk)))
+        .all()
+    );
     const progressByBook = new Map<string, Progress>();
     for (const p of userProgressRows) {
       progressByBook.set(p.bookId, p);
     }
-    const userReadingRows = deps.db
-      .select({
-        bookId: readingProgress.bookId,
-        ebookId: readingProgress.ebookId,
-        fraction: readingProgress.fraction,
-        chapterIndex: readingProgress.chapterIndex,
-        chapterTitle: readingProgress.chapterTitle,
-        serverUpdatedAt: readingProgress.serverUpdatedAt,
-      })
-      .from(readingProgress)
-      .where(
-        and(eq(readingProgress.userId, auth.userId), inArray(readingProgress.bookId, pagedIds))
-      )
-      .all();
+    const userReadingRows = queryInChunks(pagedIds, (chunk) =>
+      deps.db
+        .select({
+          bookId: readingProgress.bookId,
+          ebookId: readingProgress.ebookId,
+          fraction: readingProgress.fraction,
+          chapterIndex: readingProgress.chapterIndex,
+          chapterTitle: readingProgress.chapterTitle,
+          serverUpdatedAt: readingProgress.serverUpdatedAt,
+        })
+        .from(readingProgress)
+        .where(and(eq(readingProgress.userId, auth.userId), inArray(readingProgress.bookId, chunk)))
+        .all()
+    );
     const readingProgressByBook = new Map<
       string,
       {
@@ -796,13 +820,13 @@ export function registerBookListRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         });
       }
     }
-    const userRatingRows = deps.db
-      .select()
-      .from(userBookRatings)
-      .where(
-        and(eq(userBookRatings.userId, auth.userId), inArray(userBookRatings.bookId, pagedIds))
-      )
-      .all();
+    const userRatingRows = queryInChunks(pagedIds, (chunk) =>
+      deps.db
+        .select()
+        .from(userBookRatings)
+        .where(and(eq(userBookRatings.userId, auth.userId), inArray(userBookRatings.bookId, chunk)))
+        .all()
+    );
     const userRatingByBook = new Map<
       string,
       { rating: number | null; review: string | null; updatedAt: string }

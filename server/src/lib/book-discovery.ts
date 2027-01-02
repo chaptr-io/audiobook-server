@@ -60,11 +60,13 @@ export interface BookDiscoveryResult {
 
 export function normalizeBookTextKey(raw: string | null | undefined): string {
   return (raw ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/[\u2018\u2019\u02BC\u2032`]/g, "'")
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\b(unabridged|abridged)\b/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -263,12 +265,14 @@ function scoreCandidate(hit: RawBookHit, rawQuery: string): number {
   let score = 0;
   if (asinNorm && rawQuery.trim().toLowerCase() === asinNorm) {
     score += 200;
-  } else if (titleNorm === queryNorm) {
-    score += 130;
-  } else if (titleNorm.startsWith(queryNorm)) {
-    score += 90;
-  } else if (titleNorm.includes(queryNorm)) {
-    score += 60;
+  } else if (queryNorm.length > 0) {
+    if (titleNorm === queryNorm) {
+      score += 130;
+    } else if (titleNorm.startsWith(queryNorm)) {
+      score += 90;
+    } else if (titleNorm.includes(queryNorm)) {
+      score += 60;
+    }
   }
 
   if (queryTokens.length > 0) {
@@ -401,6 +405,7 @@ export async function discoverBooksFromProviders(params: {
   }
 
   const trimmedHardcoverToken = params.hardcoverToken?.trim() || '';
+  const initialErrors: BookDiscoveryProviderError[] = [];
   if (requestedProviders.includes('hardcover') && trimmedHardcoverToken) {
     tasks.push({
       provider: 'hardcover',
@@ -413,10 +418,19 @@ export async function discoverBooksFromProviders(params: {
         signal: params.signal,
       }),
     });
+  } else if (
+    requestedProviders.length === 1 &&
+    requestedProviders[0] === 'hardcover' &&
+    !trimmedHardcoverToken
+  ) {
+    initialErrors.push({
+      provider: 'hardcover',
+      message: 'Hardcover API token is not configured. Connect Hardcover in Settings first.',
+    });
   }
 
   if (tasks.length === 0) {
-    return { candidates: [], providerErrors: [] };
+    return { candidates: [], providerErrors: initialErrors };
   }
 
   const settled = await Promise.allSettled(tasks.map((t) => t.promise));
@@ -468,7 +482,7 @@ export async function discoverBooksFromProviders(params: {
     if (aAsin && bAsin && aAsin !== bAsin) return true;
     const aSeq = a.seriesSequence?.trim().toLowerCase() || '';
     const bSeq = b.seriesSequence?.trim().toLowerCase() || '';
-    if (!aAsin && !bAsin && aSeq && bSeq && aSeq !== bSeq) return true;
+    if (aSeq && bSeq && aSeq !== bSeq) return true;
     return false;
   };
 

@@ -1,6 +1,7 @@
 import type { FetchLike } from './audible';
 import { normalizeForMatch, normalizeSequenceValue, tokenizeForMatch } from './path-metadata';
 import { BodyTooLargeError, readStreamWithLimit } from './read-body';
+import { normalizeUnicodeWordKey } from './text-search';
 
 const MAX_HARDCOVER_RESPONSE_BYTES = 5 * 1024 * 1024;
 
@@ -935,6 +936,7 @@ export class HardcoverClient {
   private readonly slowRequestThresholdMs: number;
   private readonly retryBaseDelayMs: number;
   private lastRequestAtMs = 0;
+  private blockedUntilMs = 0;
   private queue: Promise<void> = Promise.resolve();
 
   constructor(opts: HardcoverClientOptions) {
@@ -949,19 +951,54 @@ export class HardcoverClient {
   }
 
   private async waitForTurn(signal?: AbortSignal): Promise<void> {
-    if (this.minRequestIntervalMs <= 0) return;
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    if (this.minRequestIntervalMs <= 0 && this.blockedUntilMs <= Date.now()) return;
     const prev = this.queue;
     let release!: () => void;
     this.queue = new Promise<void>((resolve) => {
       release = resolve;
     });
 
-    await prev;
     try {
+      if (signal) {
+        await new Promise<void>((resolve, reject) => {
+          if (signal.aborted) {
+            reject(new DOMException('Aborted', 'AbortError'));
+            return;
+          }
+          const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+          signal.addEventListener('abort', onAbort, { once: true });
+          prev.then(
+            () => {
+              signal.removeEventListener('abort', onAbort);
+              resolve();
+            },
+            () => {
+              signal.removeEventListener('abort', onAbort);
+              resolve();
+            }
+          );
+        });
+      } else {
+        await prev;
+      }
+
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       const now = Date.now();
-      const waitMs = Math.max(0, this.lastRequestAtMs + this.minRequestIntervalMs - now);
+      const targetAtMs = Math.max(
+        this.lastRequestAtMs + this.minRequestIntervalMs,
+        this.blockedUntilMs
+      );
+      const waitMs = Math.max(0, targetAtMs - now);
       if (waitMs > 0) {
         await sleepWithSignal(waitMs, signal);
+      }
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
       }
       this.lastRequestAtMs = Date.now();
     } finally {
@@ -1061,6 +1098,12 @@ export class HardcoverClient {
           attempt++;
           retryDelayMs =
             headerDelayMs ?? Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
+          if (res.status === 429) {
+            const nextBlockedUntil = Date.now() + retryDelayMs;
+            if (nextBlockedUntil > this.blockedUntilMs) {
+              this.blockedUntilMs = nextBlockedUntil;
+            }
+          }
           const waitSec = Math.max(1, Math.ceil(retryDelayMs / 1000));
           retryStatusMsg =
             res.status === 429
@@ -1068,6 +1111,12 @@ export class HardcoverClient {
               : `Hardcover API error (HTTP ${res.status}) — retrying in ${waitSec}s (attempt ${attempt + 1}/${totalAttempts})…`;
         } else if (!res.ok) {
           await res.body?.cancel().catch(() => {});
+          if (res.status === 429) {
+            const nextBlockedUntil = Date.now() + Math.min(this.retryBaseDelayMs * 2, 10_000);
+            if (nextBlockedUntil > this.blockedUntilMs) {
+              this.blockedUntilMs = nextBlockedUntil;
+            }
+          }
           throw new HardcoverApiError(`Hardcover API HTTP ${res.status}`, {
             status: res.status,
             isRateLimited: res.status === 429,
@@ -1817,12 +1866,9 @@ export class HardcoverClient {
       | { hits?: Array<{ document?: Record<string, unknown> }> }
       | undefined;
     const hits = Array.isArray(rawResults?.hits) ? rawResults.hits : [];
-    const normalizeKey = (s: string) =>
-      s
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
+    const normalizeKey = (s: string) => normalizeUnicodeWordKey(s);
     const targetKey = normalizeKey(trimmed);
+    if (!targetKey) return [];
 
     let matchedAuthorId: number | null = null;
     for (const hit of hits) {
@@ -1863,7 +1909,7 @@ export class HardcoverClient {
           image {
             url
           }
-          editions(limit: 10) {
+          editions(limit: 25) {
             asin
             audio_seconds
             edition_format
@@ -2072,12 +2118,9 @@ export class HardcoverClient {
     );
 
     const hits = searchData.search?.results?.hits ?? [];
-    const normalizeKey = (s: string) =>
-      s
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
+    const normalizeKey = (s: string) => normalizeUnicodeWordKey(s);
     const targetKey = normalizeKey(trimmed);
+    if (!targetKey) return [];
 
     let matchedAuthorId: number | null = null;
     for (const hit of hits) {

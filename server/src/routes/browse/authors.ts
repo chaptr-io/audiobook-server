@@ -23,6 +23,12 @@ import {
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl, serializeBookSummary } from '../../lib/serializers';
+import { queryInChunks } from '../../lib/sql-chunks';
+import {
+  matchesAllSearchTokens,
+  normalizeSearchText,
+  tokenizeSearchQuery,
+} from '../../lib/text-search';
 import { MergeEntityError, mergeAuthorGroup } from '../../services/merge-entities';
 import {
   compareSeriesSequence,
@@ -473,27 +479,59 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       .from(authors)
       .orderBy(asc(authors.nameLower))
       .all();
+    const searchTokens = tokenizeSearchQuery(q);
+    const filteredAuthors =
+      searchTokens.length > 0
+        ? allAuthors.filter((a) =>
+            matchesAllSearchTokens(normalizeSearchText(a.name), searchTokens)
+          )
+        : allAuthors;
+    const filteredAuthorIds = filteredAuthors.map((a) => a.id);
+
     const bookJoinCond = and(
       eq(bookAuthors.bookId, books.id),
       isNull(books.missingAt),
       ...scope.conditions
     );
-    const links = deps.db
-      .select({
-        authorId: bookAuthors.authorId,
-        book: {
-          id: books.id,
-          title: books.title,
-          coverPath: books.coverPath,
-          coverHash: books.coverHash,
-          updatedAt: books.updatedAt,
-          durationSec: books.durationSec,
-          publishedYear: books.publishedYear,
-        },
-      })
-      .from(bookAuthors)
-      .innerJoin(books, bookJoinCond)
-      .all();
+    const links =
+      searchTokens.length > 0
+        ? filteredAuthorIds.length > 0
+          ? queryInChunks(filteredAuthorIds, (chunk) =>
+              deps.db
+                .select({
+                  authorId: bookAuthors.authorId,
+                  book: {
+                    id: books.id,
+                    title: books.title,
+                    coverPath: books.coverPath,
+                    coverHash: books.coverHash,
+                    updatedAt: books.updatedAt,
+                    durationSec: books.durationSec,
+                    publishedYear: books.publishedYear,
+                  },
+                })
+                .from(bookAuthors)
+                .innerJoin(books, bookJoinCond)
+                .where(inArray(bookAuthors.authorId, chunk))
+                .all()
+            )
+          : []
+        : deps.db
+            .select({
+              authorId: bookAuthors.authorId,
+              book: {
+                id: books.id,
+                title: books.title,
+                coverPath: books.coverPath,
+                coverHash: books.coverHash,
+                updatedAt: books.updatedAt,
+                durationSec: books.durationSec,
+                publishedYear: books.publishedYear,
+              },
+            })
+            .from(bookAuthors)
+            .innerJoin(books, bookJoinCond)
+            .all();
 
     const primarySeriesByBook = new Map<string, PrimarySeriesInfo>();
     if (links.length > 0) {
@@ -539,8 +577,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     }
 
     const items = [];
-    for (const a of allAuthors) {
-      if (q && !a.nameLower.includes(q)) continue;
+    for (const a of filteredAuthors) {
       const authorBooks = byAuthor.get(a.id) ?? [];
       if (authorBooks.length === 0) continue;
 

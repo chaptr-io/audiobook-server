@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
 import {
   type Book,
@@ -15,6 +15,7 @@ import {
 import {
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
+  normalizeSeriesMatchKey,
   searchAudibleSeriesBooks,
 } from '../../lib/audible';
 import { getInboxConfig } from '../../lib/app-settings';
@@ -23,6 +24,12 @@ import { generateId } from '../../lib/crypto';
 import { safeClientError } from '../../lib/error-response';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { naturalCompare } from '../../lib/natural-sort';
+import { queryInChunks } from '../../lib/sql-chunks';
+import {
+  matchesAllSearchTokens,
+  normalizeSearchText,
+  tokenizeSearchQuery,
+} from '../../lib/text-search';
 import {
   buildAccessibleBooksConditions,
   canAccessTrackedSeries,
@@ -616,25 +623,58 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       isNull(books.missingAt),
       ...scope.conditions
     );
-    const links = deps.db
-      .select({
-        seriesId: bookSeries.seriesId,
-        sequence: bookSeries.sequence,
-        book: {
-          id: books.id,
-          title: books.title,
-          coverPath: books.coverPath,
-          coverHash: books.coverHash,
-          updatedAt: books.updatedAt,
-          durationSec: books.durationSec,
-          description: omitDescriptions ? sql<string | null>`null` : books.description,
-          folderId: books.folderId,
-          relativePath: books.relativePath,
-        },
-      })
-      .from(bookSeries)
-      .innerJoin(books, bookJoinCond)
-      .all();
+    const searchTokens = tokenizeSearchQuery(q);
+    const filteredSeries =
+      searchTokens.length > 0
+        ? allSeries.filter((s) => matchesAllSearchTokens(normalizeSearchText(s.name), searchTokens))
+        : allSeries;
+    const filteredSeriesIds = filteredSeries.map((s) => s.id);
+
+    const links =
+      searchTokens.length > 0
+        ? filteredSeriesIds.length > 0
+          ? queryInChunks(filteredSeriesIds, (chunk) =>
+              deps.db
+                .select({
+                  seriesId: bookSeries.seriesId,
+                  sequence: bookSeries.sequence,
+                  book: {
+                    id: books.id,
+                    title: books.title,
+                    coverPath: books.coverPath,
+                    coverHash: books.coverHash,
+                    updatedAt: books.updatedAt,
+                    durationSec: books.durationSec,
+                    description: omitDescriptions ? sql<string | null>`null` : books.description,
+                    folderId: books.folderId,
+                    relativePath: books.relativePath,
+                  },
+                })
+                .from(bookSeries)
+                .innerJoin(books, bookJoinCond)
+                .where(inArray(bookSeries.seriesId, chunk))
+                .all()
+            )
+          : []
+        : deps.db
+            .select({
+              seriesId: bookSeries.seriesId,
+              sequence: bookSeries.sequence,
+              book: {
+                id: books.id,
+                title: books.title,
+                coverPath: books.coverPath,
+                coverHash: books.coverHash,
+                updatedAt: books.updatedAt,
+                durationSec: books.durationSec,
+                description: omitDescriptions ? sql<string | null>`null` : books.description,
+                folderId: books.folderId,
+                relativePath: books.relativePath,
+              },
+            })
+            .from(bookSeries)
+            .innerJoin(books, bookJoinCond)
+            .all();
 
     const finishedBookIds = new Set(
       deps.db
@@ -667,8 +707,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
     const items = [];
-    for (const s of allSeries) {
-      if (q && !s.nameLower.includes(q)) continue;
+    for (const s of filteredSeries) {
       const entries = bySeries.get(s.id) ?? [];
       if (entries.length === 0) {
         if (!wantTracked || !s.tracked) continue;
@@ -794,12 +833,23 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       localBookCounts.set(row.seriesId, (localBookCounts.get(row.seriesId) ?? 0) + 1);
     }
     const localByNameLower = new Map(localSeriesRows.map((row) => [row.nameLower, row]));
+    const localByMatchKey = new Map<string, (typeof localSeriesRows)[number]>();
+    for (const row of localSeriesRows) {
+      const key = normalizeSeriesMatchKey(row.nameLower);
+      if (key && !localByMatchKey.has(key)) {
+        localByMatchKey.set(key, row);
+      }
+    }
     const lookupCtx = buildLibraryLookupContext(deps.db);
     const inboxConfig = getInboxConfig(deps.db, deps.config);
 
     const candidates = discovery.candidates.map((candidate) => {
       const normalizedLower = normalizeEntityTypography(candidate.name).toLowerCase();
-      const existing = localByNameLower.get(normalizedLower) ?? null;
+      const matchKey = normalizeSeriesMatchKey(candidate.name);
+      const existing =
+        localByNameLower.get(normalizedLower) ??
+        (matchKey ? localByMatchKey.get(matchKey) : undefined) ??
+        null;
       const { publisher, ...publicCandidate } = candidate;
       const suggestion = suggestLibraryForDiscovery(lookupCtx, inboxConfig.routingRules, {
         title: candidate.name,

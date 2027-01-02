@@ -136,6 +136,13 @@ export async function searchBingImages(
   }
 }
 
+const COVER_SEARCH_CACHE_TTL_MS = 5 * 60_000;
+const COVER_SEARCH_CACHE_MAX_ENTRIES = 50;
+const coverSearchCache = new Map<
+  string,
+  { results: CoverImageSearchResult[]; expiresAtMs: number }
+>();
+
 export async function searchCoverImages(
   rawQuery: string,
   options: CoverImageSearchOptions = {}
@@ -148,6 +155,26 @@ export async function searchCoverImages(
     return { results: [] };
   }
 
+  const useCache = !options.fetchImpl || options.fetchImpl === fetch;
+  const cacheKey = `${query.toLowerCase()}::${limit}`;
+  if (useCache) {
+    const cached = coverSearchCache.get(cacheKey);
+    if (cached && cached.expiresAtMs > Date.now()) {
+      return { results: cached.results };
+    }
+    if (cached) coverSearchCache.delete(cacheKey);
+  }
+
   const results = await searchBingImages(query, limit, fetchImpl, options.signal);
+  if (useCache && results.length > 0) {
+    if (coverSearchCache.size >= COVER_SEARCH_CACHE_MAX_ENTRIES) {
+      const oldestKey = coverSearchCache.keys().next().value;
+      if (oldestKey !== undefined) coverSearchCache.delete(oldestKey);
+    }
+    coverSearchCache.set(cacheKey, {
+      results,
+      expiresAtMs: Date.now() + COVER_SEARCH_CACHE_TTL_MS,
+    });
+  }
   return { results };
 }

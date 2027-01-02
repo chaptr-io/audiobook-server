@@ -387,7 +387,8 @@ export const booksApi = {
       region?: AudibleRegion;
       provider?: QuickMatchProvider;
       mediaType?: 'audiobook' | 'ebook';
-    }
+    },
+    signal?: AbortSignal
   ) =>
     typedRequest('get', '/api/books/{id}/audible/search', {
       params: { id: bookId },
@@ -405,14 +406,18 @@ export const booksApi = {
         ...(params.provider ? { provider: params.provider } : {}),
         ...(params.mediaType ? { mediaType: params.mediaType } : {}),
       },
+      ...(signal ? { signal } : {}),
     }),
   importBookCoverFromUrl: (id: string, url: string, writeSidecar = true) =>
     typedRequest('post', '/api/books/{id}/cover/from-url', {
       params: { id },
       body: { url, writeSidecar },
     }),
-  searchCoverImages: (query: string) =>
-    typedRequest('get', '/api/books/cover-search', { query: { q: query } }),
+  searchCoverImages: (query: string, signal?: AbortSignal) =>
+    typedRequest('get', '/api/books/cover-search', {
+      query: { q: query },
+      ...(signal ? { signal } : {}),
+    }),
   applyAudibleMatch: (id: string, payload: ApplyAudibleMatchInput) =>
     typedRequest('post', '/api/books/{id}/audible/apply', {
       params: { id },

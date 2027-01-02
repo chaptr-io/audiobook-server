@@ -196,7 +196,7 @@ export function registerMissingSeriesBrowseRoutes(
     let existingSeriesId: string | null = null;
     let existingSeriesLibraryId: string | null = null;
     for (const s of allSeries) {
-      if (normalizeSeriesMatchKey(s.name) !== targetKey) continue;
+      if (!targetKey || normalizeSeriesMatchKey(s.name) !== targetKey) continue;
       const libId = librariesBySeriesId.get(s.id) ?? null;
       const hasAccessibleBooks = libId !== null;
       const allowedEmptyTracked =

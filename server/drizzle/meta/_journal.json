@@ -771,6 +771,13 @@
       "when": 1798440000000,
       "tag": "0110_multi_ebooks",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "6",
+      "when": 1798450000000,
+      "tag": "0111_book_all_series_text",
+      "breakpoints": true
     }
   ]
 }

@@ -178,6 +178,9 @@ export function useInboxManualMatch({
         setMatchSearchInfo(res.searchInfo ?? null);
       } catch (err) {
         if (seq !== matchSearchSeqRef.current || controller.signal.aborted) return;
+        setMatchResults([]);
+        setMatchConfidences({});
+        setMatchSearchInfo(null);
         setMatchSearchError(err instanceof ApiError ? err.message : 'Metadata search failed');
       } finally {
         if (seq === matchSearchSeqRef.current) {

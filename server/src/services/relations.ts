@@ -807,6 +807,11 @@ export function syncBookRelations(
       .run();
   });
 
+  // Keep denormalized allSeriesText in sync for FTS5 indexing of primary + secondary series
+  const nextAllSeriesText =
+    canonicalSeries.length > 0 ? canonicalSeries.map((s) => s.name).join(' | ') : null;
+  db.update(books).set({ allSeriesText: nextAllSeriesText }).where(eq(books.id, bookId)).run();
+
   if (!options.deferReconcile) {
     if (insertedSeriesIds.length > 0) {
       reconcileSeriesAudibleMissing(db, insertedSeriesIds);
@@ -1633,6 +1638,8 @@ export function refreshBookSummaries(
       rel.narrators.length > 0 ? rel.narrators.map((n) => n.name).join(', ') : null;
     const nextSeries = rel.seriesList[0]?.name ?? null;
     const nextSeriesIndex = rel.seriesList[0]?.sequence ?? null;
+    const nextAllSeriesText =
+      rel.seriesList.length > 0 ? rel.seriesList.map((s) => s.name).join(' | ') : null;
 
     db.update(books)
       .set({
@@ -1640,6 +1647,7 @@ export function refreshBookSummaries(
         narrator: nextNarrator,
         series: nextSeries,
         seriesIndex: nextSeriesIndex,
+        allSeriesText: nextAllSeriesText,
         metadataUpdatedAt: nowIso,
         updatedAt: nowIso,
       })

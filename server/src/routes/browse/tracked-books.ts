@@ -1,6 +1,13 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { books, libraries, series, type TrackedBookRow, trackedBooks } from '../../db/schema';
+import {
+  bookSeries,
+  books,
+  libraries,
+  series,
+  type TrackedBookRow,
+  trackedBooks,
+} from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
 import {
   buildAudibleProductUrl,
@@ -17,7 +24,11 @@ import {
   normalizeIsbnKey,
 } from '../../lib/book-discovery';
 import { generateId } from '../../lib/crypto';
-import { buildAccessibleBooksConditions, canAccessTrackedSeries } from '../../lib/permissions';
+import {
+  buildAccessibleBooksConditions,
+  canAccessTrackedSeries,
+  isContentRestricted,
+} from '../../lib/permissions';
 import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import {
   buildLibraryLookupContext,
@@ -201,13 +212,52 @@ export function matchesTrackedSeriesName(
   return Boolean(keyCandidate && keyCandidate === keyTarget);
 }
 
-function buildSeriesIdByLowerMap(deps: AppDependencies): Map<string, string> {
-  const rows = deps.db.select({ id: series.id, nameLower: series.nameLower }).from(series).all();
+function buildSeriesIdByLowerMap(
+  deps: AppDependencies,
+  auth?: AuthContext,
+  libraryId?: string
+): Map<string, string> {
+  const rows = deps.db
+    .select({
+      id: series.id,
+      nameLower: series.nameLower,
+      tracked: series.tracked,
+      trackedLibraryId: series.trackedLibraryId,
+    })
+    .from(series)
+    .all();
+
+  let accessibleSeriesIds: Set<string> | null = null;
+  if (auth && isContentRestricted(auth)) {
+    const scope = buildAccessibleBooksConditions(auth, libraryId);
+    accessibleSeriesIds = new Set<string>();
+    if (!scope.impossible) {
+      const bookSeriesRows = deps.db
+        .select({ seriesId: bookSeries.seriesId })
+        .from(bookSeries)
+        .innerJoin(
+          books,
+          and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), ...scope.conditions)
+        )
+        .all();
+      for (const r of bookSeriesRows) {
+        accessibleSeriesIds.add(r.seriesId);
+      }
+    }
+    for (const r of rows) {
+      if (r.tracked && canAccessTrackedSeries(auth, r.trackedLibraryId, libraryId)) {
+        accessibleSeriesIds.add(r.id);
+      }
+    }
+  }
+
   const map = new Map<string, string>();
   for (const r of rows) {
+    if (accessibleSeriesIds && !accessibleSeriesIds.has(r.id)) continue;
     map.set(r.nameLower, r.id);
   }
   for (const r of rows) {
+    if (accessibleSeriesIds && !accessibleSeriesIds.has(r.id)) continue;
     const matchKey = normalizeSeriesMatchKey(r.nameLower);
     if (matchKey && !map.has(matchKey)) {
       map.set(matchKey, r.id);
@@ -492,8 +542,8 @@ export function registerTrackedBookBrowseRoutes(
       return c.json({ items: [] }, 200);
     }
 
-    const ownedLookup = buildOwnedBookLookup(deps);
-    const seriesIdByLower = buildSeriesIdByLowerMap(deps);
+    const ownedLookup = buildOwnedBookLookup(deps, auth, libraryId);
+    const seriesIdByLower = buildSeriesIdByLowerMap(deps, auth, libraryId);
     const items = [];
 
     for (const row of rows) {
@@ -563,7 +613,9 @@ export function registerTrackedBookBrowseRoutes(
             seriesSequence: cand.seriesSequence,
           });
       const existingSeriesId = cand.seriesName
-        ? (seriesIdByLower.get(normalizeEntityTypography(cand.seriesName).toLowerCase()) ?? null)
+        ? (seriesIdByLower.get(normalizeEntityTypography(cand.seriesName).toLowerCase()) ??
+          seriesIdByLower.get(normalizeSeriesMatchKey(cand.seriesName)) ??
+          null)
         : null;
       const { publisher, ...publicCand } = cand;
       const suggestion = suggestLibraryForDiscovery(lookupCtx, inboxConfig.routingRules, {
@@ -711,7 +763,7 @@ export function registerTrackedBookBrowseRoutes(
       return c.json({ error: 'Tracked book not found' }, 404);
     }
     const todayIso = new Date().toISOString().slice(0, 10);
-    const seriesIdByLower = buildSeriesIdByLowerMap(deps);
+    const seriesIdByLower = buildSeriesIdByLowerMap(deps, auth);
     return c.json(serializeTrackedBook(row, seriesIdByLower, todayIso), 200);
   });
 

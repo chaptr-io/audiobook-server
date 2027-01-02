@@ -1169,7 +1169,7 @@ export function scoreAudibleCandidate(
   }
 
   let confidencePercent = Math.max(0, Math.min(100, Math.round(score * 100)));
-  if (sequenceStatus === 'conflict') {
+  if (sequenceStatus === 'conflict' || disqualified) {
     confidencePercent = Math.min(50, confidencePercent);
   }
 

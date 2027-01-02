@@ -4,6 +4,7 @@ import {
   AudibleUpstreamError,
   cleanString,
   fetchJsonWithTimeout,
+  isAbortError,
   normalizeRating,
   normalizeRatingCount,
 } from '../audible';
@@ -82,7 +83,7 @@ export function parseOpenLibraryDoc(
   return {
     asin: '',
     externalId: key ? `ol:${key}` : `ol:${title.toLowerCase()}`,
-    sourceUrl: key ? `https://openlibrary.org${key}` : null,
+    sourceUrl: key && key.startsWith('/') ? `https://openlibrary.org${key}` : null,
     region,
     title,
     subtitle: cleanString(doc.subtitle),
@@ -118,7 +119,8 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
       'key,title,subtitle,author_name,publisher,first_publish_year,subject,isbn,language,cover_i,ratings_average,ratings_count',
   });
 
-  const isbn = cleanString(opts.isbn)?.replace(/[^0-9Xx]/g, '');
+  const rawIsbn = cleanString(opts.isbn)?.replace(/[^0-9Xx]/g, '') ?? '';
+  const isbn = /^(?:\d{9}[\dX]|\d{13})$/i.test(rawIsbn) ? rawIsbn.toUpperCase() : '';
   const title = cleanString(opts.title);
   const author = cleanString(opts.author);
 
@@ -148,7 +150,7 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
       12000,
       fetchFn,
       opts.signal,
-      { throwOnError: true }
+      { throwOnError: true, providerName: 'Open Library' }
     );
     const docs = Array.isArray(data?.docs) ? data.docs : [];
     const seen = new Set<string>();
@@ -171,21 +173,23 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
     });
     return items;
   } catch (err) {
-    const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
-    opts.onRequest?.({
-      provider: 'open_library',
-      mode: traceMode,
-      params: traceParams,
-      url,
-      resultCount: 0,
-      status: isRateLimited ? 'rate_limited' : 'error',
-      error:
-        err instanceof AudibleUpstreamError && err.status
-          ? `HTTP ${err.status}`
-          : err instanceof Error
-            ? err.message
-            : 'Request failed',
-    });
+    if (!isAbortError(err) && !opts.signal?.aborted) {
+      const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+      opts.onRequest?.({
+        provider: 'open_library',
+        mode: traceMode,
+        params: traceParams,
+        url,
+        resultCount: 0,
+        status: isRateLimited ? 'rate_limited' : 'error',
+        error:
+          err instanceof AudibleUpstreamError && err.status
+            ? `HTTP ${err.status}`
+            : err instanceof Error
+              ? err.message
+              : 'Request failed',
+      });
+    }
     if (err instanceof AudibleUpstreamError) {
       throw new Error(
         err.status

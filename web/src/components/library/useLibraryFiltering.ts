@@ -1,6 +1,11 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigationType, useSearchParams } from 'react-router-dom';
 import {
+  matchesAllSearchTokens,
+  normalizeSearchText,
+  tokenizeSearchQuery,
+} from '../../lib/text-search';
+import {
   bookSupportsEmbeddedFileMetadata,
   matchesBookFileMetadataFilter,
 } from '../../lib/file-metadata-status';
@@ -1167,7 +1172,7 @@ export function useLibraryFiltering({
 
   const filteredMissingBooks = useMemo(() => {
     if (!isShowingMissingBooks) return [];
-    const q = deferredSearch.trim().toLowerCase();
+    const searchTokens = tokenizeSearchQuery(deferredSearch);
     const targetAuthor = selectedAuthor.trim().toLowerCase();
     const targetNarrator = selectedNarrator.trim().toLowerCase();
 
@@ -1189,11 +1194,12 @@ export function useLibraryFiltering({
       ) {
         return false;
       }
-      if (!q) return true;
+      if (searchTokens.length === 0) return true;
       const narratorsStr = (entry.missing.narrators ?? []).join(' ');
-      const haystack =
-        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName ?? ''} ${entry.missing.asin ?? ''} ${narratorsStr}`.toLowerCase();
-      return haystack.includes(q);
+      const haystack = normalizeSearchText(
+        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName ?? ''} ${entry.missing.asin ?? ''} ${narratorsStr}`
+      );
+      return matchesAllSearchTokens(haystack, searchTokens);
     });
 
     const mult = sortDir === 'asc' ? 1 : -1;
@@ -1272,7 +1278,7 @@ export function useLibraryFiltering({
 
   // Base-filtered catalog books (everything except status pill, independent of 30s progress ticks)
   const baseFilteredCatalogBooks = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
+    const searchTokens = tokenizeSearchQuery(deferredSearch);
     const targetAuthor = selectedAuthor.trim().toLowerCase();
     const targetTag = selectedTag.trim().toLowerCase();
     const targetGenre = selectedGenre.trim().toLowerCase();
@@ -1328,11 +1334,12 @@ export function useLibraryFiltering({
         return false;
       }
 
-      if (!q) return true;
+      if (searchTokens.length === 0) return true;
       const seriesNames = b.seriesList.map((s) => s.name).join(' ');
-      const haystack =
-        `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.publisher ?? ''} ${b.series ?? ''} ${seriesNames} ${b.genres.join(' ')} ${b.tags.join(' ')} ${b.asin ?? ''} ${b.isbn ?? ''}`.toLowerCase();
-      return haystack.includes(q);
+      const haystack = normalizeSearchText(
+        `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.publisher ?? ''} ${b.series ?? ''} ${seriesNames} ${b.genres.join(' ')} ${b.tags.join(' ')} ${b.asin ?? ''} ${b.isbn ?? ''}`
+      );
+      return matchesAllSearchTokens(haystack, searchTokens);
     });
   }, [
     stableCatalogBooks,

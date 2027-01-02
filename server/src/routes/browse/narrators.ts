@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import {
   authors,
   bookAuthors,
@@ -21,8 +21,14 @@ import {
   searchAudibleNarratorBooks,
 } from '../../lib/audible';
 import { safeClientError } from '../../lib/error-response';
-import { HardcoverClient } from '../../lib/hardcover';
+import { getSharedHardcoverClient } from '../../lib/hardcover-pool';
 import { naturalCompare } from '../../lib/natural-sort';
+import { queryInChunks } from '../../lib/sql-chunks';
+import {
+  matchesAllSearchTokens,
+  normalizeSearchText,
+  tokenizeSearchQuery,
+} from '../../lib/text-search';
 import {
   buildAccessibleBooksConditions,
   canAccessTrackedSeries,
@@ -401,26 +407,57 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       .from(narrators)
       .orderBy(asc(narrators.nameLower))
       .all();
+    const searchTokens = tokenizeSearchQuery(q);
+    const filteredNarrators =
+      searchTokens.length > 0
+        ? allNarrators.filter((n) =>
+            matchesAllSearchTokens(normalizeSearchText(n.name), searchTokens)
+          )
+        : allNarrators;
+    const filteredNarratorIds = filteredNarrators.map((n) => n.id);
+
     const bookJoinCond = and(
       eq(bookNarrators.bookId, books.id),
       isNull(books.missingAt),
       ...scope.conditions
     );
-    const links = deps.db
-      .select({
-        narratorId: bookNarrators.narratorId,
-        book: {
-          id: books.id,
-          title: books.title,
-          coverPath: books.coverPath,
-          coverHash: books.coverHash,
-          updatedAt: books.updatedAt,
-          durationSec: books.durationSec,
-        },
-      })
-      .from(bookNarrators)
-      .innerJoin(books, bookJoinCond)
-      .all();
+    const links =
+      searchTokens.length > 0
+        ? filteredNarratorIds.length > 0
+          ? queryInChunks(filteredNarratorIds, (chunk) =>
+              deps.db
+                .select({
+                  narratorId: bookNarrators.narratorId,
+                  book: {
+                    id: books.id,
+                    title: books.title,
+                    coverPath: books.coverPath,
+                    coverHash: books.coverHash,
+                    updatedAt: books.updatedAt,
+                    durationSec: books.durationSec,
+                  },
+                })
+                .from(bookNarrators)
+                .innerJoin(books, bookJoinCond)
+                .where(inArray(bookNarrators.narratorId, chunk))
+                .all()
+            )
+          : []
+        : deps.db
+            .select({
+              narratorId: bookNarrators.narratorId,
+              book: {
+                id: books.id,
+                title: books.title,
+                coverPath: books.coverPath,
+                coverHash: books.coverHash,
+                updatedAt: books.updatedAt,
+                durationSec: books.durationSec,
+              },
+            })
+            .from(bookNarrators)
+            .innerJoin(books, bookJoinCond)
+            .all();
 
     const finishedBookIds = new Set(
       deps.db
@@ -438,8 +475,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     }
 
     const items = [];
-    for (const n of allNarrators) {
-      if (q && !n.nameLower.includes(q)) continue;
+    for (const n of filteredNarrators) {
       const narratorBooks = byNarrator.get(n.id) ?? [];
       if (narratorBooks.length === 0) continue;
 
@@ -611,7 +647,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       : null;
     const usedHardcover = Boolean(includeHardcover && hardcoverToken);
     const hardcoverPromise = hardcoverToken
-      ? new HardcoverClient({ token: hardcoverToken, fetchFn: deps.fetchFn })
+      ? getSharedHardcoverClient(hardcoverToken, deps.fetchFn)
           .searchNarratorBooks(n.name, lookupSignal)
           .catch(() => [])
       : Promise.resolve([]);
@@ -1056,6 +1092,7 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       const trackedSeriesRows = deps.db
         .select({ id: series.id, trackedLibraryId: series.trackedLibraryId })
         .from(series)
+        .where(or(eq(series.tracked, true), isNotNull(series.trackedLibraryId)))
         .all();
       for (const s of trackedSeriesRows) {
         if (!accessibleSeriesIds.has(s.id) && canAccessTrackedSeries(auth, s.trackedLibraryId)) {

@@ -95,17 +95,21 @@ interface MutableCluster {
 
 function normalizeTextKey(raw: string | null | undefined): string {
   return (raw ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
 function normalizeTitleKey(title: string): string {
   return title
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\b(unabridged|abridged|book\s+\d+|volume\s+\d+|vol\.?\s*\d+)\b/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -231,13 +235,31 @@ function clusterHits(hits: RawSeriesHit[]): MutableCluster[] {
     const clusters: MutableCluster[] = [];
     for (const hit of orderedHits) {
       const hitAuthorKeys = new Set(hit.book.authors.map(normalizeTextKey).filter(Boolean));
-      const match = clusters.find((c) => hasSharedAuthor(c.authorKeys, hitAuthorKeys));
-      if (match) {
-        addHitToCluster(match, hit);
-      } else {
+      const matchingIndices: number[] = [];
+      for (let i = 0; i < clusters.length; i++) {
+        if (hasSharedAuthor(clusters[i]!.authorKeys, hitAuthorKeys)) {
+          matchingIndices.push(i);
+        }
+      }
+      if (matchingIndices.length === 0) {
         const next = createCluster(seriesKey);
         addHitToCluster(next, hit);
         clusters.push(next);
+      } else {
+        const primaryIdx = matchingIndices[0]!;
+        const primary = clusters[primaryIdx]!;
+        addHitToCluster(primary, hit);
+        // Transitively merge any other clusters that also share an author with this hit
+        if (hitAuthorKeys.size > 0 && matchingIndices.length > 1) {
+          for (let j = matchingIndices.length - 1; j >= 1; j--) {
+            const dupIdx = matchingIndices[j]!;
+            const dup = clusters[dupIdx]!;
+            for (const dupHit of dup.hits) {
+              addHitToCluster(primary, dupHit);
+            }
+            clusters.splice(dupIdx, 1);
+          }
+        }
       }
     }
 
@@ -294,7 +316,10 @@ function finalizeCluster(
     .sort((a, b) => b.count - a.count || a.display.localeCompare(b.display))
     .map((entry) => entry.display);
 
-  // Deduplicate books within the cluster: individual books before combos, Audible before Hardcover
+  // Deduplicate books within the cluster: individual books before combos, Audible before Hardcover,
+  // released/standard editions before upcoming/dramatized/abridged
+  const isSecondaryEdition = (title: string) =>
+    /\b(dramatized|abridged|graphic\s*audio)\b/i.test(title);
   const sortedHits = [...cluster.hits].sort((a, b) => {
     const comboA = a.isCombo ? 1 : 0;
     const comboB = b.isCombo ? 1 : 0;
@@ -305,11 +330,22 @@ function finalizeCluster(
     const seqA = parseSequenceSortValue(a.book.sequence);
     const seqB = parseSequenceSortValue(b.book.sequence);
     if (seqA !== seqB) return seqA - seqB;
+    const secA = isSecondaryEdition(a.book.title) ? 1 : 0;
+    const secB = isSecondaryEdition(b.book.title) ? 1 : 0;
+    if (secA !== secB) return secA - secB;
+    const upA = a.book.isUpcoming ? 1 : 0;
+    const upB = b.book.isUpcoming ? 1 : 0;
+    if (upA !== upB) return upA - upB;
     return a.book.title.localeCompare(b.book.title);
   });
 
+  // Prefer the earliest book's (e.g. Book 1) description for the series blurb
+  const earliestDescription =
+    sortedHits.find((h) => !h.isCombo && h.description?.trim())?.description ?? cluster.description;
+  cluster.description = earliestDescription;
+
   const seenAsins = new Set<string>();
-  const seenSeqNums = new Set<number>();
+  const seenSeqKeys = new Set<string>();
   const seenTitles = new Set<string>();
   const dedupedIndividual: DiscoveredSeriesBook[] = [];
   const dedupedCombos: DiscoveredSeriesBook[] = [];
@@ -320,6 +356,7 @@ function finalizeCluster(
     if (asinKey && seenAsins.has(asinKey)) continue;
 
     const seqNum = parseSequenceSortValue(book.sequence);
+    const seqNorm = book.sequence?.trim().toLowerCase() ?? '';
     const titleKey = normalizeTitleKey(book.title);
 
     if (hit.isCombo) {
@@ -331,8 +368,9 @@ function finalizeCluster(
     }
 
     if (Number.isFinite(seqNum)) {
-      if (seenSeqNums.has(seqNum)) continue;
-      seenSeqNums.add(seqNum);
+      const seqKey = seqNorm || String(seqNum);
+      if (seenSeqKeys.has(seqKey)) continue;
+      seenSeqKeys.add(seqKey);
     } else {
       if (titleKey && seenTitles.has(titleKey)) continue;
     }
@@ -451,7 +489,8 @@ function scoreCandidate(candidate: DiscoveredSeriesCandidate, rawQuery: string):
     }
   }
 
-  if (authorsText && queryLower.length >= 3 && authorsText.includes(normalizeTextKey(rawQuery))) {
+  const queryNormKey = normalizeTextKey(rawQuery);
+  if (authorsText && queryNormKey.length >= 3 && authorsText.includes(queryNormKey)) {
     score += 25;
   }
 
@@ -631,6 +670,7 @@ export async function discoverSeriesFromProviders(params: {
   }
 
   const trimmedHardcoverToken = params.hardcoverToken?.trim() || '';
+  const initialErrors: SeriesDiscoveryProviderError[] = [];
   if (requestedProviders.includes('hardcover') && trimmedHardcoverToken) {
     tasks.push({
       provider: 'hardcover',
@@ -644,10 +684,19 @@ export async function discoverSeriesFromProviders(params: {
         signal: params.signal,
       }),
     });
+  } else if (
+    requestedProviders.length === 1 &&
+    requestedProviders[0] === 'hardcover' &&
+    !trimmedHardcoverToken
+  ) {
+    initialErrors.push({
+      provider: 'hardcover',
+      message: 'Hardcover API token is not configured. Connect Hardcover in Settings first.',
+    });
   }
 
   if (tasks.length === 0) {
-    return { candidates: [], providerErrors: [] };
+    return { candidates: [], providerErrors: initialErrors };
   }
 
   const settled = await Promise.allSettled(tasks.map((t) => t.promise));

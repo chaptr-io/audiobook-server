@@ -3,7 +3,9 @@ import {
   type AudibleBookMatch,
   type AudibleRegion,
   combineTitleWithSeriesSearchPhrase,
+  createAbortError,
   type FetchLike,
+  isAbortError,
 } from './audible';
 import {
   type AudibleMatchConfidenceDTO,
@@ -165,6 +167,7 @@ export interface RunExternalProviderFallbackCascadeParams {
   author?: string;
   isbn?: string;
   asin?: string;
+  durationSec?: number | null;
   region: AudibleRegion;
   limit?: number;
   fetchFn: FetchLike;
@@ -197,17 +200,27 @@ export async function runExternalProviderFallbackCascade(
   ).filter((p): p is ExternalMetadataProvider => p !== 'audible');
 
   const pooled: AudibleBookMatch[] = [...params.initialItems];
+  const seenKeys = new Set<string>(
+    params.initialItems.map(
+      (item) =>
+        `${item.source}:${item.region}:${(item.asin || item.externalId || item.title).toUpperCase()}`
+    )
+  );
   let attempts = params.baseAttempts;
   let winningProvider: ExternalMetadataProvider | null = null;
 
   for (const extProvider of fallbackOrder) {
+    if (params.signal?.aborted) {
+      throw createAbortError('External metadata search cancelled');
+    }
     attempts += 1;
     try {
-      const extItems = await searchExternalMetadataProvider(extProvider, {
+      let extItems = await searchExternalMetadataProvider(extProvider, {
         title: params.title,
         author: params.author,
         isbn: params.isbn,
         asin: params.asin,
+        durationSec: params.isEbookOnly ? null : (params.durationSec ?? null),
         region: params.region,
         limit: params.limit ?? 12,
         fetchFn: params.fetchFn,
@@ -217,8 +230,31 @@ export async function runExternalProviderFallbackCascade(
         preferEbookEdition: params.isEbookOnly,
         onRequest: (trace) => params.requests.push(trace),
       });
+      // If an ISBN search returned 0 results and we have a title, retry by title+author
+      if (extItems.length === 0 && params.isbn && params.title && !params.signal?.aborted) {
+        attempts += 1;
+        extItems = await searchExternalMetadataProvider(extProvider, {
+          title: params.title,
+          author: params.author,
+          durationSec: params.isEbookOnly ? null : (params.durationSec ?? null),
+          region: params.region,
+          limit: params.limit ?? 12,
+          fetchFn: params.fetchFn,
+          signal: params.signal,
+          googleBooksApiKey: params.googleBooksApiKey,
+          hardcoverToken: params.hardcoverToken,
+          preferEbookEdition: params.isEbookOnly,
+          onRequest: (trace) => params.requests.push(trace),
+        });
+      }
       if (extItems.length > 0) {
-        pooled.push(...extItems);
+        for (const item of extItems) {
+          const dedupeKey = `${item.source}:${item.region}:${(item.asin || item.externalId || item.title).toUpperCase()}`;
+          if (!seenKeys.has(dedupeKey)) {
+            seenKeys.add(dedupeKey);
+            pooled.push(item);
+          }
+        }
         if (params.isConfident(extItems)) {
           winningProvider = extProvider;
           break;
@@ -227,7 +263,10 @@ export async function runExternalProviderFallbackCascade(
           winningProvider = extProvider;
         }
       }
-    } catch {
+    } catch (err) {
+      if (isAbortError(err) || params.signal?.aborted) {
+        throw err;
+      }
       // Continue to next fallback provider
     }
   }
@@ -273,6 +312,9 @@ export function createInteractiveMatchScorer(options: InteractiveMatchScorerOpti
     return [...candidates].sort((a, b) => {
       const sa = getScore(a);
       const sb = getScore(b);
+      if (sa.disqualified !== sb.disqualified) {
+        return sa.disqualified ? 1 : -1;
+      }
       if (
         options.sortMode === 'confidence_then_score' &&
         sb.confidencePercent !== sa.confidencePercent
@@ -294,7 +336,19 @@ export function createInteractiveMatchScorer(options: InteractiveMatchScorerOpti
     const items: AudibleBookMatch[] = [];
     const confidences: Record<string, AudibleMatchConfidenceDTO> = {};
     for (const item of sorted) {
-      confidences[options.confidenceKey(item)] = toConfidenceDTO(getScore(item));
+      const dto = toConfidenceDTO(getScore(item));
+      const baseKey = options.confidenceKey(item);
+      if (baseKey && !(baseKey in confidences)) {
+        confidences[baseKey] = dto;
+      }
+      const qualifiedKey = `${item.source}:${item.asin || item.externalId || item.title}`;
+      if (!(qualifiedKey in confidences)) {
+        confidences[qualifiedKey] = dto;
+      }
+      const regionKey = `${item.source}:${item.region}:${item.asin || item.externalId || item.title}`;
+      if (!(regionKey in confidences)) {
+        confidences[regionKey] = dto;
+      }
       items.push(transformItem ? transformItem(item) : item);
     }
     return { items, confidences };

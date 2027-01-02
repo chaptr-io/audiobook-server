@@ -21,7 +21,7 @@ afterEach(() => {
 describe('SQLite FTS5 library search', () => {
   test('buildFtsQuery safely tokenizes punctuation, quotes, and diacritics', () => {
     expect(buildFtsQuery('way of kings')).toBe('"way"* "of"* "kings"*');
-    expect(buildFtsQuery('  "C++": sci-fi & don\'t! ')).toBe('"C"* "sci"* "fi"* "don"* "t"*');
+    expect(buildFtsQuery('  "C++": sci-fi & don\'t! ')).toBe('"C" "sci"* "fi"* "don"* "t"');
     expect(buildFtsQuery('Pokémon')).toBe('"Pokémon"*');
     expect(buildFtsQuery('   --- *** ""  ')).toBeNull();
   });

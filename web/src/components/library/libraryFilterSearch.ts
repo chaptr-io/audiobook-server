@@ -1,3 +1,9 @@
+import {
+  matchesAllSearchTokens,
+  normalizeSearchText,
+  tokenizeSearchQuery,
+} from '../../lib/text-search';
+
 export const MAX_FILTER_SEARCH_RESULTS_PER_CATEGORY = 5;
 
 export interface FilterSearchOption {
@@ -34,8 +40,8 @@ export function searchFilterCategories<K extends string>(
   rawQuery: string,
   maxPerCategory = MAX_FILTER_SEARCH_RESULTS_PER_CATEGORY
 ): FilterSearchGroup<K>[] {
-  const normalized = rawQuery.trim().toLowerCase();
-  if (!normalized) return [];
+  const tokens = tokenizeSearchQuery(rawQuery);
+  if (tokens.length === 0) return [];
 
   const groups: FilterSearchGroup<K>[] = [];
 
@@ -43,14 +49,16 @@ export function searchFilterCategories<K extends string>(
     if (cat.options.length === 0) continue;
 
     const prefix = cat.prefix ?? '';
-    const categoryMatches =
-      cat.label.toLowerCase().includes(normalized) ||
-      cat.pluralLabel.toLowerCase().includes(normalized);
+    const catHaystack = normalizeSearchText(`${cat.label} ${cat.pluralLabel}`);
+    const categoryMatches = matchesAllSearchTokens(catHaystack, tokens);
 
     const directMatches: FilterSearchOption[] = [];
     const otherOptions: FilterSearchOption[] = [];
     for (const opt of cat.options) {
-      if (`${prefix}${opt.label}`.toLowerCase().includes(normalized)) {
+      const optHaystack = normalizeSearchText(
+        `${prefix}${opt.label} ${cat.label} ${cat.pluralLabel}`
+      );
+      if (matchesAllSearchTokens(optHaystack, tokens)) {
         directMatches.push(opt);
       } else if (categoryMatches) {
         otherOptions.push(opt);

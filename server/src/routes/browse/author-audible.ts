@@ -12,7 +12,7 @@ import {
 } from '../../lib/audible';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { safeClientError } from '../../lib/error-response';
-import { HardcoverClient } from '../../lib/hardcover';
+import { getSharedHardcoverClient } from '../../lib/hardcover-pool';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import { tolerateOptionalJsonBody } from '../../middleware/optional-json-body';
@@ -263,13 +263,24 @@ const applyAudnexusAuthorRoute = createRoute({
   },
 });
 
+const AUTHOR_MISSING_CACHE_TTL_MS = 2 * 60_000;
+const AUTHOR_MISSING_CACHE_MAX_ENTRIES = 60;
+const authorMissingResponseCache = new Map<
+  string,
+  { payload: Record<string, unknown>; expiresAtMs: number }
+>();
+
 export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   router.openapi(searchAudnexusAuthorsRoute, async (c) => {
     const { name, asin, region } = c.req.valid('query');
     if (!name && !asin) {
       return c.json({ error: 'Provide an author name or ASIN to search' }, 400);
     }
-    const items = await searchAudnexusAuthors({ name, asin, region: region ?? 'us' }, deps.fetchFn);
+    const items = await searchAudnexusAuthors(
+      { name, asin, region: region ?? 'us' },
+      deps.fetchFn,
+      c.req.raw.signal
+    );
     return c.json({ items }, 200);
   });
 
@@ -387,6 +398,16 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       return c.json({ error: 'Author not found' }, 404);
     }
 
+    const useResponseCache = !persist && (!deps.fetchFn || deps.fetchFn === fetch);
+    const cacheKey = `${auth.userId}:${id}:${region}:${libraryId ?? 'all'}`;
+    if (useResponseCache) {
+      const cached = authorMissingResponseCache.get(cacheKey);
+      if (cached && cached.expiresAtMs > Date.now()) {
+        return c.json(cached.payload as never, 200);
+      }
+      if (cached) authorMissingResponseCache.delete(cacheKey);
+    }
+
     const relMap = loadBookRelationsMap(
       deps.db,
       ownedRows.map((b) => b.id)
@@ -401,7 +422,7 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
     const hardcoverPromise = hardcoverToken
-      ? new HardcoverClient({ token: hardcoverToken, fetchFn: deps.fetchFn })
+      ? getSharedHardcoverClient(hardcoverToken, deps.fetchFn)
           .searchAuthorBooks(a.name, lookupSignal)
           .catch(() => [])
       : Promise.resolve([]);
@@ -487,17 +508,27 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         .run();
     }
 
-    return c.json(
-      {
-        authorId: a.id,
-        authorName: a.name,
-        region,
-        checkedAt,
-        missingCount: releasedCount,
-        items: missing,
-      },
-      200
-    );
+    const responsePayload = {
+      authorId: a.id,
+      authorName: a.name,
+      region,
+      checkedAt,
+      missingCount: releasedCount,
+      items: missing,
+    };
+
+    if (useResponseCache) {
+      if (authorMissingResponseCache.size >= AUTHOR_MISSING_CACHE_MAX_ENTRIES) {
+        const oldestKey = authorMissingResponseCache.keys().next().value;
+        if (oldestKey !== undefined) authorMissingResponseCache.delete(oldestKey);
+      }
+      authorMissingResponseCache.set(cacheKey, {
+        payload: responsePayload,
+        expiresAtMs: Date.now() + AUTHOR_MISSING_CACHE_TTL_MS,
+      });
+    }
+
+    return c.json(responsePayload, 200);
   };
 
   router.openapi(getAuthorAudibleMissingRoute, async (c) => {
@@ -539,7 +570,7 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
 
     if (body.imageUrl) {
       try {
-        const downloaded = await fetchRemoteImage(body.imageUrl, deps.fetchFn);
+        const downloaded = await fetchRemoteImage(body.imageUrl, deps.fetchFn, c.req.raw.signal);
         const saved = await saveAuthorPortraitBytes(
           deps.config.coversDir,
           existing.id,

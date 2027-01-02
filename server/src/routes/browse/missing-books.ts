@@ -1,5 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   authors,
   bookAuthors,
@@ -232,8 +232,8 @@ export function registerMissingBookBrowseRoutes(
     const todayIso = new Date().toISOString().slice(0, 10);
     let matchedInaccessible = false;
 
-    // 1. Check if this ASIN is already an accessible owned book
-    const ownedBookRows = deps.db
+    // 1. Check if this ASIN is already an accessible owned book (uses idx_books_asin / SQL filter)
+    const ownedAsinMatches = deps.db
       .select({
         id: books.id,
         asin: books.asin,
@@ -242,11 +242,15 @@ export function registerMissingBookBrowseRoutes(
         missingAt: books.missingAt,
       })
       .from(books)
-      .where(and(isNotNull(books.asin), isNull(books.missingAt), isNull(books.trashedAt)))
+      .where(
+        and(
+          isNotNull(books.asin),
+          isNull(books.missingAt),
+          isNull(books.trashedAt),
+          sql`lower(trim(${books.asin})) = ${asinKey.toLowerCase()}`
+        )
+      )
       .all();
-    const ownedAsinMatches = ownedBookRows.filter(
-      (b) => normalizeMissingAsinKey(b.asin) === asinKey
-    );
     const ownedHit = ownedAsinMatches.find((b) => canAccessBook(auth, b));
     if (!ownedHit && ownedAsinMatches.length > 0) {
       matchedInaccessible = true;
@@ -254,14 +258,16 @@ export function registerMissingBookBrowseRoutes(
     const ownedBookId = ownedHit?.id ?? null;
 
     // 2. Check if this ASIN matches an accessible tracked book
-    const trackedRows = deps.db
+    const trackedAsinMatches = deps.db
       .select({ id: trackedBooks.id, asin: trackedBooks.asin, libraryId: trackedBooks.libraryId })
       .from(trackedBooks)
-      .where(isNotNull(trackedBooks.asin))
+      .where(
+        and(
+          isNotNull(trackedBooks.asin),
+          sql`lower(trim(${trackedBooks.asin})) = ${asinKey.toLowerCase()}`
+        )
+      )
       .all();
-    const trackedAsinMatches = trackedRows.filter(
-      (tb) => normalizeMissingAsinKey(tb.asin) === asinKey
-    );
     const trackedHit = trackedAsinMatches.find((tb) =>
       canAccessTrackedSeries(auth, tb.libraryId, undefined)
     );
@@ -462,9 +468,13 @@ export function registerMissingBookBrowseRoutes(
     }
 
     const hasLocalMatch = Boolean(bestItem || trackedBookId || ownedBookId);
+    // Non-admin users may only enrich ASINs present in an accessible local record (prevents unthrottled outbound proxy)
     if (
       !hasLocalMatch &&
-      (matchedInaccessible || isHardcoverSynthetic || !AUDIBLE_ASIN_RE.test(asinKey))
+      (auth.role !== 'admin' ||
+        matchedInaccessible ||
+        isHardcoverSynthetic ||
+        !AUDIBLE_ASIN_RE.test(asinKey))
     ) {
       return c.json({ error: 'Missing book not found' }, 404);
     }

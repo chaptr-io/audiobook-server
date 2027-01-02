@@ -4,6 +4,9 @@ import {
   AudibleUpstreamError,
   cleanString,
   fetchJsonWithTimeout,
+  isAbortError,
+  normalizeRating,
+  normalizeRatingCount,
   sanitizeAudibleHtml,
 } from '../audible';
 import { detectDramatizedMetadata, stripDramatizedFromTitle } from '../dramatized';
@@ -112,14 +115,8 @@ export function parseItunesAudiobookItem(
     : (cleanString(item.collectionViewUrl) ?? cleanString(item.trackViewUrl));
 
   const dramatized = preferEbookEdition ? false : detectDramatizedMetadata({ title, publisher });
-  const rating =
-    typeof item.averageUserRating === 'number' && item.averageUserRating > 0
-      ? item.averageUserRating
-      : null;
-  const ratingCount =
-    typeof item.userRatingCount === 'number' && item.userRatingCount > 0
-      ? item.userRatingCount
-      : null;
+  const rating = normalizeRating(item.averageUserRating);
+  const ratingCount = normalizeRatingCount(item.userRatingCount);
 
   return {
     asin: '',
@@ -157,9 +154,16 @@ export async function searchItunesAudiobooks(
   const fetchFn = opts.fetchFn ?? fetch;
   const limit = Math.min(Math.max(opts.limit ?? 12, 1), 25);
 
-  const parts = [cleanString(opts.title), cleanString(opts.author), cleanString(opts.isbn)].filter(
-    (v): v is string => Boolean(v)
-  );
+  const titlePart = cleanString(opts.title);
+  const authorPart = cleanString(opts.author);
+  const isbnPart = cleanString(opts.isbn);
+  // Apple iTunes does not index print ISBNs alongside title+author; only fall back to isbn when title/author are absent
+  const parts =
+    titlePart || authorPart
+      ? [titlePart, authorPart].filter((v): v is string => Boolean(v))
+      : isbnPart
+        ? [isbnPart]
+        : [];
   if (parts.length === 0) return [];
 
   const isEbook = Boolean(opts.preferEbookEdition);
@@ -182,7 +186,7 @@ export async function searchItunesAudiobooks(
       12000,
       fetchFn,
       opts.signal,
-      { throwOnError: true }
+      { throwOnError: true, providerName: 'Apple Books' }
     );
     const results = Array.isArray(data?.results) ? data.results : [];
     const seen = new Set<string>();
@@ -206,22 +210,24 @@ export async function searchItunesAudiobooks(
     });
     return items;
   } catch (err) {
-    const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
-    opts.onRequest?.({
-      provider: 'itunes',
-      region,
-      mode: 'keywords',
-      params: traceParams,
-      url,
-      resultCount: 0,
-      status: isRateLimited ? 'rate_limited' : 'error',
-      error:
-        err instanceof AudibleUpstreamError && err.status
-          ? `HTTP ${err.status}`
-          : err instanceof Error
-            ? err.message
-            : 'Request failed',
-    });
+    if (!isAbortError(err) && !opts.signal?.aborted) {
+      const isRateLimited = err instanceof AudibleUpstreamError && err.status === 429;
+      opts.onRequest?.({
+        provider: 'itunes',
+        region,
+        mode: 'keywords',
+        params: traceParams,
+        url,
+        resultCount: 0,
+        status: isRateLimited ? 'rate_limited' : 'error',
+        error:
+          err instanceof AudibleUpstreamError && err.status
+            ? `HTTP ${err.status}`
+            : err instanceof Error
+              ? err.message
+              : 'Request failed',
+      });
+    }
     if (err instanceof AudibleUpstreamError) {
       throw new Error(
         err.status

@@ -448,9 +448,17 @@ export function createHardcoverRoutes(deps: AppDependencies) {
       return c.json({ error: 'Hardcover sync service unavailable' }, 503);
     }
     try {
-      const items = await deps.hardcoverSync.searchBooksForUser(auth.userId, q, limit ?? 8);
+      const items = await deps.hardcoverSync.searchBooksForUser(
+        auth.userId,
+        q,
+        limit ?? 8,
+        c.req.raw.signal
+      );
       return c.json({ items }, 200);
     } catch (err) {
+      if (c.req.raw.signal.aborted) {
+        return c.json({ error: 'Search cancelled' }, 400);
+      }
       const msg = err instanceof HardcoverApiError ? err.message : 'Hardcover search failed';
       return c.json({ error: msg }, 400);
     }

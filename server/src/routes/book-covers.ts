@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import { books, bookSeries } from '../db/schema';
 import { fetchRemoteImage } from '../lib/audible';
+import { OutboundUrlError } from '../lib/url-safety';
 import { searchCoverImages } from '../lib/cover-image-search';
 import { getOrCreateCoverThumbnail } from '../lib/cover-thumbs';
 import { safeClientError } from '../lib/error-response';
@@ -576,10 +577,13 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     let imageBytes: Uint8Array;
     let ext: '.jpg' | '.png' | '.webp';
     try {
-      const downloaded = await fetchRemoteImage(url, deps.fetchFn ?? fetch);
+      const downloaded = await fetchRemoteImage(url, deps.fetchFn ?? fetch, c.req.raw.signal);
       imageBytes = downloaded.bytes;
       ext = downloaded.ext;
     } catch (err) {
+      const isClientUrlError =
+        err instanceof OutboundUrlError ||
+        (err instanceof Error && /must use https|invalid.*url|blocked/i.test(err.message));
       return c.json(
         {
           error: safeClientError(err, 'Failed to download cover image', {
@@ -587,7 +591,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
             nodeEnv: deps.config.NODE_ENV,
           }),
         },
-        502
+        isClientUrlError ? 400 : 502
       );
     }
 

@@ -54,6 +54,10 @@ import { syncBookSidecars } from '../../sidecar-sync';
 import { activateBookCoverFromBytes } from '../../book-cover-service';
 import { recordBookDiff } from '../../book-history';
 import type { BatchJobState } from '../../events';
+import {
+  countMonitoredReleasedMissingBooks,
+  loadUnmonitoredMissingKeySet,
+} from '../../../routes/browse/shared';
 import { getAnyAdminHardcoverToken } from '../../hardcover-sync';
 import {
   cleanupOrphanedEntities,
@@ -234,6 +238,7 @@ export function startBatchQuickMatch(
             seriesList: existingSeries,
             publishedYear: book.publishedYear,
             durationSec: isEbookOnly ? null : book.durationSec,
+            dramatized: book.dramatized,
             asin: book.asin,
             relativePath: book.relativePath,
             primaryTrackFilename: trackFilenames[0] ?? null,
@@ -1046,7 +1051,8 @@ export function startBatchCheckAuthorsAudible(
           }));
 
           const missing = filterMissingAudibleAuthorBooks(audibleBooks, ownedForFilter);
-          const releasedCount = countReleasedMissingBooks(missing);
+          const unmonitoredKeys = loadUnmonitoredMissingKeySet(host.db);
+          const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
           const now = new Date().toISOString();
 
           host.db
@@ -1230,7 +1236,8 @@ export function startBatchCheckNarratorsAudible(
           ];
 
           const missing = filterMissingAudibleAuthorBooks(audibleBooks, ownedForFilter);
-          const releasedCount = countReleasedMissingBooks(missing);
+          const unmonitoredKeys = loadUnmonitoredMissingKeySet(host.db);
+          const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
           const now = new Date().toISOString();
 
           host.db

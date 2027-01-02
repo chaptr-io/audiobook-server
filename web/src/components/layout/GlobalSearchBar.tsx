@@ -195,6 +195,7 @@ export function GlobalSearchBar({
     {
       bookLimit: 20,
       entityLimit: 20,
+      preferredLibraryId: activeLibraryId,
       debounceMs: 150,
       enabled: showDropdown && trimmedQuery.length > 0,
       refreshKey,
@@ -446,10 +447,10 @@ export function GlobalSearchBar({
     trimmedQuery.length,
   ]);
 
-  // Reset highlight when results change
+  // Reset highlight when query, result set, or library scope changes
   useEffect(() => {
     setHighlightedIndex(-1);
-  }, [deferredQuery]);
+  }, [deferredQuery, isSearchingAllLibraries, mappedServerSearch, flatEntries.length]);
 
   const navigateToResult = useCallback(
     (to: string, keepQuery = false) => {
@@ -617,7 +618,12 @@ export function GlobalSearchBar({
               </div>
             )}
 
-            {trimmedQuery.length === 0 ? null : results.totalCount === 0 ? (
+            {trimmedQuery.length === 0 ? null : results.totalCount === 0 && serverSearchLoading ? (
+              <div className="flex items-center justify-center gap-2 px-4 py-6 text-sm text-stone-400">
+                <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+                <span>Searching…</span>
+              </div>
+            ) : results.totalCount === 0 ? (
               <div className="divide-y divide-stone-800/70">
                 <div className="px-4 py-6 text-center">
                   <p className="text-sm font-medium text-stone-300">

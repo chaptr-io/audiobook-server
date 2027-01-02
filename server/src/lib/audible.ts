@@ -10,6 +10,7 @@ import {
   dedupeStrings,
   type FetchLike,
   fetchJsonWithTimeout,
+  isAbortError,
   normalizeLanguage,
   normalizeRating,
   normalizeRatingCount,
@@ -28,9 +29,11 @@ export {
   type AudnexusAuthorMatch,
   cleanSeriesSequence,
   cleanString,
+  createAbortError,
   dedupeStrings,
   type FetchLike,
   fetchJsonWithTimeout,
+  isAbortError,
   normalizeRating,
   normalizeRatingCount,
   parseAudibleProduct,
@@ -49,7 +52,7 @@ export interface AudibleRateLimitWaitInfo {
 export interface AudibleRateLimitGate {
   waitIfBlocked(signal?: AbortSignal, onWait?: (waitMs: number) => void): Promise<void>;
   recordRateLimit(retryAfterMs?: number | null): number;
-  recordSuccess(): void;
+  recordSuccess(requestStartedAtMs?: number): void;
 }
 
 export interface CreateAudibleRateLimitGateOptions {
@@ -100,6 +103,7 @@ export function createAudibleRateLimitGate(
 
   let blockedUntilMs = 0;
   let consecutiveRateLimits = 0;
+  let lastRateLimitAtMs = 0;
 
   return {
     async waitIfBlocked(signal?: AbortSignal, onWait?: (waitMs: number) => void): Promise<void> {
@@ -131,6 +135,7 @@ export function createAudibleRateLimitGate(
           ? Math.min(maxRetryAfterMs, Math.round(retryAfterMs))
           : expDelay;
       const now = nowFn();
+      lastRateLimitAtMs = now;
       const target = now + delayMs;
       if (target > blockedUntilMs) {
         blockedUntilMs = target;
@@ -138,7 +143,11 @@ export function createAudibleRateLimitGate(
       return Math.max(delayMs, blockedUntilMs - now);
     },
 
-    recordSuccess(): void {
+    recordSuccess(requestStartedAtMs?: number): void {
+      // Ignore stale successes from concurrent requests that started before the most recent 429
+      if (requestStartedAtMs !== undefined && requestStartedAtMs < lastRateLimitAtMs) {
+        return;
+      }
       consecutiveRateLimits = 0;
       blockedUntilMs = 0;
     },
@@ -955,7 +964,9 @@ function buildCatalogFallbackSteps(
     });
   }
 
-  const maxSteps = cleanedNarrator ? MAX_CATALOG_FALLBACK_STEPS + 2 : MAX_CATALOG_FALLBACK_STEPS;
+  const extraBudget =
+    (cleanedNarrator ? 2 : 0) + (cleanedSeriesPhrase ? 2 : 0) + (cleanedPublisher ? 2 : 0);
+  const maxSteps = MAX_CATALOG_FALLBACK_STEPS + extraBudget;
   return steps.slice(0, maxSteps);
 }
 
@@ -1062,6 +1073,7 @@ export async function searchAudibleCatalog(
     rateLimitGate?: AudibleRateLimitGate;
     maxRateLimitRetries?: number;
     onRateLimitWait?: (info: AudibleRateLimitWaitInfo) => void;
+    enrichWithAudnexus?: boolean;
   },
   fetchFn: FetchLike = fetch,
   signal?: AbortSignal
@@ -1086,15 +1098,86 @@ export async function searchAudibleCatalog(
   // Direct ASIN lookup (explicit ASIN input or embedded "[B0XXXXXXXX]" in title)
   if (directAsin) {
     const tld = REGION_TLD[region];
-    const [fromAudnexus, fromAudible] = await Promise.all([
-      fetchAudnexusByAsin(directAsin, region, fetchFn, signal),
-      fetchAudibleProductByAsin(directAsin, region, fetchFn, signal),
-    ]);
+    const asinUrl = `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(directAsin)}?response_groups=contributors,media,product_desc,product_attrs,product_extended_attrs,rating,series,category_ladders`;
+    const rateLimitGate = params.rateLimitGate;
+    const maxRateLimitRetries = Math.max(
+      0,
+      Math.min(5, Math.trunc(params.maxRateLimitRetries ?? 2))
+    );
+    const onRateLimitWait = params.onRateLimitWait;
+    let fromAudible: AudibleBookMatch | null = null;
+    let rateLimitedAsin = false;
+    let asinRateLimitRetries = 0;
+
+    for (let attempt = 0; attempt <= maxRateLimitRetries; attempt++) {
+      if (signal?.aborted) {
+        throw createAbortError('Audible search cancelled');
+      }
+      if (rateLimitGate) {
+        await rateLimitGate.waitIfBlocked(signal, (waitMs) => {
+          onRateLimitWait?.({
+            waitMs,
+            attempt: attempt + 1,
+            maxAttempts: maxRateLimitRetries + 1,
+          });
+        });
+      }
+      const reqStartedAtMs = Date.now();
+      try {
+        const data = await fetchJsonWithTimeout<{ product?: RawAudibleProduct }>(
+          asinUrl,
+          10_000,
+          fetchFn,
+          signal,
+          { throwOnError: true }
+        );
+        if (rateLimitGate) {
+          rateLimitGate.recordSuccess(reqStartedAtMs);
+        }
+        fromAudible = data?.product ? parseAudibleProduct(data.product, region) : null;
+        break;
+      } catch (err) {
+        if (signal?.aborted || isAbortError(err)) {
+          throw err;
+        }
+        if (err instanceof AudibleUpstreamError && err.isRateLimited) {
+          rateLimitedAsin = true;
+          const waitMs = rateLimitGate
+            ? rateLimitGate.recordRateLimit(err.retryAfterMs)
+            : (err.retryAfterMs ?? 2000 * 2 ** attempt);
+          if (attempt < maxRateLimitRetries) {
+            asinRateLimitRetries += 1;
+            onRateLimitWait?.({
+              waitMs,
+              attempt: attempt + 1,
+              maxAttempts: maxRateLimitRetries + 1,
+            });
+            await sleepAbortableMs(waitMs, signal);
+            continue;
+          }
+          break;
+        }
+        if (err instanceof AudibleUpstreamError && err.status === 404) {
+          fromAudible = null;
+          break;
+        }
+        break;
+      }
+    }
+
+    if (signal?.aborted) {
+      throw createAbortError('Audible search cancelled');
+    }
+    const shouldEnrichAudnexus = params.enrichWithAudnexus !== false;
+    const fromAudnexus =
+      shouldEnrichAudnexus && !rateLimitedAsin
+        ? await fetchAudnexusByAsin(directAsin, region, fetchFn, signal)
+        : null;
     if (signal?.aborted) {
       throw createAbortError('Audible search cancelled');
     }
     const merged = fromAudnexus ? mergeAudnexusWithAudible(fromAudnexus, fromAudible) : fromAudible;
-    if (merged || (cleanedAsin && /^[A-Z0-9]{10}$/.test(cleanedAsin))) {
+    if (merged || rateLimitedAsin || (cleanedAsin && /^[A-Z0-9]{10}$/.test(cleanedAsin))) {
       return {
         items: merged ? [merged] : [],
         info: {
@@ -1106,7 +1189,8 @@ export async function searchAudibleCatalog(
           fallbackUsed: Boolean(embeddedTitleAsin),
           reason: 'asin',
           note: embeddedTitleAsin ? `Detected embedded ASIN ${directAsin}` : null,
-          attempts: 1,
+          attempts: 1 + asinRateLimitRetries,
+          rateLimited: rateLimitedAsin,
           requests: [
             {
               provider: 'audible',
@@ -1115,7 +1199,7 @@ export async function searchAudibleCatalog(
               params: { asin: directAsin },
               url: `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(directAsin)}`,
               resultCount: merged ? 1 : 0,
-              status: 'ok',
+              status: rateLimitedAsin && !merged ? 'rate_limited' : 'ok',
             },
           ],
         },

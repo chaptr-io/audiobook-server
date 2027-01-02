@@ -72,15 +72,20 @@ export function HardcoverMatchModal({
   const [savingBookId, setSavingBookId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const searchSeqRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const savingRef = useRef(false);
 
   const runSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed) return;
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     const seq = ++searchSeqRef.current;
     setSearching(true);
     setError(null);
     try {
-      const res = await api.searchHardcoverBooks(trimmed, 8);
+      const res = await api.searchHardcoverBooks(trimmed, 8, controller.signal);
       if (seq !== searchSeqRef.current) return;
       setResults(res.items);
       const defaults: Record<number, number | null> = {};
@@ -89,7 +94,9 @@ export function HardcoverMatchModal({
       }
       setSelectedEditions(defaults);
     } catch (err) {
-      if (seq !== searchSeqRef.current) return;
+      if (controller.signal.aborted || seq !== searchSeqRef.current) return;
+      setResults([]);
+      setSelectedEditions({});
       setError(err instanceof ApiError ? err.message : 'Hardcover search failed');
     } finally {
       if (seq === searchSeqRef.current) {
@@ -100,18 +107,34 @@ export function HardcoverMatchModal({
 
   useEffect(() => {
     if (!isOpen) {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
       searchSeqRef.current += 1;
+      setResults([]);
+      setSelectedEditions({});
+      setError(null);
+      setSearching(false);
       return;
     }
     const initial = [bookTitle, bookAuthor].filter(Boolean).join(' ').trim();
     setQuery(initial);
+    setResults([]);
+    setSelectedEditions({});
     setError(null);
-    void runSearch(initial);
-  }, [isOpen, bookTitle, bookAuthor, runSearch]);
+    if (initial) {
+      void runSearch(initial);
+    }
+    return () => {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+    };
+  }, [isOpen, bookId, bookTitle, bookAuthor, runSearch]);
 
   if (!isOpen) return null;
 
   const handleSelect = async (cand: HardcoverSearchCandidate, syncNow: boolean) => {
+    if (savingRef.current || searching) return;
+    savingRef.current = true;
     setSavingBookId(cand.id);
     setError(null);
     try {
@@ -131,6 +154,7 @@ export function HardcoverMatchModal({
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to save Hardcover match');
     } finally {
+      savingRef.current = false;
       setSavingBookId(null);
     }
   };
@@ -201,7 +225,7 @@ export function HardcoverMatchModal({
           </div>
         )}
 
-        {searching && results.length === 0 ? (
+        {searching ? (
           <div className="flex items-center justify-center py-10 text-sm text-stone-400">
             <Loader2 className="mr-2 h-4 w-4 animate-spin text-amber-400" />
             Searching Hardcover…
@@ -221,7 +245,7 @@ export function HardcoverMatchModal({
                 (e.editionFormat ?? '').toLowerCase().includes('audio')
             );
             const hcUrl = cand.slug
-              ? `https://hardcover.app/books/${cand.slug}`
+              ? `https://hardcover.app/books/${encodeURIComponent(cand.slug)}`
               : `https://hardcover.app/books/${cand.id}`;
 
             return (
@@ -306,7 +330,7 @@ export function HardcoverMatchModal({
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <button
                       type="button"
-                      disabled={savingBookId !== null}
+                      disabled={savingBookId !== null || searching}
                       onClick={() => void handleSelect(cand, true)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
                     >

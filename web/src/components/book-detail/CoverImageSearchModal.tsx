@@ -1,6 +1,7 @@
 import { ExternalLink, ImageOff, Loader2, Search, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { sanitizeHttpUrl } from '../../lib/external-links';
 import type { BookDetail, BookSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
@@ -50,20 +51,25 @@ export function CoverImageSearchModal({
   const [importingUrl, setImportingUrl] = useState<string | null>(null);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const searchIdRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const importingRef = useRef(false);
 
   const runSearch = useCallback(async (searchText: string) => {
     const trimmed = searchText.trim();
     if (!trimmed) return;
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     const reqId = ++searchIdRef.current;
     setLoading(true);
     setError(null);
     try {
-      const res = await api.searchCoverImages(trimmed);
+      const res = await api.searchCoverImages(trimmed, controller.signal);
       if (reqId !== searchIdRef.current) return;
       setResults(res.results);
       setFailedThumbs({});
     } catch (err) {
-      if (reqId !== searchIdRef.current) return;
+      if (controller.signal.aborted || reqId !== searchIdRef.current) return;
       setError(err instanceof ApiError ? err.message : 'Image search failed');
       setResults([]);
     } finally {
@@ -80,6 +86,11 @@ export function CoverImageSearchModal({
     const defaultQuery = buildDefaultCoverQuery(detailRef.current);
     setQuery(defaultQuery);
     void runSearch(defaultQuery);
+    return () => {
+      searchIdRef.current += 1;
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+    };
   }, [detail.id, runSearch]);
 
   const handleSubmit = (e: FormEvent) => {
@@ -88,7 +99,8 @@ export function CoverImageSearchModal({
   };
 
   const handleSelectImage = async (item: CoverImageResult) => {
-    if (importingUrl) return;
+    if (importingRef.current || importingUrl) return;
+    importingRef.current = true;
     setImportingUrl(item.imageUrl);
     setError(null);
     onStatusMsg(null);
@@ -115,6 +127,7 @@ export function CoverImageSearchModal({
           : 'Failed to import that image. Try selecting another result.'
       );
     } finally {
+      importingRef.current = false;
       setImportingUrl(null);
     }
   };
@@ -259,9 +272,9 @@ export function CoverImageSearchModal({
                     <span className="truncate text-[11px] text-stone-400" title={item.title}>
                       {item.title}
                     </span>
-                    {item.sourceUrl && (
+                    {sanitizeHttpUrl(item.sourceUrl) && (
                       <a
-                        href={item.sourceUrl}
+                        href={sanitizeHttpUrl(item.sourceUrl)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Open source page"

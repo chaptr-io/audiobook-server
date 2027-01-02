@@ -67,8 +67,10 @@ export interface GlobalSearchResults {
   totalCount: number;
 }
 
+import { normalizeSearchText } from './text-search';
+
 function normalize(value: string | null | undefined): string {
-  return (value ?? '').trim().toLowerCase();
+  return normalizeSearchText(value);
 }
 
 function scoreFieldMatch(

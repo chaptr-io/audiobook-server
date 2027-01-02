@@ -613,7 +613,7 @@ export function collectUpcomingSeriesReleases(
           publishedDate: book.publishedDate ?? null,
           publishedYear: parsePublishedYear(book.publishedDate),
           durationSec: book.durationSec,
-          audibleUrl: book.audibleUrl,
+          audibleUrl: sanitizeHttpUrl(book.audibleUrl) ?? '',
           audibleTld: getAudibleTldForRegion(book.region),
           customSearchLinks: itemCustomLinks,
           source: 'audible',

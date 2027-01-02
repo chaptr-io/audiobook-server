@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
+import { escapeLikePattern, hasCjkCharacters } from '../lib/text-search';
 
-const FTS_SCHEMA_VERSION = '1';
+const FTS_SCHEMA_VERSION = '2';
 
 /**
  * Ensures the external-content SQLite FTS5 virtual table (`books_fts`) and its
@@ -10,6 +11,47 @@ export function ensureBooksFts(sqlite: Database): void {
   const existingTable = sqlite
     .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'books_fts'")
     .get() as { name?: string } | null;
+
+  // Check whether the books table has the all_series_text column (minimal unit test DBs may omit it)
+  const bookColumns = sqlite.query('PRAGMA table_info(books)').all() as Array<{ name?: string }>;
+  const hasAllSeriesText = bookColumns.some((col) => col.name === 'all_series_text');
+  const ftsExtraCol = hasAllSeriesText ? ',\n      all_series_text' : '';
+  const triggerExtraCol = hasAllSeriesText ? ', all_series_text' : '';
+  const triggerExtraNew = hasAllSeriesText ? ",\n        coalesce(new.all_series_text, '')" : '';
+  const triggerExtraOld = hasAllSeriesText ? ",\n        coalesce(old.all_series_text, '')" : '';
+
+  let versionChanged = false;
+  if (existingTable?.name) {
+    try {
+      const row = sqlite
+        .query("SELECT value_json FROM app_settings WHERE key = 'fts_schema_version'")
+        .get() as { value_json?: string } | null;
+      const storedVersion = row?.value_json ? JSON.parse(row.value_json) : null;
+      if (storedVersion !== FTS_SCHEMA_VERSION) {
+        versionChanged = true;
+      }
+    } catch {
+      // app_settings may not exist in synthetic unit test DBs
+    }
+    if (!versionChanged && hasAllSeriesText) {
+      const ftsCols = sqlite.query('PRAGMA table_info(books_fts)').all() as Array<{
+        name?: string;
+      }>;
+      if (!ftsCols.some((col) => col.name === 'all_series_text')) {
+        versionChanged = true;
+      }
+    }
+  }
+
+  // Drop and recreate virtual table + triggers when schema version changes so trigger/column changes apply
+  if (versionChanged) {
+    sqlite.exec(`
+      DROP TRIGGER IF EXISTS books_fts_ai;
+      DROP TRIGGER IF EXISTS books_fts_ad;
+      DROP TRIGGER IF EXISTS books_fts_au;
+      DROP TABLE IF EXISTS books_fts;
+    `);
+  }
 
   sqlite.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS books_fts USING fts5(
@@ -23,7 +65,7 @@ export function ensureBooksFts(sqlite: Database): void {
       genres_json,
       tags_json,
       asin,
-      isbn,
+      isbn${ftsExtraCol},
       content='books',
       content_rowid='rowid',
       tokenize='unicode61 remove_diacritics 2'
@@ -32,7 +74,7 @@ export function ensureBooksFts(sqlite: Database): void {
     CREATE TRIGGER IF NOT EXISTS books_fts_ai AFTER INSERT ON books BEGIN
       INSERT INTO books_fts(
         rowid, title, subtitle, author, narrator, series, publisher,
-        description, genres_json, tags_json, asin, isbn
+        description, genres_json, tags_json, asin, isbn${triggerExtraCol}
       ) VALUES (
         new.rowid,
         coalesce(new.title, ''),
@@ -45,14 +87,14 @@ export function ensureBooksFts(sqlite: Database): void {
         coalesce(new.genres_json, ''),
         coalesce(new.tags_json, ''),
         coalesce(new.asin, ''),
-        coalesce(new.isbn, '')
+        coalesce(new.isbn, '')${triggerExtraNew}
       );
     END;
 
     CREATE TRIGGER IF NOT EXISTS books_fts_ad AFTER DELETE ON books BEGIN
       INSERT INTO books_fts(
         books_fts, rowid, title, subtitle, author, narrator, series, publisher,
-        description, genres_json, tags_json, asin, isbn
+        description, genres_json, tags_json, asin, isbn${triggerExtraCol}
       ) VALUES (
         'delete',
         old.rowid,
@@ -66,17 +108,17 @@ export function ensureBooksFts(sqlite: Database): void {
         coalesce(old.genres_json, ''),
         coalesce(old.tags_json, ''),
         coalesce(old.asin, ''),
-        coalesce(old.isbn, '')
+        coalesce(old.isbn, '')${triggerExtraOld}
       );
     END;
 
     CREATE TRIGGER IF NOT EXISTS books_fts_au AFTER UPDATE OF
       title, subtitle, author, narrator, series, publisher,
-      description, genres_json, tags_json, asin, isbn
+      description, genres_json, tags_json, asin, isbn${triggerExtraCol}
     ON books BEGIN
       INSERT INTO books_fts(
         books_fts, rowid, title, subtitle, author, narrator, series, publisher,
-        description, genres_json, tags_json, asin, isbn
+        description, genres_json, tags_json, asin, isbn${triggerExtraCol}
       ) VALUES (
         'delete',
         old.rowid,
@@ -90,11 +132,11 @@ export function ensureBooksFts(sqlite: Database): void {
         coalesce(old.genres_json, ''),
         coalesce(old.tags_json, ''),
         coalesce(old.asin, ''),
-        coalesce(old.isbn, '')
+        coalesce(old.isbn, '')${triggerExtraOld}
       );
       INSERT INTO books_fts(
         rowid, title, subtitle, author, narrator, series, publisher,
-        description, genres_json, tags_json, asin, isbn
+        description, genres_json, tags_json, asin, isbn${triggerExtraCol}
       ) VALUES (
         new.rowid,
         coalesce(new.title, ''),
@@ -107,26 +149,13 @@ export function ensureBooksFts(sqlite: Database): void {
         coalesce(new.genres_json, ''),
         coalesce(new.tags_json, ''),
         coalesce(new.asin, ''),
-        coalesce(new.isbn, '')
+        coalesce(new.isbn, '')${triggerExtraNew}
       );
     END;
   `);
 
   // Rebuild index if books_fts was just created, schema version changed, or FTS5 integrity check fails
-  let needsRebuild = !existingTable?.name;
-  if (!needsRebuild) {
-    try {
-      const row = sqlite
-        .query("SELECT value_json FROM app_settings WHERE key = 'fts_schema_version'")
-        .get() as { value_json?: string } | null;
-      const storedVersion = row?.value_json ? JSON.parse(row.value_json) : null;
-      if (storedVersion !== FTS_SCHEMA_VERSION) {
-        needsRebuild = true;
-      }
-    } catch {
-      // app_settings may not exist in synthetic unit test DBs
-    }
-  }
+  let needsRebuild = !existingTable?.name || versionChanged;
 
   if (!needsRebuild) {
     try {
@@ -155,8 +184,10 @@ export function ensureBooksFts(sqlite: Database): void {
  * Returns null if the input contains no searchable Unicode letter/number tokens.
  */
 export function buildFtsQuery(raw: string): string | null {
-  const tokens = raw
-    .trim()
+  // Fold English possessives ("Ender's" -> "Ender") so we don't emit noisy single-char `"s"*` wildcards
+  const folded = raw.trim().replace(/([\p{L}\p{N}])['\u2018\u2019]s\b/gu, '$1');
+
+  const tokens = folded
     .match(/[\p{L}\p{N}]+/gu)
     ?.map((t) => t.trim())
     .filter(Boolean);
@@ -165,7 +196,13 @@ export function buildFtsQuery(raw: string): string | null {
     return null;
   }
 
-  return tokens.map((token) => `"${token.replace(/"/g, '')}"*`).join(' ');
+  return tokens
+    .map((token) => {
+      const safe = token.replace(/"/g, '');
+      // Avoid single-character prefix wildcards (e.g. "J. R. R. Tolkien" -> "J"* matching every word starting with J)
+      return safe.length >= 2 ? `"${safe}"*` : `"${safe}"`;
+    })
+    .join(' ');
 }
 
 export interface FtsBookSearchOptions {
@@ -208,8 +245,15 @@ export function searchBookIdsFts(
       params.push(options.limit);
     }
 
+    // Detect whether books_fts includes the 12th all_series_text column
+    const ftsCols = sqlite.query('PRAGMA table_info(books_fts)').all() as Array<{ name?: string }>;
+    const bm25Weights =
+      ftsCols.length >= 12
+        ? '10.0, 6.0, 8.0, 5.0, 7.0, 3.0, 2.0, 4.0, 4.0, 8.0, 8.0, 7.0'
+        : '10.0, 6.0, 8.0, 5.0, 7.0, 3.0, 2.0, 4.0, 4.0, 8.0, 8.0';
+
     // Column weights: title(10), subtitle(6), author(8), narrator(5), series(7),
-    // publisher(3), description(2), genres(4), tags(4), asin(8), isbn(8)
+    // publisher(3), description(2), genres(4), tags(4), asin(8), isbn(8), [all_series_text(7)]
     const rows = sqlite
       .query(
         `
@@ -217,7 +261,7 @@ export function searchBookIdsFts(
         FROM books_fts
         JOIN books b ON books_fts.rowid = b.rowid
         WHERE ${whereClauses.join(' AND ')}
-        ORDER BY bm25(books_fts, 10.0, 6.0, 8.0, 5.0, 7.0, 3.0, 2.0, 4.0, 4.0, 8.0, 8.0)
+        ORDER BY bm25(books_fts, ${bm25Weights})
         ${limitClause}
         `
       )
@@ -225,8 +269,14 @@ export function searchBookIdsFts(
 
     const resultIds = rows.map((r) => r.id);
 
+    // If the query contains CJK characters and FTS5 returned no hits (unicode61 doesn't segment
+    // non-initial CJK substrings), return null so the caller falls back to LIKE substring search.
+    if (resultIds.length === 0 && hasCjkCharacters(rawQuery)) {
+      return null;
+    }
+
     // Also include books matched via secondary series in `book_series JOIN series`
-    // (books.series only stores the primary series, so secondary series aren't in books_fts).
+    // (fallback for rows inserted directly in tests without going through syncBookRelations).
     const tokens = rawQuery
       .trim()
       .toLowerCase()
@@ -240,8 +290,8 @@ export function searchBookIdsFts(
         const seriesClauses: string[] = [];
         const seriesParams: Array<string | number> = [];
         for (const tok of tokens) {
-          seriesClauses.push('s.name_lower LIKE ?');
-          seriesParams.push(`%${tok}%`);
+          seriesClauses.push("s.name_lower LIKE ? ESCAPE '\\'");
+          seriesParams.push(`%${escapeLikePattern(tok)}%`);
         }
         if (options?.libraryId) {
           seriesClauses.push('b.library_id = ?');

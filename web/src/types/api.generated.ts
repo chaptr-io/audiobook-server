@@ -6111,6 +6111,11 @@ export interface paths {
             "application/json": components['schemas']['Error'];
           };
         };
+        "502": {
+          content: {
+            "application/json": components['schemas']['Error'];
+          };
+        };
       };
     };
   };
@@ -9468,6 +9473,7 @@ export interface paths {
           bookLimit?: number;
           entityLimit?: number;
           libraryId?: string;
+          preferredLibraryId?: string;
           q: string;
         };
       };

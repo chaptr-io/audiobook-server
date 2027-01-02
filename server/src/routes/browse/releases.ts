@@ -1,6 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { bookSeries, books, libraries, progress, series, trackedBooks } from '../../db/schema';
+import { normalizeSeriesMatchKey } from '../../lib/audible';
 import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { queryInChunks } from '../../lib/sql-chunks';
 import {
@@ -127,12 +128,13 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         librariesCount: sql<number>`(select count(*) from ${libraries})`,
         librariesMaxUpdated: sql<string>`(select coalesce(max(${libraries.updatedAt}), '') from ${libraries})`,
         unmonitoredCount: sql<number>`(select count(*) from unmonitored_missing_books)`,
+        unmonitoredMaxCreated: sql<string>`(select coalesce(max(created_at), '') from unmonitored_missing_books)`,
       })
       .from(sql`(select 1)`)
       .get();
 
     const etag = computeWeakEtag([
-      'releases-window-v3',
+      'releases-window-v4',
       auth.userId,
       getAccessScopeEtagKey(auth),
       todayIso,
@@ -150,6 +152,7 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
       etagStamps?.librariesCount ?? 0,
       etagStamps?.librariesMaxUpdated ?? '',
       etagStamps?.unmonitoredCount ?? 0,
+      etagStamps?.unmonitoredMaxCreated ?? '',
     ]);
     c.header('ETag', etag);
     c.header('Cache-Control', 'private, no-cache');
@@ -269,6 +272,7 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         }
       }
 
+      const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
       for (const s of candidateSeries) {
         let libIds = seriesLibraryIdsMap.get(s.id);
         if (!libIds) {
@@ -280,7 +284,6 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
         const parsed = parseAudibleMissingJson(s.audibleMissingJson);
         if (parsed.length === 0) continue;
 
-        const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
         const matching: NormalizedCachedAudibleMissingBook[] = [];
         for (const item of parsed) {
           if (!isInWindow(item.publishedDate)) continue;
@@ -314,13 +317,20 @@ export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     const allTrackedRows = deps.db.select().from(trackedBooks).all();
     const inWindowTrackedBooks: Array<ReturnType<typeof serializeTrackedBook>> = [];
     if (allTrackedRows.length > 0) {
-      const seriesIdByLower = new Map(
-        deps.db
-          .select({ id: series.id, nameLower: series.nameLower })
-          .from(series)
-          .all()
-          .map((s) => [s.nameLower, s.id])
-      );
+      const seriesRows = deps.db
+        .select({ id: series.id, nameLower: series.nameLower })
+        .from(series)
+        .all();
+      const seriesIdByLower = new Map<string, string>();
+      for (const s of seriesRows) {
+        seriesIdByLower.set(s.nameLower, s.id);
+      }
+      for (const s of seriesRows) {
+        const matchKey = normalizeSeriesMatchKey(s.nameLower);
+        if (matchKey && !seriesIdByLower.has(matchKey)) {
+          seriesIdByLower.set(matchKey, s.id);
+        }
+      }
       for (const row of allTrackedRows) {
         if (!canAccessTrackedSeries(auth, row.libraryId, libraryId)) continue;
         if (!isInWindow(row.publishedDate)) continue;

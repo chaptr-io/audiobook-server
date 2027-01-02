@@ -22,9 +22,10 @@ export const hardcoverApi = {
     });
   },
 
-  searchHardcoverBooks(query: string, limit = 8) {
+  searchHardcoverBooks(query: string, limit = 8, signal?: AbortSignal) {
     return typedRequest('get', '/api/hardcover/search', {
       query: { q: query, limit },
+      ...(signal ? { signal } : {}),
     });
   },
 

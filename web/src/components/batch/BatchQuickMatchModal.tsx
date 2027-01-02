@@ -41,6 +41,7 @@ const REGIONS: Array<{ code: AudibleRegion; label: string }> = [
 ];
 
 import { useQuickMatchProviderOptions } from '../../hooks/useQuickMatchProviderOptions';
+import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../../lib/external-links';
 import { DEFAULT_MATCH_PROVIDER, providerSupportsRegion } from '../../lib/metadata-providers';
 
 export function BatchQuickMatchModal({
@@ -49,9 +50,11 @@ export function BatchQuickMatchModal({
   onClose,
   onStarted,
 }: BatchQuickMatchModalProps) {
-  const providerOptions = useQuickMatchProviderOptions();
+  const isAllEbooks =
+    books.length > 0 && books.every((b) => b.hasEbook && (!b.trackCount || b.trackCount === 0));
+  const providerOptions = useQuickMatchProviderOptions(true, isAllEbooks ? 'ebook' : 'audiobook');
   const [provider, setProvider] = useState<QuickMatchProvider>(DEFAULT_MATCH_PROVIDER);
-  const [region, setRegion] = useState<AudibleRegion>('us');
+  const [region, setRegion] = useState<AudibleRegion>(() => readStoredAudibleRegion());
   const [overwriteFields, setOverwriteFields] = useState(true);
   const [selectedOverwriteFields, setSelectedOverwriteFields] = useState<
     QuickMatchOverwriteField[]
@@ -97,7 +100,8 @@ export function BatchQuickMatchModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (books.length === 0) return;
+    if (starting || books.length === 0) return;
+    writeStoredAudibleRegion(region);
     setStarting(true);
     setError(null);
     try {

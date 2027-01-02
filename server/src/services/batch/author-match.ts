@@ -34,17 +34,25 @@ export function pickBestAudnexusAuthorMatch(
   if (candidates.length === 0) return null;
 
   let best: AudnexusAuthorMatch | null = null;
+  let bestExactTier = false;
   let bestScore = 0;
 
   for (const cand of candidates) {
     const nameScore = scoreAuthorNameExactness(authorName, cand.name);
     if (nameScore < 0.72) continue;
 
+    const isExactTier = nameScore >= 0.96;
     let bonus = 0;
     if (needImage && cand.imageUrl) bonus += 0.08;
     if (needBio && cand.description) bonus += 0.04;
     const total = nameScore + bonus;
-    if (total > bestScore) {
+
+    // Never allow a photo/bio bonus on a partial name match to beat an exact name match
+    if (isExactTier && !bestExactTier) {
+      bestExactTier = true;
+      bestScore = total;
+      best = cand;
+    } else if (isExactTier === bestExactTier && total > bestScore) {
       bestScore = total;
       best = cand;
     }

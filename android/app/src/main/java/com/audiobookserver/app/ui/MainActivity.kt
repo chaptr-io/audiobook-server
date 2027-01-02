@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
     internal var webContentReady = false
     internal var showOfflineLibrary = false
     internal var offlinePlayerExpanded = false
+    internal var offlineSearchQuery = ""
     internal var isReconnectingToServer = false
     internal var offlineReconnectError: String? = null
     internal var reloadTrigger = 0
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
         var webErrorMessage by mutableStateOf<String?>(null)
         var showOfflineLibrary by mutableStateOf(false)
         var offlinePlayerExpanded by mutableStateOf(false)
+        var offlineSearchQuery by mutableStateOf("")
         var isReconnectingToServer by mutableStateOf(false)
         var offlineReconnectError by mutableStateOf<String?>(null)
         var downloadsSnapshot by mutableStateOf(DownloadsSnapshotDto())
@@ -1158,6 +1160,7 @@ class MainActivity : ComponentActivity() {
         state.webErrorMessage = webErrorMessage
         state.showOfflineLibrary = showOfflineLibrary
         state.offlinePlayerExpanded = offlinePlayerExpanded
+        state.offlineSearchQuery = offlineSearchQuery
         state.isReconnectingToServer = isReconnectingToServer
         state.offlineReconnectError = offlineReconnectError
         state.downloadsSnapshot = downloadsSnapshot
@@ -1299,6 +1302,13 @@ class MainActivity : ComponentActivity() {
                             onPlayerExpandedChange = { expanded ->
                                 offlinePlayerExpanded = expanded
                                 syncUiState()
+                            },
+                            initialSearchQuery = state.offlineSearchQuery,
+                            onSearchQueryConsumed = {
+                                if (offlineSearchQuery.isNotEmpty()) {
+                                    offlineSearchQuery = ""
+                                    syncUiState()
+                                }
                             },
                             onPlayBook = { bookId ->
                                 mediaController?.sendCustomCommand(
@@ -1592,6 +1602,9 @@ class MainActivity : ComponentActivity() {
             if (showServerSetup || savedServerUrl.isNullOrBlank()) return
             if (showOfflineLibrary || !hasActiveNetwork()) {
                 clearResumeSnapshot()
+                if (!query.isNullOrBlank()) {
+                    offlineSearchQuery = query
+                }
                 showOfflineLibrary = true
                 webContentReady = true
                 syncUiState()
