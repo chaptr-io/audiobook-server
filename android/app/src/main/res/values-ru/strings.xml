@@ -5,7 +5,6 @@
     <string name="action_close">Закрыть</string>
     <string name="action_keep">Оставить</string>
     <string name="action_remove">Убрать</string>
-    <string name="action_set">Установить</string>
     <string name="download_cancel_title">Отменить загрузку?</string>
     <string name="download_cancel_message">Остановить загрузку «%1$s» для офлайн-прослушивания?</string>
     <string name="download_cancel_confirm">Отменить загрузку</string>

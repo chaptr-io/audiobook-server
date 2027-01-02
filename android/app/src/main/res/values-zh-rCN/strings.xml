@@ -5,7 +5,6 @@
     <string name="action_close">关闭</string>
     <string name="action_keep">保留</string>
     <string name="action_remove">移除</string>
-    <string name="action_set">设置</string>
     <string name="download_cancel_title">取消下载？</string>
     <string name="download_cancel_message">停止下载“%1$s”用于离线收听吗？</string>
     <string name="download_cancel_confirm">取消下载</string>

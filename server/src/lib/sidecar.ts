@@ -1215,22 +1215,6 @@ function buildSidecarChaptersPayload(
   };
 }
 
-export function writeSidecarChapters(
-  sidecarPath: string,
-  chapters: SidecarChapterEntry[],
-  options?: { allowCreateDir?: boolean }
-): boolean {
-  try {
-    const existing = readExistingSidecarObjectForMerge(sidecarPath);
-    const payload = buildSidecarChaptersPayload(existing, chapters);
-    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
-    return true;
-  } catch (err) {
-    console.warn(`[sidecar] Failed to write chapters sidecar ${sidecarPath}:`, err);
-    return false;
-  }
-}
-
 export async function writeSidecarChaptersAsync(
   sidecarPath: string,
   chapters: SidecarChapterEntry[],
@@ -1273,22 +1257,6 @@ function buildSidecarLoudnessPayload(
     delete payload['loudness'];
   }
   return payload;
-}
-
-export function writeSidecarLoudness(
-  sidecarPath: string,
-  loudness: SidecarLoudness | null,
-  options?: { allowCreateDir?: boolean }
-): boolean {
-  try {
-    const existing = readExistingSidecarObjectForMerge(sidecarPath);
-    const payload = buildSidecarLoudnessPayload(existing, loudness);
-    writeFileAtomicSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, options);
-    return true;
-  } catch (err) {
-    console.warn(`[sidecar] Failed to write loudness sidecar ${sidecarPath}:`, err);
-    return false;
-  }
 }
 
 export async function writeSidecarLoudnessAsync(

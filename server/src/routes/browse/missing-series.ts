@@ -3,6 +3,7 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { authors, bookAuthors, bookSeries, books, series, trackedBooks } from '../../db/schema';
 import {
   type AudibleRegion,
+  dedupeStrings,
   isReleasedAudibleBook,
   normalizeSeriesMatchKey,
   parseSequenceSortValue,
@@ -76,20 +77,6 @@ function setCachedDiscovery(cacheKey: string, candidate: DiscoveredSeriesCandida
 
 function parseAudibleMissingArray(raw: string | null): RawAuthorAudibleMissingItem[] {
   return parseCachedAudibleMissingBooks(raw, { includeSeriesName: true }) ?? [];
-}
-
-function dedupeStrings(values: Array<string | null | undefined>): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const trimmed = raw?.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(trimmed);
-  }
-  return out;
 }
 
 function pickBestCandidate(

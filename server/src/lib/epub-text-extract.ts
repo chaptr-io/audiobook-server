@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { strFromU8 } from 'fflate';
+import { parseXmlAttributes, resolveOpfRelativePath, resolveZipEntry } from './epub-xml';
 import { unzipAsync } from './fflate-async';
 import { decodeHtmlEntities } from './html-entities';
 
@@ -70,35 +71,6 @@ export function splitNormalizedTextIntoSentences(
     results.push({ charStart, charEnd, text: trimmed });
   }
   return results;
-}
-
-function parseXmlAttributes(tag: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const attrRe = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m: RegExpExecArray | null;
-  while ((m = attrRe.exec(tag)) !== null) {
-    attrs[m[1]!.toLowerCase()] = decodeHtmlEntities(m[2] ?? m[3] ?? '');
-  }
-  return attrs;
-}
-
-function resolveZipEntry(files: Record<string, Uint8Array>, targetPath: string): Uint8Array | null {
-  const normalized = targetPath.replace(/^\/+/, '');
-  if (files[normalized]) return files[normalized]!;
-  let decoded = normalized;
-  try {
-    decoded = decodeURIComponent(normalized);
-  } catch {
-    // Keep raw path when percent-encoding is malformed
-  }
-  if (files[decoded]) return files[decoded]!;
-  const lower = decoded.toLowerCase();
-  for (const key of Object.keys(files)) {
-    if (key.toLowerCase() === lower) {
-      return files[key]!;
-    }
-  }
-  return null;
 }
 
 const MAX_OPF_INFLATED_BYTES = 4 * 1024 * 1024; // 4 MiB
@@ -182,9 +154,7 @@ export async function extractEpubSentences(epubBytes: Uint8Array): Promise<EpubE
       const entry = manifestById.get(idref);
       if (entry) {
         const cleanHref = entry.href.split('#')[0]!.split('?')[0]!;
-        const zipPath = opfDir
-          ? posix.normalize(posix.join(opfDir, cleanHref))
-          : posix.normalize(cleanHref);
+        const zipPath = resolveOpfRelativePath(opfDir, entry.href);
         spineItems.push({ spineIndex: spineIdx, href: cleanHref, zipPath });
         const normLower = zipPath.replace(/^\/+/, '').toLowerCase();
         neededPathsLower.add(normLower);

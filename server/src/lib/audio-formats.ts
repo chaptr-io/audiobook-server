@@ -10,10 +10,6 @@ export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.ogg',
  */
 export const STANDALONE_AUDIO_EXTENSIONS = new Set(['.m4b', '.mp4', '.ogg', '.opus']);
 
-export function isAudioExtension(ext: string): boolean {
-  return AUDIO_EXTENSIONS.has(ext.toLowerCase());
-}
-
 export function getMimeTypeForExt(ext: string): string {
   switch (ext.toLowerCase()) {
     case '.mp3':

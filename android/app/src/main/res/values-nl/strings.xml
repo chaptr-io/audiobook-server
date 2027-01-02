@@ -5,7 +5,6 @@
     <string name="action_close">Sluiten</string>
     <string name="action_keep">Behouden</string>
     <string name="action_remove">Verwijderen</string>
-    <string name="action_set">Instellen</string>
     <string name="download_cancel_title">Download annuleren?</string>
     <string name="download_cancel_message">Stoppen met het downloaden van \"%1$s\" om offline te luisteren?</string>
     <string name="download_cancel_confirm">Download annuleren</string>

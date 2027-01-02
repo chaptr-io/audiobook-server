@@ -4,6 +4,7 @@ package com.audiobookserver.app.media
 
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal fun isEqEffectActive(eqPreset: String, eqBands: List<Float>): Boolean {
     if (eqPreset == "off") return false
@@ -39,7 +40,8 @@ internal fun parseEqBands(bandsJson: String): List<Float> = runCatching {
 }.getOrDefault(listOf(0f, 0f, 0f, 0f, 0f))
 
 internal fun formatOfflineClock(seconds: Double): String {
-    val total = seconds.toLong().coerceAtLeast(0L)
+    if (!seconds.isFinite() || seconds <= 0.0) return "0:00"
+    val total = seconds.toLong()
     val h = total / 3600
     val m = (total % 3600) / 60
     val s = total % 60
@@ -60,6 +62,49 @@ internal fun formatCompactDuration(seconds: Double): String {
         hours > 0 -> if (mins > 0) "${hours}h ${mins}m" else "${hours}h"
         mins > 0 -> "${mins}m"
         else -> "${secs}s"
+    }
+}
+
+internal fun formatPlaybackRate(rate: Float, decimals: Int = 3): String {
+    val safeDecimals = decimals.coerceIn(0, 4)
+    val scale = when (safeDecimals) {
+        0 -> 1f
+        1 -> 10f
+        2 -> 100f
+        3 -> 1000f
+        else -> 10000f
+    }
+    val rounded = (rate * scale).roundToInt() / scale
+    val formatted = String.format(Locale.US, "%.${safeDecimals}f", rounded).let { raw ->
+        if ('.' in raw) raw.trimEnd('0').trimEnd('.') else raw
+    }
+    return "${formatted}x"
+}
+
+internal fun formatFileSizeLabel(bytes: Long?): String? {
+    if (bytes == null || bytes <= 0L) return null
+    val units = arrayOf("B", "KB", "MB", "GB")
+    var value = bytes.toDouble()
+    var unitIndex = 0
+    while (value >= 1024.0 && unitIndex < units.lastIndex) {
+        value /= 1024.0
+        unitIndex++
+    }
+    val pattern = when {
+        unitIndex == 0 -> "%.0f %s"
+        value >= 100.0 -> "%.0f %s"
+        else -> "%.1f %s"
+    }
+    return String.format(Locale.US, pattern, value, units[unitIndex])
+}
+
+internal fun formatStorageMb(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return when {
+        mb >= 1024.0 -> String.format(Locale.US, "%.1f GB", mb / 1024.0)
+        mb < 1.0 -> "< 1 MB"
+        else -> "${mb.roundToInt()} MB"
     }
 }
 

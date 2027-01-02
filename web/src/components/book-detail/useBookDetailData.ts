@@ -1,7 +1,6 @@
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDownloadsStore } from '../../context/DownloadsContext';
 import { ApiError, api } from '../../lib/api';
-import { useAppRefresh } from '../../lib/app-refresh';
 import { buildBookTimeline } from '../../lib/chapters';
 import { readSessionDetail, writeSessionDetail } from '../../lib/detail-session-cache';
 import { getNativeOfflineBookDetail, isNativeAndroid } from '../../lib/native-bridge';
@@ -40,7 +39,6 @@ export function useBookDetailData({
   onBookLoaded,
   subscribeProgress,
   subscribeBookmarks,
-  activeBookIdRef,
 }: UseBookDetailDataOptions) {
   const queryClient = useAppQueryClient();
   const [trackedFallbackState, setTrackedFallbackState] = useState<TrackedBookSummary | null>(null);
@@ -195,24 +193,6 @@ export function useBookDetailData({
     }
     onBookLoaded?.(detail);
   }, [detail, onBookLoaded, selectedVersionId, trackedBookMode]);
-
-  useAppRefresh(
-    async () => {
-      if (!bookId || trackedBookMode) return;
-      const targetId = bookId;
-      try {
-        const result = await bookQuery.refetch();
-        if (activeBookIdRef.current !== targetId || !result.data) return;
-        if (!selectedVersionId) {
-          useDownloadsStore.getState().reconcileWithBookDetail(result.data);
-        }
-        onBookLoaded?.(result.data);
-      } catch {
-        // Keep existing detail visible on transient refresh error
-      }
-    },
-    Boolean(bookId) && !trackedBookMode
-  );
 
   // Keep local book progress live-updated as PlayerContext or SSE updates progress
   useEffect(() => {

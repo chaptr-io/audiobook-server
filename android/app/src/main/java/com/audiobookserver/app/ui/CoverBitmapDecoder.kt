@@ -8,7 +8,7 @@ import android.graphics.BitmapFactory
  */
 object CoverBitmapDecoder {
     fun computeSampleSize(width: Int, height: Int, maxDimPx: Int): Int {
-        if (maxDimPx <= 0) return 1
+        if (width <= 0 || height <= 0 || maxDimPx <= 0) return 1
         var sample = 1
         val maxSide = maxOf(width, height)
         while (maxSide / (sample * 2) >= maxDimPx) {

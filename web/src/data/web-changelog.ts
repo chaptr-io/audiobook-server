@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.105.5',
+    date: '2027-01-01',
+    title: 'Modularize server & web modules and remove dead code',
+    changes: [
+      'Split Hardcover client/sync, audio converter, metadata embedder, and oversized admin/book-match/sync routes into focused modules',
+      'Split library filtering, filter popover, BookMatchPanel, and InboxManualMatchModal; consolidate formatters, ConfirmModal, and browse view-pref hooks',
+      'Remove orphaned app-refresh plumbing, dead exports/API helpers, and duplicated server lib helpers',
+    ],
+  },
+  {
     version: '1.105.4',
     date: '2027-01-01',
     title: 'Search & metadata matching audit fixes',

@@ -71,6 +71,7 @@ import com.audiobookserver.app.data.DownloadsSnapshotDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
 import com.audiobookserver.app.data.PlayerPreferencesDto
+import com.audiobookserver.app.media.formatStorageMb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -269,9 +270,9 @@ fun OfflineLibraryScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     val syncText = if (snapshot.pendingSyncCount > 0) {
-                        "${snapshot.pendingSyncCount} pending sync • ${formatBytes(snapshot.totalBytes)} used"
+                        "${snapshot.pendingSyncCount} pending sync • ${formatStorageMb(snapshot.totalBytes)} used"
                     } else {
-                        "${allDownloaded.size} books • ${formatBytes(snapshot.totalBytes)} used"
+                        "${allDownloaded.size} books • ${formatStorageMb(snapshot.totalBytes)} used"
                     }
                     Text(
                         text = syncText,
@@ -502,7 +503,7 @@ fun OfflineLibraryScreen(
                                         append(formatBadge)
                                         if (eb.sizeBytes > 0L) {
                                             append(" • ")
-                                            append(formatBytes(eb.sizeBytes))
+                                            append(formatStorageMb(eb.sizeBytes))
                                         }
                                         if (rpPct != null) {
                                             append(" • $rpPct% read")
@@ -727,7 +728,7 @@ private fun OfflineDownloadedBooksList(
                                 append(statusLabel)
                                 if (item.bytesDownloaded > 0L) {
                                     append(" • ")
-                                    append(formatBytes(item.bytesDownloaded))
+                                    append(formatStorageMb(item.bytesDownloaded))
                                 }
                             }
                             Text(
@@ -842,7 +843,7 @@ private fun OfflineBookRow(
                     )
                 }
                 Text(
-                    text = formatBytes(item.totalBytes),
+                    text = formatStorageMb(item.totalBytes),
                     color = theme.muted,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -1073,16 +1074,6 @@ internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
     }
     val audioFraction = (overallPositionSec / totalDurationSec).toFloat().coerceIn(0f, 1f)
     return maxOf(audioFraction, ebookFraction ?: 0f)
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 MB"
-    val mb = bytes / (1024.0 * 1024.0)
-    return when {
-        mb >= 1024.0 -> String.format(java.util.Locale.US, "%.1f GB", mb / 1024.0)
-        mb < 1.0 -> "< 1 MB"
-        else -> "${mb.roundToInt()} MB"
-    }
 }
 
 internal fun normalizeOfflineFilterText(value: String?): String {

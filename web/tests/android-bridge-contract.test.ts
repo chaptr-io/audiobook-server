@@ -11,8 +11,11 @@ const ANDROID_DATA_DIR = resolve(
   '../../android/app/src/main/java/com/audiobookserver/app/data'
 );
 const ANDROID_BRIDGE_PATH = join(ANDROID_UI_DIR, 'AudiobookJsBridge.kt');
+const ANDROID_BRIDGE_EVENT_PUSHER_PATH = join(ANDROID_UI_DIR, 'bridge/BridgeEventPusher.kt');
+const ANDROID_BRIDGE_AUTH_DELEGATE_PATH = join(ANDROID_UI_DIR, 'bridge/BridgeAuthDelegate.kt');
 const ANDROID_BRIDGE_PAYLOADS_PATH = join(ANDROID_UI_DIR, 'NativeBridgePayloads.kt');
 const ANDROID_MAIN_ACTIVITY_PATH = join(ANDROID_UI_DIR, 'MainActivity.kt');
+const ANDROID_MAIN_INSETS_PATH = join(ANDROID_UI_DIR, 'MainActivityInsetsController.kt');
 const ANDROID_BACK_POLICY_PATH = join(ANDROID_UI_DIR, 'WebViewBackPolicy.kt');
 const ANDROID_API_MODELS_PATH = join(ANDROID_DATA_DIR, 'ApiModels.kt');
 
@@ -418,8 +421,10 @@ function extractSyncNativeAuthTokenKeys(source: string): string[] {
 describe('Web <-> Android AudiobookJsBridge contract parity', () => {
   test('every @JavascriptInterface method and native->web hook in AudiobookJsBridge.kt is referenced in web/src', () => {
     expect(existsSync(ANDROID_BRIDGE_PATH)).toBe(true);
+    expect(existsSync(ANDROID_BRIDGE_EVENT_PUSHER_PATH)).toBe(true);
 
     const ktSource = readFileSync(ANDROID_BRIDGE_PATH, 'utf8');
+    const ktHookSource = `${ktSource}\n${readFileSync(ANDROID_BRIDGE_EVENT_PUSHER_PATH, 'utf8')}\n${readFileSync(ANDROID_BRIDGE_AUTH_DELEGATE_PATH, 'utf8')}`;
     const webSource = collectWebSource(WEB_SRC_DIR, ['.ts', '.tsx']);
 
     const ktMethods = extractKotlinJsInterfaceMethods(ktSource);
@@ -429,7 +434,7 @@ describe('Web <-> Android AudiobookJsBridge contract parity', () => {
     expect(unreferencedMethods).toEqual([]);
 
     const nativeHooks = [
-      ...new Set([...ktSource.matchAll(/window\.(__onAudiobookNative\w+)/g)].map((m) => m[1]!)),
+      ...new Set([...ktHookSource.matchAll(/window\.(__onAudiobookNative\w+)/g)].map((m) => m[1]!)),
     ];
     expect(nativeHooks.length).toBeGreaterThan(0);
 
@@ -601,7 +606,7 @@ describe('Web <-> Android AudiobookJsBridge contract parity', () => {
   });
 
   test('all 8 window.__onAudiobookNative* hooks in AudiobookJsBridge.kt are declared and registered in native-bridge.ts', () => {
-    const ktSource = readFileSync(ANDROID_BRIDGE_PATH, 'utf8');
+    const ktSource = `${readFileSync(ANDROID_BRIDGE_PATH, 'utf8')}\n${readFileSync(ANDROID_BRIDGE_EVENT_PUSHER_PATH, 'utf8')}\n${readFileSync(ANDROID_BRIDGE_AUTH_DELEGATE_PATH, 'utf8')}`;
     const tsSource = readFileSync(WEB_NATIVE_BRIDGE_PATH, 'utf8');
 
     const ktHooks = [
@@ -617,9 +622,10 @@ describe('Web <-> Android AudiobookJsBridge contract parity', () => {
 
   test('MainActivity.kt evaluateJavascript hooks (__audiobookModalId and native CSS inset vars) are referenced in web/src', () => {
     expect(existsSync(ANDROID_MAIN_ACTIVITY_PATH)).toBe(true);
+    expect(existsSync(ANDROID_MAIN_INSETS_PATH)).toBe(true);
     expect(existsSync(ANDROID_BACK_POLICY_PATH)).toBe(true);
 
-    const mainActivityKt = readFileSync(ANDROID_MAIN_ACTIVITY_PATH, 'utf8');
+    const mainActivityKt = `${readFileSync(ANDROID_MAIN_ACTIVITY_PATH, 'utf8')}\n${readFileSync(ANDROID_MAIN_INSETS_PATH, 'utf8')}`;
     const backPolicyKt = readFileSync(ANDROID_BACK_POLICY_PATH, 'utf8');
     const androidEvalSources = `${mainActivityKt}\n${backPolicyKt}`;
 

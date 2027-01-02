@@ -16,7 +16,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { schedulesApi } from '../../lib/api/schedules';
 import { SCHEDULED_TASK_UPDATED_EVENT } from '../../lib/events';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatDurationMs } from '../../lib/format';
 import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/query-keys';
 import type {
@@ -94,12 +94,7 @@ function formatDuration(startedAt: string, finishedAt: string | null): string {
   if (!finishedAt) return 'in progress';
   const ms = Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt));
   if (!Number.isFinite(ms)) return '';
-  if (ms < 1000) return `${ms}ms`;
-  const sec = Math.round(ms / 1000);
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  const remSec = sec % 60;
-  return `${min}m ${remSec}s`;
+  return formatDurationMs(ms, { style: 'minutes_rounded' });
 }
 
 export function SchedulesTab({

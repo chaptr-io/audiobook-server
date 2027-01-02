@@ -14,7 +14,7 @@ import {
   tracks,
   userBookRatings,
 } from '../db/schema';
-import { sweepLibraryAndInboxTemps, sweepStartupOsAndBackupTemps } from './startup-temp-sweep';
+import { sweepLibraryAndInboxTempsAsync, sweepStartupOsAndBackupTemps } from './startup-temp-sweep';
 import { exportUserData } from './user-data-sync';
 
 describe('Wave C & D Hardening Regression Tests', () => {
@@ -101,7 +101,7 @@ describe('Wave C & D Hardening Regression Tests', () => {
     }
   });
 
-  it('J8: startup temp sweep removes stale temp files while preserving non-empty __org-tmp-* dirs and fresh temps', () => {
+  it('J8: startup temp sweep removes stale temp files while preserving non-empty __org-tmp-* dirs and fresh temps', async () => {
     const ctx = createTestContext();
     const fakeOsTmp = mkdtempSync(join(tmpdir(), 'sweep-ostmp-test-'));
     try {
@@ -147,7 +147,7 @@ describe('Wave C & D Hardening Regression Tests', () => {
       writeFileSync(join(nonEmptyOrgTmp, 'chapter1.m4b'), 'audio-data');
       utimesSync(nonEmptyOrgTmp, past, past);
 
-      const libRes = sweepLibraryAndInboxTemps(
+      const libRes = await sweepLibraryAndInboxTempsAsync(
         { config: ctx.deps.config, db: ctx.deps.db },
         { cutoffMs }
       );

@@ -12,10 +12,14 @@ import {
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   normalizeRelPosix,
+  pathIsSameOrInsideCaseInsensitive,
   pathsOverlapCaseInsensitive,
+  resolveCanonicalPath,
   resolveCoverPath,
   resolvePathInsideRoot,
   sortResolvedPaths,
+  toPosix,
+  toPosixRelative,
 } from './path-safety';
 
 describe('path-safety', () => {
@@ -204,5 +208,32 @@ describe('path-safety', () => {
     expect(hasAnyPathInsideRoot(sorted, '/lib/Author/Book\0')).toBe(false);
     expect(hasAnyPathInsideRoot(['/lib/Only/One'], '/lib/Only')).toBe(true);
     expect(hasAnyPathInsideRoot([], '/lib/Author/Book')).toBe(false);
+  });
+
+  test('toPosix and toPosixRelative produce POSIX-formatted paths', () => {
+    expect(toPosix('a/b/c')).toBe('a/b/c');
+    expect(toPosixRelative('/media/books', '/media/books/Author/Book.m4b')).toBe('Author/Book.m4b');
+  });
+
+  test('resolveCanonicalPath resolves symlinks and falls back to resolve for missing paths', () => {
+    const dir = makeTempDir('abs-canon-');
+    const target = join(dir, 'real');
+    const link = join(dir, 'link');
+    mkdirSync(target);
+    symlinkSync(target, link);
+
+    expect(resolveCanonicalPath(link)).toBe(resolveCanonicalPath(target));
+    expect(resolveCanonicalPath(join(dir, 'missing', '..', 'other'))).toBe(join(dir, 'other'));
+  });
+
+  test('pathIsSameOrInsideCaseInsensitive guards trailing separators and sibling prefixes', () => {
+    expect(pathIsSameOrInsideCaseInsensitive('/tmp/Lib/Book', '/tmp/lib')).toBe(true);
+    expect(pathIsSameOrInsideCaseInsensitive('/tmp/Lib/Book', '/tmp/lib/')).toBe(true);
+    expect(pathIsSameOrInsideCaseInsensitive('/tmp/lib', '/tmp/lib')).toBe(true);
+    expect(pathIsSameOrInsideCaseInsensitive('/tmp/lib/', '/tmp/lib')).toBe(true);
+    expect(pathIsSameOrInsideCaseInsensitive('/tmp/lib-other/Book', '/tmp/lib')).toBe(false);
+    expect(pathIsSameOrInsideCaseInsensitive('/tmp/lib-other/Book', '/tmp/lib/')).toBe(false);
+    expect(pathIsSameOrInsideCaseInsensitive('/etc/passwd', '/')).toBe(true);
+    expect(pathIsSameOrInsideCaseInsensitive('/', '/')).toBe(true);
   });
 });

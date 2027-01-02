@@ -19,13 +19,8 @@ import type { SortDropdownOption } from '../components/ui/SortDropdown';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useIsOnline } from '../context/DownloadsContext';
+import { useBrowseViewPrefs } from '../hooks/useBrowseViewPrefs';
 import { ApiError, api } from '../lib/api';
-import {
-  CARD_SIZE_STEPS,
-  readStoredCardSize,
-  stepCardSize,
-  writeStoredCardSize,
-} from '../lib/card-size';
 import { type AuthorSortField, compareAuthors, type SortDirection } from '../lib/sort';
 import type { AuthorSummary, BatchJob } from '../types/api';
 
@@ -96,22 +91,27 @@ export function AuthorsPage({
   const urlSortDir = searchParams.get('dir');
   const urlFilter = searchParams.get('filter');
 
-  const [defaultSortField, setDefaultSortField] = useState<AuthorSortField>(() => {
-    try {
-      const saved = localStorage.getItem(SORT_FIELD_STORAGE_KEY);
-      return isValidAuthorSortField(saved) ? saved : 'name';
-    } catch {
-      return 'name';
-    }
-  });
-
-  const [defaultSortDir, setDefaultSortDir] = useState<SortDirection>(() => {
-    try {
-      const saved = localStorage.getItem(SORT_DIR_STORAGE_KEY);
-      return saved === 'desc' ? 'desc' : 'asc';
-    } catch {
-      return 'asc';
-    }
+  const {
+    sortField: defaultSortField,
+    setSortField: setDefaultSortField,
+    sortDir: defaultSortDir,
+    setSortDir: setDefaultSortDir,
+    viewMode,
+    setViewMode,
+    cardSizePx,
+    canShrink,
+    canGrow,
+    shrinkCardSize,
+    growCardSize,
+  } = useBrowseViewPrefs<AuthorSortField>({
+    sortFieldKey: SORT_FIELD_STORAGE_KEY,
+    sortDirKey: SORT_DIR_STORAGE_KEY,
+    viewModeKey: VIEW_MODE_STORAGE_KEY,
+    cardSizeKey: CARD_SIZE_STORAGE_KEY,
+    defaultSortField: 'name',
+    defaultSortDir: 'asc',
+    defaultViewMode: 'grid',
+    isValidSortField: isValidAuthorSortField,
   });
 
   const sortField: AuthorSortField = isValidAuthorSortField(urlSortField)
@@ -130,7 +130,7 @@ export function AuthorsPage({
         return next;
       });
     },
-    [setSearchParams]
+    [setDefaultSortField, setSearchParams]
   );
 
   const setSortDir = useCallback(
@@ -142,7 +142,7 @@ export function AuthorsPage({
         return next;
       });
     },
-    [setSearchParams]
+    [setDefaultSortDir, setSearchParams]
   );
 
   const setFilter = useCallback(
@@ -157,19 +157,6 @@ export function AuthorsPage({
     [setSearchParams]
   );
 
-  const [cardSizePx, setCardSizePx] = useState<number>(() =>
-    readStoredCardSize(CARD_SIZE_STORAGE_KEY)
-  );
-
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
-    try {
-      const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-      return saved === 'list' ? 'list' : 'grid';
-    } catch {
-      return 'grid';
-    }
-  });
-
   const isOnline = useIsOnline();
   const [showBatchMatch, setShowBatchMatch] = useState(false);
   const [showMergeDuplicates, setShowMergeDuplicates] = useState(false);
@@ -181,25 +168,20 @@ export function AuthorsPage({
   const [manageError, setManageError] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SORT_FIELD_STORAGE_KEY, sortField);
-      localStorage.setItem(SORT_DIR_STORAGE_KEY, sortDir);
-    } catch {
-      // ignore storage errors
+    if (isValidAuthorSortField(urlSortField) && urlSortField !== defaultSortField) {
+      setDefaultSortField(urlSortField);
     }
-  }, [sortDir, sortField]);
-
-  useEffect(() => {
-    writeStoredCardSize(CARD_SIZE_STORAGE_KEY, cardSizePx);
-  }, [cardSizePx]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
-    } catch {
-      // ignore storage errors
+    if ((urlSortDir === 'asc' || urlSortDir === 'desc') && urlSortDir !== defaultSortDir) {
+      setDefaultSortDir(urlSortDir);
     }
-  }, [viewMode]);
+  }, [
+    defaultSortDir,
+    defaultSortField,
+    setDefaultSortDir,
+    setDefaultSortField,
+    urlSortDir,
+    urlSortField,
+  ]);
 
   const handleColumnSort = useCallback(
     (field: AuthorSortField) => {
@@ -254,10 +236,6 @@ export function AuthorsPage({
     filtered.sort((a, b) => compareAuthors(a, b, sortField, sortDir));
     return filtered;
   }, [authors, deferredSearch, filter, sortDir, sortField]);
-
-  const sizeStepIdx = CARD_SIZE_STEPS.indexOf(cardSizePx as (typeof CARD_SIZE_STEPS)[number]);
-  const canShrink = sizeStepIdx > 0;
-  const canGrow = sizeStepIdx !== -1 && sizeStepIdx < CARD_SIZE_STEPS.length - 1;
 
   const filterPills: Array<{ key: AuthorFilter; label: string; count?: number }> = [
     { key: 'all', label: 'All Authors' },
@@ -338,8 +316,8 @@ export function AuthorsPage({
                 cardSizePx,
                 canShrink,
                 canGrow,
-                onShrink: () => setCardSizePx((prev) => stepCardSize(prev, -1)),
-                onGrow: () => setCardSizePx((prev) => stepCardSize(prev, 1)),
+                onShrink: shrinkCardSize,
+                onGrow: growCardSize,
                 itemLabel: 'author',
               }}
               sort={{

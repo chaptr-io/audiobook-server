@@ -24,6 +24,7 @@ import {
   userHardcoverSettings,
 } from '../db/schema';
 import type { AppDependencies } from '../types';
+import { parseJsonStringArray } from '../lib/metadata-utils';
 import { queryInChunks } from '../lib/sql-chunks';
 import { loadBookRelationsMap } from './relations';
 import {
@@ -65,17 +66,6 @@ export const SAFE_SYNC_APP_SETTING_KEYS = [
 
 export const INBOX_CONFIG_KEY = 'inbox_config';
 export const AUDIO_IDENTIFY_SETTINGS_KEY = 'audio_identify_settings';
-
-function parseStringArrayJson(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((v): v is string => typeof v === 'string');
-  } catch {
-    return [];
-  }
-}
 
 export function selectPrimaryTracksForBook(
   allBookTracks: Array<{
@@ -577,8 +567,8 @@ export function exportExtendedCategories(ctx: ExportExtendedContext): void {
         description: b.description ?? null,
         publishedYear: b.publishedYear ?? null,
         publishedDate: b.publishedDate ?? null,
-        genres: parseStringArrayJson(b.genresJson),
-        tags: parseStringArrayJson(b.tagsJson),
+        genres: parseJsonStringArray(b.genresJson),
+        tags: parseJsonStringArray(b.tagsJson),
         language: b.language ?? null,
         asin: b.asin ?? null,
         isbn: b.isbn ?? null,

@@ -1,5 +1,5 @@
 import { readdir, stat } from 'node:fs/promises';
-import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import type { Track } from '../../db/schema';
 import {
   AUDIO_EXTENSIONS,
@@ -11,17 +11,13 @@ import { pickPrimaryEpubFile } from '../../lib/ebook-files';
 import { isEbookFilename, stripEbookExtension } from '../../lib/ebook-formats';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import { naturalCompare } from '../../lib/natural-sort';
+import { toPosixRelative } from '../../lib/path-safety';
 import { isInternalTempName } from '../../lib/temp-names';
 
-export { AUDIO_EXTENSIONS, getMimeTypeForExt };
+export { AUDIO_EXTENSIONS, getMimeTypeForExt, toPosixRelative };
 export const COVER_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 export const PREFERRED_COVER_NAMES = ['cover', 'folder', 'front', 'album', 'artwork'];
 const DISC_FOLDER_REGEX = /^(cd|disc|disk|part)\s*\d+$/i;
-
-export function toPosixRelative(rootDir: string, absPath: string): string {
-  const rel = relative(rootDir, absPath);
-  return sep === '/' ? rel : rel.split(sep).join(posix.sep);
-}
 
 export function pathKey(folderId: string | null | undefined, relPath: string): string {
   return `${folderId ?? ''}::${relPath}`;

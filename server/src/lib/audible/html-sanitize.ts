@@ -1,8 +1,4 @@
-import { decodeHtmlEntities as decodeHtmlEntitiesShared } from '../html-entities';
-
-function decodeHtmlEntities(input: string): string {
-  return decodeHtmlEntitiesShared(input, { invalidNumeric: 'empty' });
-}
+import { decodeHtmlEntities } from '../html-entities';
 
 export function stripHtmlToText(html: string | null | undefined): string | null {
   if (!html || typeof html !== 'string') return null;
@@ -11,7 +7,8 @@ export function stripHtmlToText(html: string | null | undefined): string | null 
       .replace(/<\s*br\s*\/?>/gi, '\n')
       .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, '\n\n')
       .replace(/<\s*li[^>]*>/gi, '• ')
-      .replace(/<[^>]+>/g, '')
+      .replace(/<[^>]+>/g, ''),
+    { invalidNumeric: 'empty' }
   )
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n[ \t]+/g, '\n')
@@ -131,7 +128,7 @@ const KNOWN_HTML_TAGS = new Set([
 
 function sanitizeSafeHref(rawHref: string | null | undefined): string | null {
   if (!rawHref) return null;
-  const decoded = decodeHtmlEntities(rawHref).trim();
+  const decoded = decodeHtmlEntities(rawHref, { invalidNumeric: 'empty' }).trim();
   if (!decoded) return null;
   try {
     const parsed = new URL(decoded);

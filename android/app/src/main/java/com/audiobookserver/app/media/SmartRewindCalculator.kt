@@ -10,8 +10,6 @@ data class SmartRewindResult(
 )
 
 object SmartRewindCalculator {
-    const val DEFAULT_ENABLED = false
-    const val DEFAULT_MAX_SEC = 30
     const val MIN_MAX_SEC = 5
     const val MAX_MAX_SEC = 120
 

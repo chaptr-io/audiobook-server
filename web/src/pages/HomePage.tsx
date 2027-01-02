@@ -190,10 +190,6 @@ export function shouldShowDeferredHomeSections(
   return completedInitialRender || navigationType === 'POP';
 }
 
-export function resetHomeInitialRenderFlagForTest(): void {
-  hasCompletedInitialHomeRender = false;
-}
-
 function formatRecentlyAddedMeta(book: BookSummary): string | null {
   const parts: string[] = [];
   const rel = formatRelativeTime(book.createdAt);

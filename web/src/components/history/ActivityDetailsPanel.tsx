@@ -16,7 +16,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ActivityLogEntry } from '../../lib/api/activity';
 import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
-import { formatByteProgress, formatBytes, formatTransferRate } from '../../lib/format';
+import {
+  formatByteProgress,
+  formatBytes,
+  formatClock,
+  formatDurationMs,
+  formatTransferRate,
+} from '../../lib/format';
 import {
   getHistoryEntryTargetHref,
   getHistoryJobResultHref,
@@ -44,22 +50,12 @@ function readBool(value: unknown): boolean | null {
 
 export function formatActivityDurationMs(ms: unknown): string | null {
   if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return null;
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const min = Math.floor(sec / 60);
-  const rem = Math.round(sec % 60);
-  return `${min}m ${rem}s`;
+  return formatDurationMs(ms, { style: 'minutes_full' });
 }
 
 export function formatActivityPositionSec(sec: unknown): string | null {
   if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 0) return null;
-  const total = Math.floor(sec);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  return `${m}:${String(s).padStart(2, '0')}`;
+  return formatClock(sec);
 }
 
 const SOURCE_LABELS: Record<string, string> = {

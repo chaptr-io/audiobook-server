@@ -114,21 +114,6 @@ export const adminApi = {
     writeSidecarCover?: boolean;
   }) => typedRequest('patch', '/api/admin/settings', { body: data }),
   clearAllBookHistory: () => typedRequest('delete', '/api/admin/book-history'),
-  getScanHistory: (params?: {
-    libraryId?: string;
-    status?: 'running' | 'completed' | 'failed' | 'aborted' | 'cancelled';
-    limit?: number;
-    offset?: number;
-  }) =>
-    typedRequest('get', '/api/admin/scan/history', {
-      query: {
-        ...(params?.libraryId ? { libraryId: params.libraryId } : {}),
-        ...(params?.status ? { status: params.status } : {}),
-        ...(params?.limit !== undefined ? { limit: params.limit } : {}),
-        ...(params?.offset !== undefined ? { offset: params.offset } : {}),
-      },
-    }),
-  clearScanHistory: () => typedRequest('delete', '/api/admin/scan/history'),
   getInboxHistory: (params?: {
     action?: 'imported' | 'failed' | 'uploaded';
     limit?: number;
@@ -197,8 +182,6 @@ export const adminApi = {
         : {}),
       ...(options?.bookIds ? { body: { bookIds: options.bookIds } } : {}),
     }),
-  getRecycledInboxStreamUrl: (id: string) =>
-    `/api/admin/recycle-bin/inbox/${encodeURIComponent(id)}/stream`,
   getRecycledInboxCoverUrl: (id: string) =>
     `/api/admin/recycle-bin/inbox/${encodeURIComponent(id)}/cover`,
   getRecycledInboxEbookUrl: (id: string) =>
@@ -209,8 +192,6 @@ export const adminApi = {
     typedRequest('get', '/api/admin/recycle-bin/inbox/{id}/playback', {
       params: { id },
     }) as unknown as Promise<BookDetail>,
-  getRecycledVersionStreamUrl: (id: string) =>
-    `/api/admin/recycle-bin/versions/${encodeURIComponent(id)}/stream`,
   getRecycledVersionPlayback: (id: string) =>
     typedRequest('get', '/api/admin/recycle-bin/versions/{id}/playback', {
       params: { id },

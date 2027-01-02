@@ -19,6 +19,7 @@ import {
   type RawAudibleProduct,
   REGION_TLD,
 } from './audible/core';
+import { sleepWithSignal } from './concurrency';
 import { sanitizeAudibleHtml, stripHtmlToText } from './audible/html-sanitize';
 
 export {
@@ -63,30 +64,6 @@ export interface CreateAudibleRateLimitGateOptions {
   sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-function sleepAbortableMs(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) {
-    if (signal?.aborted) {
-      return Promise.reject(createAbortError('Audible search cancelled'));
-    }
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(createAbortError('Audible search cancelled'));
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(createAbortError('Audible search cancelled'));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /**
  * Shared cooldown gate for concurrent Audible catalog workers.
  * When any worker receives HTTP 429, all workers sharing this gate pause until
@@ -99,7 +76,8 @@ export function createAudibleRateLimitGate(
   const maxDelayMs = opts?.maxDelayMs ?? 30_000;
   const maxRetryAfterMs = opts?.maxRetryAfterMs ?? 60_000;
   const nowFn = opts?.nowFn ?? (() => Date.now());
-  const sleepFn = opts?.sleepFn ?? sleepAbortableMs;
+  const sleepFn =
+    opts?.sleepFn ?? ((ms, signal) => sleepWithSignal(ms, signal, 'Audible search cancelled'));
 
   let blockedUntilMs = 0;
   let consecutiveRateLimits = 0;
@@ -1152,7 +1130,7 @@ export async function searchAudibleCatalog(
               attempt: attempt + 1,
               maxAttempts: maxRateLimitRetries + 1,
             });
-            await sleepAbortableMs(waitMs, signal);
+            await sleepWithSignal(waitMs, signal, 'Audible search cancelled');
             continue;
           }
           break;
@@ -1326,7 +1304,7 @@ export async function searchAudibleCatalog(
             if (rateLimitGate) {
               await rateLimitGate.waitIfBlocked(signal);
             } else {
-              await sleepAbortableMs(waitMs, signal);
+              await sleepWithSignal(waitMs, signal, 'Audible search cancelled');
             }
             continue;
           }

@@ -1,17 +1,19 @@
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { bookVersions, tracks } from '../../db/schema';
 import { generateId } from '../../lib/crypto';
-import { isStrictlyInsideRoot, resolvePathInsideRoot } from '../../lib/path-safety';
+import {
+  isStrictlyInsideRoot,
+  resolvePathInsideRoot,
+  toPosix as toPosixRelative,
+} from '../../lib/path-safety';
 import { MOVE_TMP_PREFIX } from '../../lib/temp-names';
 import type { AppDependencies } from '../../types';
 import { RECYCLE_BIN_DIR_NAME, type RecycleBinFilter } from './types';
 
-export function toPosixRelative(rel: string): string {
-  return rel.split(sep).join('/');
-}
+export { toPosixRelative };
 
 /**
  * Non-blocking async move used by async recycle-bin trash/restore/cleanup paths so multi-GB

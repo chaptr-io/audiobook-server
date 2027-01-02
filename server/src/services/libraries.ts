@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
-import { realpathSync, rmSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -20,7 +20,11 @@ import {
   type LibraryOrganizationConfig,
   parseLibraryOrganizationConfig,
 } from '../lib/organizer-template';
-import { resolveCoverPath } from '../lib/path-safety';
+import {
+  pathIsSameOrInsideCaseInsensitive,
+  resolveCanonicalPath,
+  resolveCoverPath,
+} from '../lib/path-safety';
 import { archiveBooksUserData } from './progress-archive';
 import { cleanupOrphanedEntities } from './relations';
 
@@ -103,22 +107,6 @@ const FORBIDDEN_SYSTEM_LIBRARY_DIRS = [
   '/root',
   '/app',
 ];
-
-function resolveCanonicalPath(p: string): string {
-  const abs = resolve(p);
-  try {
-    return realpathSync(abs);
-  } catch {
-    return abs;
-  }
-}
-
-function pathIsSameOrInsideCaseInsensitive(child: string, parent: string): boolean {
-  const c = child.toLowerCase();
-  const p = parent.toLowerCase();
-  const prefix = p.endsWith(sep) ? p : p + sep;
-  return c === p || c.startsWith(prefix);
-}
 
 /**
  * Validates that a library folder path (after symlink resolution) is not the
@@ -683,20 +671,4 @@ export function deleteLibraryFolderInTx(db: AppDatabase, folderId: string): Dele
   );
   db.delete(libraryFolders).where(eq(libraryFolders.id, folderId)).run();
   return folderBooks;
-}
-
-export function deleteLibraryFolderWithCleanup(
-  db: AppDatabase,
-  sqlite: Database,
-  coversDir: string,
-  folderId: string
-): void {
-  let folderBooks: DeletedBookCoverRef[] = [];
-  const tx = sqlite.transaction(() => {
-    folderBooks = deleteLibraryFolderInTx(db, folderId);
-    cleanupOrphanedEntities(db);
-  });
-  tx();
-
-  cleanupDeletedBookCovers(coversDir, folderBooks);
 }

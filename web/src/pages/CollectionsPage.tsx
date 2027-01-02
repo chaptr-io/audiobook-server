@@ -21,7 +21,6 @@ import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { usePlayerShallow } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
-import { useAppRefresh } from '../lib/app-refresh';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
 import { useAppQuery, useAppQueryClient } from '../lib/query-client';
 import { queryKeys } from '../lib/query-keys';
@@ -68,11 +67,6 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   const [deleteTarget, setDeleteTarget] = useState<CollectionSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [unpinTarget, setUnpinTarget] = useState<CollectionSummary | null>(null);
-
-  useAppRefresh(async () => {
-    setActionError(null);
-    await collectionsQuery.refetch();
-  });
 
   const openCreateModal = () => {
     setEditing(null);

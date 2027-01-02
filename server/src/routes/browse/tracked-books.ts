@@ -24,6 +24,7 @@ import {
   normalizeIsbnKey,
 } from '../../lib/book-discovery';
 import { generateId } from '../../lib/crypto';
+import { parseJsonStringArray } from '../../lib/metadata-utils';
 import {
   buildAccessibleBooksConditions,
   canAccessTrackedSeries,
@@ -46,20 +47,6 @@ import {
   UpdateTrackedBookRequestSchema,
 } from '../schemas';
 
-function parseStringArrayJson(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is string => typeof item === 'string')
-      .map((s) => s.trim())
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 function normalizeYearFromDate(
   publishedYear: number | null | undefined,
   publishedDate: string | null | undefined
@@ -79,8 +66,8 @@ export function serializeTrackedBook(
   seriesIdByLower: ReadonlyMap<string, string>,
   todayIso: string
 ) {
-  const authorsList = parseStringArrayJson(row.authorsJson);
-  const narratorsList = parseStringArrayJson(row.narratorsJson);
+  const authorsList = parseJsonStringArray(row.authorsJson, { trim: true });
+  const narratorsList = parseJsonStringArray(row.narratorsJson, { trim: true });
   const parsedRegion = AudibleRegionSchema.safeParse(row.region);
   const region = parsedRegion.success ? parsedRegion.data : 'us';
   const normalizedSeriesName = row.seriesName ? normalizeEntityTypography(row.seriesName) : null;
@@ -295,7 +282,7 @@ function findMatchingTrackedBook(
     if (asinKey && rowAsin && asinKey !== rowAsin) continue;
     if (inputSeq && rowSeq && inputSeq !== rowSeq) continue;
 
-    const rowAuthors = parseStringArrayJson(row.authorsJson);
+    const rowAuthors = parseJsonStringArray(row.authorsJson, { trim: true });
     if (taKey) {
       const rowTaKey = buildTitleAuthorKey(row.title, rowAuthors[0]);
       if (rowTaKey && rowTaKey === taKey) return row;
@@ -426,7 +413,7 @@ export function loadAccessibleTrackedBooksForSeries(
   const items = [];
   for (const row of matchingRows) {
     if (!canAccessTrackedSeries(auth, row.libraryId, libraryId)) continue;
-    const authorsList = parseStringArrayJson(row.authorsJson);
+    const authorsList = parseJsonStringArray(row.authorsJson, { trim: true });
     const ownedId = ownedLookup.findOwnedBookId({
       asin: row.asin,
       isbn: row.isbn,
@@ -548,7 +535,7 @@ export function registerTrackedBookBrowseRoutes(
 
     for (const row of rows) {
       if (!canAccessTrackedSeries(auth, row.libraryId, libraryId)) continue;
-      const authorsList = parseStringArrayJson(row.authorsJson);
+      const authorsList = parseJsonStringArray(row.authorsJson, { trim: true });
       const ownedId = ownedLookup.findOwnedBookId({
         asin: row.asin,
         isbn: row.isbn,

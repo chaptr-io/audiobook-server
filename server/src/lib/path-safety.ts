@@ -1,5 +1,29 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, posix, relative, resolve, sep } from 'node:path';
+
+export function toPosix(p: string): string {
+  return sep === '/' ? p : p.split(sep).join(posix.sep);
+}
+
+export function toPosixRelative(rootDir: string, absPath: string): string {
+  return toPosix(relative(rootDir, absPath));
+}
+
+export function resolveCanonicalPath(p: string): string {
+  const abs = resolve(p);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+export function pathIsSameOrInsideCaseInsensitive(child: string, parent: string): boolean {
+  const c = child.toLowerCase();
+  const p = parent.toLowerCase();
+  const prefix = p.endsWith(sep) ? p : p + sep;
+  return c === p || c.startsWith(prefix);
+}
 
 export function normalizeRelPosix(relPath: string): string {
   return relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');

@@ -70,6 +70,7 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.NativeNavItemDto
 import com.audiobookserver.app.data.NativeNavStateDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import com.audiobookserver.app.media.formatOfflineClock
 import kotlin.math.ceil
 
 internal const val NATIVE_CHROME_GLASS_ALPHA = 0.80f
@@ -465,7 +466,7 @@ fun NativeMiniPlayer(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = formatMiniClock(miniScrubber.currentSec),
+                            text = formatOfflineClock(miniScrubber.currentSec),
                             color = theme.muted,
                             fontSize = 11.sp,
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
@@ -479,7 +480,7 @@ fun NativeMiniPlayer(
                             lineHeight = 14.sp,
                         )
                         Text(
-                            text = "-${formatMiniClock(remainingSec)}",
+                            text = "-${formatOfflineClock(remainingSec)}",
                             color = theme.muted.copy(alpha = 0.85f),
                             fontSize = 11.sp,
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
@@ -910,12 +911,4 @@ private fun navIconRes(key: String): Int = when (key) {
     "history" -> R.drawable.ic_lucide_activity
     "recycle-bin" -> R.drawable.ic_lucide_trash
     else -> R.drawable.ic_lucide_more
-}
-
-private fun formatMiniClock(seconds: Double): String {
-    val total = seconds.coerceAtLeast(0.0).toLong()
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s) else String.format(java.util.Locale.US, "%d:%02d", m, s)
 }

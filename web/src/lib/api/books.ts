@@ -161,16 +161,6 @@ export const booksApi = {
       formData: form,
     });
   },
-  listBookEbooks: (id: string, signal?: AbortSignal) =>
-    typedRequest('get', '/api/books/{id}/ebooks', {
-      params: { id },
-      ...(signal ? { signal } : {}),
-    }),
-  getBookEbook: (id: string, ebookId: string, signal?: AbortSignal) =>
-    typedRequest('get', '/api/books/{id}/ebooks/{ebookId}', {
-      params: { id, ebookId },
-      ...(signal ? { signal } : {}),
-    }),
   uploadBookEbook: async (
     id: string,
     file: File,
@@ -229,21 +219,6 @@ export const booksApi = {
         ...(model ? { model } : {}),
       },
     }),
-  deleteBookEbookAlignment: (id: string, ebookId: string, versionId?: string | null) =>
-    typedRequest('delete', '/api/books/{id}/ebooks/{ebookId}/alignment', {
-      params: { id, ebookId },
-      ...(versionId ? { query: { versionId } } : {}),
-    }),
-  listBookReadingProgress: (id: string, signal?: AbortSignal) =>
-    typedRequest('get', '/api/books/{id}/reading-progress', {
-      params: { id },
-      ...(signal ? { signal } : {}),
-    }),
-  getEbookReadingProgress: (id: string, ebookId: string, signal?: AbortSignal) =>
-    typedRequest('get', '/api/books/{id}/ebooks/{ebookId}/reading-progress', {
-      params: { id, ebookId },
-      ...(signal ? { signal } : {}),
-    }),
   upsertReadingProgress: (
     id: string,
     ebookId: string,
@@ -260,10 +235,6 @@ export const booksApi = {
     typedRequest('put', '/api/books/{id}/ebooks/{ebookId}/reading-progress', {
       params: { id, ebookId },
       body,
-    }),
-  deleteEbookReadingProgress: (id: string, ebookId: string) =>
-    typedRequest('delete', '/api/books/{id}/ebooks/{ebookId}/reading-progress', {
-      params: { id, ebookId },
     }),
   deleteReadingProgress: (id: string) =>
     typedRequest('delete', '/api/books/{id}/reading-progress', {
@@ -325,12 +296,6 @@ export const booksApi = {
       params: { id },
       query: { path: relativePath },
     }),
-  getMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) =>
-    typedRequest('get', '/api/books/{id}/metadata-sources', {
-      params: { id },
-      ...(trackId ? { query: { trackId } } : {}),
-      ...(signal ? { signal } : {}),
-    }),
   refreshMetadataSources: (id: string, trackId?: string, signal?: AbortSignal) =>
     typedRequest('post', '/api/books/{id}/metadata-sources/refresh', {
       params: { id },
@@ -349,28 +314,6 @@ export const booksApi = {
     typedRequest('post', '/api/books/{id}/metadata-sources/import', {
       params: { id },
       body: payload,
-    }),
-  searchAudible: (params: {
-    title?: string;
-    author?: string;
-    narrator?: string;
-    publisher?: string;
-    series?: string;
-    seriesIndex?: string;
-    asin?: string;
-    region?: AudibleRegion;
-  }) =>
-    typedRequest('get', '/api/books/audible/search', {
-      query: {
-        ...(params.title?.trim() ? { title: params.title.trim() } : {}),
-        ...(params.author?.trim() ? { author: params.author.trim() } : {}),
-        ...(params.narrator?.trim() ? { narrator: params.narrator.trim() } : {}),
-        ...(params.publisher?.trim() ? { publisher: params.publisher.trim() } : {}),
-        ...(params.series?.trim() ? { series: params.series.trim() } : {}),
-        ...(params.seriesIndex?.trim() ? { seriesIndex: params.seriesIndex.trim() } : {}),
-        ...(params.asin?.trim() ? { asin: params.asin.trim() } : {}),
-        ...(params.region ? { region: params.region } : {}),
-      },
     }),
   searchBookAudible: (
     bookId: string,
@@ -422,16 +365,6 @@ export const booksApi = {
     typedRequest('post', '/api/books/{id}/audible/apply', {
       params: { id },
       body: payload,
-    }),
-  clearBookMatch: (id: string, writeSidecar = true) =>
-    typedRequest('delete', '/api/books/{id}/match', {
-      params: { id },
-      query: { writeSidecar: writeSidecar ? 'true' : 'false' },
-    }),
-  markBookManualMatch: (id: string, writeSidecar = true) =>
-    typedRequest('post', '/api/books/{id}/match/manual', {
-      params: { id },
-      query: { writeSidecar: writeSidecar ? 'true' : 'false' },
     }),
   getBookReviews: (
     id: string,

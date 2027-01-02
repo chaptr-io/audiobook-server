@@ -2,7 +2,6 @@ import { type FormEvent, useCallback, useMemo, useState } from 'react';
 import { ApiError } from '../../lib/api/client';
 import { inboxApi } from '../../lib/api/inbox';
 import { librariesApi } from '../../lib/api/libraries';
-import { useAppRefresh } from '../../lib/app-refresh';
 import { useAppQueryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/query-keys';
 import type {
@@ -76,8 +75,6 @@ export function useInboxConfig({
       setLoadingConfig(false);
     }
   }, [hasCachedConfig, queryClient]);
-
-  useAppRefresh(loadConfig);
 
   const loadDirectory = useCallback(async (path?: string) => {
     setBrowseLoading(true);

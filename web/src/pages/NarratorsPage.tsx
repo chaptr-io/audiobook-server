@@ -11,12 +11,7 @@ import { type BrowseFilterOption, BrowseViewMenu } from '../components/ui/Browse
 import { PageHeader } from '../components/ui/PageHeader';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useDownloadsShallow } from '../context/DownloadsContext';
-import {
-  CARD_SIZE_STEPS,
-  readStoredCardSize,
-  stepCardSize,
-  writeStoredCardSize,
-} from '../lib/card-size';
+import { useBrowseViewPrefs } from '../hooks/useBrowseViewPrefs';
 import { formatDuration } from '../lib/format';
 import { libraryPaths } from '../lib/library-routes';
 import {
@@ -197,17 +192,52 @@ export function NarratorsGridView({
   const [searchParams, setSearchParams] = useSearchParams();
   const [showMergeDuplicates, setShowMergeDuplicates] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
-  const [cardSizePx, setCardSizePx] = useState<number>(() =>
-    readStoredCardSize(NARRATOR_CARD_SIZE_STORAGE_KEY)
-  );
+  const {
+    sortField: defaultSortField,
+    setSortField: setDefaultSortField,
+    sortDir: defaultSortDir,
+    setSortDir: setDefaultSortDir,
+    viewMode,
+    setViewMode,
+    cardSizePx,
+    canShrink,
+    canGrow,
+    shrinkCardSize,
+    growCardSize,
+  } = useBrowseViewPrefs<NarratorSortField>({
+    sortFieldKey: NARRATOR_SORT_FIELD_STORAGE_KEY,
+    sortDirKey: NARRATOR_SORT_DIR_STORAGE_KEY,
+    viewModeKey: NARRATOR_VIEW_MODE_STORAGE_KEY,
+    cardSizeKey: NARRATOR_CARD_SIZE_STORAGE_KEY,
+    defaultSortField: 'name',
+    defaultSortDir: 'asc',
+    defaultViewMode: 'grid',
+    isValidSortField: isValidNarratorSortField,
+  });
+
+  const urlSortField = searchParams.get('sort');
+  const urlSortDir = searchParams.get('dir');
+  const sortField: NarratorSortField = isValidNarratorSortField(urlSortField)
+    ? urlSortField
+    : defaultSortField;
+  const sortDir: SortDirection =
+    urlSortDir === 'asc' || urlSortDir === 'desc' ? urlSortDir : defaultSortDir;
 
   useEffect(() => {
-    writeStoredCardSize(NARRATOR_CARD_SIZE_STORAGE_KEY, cardSizePx);
-  }, [cardSizePx]);
-
-  const sizeStepIdx = CARD_SIZE_STEPS.indexOf(cardSizePx as (typeof CARD_SIZE_STEPS)[number]);
-  const canShrink = sizeStepIdx > 0;
-  const canGrow = sizeStepIdx >= 0 && sizeStepIdx < CARD_SIZE_STEPS.length - 1;
+    if (isValidNarratorSortField(urlSortField) && urlSortField !== defaultSortField) {
+      setDefaultSortField(urlSortField);
+    }
+    if ((urlSortDir === 'asc' || urlSortDir === 'desc') && urlSortDir !== defaultSortDir) {
+      setDefaultSortDir(urlSortDir);
+    }
+  }, [
+    defaultSortDir,
+    defaultSortField,
+    setDefaultSortDir,
+    setDefaultSortField,
+    urlSortDir,
+    urlSortField,
+  ]);
 
   const rawFilter = searchParams.get('filter');
   const filter: NarratorFilter = isValidNarratorFilter(rawFilter) ? rawFilter : 'all';
@@ -272,58 +302,11 @@ export function NarratorsGridView({
 
   const isFiltered = filter !== 'all';
   const navigate = useNavigate();
-  const [sortField, setSortField] = useState<NarratorSortField>(() => {
-    const param = searchParams.get('sort');
-    if (isValidNarratorSortField(param)) return param;
-    try {
-      const stored = localStorage.getItem(NARRATOR_SORT_FIELD_STORAGE_KEY);
-      if (isValidNarratorSortField(stored)) return stored;
-    } catch {
-      // ignore storage errors
-    }
-    return 'name';
-  });
-  const [sortDir, setSortDir] = useState<SortDirection>(() => {
-    const param = searchParams.get('dir');
-    if (param === 'asc' || param === 'desc') return param;
-    try {
-      const stored = localStorage.getItem(NARRATOR_SORT_DIR_STORAGE_KEY);
-      if (stored === 'asc' || stored === 'desc') return stored;
-    } catch {
-      // ignore storage errors
-    }
-    return 'asc';
-  });
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
-    try {
-      const stored = localStorage.getItem(NARRATOR_VIEW_MODE_STORAGE_KEY);
-      return stored === 'list' ? 'list' : 'grid';
-    } catch {
-      return 'grid';
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(NARRATOR_SORT_FIELD_STORAGE_KEY, sortField);
-      localStorage.setItem(NARRATOR_SORT_DIR_STORAGE_KEY, sortDir);
-    } catch {
-      // ignore storage errors
-    }
-  }, [sortField, sortDir]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(NARRATOR_VIEW_MODE_STORAGE_KEY, viewMode);
-    } catch {
-      // ignore storage errors
-    }
-  }, [viewMode]);
 
   const handleSortChange = useCallback(
     (nextField: NarratorSortField, nextDir: SortDirection) => {
-      setSortField(nextField);
-      setSortDir(nextDir);
+      setDefaultSortField(nextField);
+      setDefaultSortDir(nextDir);
       const next = new URLSearchParams(searchParams);
       if (nextField === 'name' && nextDir === 'asc') {
         next.delete('sort');
@@ -334,7 +317,7 @@ export function NarratorsGridView({
       }
       setSearchParams(next);
     },
-    [searchParams, setSearchParams]
+    [searchParams, setDefaultSortDir, setDefaultSortField, setSearchParams]
   );
 
   const handleColumnSort = useCallback(
@@ -412,8 +395,8 @@ export function NarratorsGridView({
                 cardSizePx,
                 canShrink,
                 canGrow,
-                onShrink: () => setCardSizePx((prev) => stepCardSize(prev, -1)),
-                onGrow: () => setCardSizePx((prev) => stepCardSize(prev, 1)),
+                onShrink: shrinkCardSize,
+                onGrow: growCardSize,
                 itemLabel: 'narrator',
               }}
               sort={{

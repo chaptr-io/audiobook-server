@@ -1,6 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { isEbookFilename, stripBookFileExtension } from './ebook-formats';
+import { isInsideRoot, isRealPathInsideAnyRoot, toPosixRelative } from './path-safety';
 import { isInternalTempName } from './temp-names';
 
 export type LibraryFileType = 'audio' | 'image' | 'metadata' | 'document' | 'unknown';
@@ -67,12 +68,6 @@ export function classifyLibraryFileType(filename: string): LibraryFileType {
   return 'unknown';
 }
 
-import { isInsideRoot, isRealPathInsideAnyRoot } from './path-safety';
-
-function toPosix(p: string): string {
-  return p.split(sep).join('/');
-}
-
 function formatFullPath(audiobooksDir: string, relativePath: string): string {
   const base = audiobooksDir.replace(/\/+$/, '');
   const rel = relativePath.replace(/^\/+/, '');
@@ -96,7 +91,7 @@ async function buildItem(
   }
   if (!fileStat.isFile()) return null;
 
-  const relPosix = toPosix(relative(resolve(audiobooksDir), resolve(absPath)));
+  const relPosix = toPosixRelative(resolve(audiobooksDir), resolve(absPath));
   if (!relPosix || relPosix.startsWith('..')) return null;
 
   const name = displayFilename ?? basename(absPath);
@@ -216,7 +211,7 @@ export async function listBookLibraryFiles(
           if (!entry.isFile()) continue;
           const abs = join(absBookPath, entry.name);
           if (!isRealPathInsideAnyRoot([audiobooksDir], abs)) continue;
-          const relFromRoot = toPosix(relative(audiobooksDir, abs));
+          const relFromRoot = toPosixRelative(audiobooksDir, abs);
           if (isPathInsideAnyExcluded(relFromRoot, excludedPaths)) continue;
           const item = await buildItem(audiobooksDir, bookId, abs, entry.name);
           if (item) items.push(item);
@@ -242,14 +237,14 @@ export async function listBookLibraryFiles(
           if (!isRealPathInsideAnyRoot([audiobooksDir], abs)) {
             continue;
           }
-          const relFromRoot = toPosix(relative(audiobooksDir, abs));
+          const relFromRoot = toPosixRelative(audiobooksDir, abs);
           if (isPathInsideAnyExcluded(relFromRoot, excludedPaths)) {
             continue;
           }
           if (entry.isDirectory()) {
             await visit(abs);
           } else if (entry.isFile()) {
-            const relInBook = toPosix(relative(absBookPath, abs));
+            const relInBook = toPosixRelative(absBookPath, abs);
             const item = await buildItem(audiobooksDir, bookId, abs, relInBook);
             if (item) items.push(item);
           }
@@ -326,7 +321,7 @@ async function readLibraryDirectoryEntries(
       continue;
     }
 
-    const childRelPosix = toPosix(relative(rootResolved, resolve(absChild)));
+    const childRelPosix = toPosixRelative(rootResolved, resolve(absChild));
     if (!childRelPosix || childRelPosix.startsWith('..')) continue;
 
     if (childStat.isDirectory()) {
@@ -519,7 +514,7 @@ export async function resolveBookOwnedFile(
       if (isPathInsideAnyExcluded(normalized, excludedPaths)) {
         return null;
       }
-      relInBook = toPosix(relative(absBookPath, absPath));
+      relInBook = toPosixRelative(absBookPath, absPath);
     }
   } else if (bookStat.isFile()) {
     const allowedAbs = new Set<string>([

@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.23.5',
+    date: '2027-01-01',
+    title: 'Modularize MainActivity, ApiClient, and JS bridge; prune dead resources',
+    changes: [
+      'Split ApiClient into auth, download, and web-proxy collaborators with unified streaming downloads',
+      'Decompose MainActivity and AudiobookJsBridge into cohesive extensions and delegates while preserving all bridge signatures',
+      'Consolidate PlayerFormatters and cover bitmap decoding; remove unused drawables, action_set strings, and dead symbols',
+    ],
+  },
+  {
     version: '1.23.4',
     date: '2027-01-01',
     title: 'Offline library search & voice intent support',

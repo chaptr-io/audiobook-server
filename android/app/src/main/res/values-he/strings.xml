@@ -5,7 +5,6 @@
     <string name="action_close">סגור</string>
     <string name="action_keep">שמור</string>
     <string name="action_remove">הסר</string>
-    <string name="action_set">הגדר</string>
     <string name="download_cancel_title">לבטל את ההורדה?</string>
     <string name="download_cancel_message">להפסיק את ההורדה של \"%1$s\" להאזנה לא מקוונת?</string>
     <string name="download_cancel_confirm">בטל הורדה</string>

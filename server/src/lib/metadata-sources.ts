@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, relative, resolve, sep } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
@@ -18,7 +18,7 @@ import {
   inspectImageFile,
 } from './image-info';
 import { normalizeAuthorNames } from './metadata-utils';
-import { resolveCoverPath } from './path-safety';
+import { isInsideRoot, resolveCoverPath, toPosixRelative } from './path-safety';
 import { readSidecarMetadata, resolveSidecarMetadataPath } from './sidecar';
 
 export type { MetadataSnapshot };
@@ -55,12 +55,6 @@ export interface MetadataSourcesResult {
 function formatSeriesEntry(name: string, sequence: string | null | undefined): string {
   return sequence ? `${name} #${sequence}` : name;
 }
-
-function toPosix(p: string): string {
-  return p.split(sep).join('/');
-}
-
-import { isInsideRoot } from './path-safety';
 
 export async function inspectBookMetadataSources(params: {
   audiobooksDir: string;
@@ -139,7 +133,7 @@ export async function inspectBookMetadataSources(params: {
   };
 
   if (sidecarAbsPath) {
-    const relPosix = toPosix(relative(resolve(audiobooksDir), resolve(sidecarAbsPath)));
+    const relPosix = toPosixRelative(resolve(audiobooksDir), resolve(sidecarAbsPath));
     const fullPath = `${baseDir}/${relPosix.replace(/^\/+/, '')}`;
 
     if (existsSync(sidecarAbsPath)) {

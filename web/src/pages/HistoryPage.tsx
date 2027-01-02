@@ -45,7 +45,6 @@ import {
   type AdminHistoryResponse,
 } from '../lib/api/activity';
 import { formatRelativeTime } from '../lib/format';
-import { useAppRefresh } from '../lib/app-refresh';
 import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
 import { getHistoryEntryTargetHref } from '../lib/history-links';
 import { useAppInfiniteQuery, useAppQueryClient } from '../lib/query-client';
@@ -217,11 +216,6 @@ export function HistoryPage() {
   loadingMoreRef.current = loadingMore;
   const entriesLengthRef = useRef(entries.length);
   entriesLengthRef.current = entries.length;
-
-  useAppRefresh(async () => {
-    setActionError(null);
-    await refetchHistory();
-  });
 
   useEffect(() => {
     let timer: number | null = null;

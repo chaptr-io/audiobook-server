@@ -207,10 +207,6 @@ export async function refreshAuthCookieDetailed(options?: {
   return promise;
 }
 
-export async function refreshAuthCookie(): Promise<boolean> {
-  return (await refreshAuthCookieDetailed()) === 'ok';
-}
-
 export async function ensureFreshSessionDetailed(
   maxAgeMs = 8 * 60 * 1000
 ): Promise<AuthRefreshResult> {
@@ -244,10 +240,6 @@ async function parseErrorResponse(res: Response): Promise<{ message: string; cod
     // ignore non-JSON error
   }
   return { message: res.statusText || `Request failed (${res.status})` };
-}
-
-export async function parseErrorMessage(res: Response): Promise<string> {
-  return (await parseErrorResponse(res)).message;
 }
 
 const GET_RETRY_DELAYS_MS = [300, 800];

@@ -46,16 +46,8 @@ import com.audiobookserver.app.R
 import com.audiobookserver.app.data.PlayerPreferencesDto
 import com.audiobookserver.app.media.ShakeIntensity
 import com.audiobookserver.app.media.SmartRewindCalculator
-import java.util.Locale
+import com.audiobookserver.app.media.formatPlaybackRate
 import kotlin.math.roundToInt
-
-private fun formatSpeedLabel(rate: Float): String {
-    val rounded = ((rate * 100f).roundToInt() / 100f)
-    val formatted = String.format(Locale.US, "%.2f", rounded)
-        .trimEnd('0')
-        .trimEnd('.')
-    return "${formatted}x"
-}
 
 @Composable
 internal fun PlaybackSettingsTab(
@@ -68,7 +60,7 @@ internal fun PlaybackSettingsTab(
     val skipOptions = SKIP_INTERVAL_OPTIONS.map { it to "${it}s" }
     val longSkipOptions = LONG_SKIP_INTERVAL_OPTIONS.map { it to formatSkipDurationShort(it) }
     val smartRewindOptions = SMART_REWIND_MAX_OPTIONS.map { it to "${it}s" }
-    val speedOptions = SPEED_PRESETS.map { it to formatSpeedLabel(it) }
+    val speedOptions = SPEED_PRESETS.map { it to formatPlaybackRate(it, decimals = 2) }
     val effectiveHeadsetLoudness = prefs.headsetRewindToneLoudness ?: 80
     var showSmartRewindInfo by remember { mutableStateOf(false) }
 
@@ -308,7 +300,7 @@ internal fun PlaybackSettingsTab(
         // 5. Default Speed
         CollapsibleSettingsPanel(
             title = "Default Speed",
-            summary = formatSpeedLabel(prefs.defaultPlaybackRate),
+            summary = formatPlaybackRate(prefs.defaultPlaybackRate, decimals = 2),
         ) {
             var draftDefaultRate by remember {
                 mutableFloatStateOf(prefs.defaultPlaybackRate.coerceIn(0.5f, 3.0f))
@@ -334,7 +326,7 @@ internal fun PlaybackSettingsTab(
                     )
                 }
                 Text(
-                    text = formatSpeedLabel(draftDefaultRate),
+                    text = formatPlaybackRate(draftDefaultRate, decimals = 2),
                     color = theme.accent,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,

@@ -67,13 +67,3 @@ export function cleanupBookCoverHistory(coversDir: string, bookId: string): void
     // Best-effort cleanup
   }
 }
-
-export function cleanupAllCoverHistory(coversDir: string): void {
-  const dir = resolvePathInsideRoot(coversDir, 'history', { strict: true });
-  if (!dir) return;
-  try {
-    rmSync(dir, { recursive: true, force: true });
-  } catch {
-    // Best-effort cleanup
-  }
-}

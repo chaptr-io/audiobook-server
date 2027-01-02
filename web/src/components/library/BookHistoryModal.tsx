@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, History, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, History, Loader2, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import {
@@ -12,7 +12,6 @@ import { queryKeys } from '../../lib/query-keys';
 import type { BookHistoryChange, BookHistoryEntry } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { LoadMoreSentinel } from '../ui/LoadMoreSentinel';
-import { Modal } from '../ui/Modal';
 
 interface BookHistoryAccordionProps {
   bookId: string;
@@ -406,98 +405,6 @@ function BookHistoryBody({
   );
 }
 
-interface ClearBookHistoryConfirmModalProps {
-  bookTitle: string;
-  entryCount: number | null;
-  clearing: boolean;
-  onClose: () => void;
-  onConfirm: () => Promise<void>;
-}
-
-function ClearBookHistoryConfirmModal({
-  bookTitle,
-  entryCount,
-  clearing,
-  onClose,
-  onConfirm,
-}: ClearBookHistoryConfirmModalProps) {
-  const handleConfirm = async () => {
-    await onConfirm();
-    onClose();
-  };
-
-  const countLabel =
-    entryCount !== null && entryCount > 0
-      ? `all ${entryCount} recorded change history ${entryCount === 1 ? 'entry' : 'entries'}`
-      : 'all recorded change history';
-
-  return (
-    <Modal
-      onClose={onClose}
-      disableClose={clearing}
-      ariaLabelledBy="clear-book-history-dialog-title"
-      panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
-    >
-      <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
-            <Trash2 className="h-4 w-4" />
-          </div>
-          <h2
-            id="clear-book-history-dialog-title"
-            className="text-base font-semibold text-stone-100"
-          >
-            Clear Change History?
-          </h2>
-        </div>
-        <button
-          type="button"
-          disabled={clearing}
-          onClick={onClose}
-          aria-label="Close clear history confirmation"
-          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-stone-300">
-        <p>
-          Permanently remove {countLabel} for{' '}
-          <span className="font-semibold text-stone-100">{bookTitle}</span>?
-        </p>
-        <p className="text-stone-400">
-          This cannot be undone, but it will not alter the book&apos;s current metadata or files.
-        </p>
-      </div>
-
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">
-        <button
-          type="button"
-          disabled={clearing}
-          onClick={onClose}
-          className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={clearing}
-          onClick={() => void handleConfirm()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-        >
-          {clearing ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Trash2 className="h-3.5 w-3.5" />
-          )}
-          {clearing ? 'Clearing…' : 'Clear History'}
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
 export function BookHistoryAccordion({
   bookId,
   bookTitle,
@@ -594,12 +501,32 @@ export function BookHistoryAccordion({
       )}
 
       {confirmClearOpen && (
-        <ClearBookHistoryConfirmModal
-          bookTitle={bookTitle}
-          entryCount={total}
-          clearing={clearing}
+        <ConfirmModal
+          title="Clear Change History?"
+          message={
+            <div className="space-y-2">
+              <p>
+                Permanently remove{' '}
+                {total !== null && total > 0
+                  ? `all ${total} recorded change history ${total === 1 ? 'entry' : 'entries'}`
+                  : 'all recorded change history'}{' '}
+                for <span className="font-semibold text-stone-100">{bookTitle}</span>?
+              </p>
+              <p className="text-stone-400">
+                This cannot be undone, but it will not alter the book&apos;s current metadata or
+                files.
+              </p>
+            </div>
+          }
+          confirmLabel="Clear History"
+          confirmingLabel="Clearing…"
+          tone="danger"
+          busy={clearing}
+          onConfirm={async () => {
+            await handleClearBookHistory();
+            setConfirmClearOpen(false);
+          }}
           onClose={() => setConfirmClearOpen(false)}
-          onConfirm={handleClearBookHistory}
         />
       )}
 

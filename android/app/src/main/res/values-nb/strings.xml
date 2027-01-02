@@ -5,7 +5,6 @@
     <string name="action_close">Lukk</string>
     <string name="action_keep">Behold</string>
     <string name="action_remove">Fjern</string>
-    <string name="action_set">Angi</string>
     <string name="download_cancel_title">Avbryte nedlasting?</string>
     <string name="download_cancel_message">Vil du stoppe nedlastingen av \"%1$s\" for frakoblet lytting?</string>
     <string name="download_cancel_confirm">Avbryt nedlasting</string>

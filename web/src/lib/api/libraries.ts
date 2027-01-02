@@ -8,7 +8,6 @@ import { typedRequest } from './typed-client';
 export const librariesApi = {
   listLibraries: (signal?: AbortSignal) =>
     typedRequest('get', '/api/libraries', signal ? { signal } : undefined),
-  getLibrary: (id: string) => typedRequest('get', '/api/libraries/{id}', { params: { id } }),
   createLibrary: (data: {
     name: string;
     icon: LibraryIconName;

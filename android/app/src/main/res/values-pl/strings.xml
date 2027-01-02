@@ -5,7 +5,6 @@
     <string name="action_close">Zamknij</string>
     <string name="action_keep">Zachowaj</string>
     <string name="action_remove">Usuń</string>
-    <string name="action_set">Ustaw</string>
     <string name="download_cancel_title">Anulować pobieranie?</string>
     <string name="download_cancel_message">Zatrzymać pobieranie \"%1$s\" do słuchania offline?</string>
     <string name="download_cancel_confirm">Anuluj pobieranie</string>

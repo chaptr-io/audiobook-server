@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { createDatabase, runMigrations } from '../db';
 import { books, bookVersions, chapters, libraries, libraryFolders, tracks } from '../db/schema';
-import { AUDIO_EXTENSIONS, getMimeTypeForExt, isAudioExtension } from '../lib/audio-formats';
+import { AUDIO_EXTENSIONS, getMimeTypeForExt } from '../lib/audio-formats';
 import { probeAudioFile } from '../lib/ffprobe';
 import {
   buildAudioCodecArgs,
@@ -26,10 +26,7 @@ describe('audio-formats', () => {
   test('supports mp3, m4b, m4a, mp4, ogg, and opus', () => {
     for (const ext of ['.mp3', '.m4b', '.m4a', '.mp4', '.ogg', '.opus']) {
       expect(AUDIO_EXTENSIONS.has(ext)).toBe(true);
-      expect(isAudioExtension(ext)).toBe(true);
-      expect(isAudioExtension(ext.toUpperCase())).toBe(true);
     }
-    expect(isAudioExtension('.txt')).toBe(false);
   });
 
   test('maps extensions to expected MIME types', () => {

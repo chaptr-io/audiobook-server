@@ -63,6 +63,24 @@ export function parseDelimitedStringList(
   return normalizeStringList([trimmed]);
 }
 
+export function parseJsonStringArray(
+  raw: string | null | undefined,
+  options?: { trim?: boolean }
+): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const strings = parsed.filter((item): item is string => typeof item === 'string');
+    if (options?.trim) {
+      return strings.map((s) => s.trim()).filter((s) => s.length > 0);
+    }
+    return strings;
+  } catch {
+    return [];
+  }
+}
+
 export function parseStringListJson(json: string | null | undefined): string[] {
   if (!json) return [];
   try {

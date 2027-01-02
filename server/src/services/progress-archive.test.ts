@@ -22,8 +22,9 @@ import {
   userHardcoverBooks,
   users,
 } from '../db/schema';
-import { deleteLibraryFolderWithCleanup, deleteLibraryWithCleanup } from './libraries';
+import { deleteLibraryFolderInTx, deleteLibraryWithCleanup } from './libraries';
 import { archiveBooksUserData, restoreArchivedUserDataForBook } from './progress-archive';
+import { cleanupOrphanedEntities } from './relations';
 
 describe('progress-archive', () => {
   let conn: DatabaseConnection;
@@ -323,7 +324,10 @@ describe('progress-archive', () => {
       ])
       .run();
 
-    deleteLibraryFolderWithCleanup(conn.db, conn.sqlite, coversDir, 'folder-1');
+    conn.sqlite.transaction(() => {
+      deleteLibraryFolderInTx(conn.db, 'folder-1');
+      cleanupOrphanedEntities(conn.db);
+    })();
 
     expect(conn.db.select().from(progress).all()).toHaveLength(0);
     expect(conn.db.select().from(archivedBookProgress).all()).toHaveLength(2);

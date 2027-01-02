@@ -31,7 +31,6 @@ import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerShallow } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
-import { useAppRefresh } from '../lib/app-refresh';
 import {
   CARD_SIZE_STEPS,
   readStoredCardSize,
@@ -162,11 +161,6 @@ export function CollectionDetailPage({ isAdmin = false, onPlayBookId }: Collecti
     resetKey: `${collectionId ?? ''}:${booksOrderSig}`,
     rowGapPx: 0,
   });
-
-  useAppRefresh(async () => {
-    setActionError(null);
-    await collectionQuery.refetch();
-  }, Boolean(collectionId));
 
   const handleReorder = async (fromIndex: number, toIndex: number) => {
     if (!collection || !collection.canEdit) return;

@@ -26,7 +26,6 @@ import { Select } from '../components/ui/Select';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
-import { useAppRefresh } from '../lib/app-refresh';
 import { libraryPaths } from '../lib/library-routes';
 import {
   statsInsightsQueryOptions,
@@ -198,16 +197,6 @@ export function StatsPage({ libraries, activeLibraryId }: StatsPageProps) {
     if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
     if (activeTab === 'sessions') setSessionsRefreshToken((n) => n + 1);
   };
-
-  useAppRefresh(async () => {
-    await queryClient.invalidateQueries({ queryKey: queryKeys.stats.all, refetchType: 'none' });
-    const tasks: Promise<unknown>[] = [overviewQuery.refetch()];
-    if (activeTab === 'insights') tasks.push(insightsQuery.refetch());
-    if (activeTab === 'library') tasks.push(libraryStatsQuery.refetch());
-    if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
-    if (activeTab === 'sessions') setSessionsRefreshToken((n) => n + 1);
-    await Promise.allSettled(tasks);
-  });
 
   const isRefreshing =
     overviewQuery.isFetching ||

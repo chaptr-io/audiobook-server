@@ -5,7 +5,6 @@
     <string name="action_close">閉じる</string>
     <string name="action_keep">残す</string>
     <string name="action_remove">削除</string>
-    <string name="action_set">設定</string>
     <string name="download_cancel_title">ダウンロードをキャンセルしますか？</string>
     <string name="download_cancel_message">「%1$s」のオフライン用ダウンロードを中止しますか？</string>
     <string name="download_cancel_confirm">ダウンロードをキャンセル</string>

@@ -8,7 +8,6 @@ import { ApiError } from '../lib/api/client';
 import { librariesApi } from '../lib/api/libraries';
 import { playerApi } from '../lib/api/player';
 import { scansApi } from '../lib/api/scans';
-import { useAppRefresh } from '../lib/app-refresh';
 import { scheduleCoverPreload } from '../lib/cover-preload';
 import { buildCoverUrl, buildSeriesCollageUrl } from '../lib/cover-url';
 import { SCHEDULED_TASK_UPDATED_EVENT, subscribeServerEvents } from '../lib/events';
@@ -1021,12 +1020,6 @@ export function useLibraryWorkspaceData({
       setError(fullLibraryLoadErrorRef.current);
     }
   }, [activeLibraryId, hasFullLibraryData, loading, pathname]);
-
-  useAppRefresh(async () => {
-    invalidateCatalogQueries({ includeLibraries: true });
-    bridgeRef.current.refreshInboxCount({ force: true });
-    await Promise.allSettled([loadLibrariesRef.current(), loadAllRef.current()]);
-  });
 
   useEffect(() => {
     if (

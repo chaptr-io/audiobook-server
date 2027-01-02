@@ -157,8 +157,6 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
         config = config.copy(drcEnabled = enabled)
     }
 
-    fun isDrcEnabled(): Boolean = config.drcEnabled
-
     fun getEffectiveGainDb(): Double {
         val c = config
         return c.totalGainDb + if (c.drcEnabled) DRC_MAKEUP_GAIN_DB else 0.0

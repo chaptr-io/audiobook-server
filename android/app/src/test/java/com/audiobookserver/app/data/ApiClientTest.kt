@@ -213,7 +213,7 @@ class ApiClientTest {
     }
 
     @Test
-    fun `fetchHtmlDocument and fetchAssetBytes omit Cookie on cross-origin URLs and do not follow redirects`() = runTest {
+    fun `fetchHtmlDocumentDetailed and fetchAssetBytes omit Cookie on cross-origin URLs and do not follow redirects`() = runTest {
         val tokens = FakeTokenStorage()
         val seenRequests = mutableListOf<Pair<String, String?>>()
         val client = buildClient(tokens) { chain ->
@@ -240,12 +240,16 @@ class ApiClientTest {
         }
 
         // Cross-origin fetch must not send Cookie
-        client.fetchHtmlDocument("https://other.test/", cookieHeader = "access_token=secret")
+        client.fetchHtmlDocumentDetailed("https://other.test/", cookieHeader = "access_token=secret")
         client.fetchAssetBytes("https://other.test/app.js", cookieHeader = "access_token=secret")
         // Same-origin redirect must not be followed to https://evil.test/steal
-        val redirected = client.fetchHtmlDocument("https://example.test/redirect", cookieHeader = "access_token=secret")
+        val redirected = client.fetchHtmlDocumentDetailed("https://example.test/redirect", cookieHeader = "access_token=secret")
 
-        assertEquals(null, redirected)
+        assertEquals(null, (redirected as? HtmlFetchResult.Ok)?.bytes)
+        assertEquals(
+            HtmlFetchResult.Redirect(location = "https://evil.test/steal", upgradedServerUrl = null),
+            redirected,
+        )
         assertEquals(3, seenRequests.size)
         assertEquals(null, seenRequests[0].second)
         assertEquals(null, seenRequests[1].second)

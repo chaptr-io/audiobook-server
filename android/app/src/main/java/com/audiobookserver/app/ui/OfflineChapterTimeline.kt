@@ -6,8 +6,8 @@ import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.media.BookTimeline
 import com.audiobookserver.app.media.ChapterTimelineHelper
 import com.audiobookserver.app.media.TimelineChapter
+import com.audiobookserver.app.media.formatPlaybackRate as formatSharedPlaybackRate
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 internal data class PreparedBookTimeline(
     val normalizedBook: BookDetailDto?,
@@ -51,8 +51,6 @@ internal data class OfflineScrubberState(
 }
 
 internal object OfflineChapterTimeline {
-    private val TRAILING_ZERO_REGEX = Regex("\\.?0+$")
-
     fun prepareBookTimeline(book: BookDetailDto?): PreparedBookTimeline {
         val normalizedBook = book?.let { b ->
             if (b.tracks.size > 1) b.copy(tracks = b.tracks.sortedBy { it.trackIndex }) else b
@@ -73,23 +71,6 @@ internal object OfflineChapterTimeline {
             sumTrackDurationSec = running,
             chaptersById = chaptersById,
         )
-    }
-
-    fun computeOverallPositionSec(
-        book: BookDetailDto?,
-        playerState: NativePlayerStateSnapshot,
-    ): Double {
-        if (book == null || book.tracks.isEmpty()) {
-            return playerState.currentTime.coerceAtLeast(0.0)
-        }
-        val tracks = book.tracks.sortedBy { it.trackIndex }
-        val activeIdx = playerState.trackIndex.coerceIn(0, tracks.lastIndex)
-        var offset = 0.0
-        for (i in 0 until activeIdx) {
-            offset += tracks[i].durationSec.coerceAtLeast(0.0)
-        }
-        return (offset + playerState.currentTime.coerceAtLeast(0.0))
-            .coerceAtMost(computeOverallDurationSec(book, playerState))
     }
 
     fun computeOverallDurationSec(
@@ -207,12 +188,7 @@ internal object OfflineChapterTimeline {
         )
     }
 
-    fun formatPlaybackRate(rate: Float): String {
-        val rounded = (rate * 1000f).roundToInt() / 1000f
-        val formatted = String.format(java.util.Locale.US, "%.3f", rounded)
-            .replace(TRAILING_ZERO_REGEX, "")
-        return "${formatted}x"
-    }
+    fun formatPlaybackRate(rate: Float): String = formatSharedPlaybackRate(rate)
 
     fun formatSleepCountdown(remainingSec: Int?, kind: String): String? {
         if (kind == "end_of_chapter") return "EoC"

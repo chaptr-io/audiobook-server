@@ -43,24 +43,6 @@ export const browseApi = {
       ...(libraryId ? { query: { libraryId } } : {}),
       ...(signal ? { signal } : {}),
     }),
-  getSeriesAudibleMissing: (
-    id: string,
-    options?: {
-      region?: AudibleRegion;
-      libraryId?: string;
-      edition?: 'standard' | 'dramatized';
-      signal?: AbortSignal;
-    }
-  ) =>
-    typedRequest('get', '/api/series/{id}/audible-missing', {
-      params: { id },
-      query: {
-        ...(options?.region ? { region: options.region } : {}),
-        ...(options?.libraryId ? { libraryId: options.libraryId } : {}),
-        ...(options?.edition ? { edition: options.edition } : {}),
-      },
-      ...(options?.signal ? { signal: options.signal } : {}),
-    }),
   refreshSeriesAudibleMissing: (
     id: string,
     options?: {
@@ -142,8 +124,6 @@ export const browseApi = {
     onlyUnchecked?: boolean;
     authorIds?: string[];
   }) => typedRequest('post', '/api/authors/batch/check-audible', { body: options ?? {} }),
-  mergeAuthors: (data: { targetAuthorId: string; sourceAuthorIds: string[] }) =>
-    typedRequest('post', '/api/authors/merge', { body: data }),
   batchMergeAuthors: (merges: Array<{ targetAuthorId: string; sourceAuthorIds: string[] }>) =>
     typedRequest('post', '/api/authors/merge/batch', { body: { merges } }),
   normalizeAuthorRoles: (options?: { dryRun?: boolean; removeTranslators?: boolean }) =>
@@ -154,8 +134,6 @@ export const browseApi = {
       },
       timeoutMs: 120_000,
     }),
-  mergeNarrators: (data: { targetNarratorId: string; sourceNarratorIds: string[] }) =>
-    typedRequest('post', '/api/narrators/merge', { body: data }),
   batchMergeNarrators: (merges: Array<{ targetNarratorId: string; sourceNarratorIds: string[] }>) =>
     typedRequest('post', '/api/narrators/merge/batch', { body: { merges } }),
   updateAuthor: (id: string, data: { name?: string; bio?: string | null }) =>
@@ -245,12 +223,6 @@ export const browseApi = {
       },
       ...(options?.signal ? { signal: options.signal } : {}),
     }),
-  startCheckNarratorsAudible: (options?: {
-    narratorIds?: string[];
-    libraryId?: string;
-    region?: AudibleRegion;
-    onlyUnchecked?: boolean;
-  }) => typedRequest('post', '/api/narrators/batch/check-audible', { body: options ?? {} }),
   updateNarrator: (id: string, data: { name: string }) =>
     typedRequest('patch', '/api/narrators/{id}', { params: { id }, body: data }),
 

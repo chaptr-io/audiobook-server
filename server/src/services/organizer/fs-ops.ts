@@ -11,16 +11,18 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { bookEbooks, books, bookVersions, tracks } from '../../db/schema';
+import { sleepWithSignal } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import { copyPathRecursiveWithProgress, type FileTransferProgress } from '../../lib/file-transfer';
-import { normalizeRelPosix } from '../../lib/path-safety';
+import { normalizeRelPosix, toPosix } from '../../lib/path-safety';
 import { MOVE_TMP_PREFIX, ORG_DIR_TMP_PREFIX } from '../../lib/temp-names';
 
+export { toPosix };
 export type { FileTransferProgress };
 
 export interface MovePathSafeOptions {
@@ -33,10 +35,6 @@ export interface MovePathSafeOptions {
 
 const TRANSIENT_MOVE_ERROR_CODES = new Set(['EACCES', 'EBUSY', 'EPERM', 'ETXTBSY']);
 const DEFAULT_MOVE_RETRY_DELAYS_MS = [200, 500, 1000, 1500] as const;
-
-export function toPosix(p: string): string {
-  return sep === '/' ? p : p.split(sep).join(posix.sep);
-}
 
 export function isSameInode(pathA: string, pathB: string): boolean {
   try {
@@ -119,23 +117,6 @@ function createMoveAbortError(): Error {
   return err;
 }
 
-function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(createMoveAbortError());
-  }
-  return new Promise<void>((resolveSleep, rejectSleep) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      rejectSleep(createMoveAbortError());
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolveSleep();
-    }, ms);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /**
  * Moves a file or directory across the filesystem, retrying transient SMB/CIFS
  * lock and deferred-close errors (`EACCES`, `EBUSY`, `EPERM`, `ETXTBSY`) with
@@ -200,7 +181,7 @@ export async function movePathSafe(
       }
       if (code && TRANSIENT_MOVE_ERROR_CODES.has(code)) {
         if (attempt < retryDelays.length) {
-          await sleepWithSignal(retryDelays[attempt]!, options?.signal);
+          await sleepWithSignal(retryDelays[attempt]!, options?.signal, 'Operation cancelled');
           continue;
         }
         const wrapped = new Error(

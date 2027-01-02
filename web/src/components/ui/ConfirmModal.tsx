@@ -2,7 +2,7 @@ import { AlertTriangle, HelpCircle, Loader2, Trash2, X } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { Modal } from './Modal';
 
-export type ConfirmModalTone = 'danger' | 'warning' | 'default';
+export type ConfirmModalTone = 'danger' | 'warning' | 'success' | 'default';
 
 export interface ConfirmModalProps {
   title: string;
@@ -11,6 +11,7 @@ export interface ConfirmModalProps {
   confirmingLabel?: string;
   cancelLabel?: string;
   tone?: ConfirmModalTone;
+  panelMaxWidthClass?: string;
   icon?: ReactNode;
   busy?: boolean;
   onConfirm: () => Promise<void> | void;
@@ -25,6 +26,10 @@ const TONE_STYLES: Record<ConfirmModalTone, { iconBg: string; confirmBtn: string
   warning: {
     iconBg: 'bg-amber-500/15 text-amber-400',
     confirmBtn: 'bg-amber-500 text-stone-950 hover:bg-amber-400',
+  },
+  success: {
+    iconBg: 'bg-emerald-500/15 text-emerald-400',
+    confirmBtn: 'bg-emerald-600 text-white hover:bg-emerald-500',
   },
   default: {
     iconBg: 'bg-stone-800 text-stone-200',
@@ -45,6 +50,7 @@ export function ConfirmModal({
   confirmingLabel,
   cancelLabel = 'Cancel',
   tone = 'danger',
+  panelMaxWidthClass = 'max-w-sm',
   icon,
   busy: externalBusy = false,
   onConfirm,
@@ -72,7 +78,7 @@ export function ConfirmModal({
       disableClose={isBusy}
       ariaLabelledBy={titleId}
       backdropClassName="animate-backdrop-in"
-      panelClassName="animate-modal-in max-w-sm rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"
+      panelClassName={`animate-modal-in ${panelMaxWidthClass} rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow`}
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
         <div className="flex min-w-0 items-center gap-2.5">

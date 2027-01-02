@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -35,7 +35,6 @@ import {
   MAX_EBOOK_BYTES,
   stripBookFileExtension,
   stripEbookExtension,
-  validateEbookBuffer,
 } from './ebook-formats';
 import {
   isEmptyDir,
@@ -43,6 +42,7 @@ import {
   isRealPathInsideAnyRoot,
   normalizeRelPosix,
   resolvePathInsideRoot,
+  toPosixRelative,
 } from './path-safety';
 import { isStandaloneFileBook } from './series-folder';
 
@@ -103,17 +103,6 @@ export function disambiguateEbookFilename(
   return `${stem} (${Date.now()})${ext}`;
 }
 
-/**
- * Validates that a buffer is a plausible EPUB archive.
- * Retained for helper compatibility; prefer `validateEbookBuffer` for multi-format ebooks.
- */
-export function validateEpubBuffer(
-  buffer: Uint8Array
-): { ok: true } | { ok: false; error: string } {
-  const res = validateEbookBuffer(buffer, 'book.epub');
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
-}
-
 export function computeBufferSha256(buffer: Uint8Array): string {
   return createHash('sha256').update(buffer).digest('hex');
 }
@@ -132,11 +121,6 @@ export async function computeFileSha256(absPath: string): Promise<string> {
     reader.releaseLock();
   }
   return hasher.digest('hex');
-}
-
-export function toPosixRelPath(rootDir: string, absPath: string): string {
-  const rel = relative(rootDir, absPath);
-  return sep === '/' ? rel : rel.split(sep).join(posix.sep);
 }
 
 /**
@@ -427,7 +411,7 @@ export function syncLibraryEbookFilename(
   try {
     renameSync(currentAbs, desiredAbs);
     const st = statSync(desiredAbs);
-    const desiredRel = normalizeRelPosix(toPosixRelPath(resolvedRoot, desiredAbs));
+    const desiredRel = normalizeRelPosix(toPosixRelative(resolvedRoot, desiredAbs));
     db.update(bookEbooks)
       .set({
         filename: desiredFilename,
@@ -519,7 +503,7 @@ export async function saveBookEbookBytesAsync(
 
       const chosenFilename = disambiguateEbookFilename(baseFilename, (cand) => {
         const candAbs = resolve(bookDirAbs, cand);
-        const candRel = normalizeRelPosix(toPosixRelPath(rootDir, candAbs)).toLowerCase();
+        const candRel = normalizeRelPosix(toPosixRelative(rootDir, candAbs)).toLowerCase();
         if (siblingLibraryPaths.has(candRel)) return true;
         if (replaceTargetRelLower && candRel === replaceTargetRelLower) return false;
         return existsSync(candAbs);
@@ -534,7 +518,7 @@ export async function saveBookEbookBytesAsync(
           await writeFileAtomicallyAsync(candidateAbs, bytes);
           storageKind = 'library';
           folderId = book.folderId ?? null;
-          relativePath = normalizeRelPosix(toPosixRelPath(rootDir, candidateAbs));
+          relativePath = normalizeRelPosix(toPosixRelative(rootDir, candidateAbs));
           finalFilename = chosenFilename;
           targetAbsPath = candidateAbs;
         } catch (err) {
@@ -807,7 +791,7 @@ export async function syncScannedBookEbooks(
       continue;
     }
 
-    const relPath = normalizeRelPosix(toPosixRelPath(folderRootDir, absPath));
+    const relPath = normalizeRelPosix(toPosixRelative(folderRootDir, absPath));
     touchedDirs.add(dirname(absPath));
 
     const mtimeMs = Math.trunc(st.mtimeMs);

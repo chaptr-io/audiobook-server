@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { validateEbookBuffer } from './ebook-formats';
 import { decodeHtmlEntities } from './epub-text-extract';
+import { parseXmlAttributes, resolveOpfRelativePath, resolveZipEntry } from './epub-xml';
 import { unzipAsync } from './fflate-async';
 import { parsePublishedDateString } from './metadata-utils';
 
@@ -39,16 +40,6 @@ interface ManifestItem {
   properties: string[];
 }
 
-function parseXmlAttributes(tag: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const attrRe = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m: RegExpExecArray | null;
-  while ((m = attrRe.exec(tag)) !== null) {
-    attrs[m[1]!.toLowerCase()] = decodeHtmlEntities(m[2] ?? m[3] ?? '');
-  }
-  return attrs;
-}
-
 function stripTagsAndDecode(raw: string): string {
   const firstDecoded = decodeHtmlEntities(raw);
   const withoutComments = firstDecoded.replace(/<!--[\s\S]*?-->/g, ' ');
@@ -70,33 +61,6 @@ function cleanInlineText(raw: string): string {
   return decodeHtmlEntities(raw.replace(/<[^>]+>/g, ''))
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function resolveZipEntry(files: Record<string, Uint8Array>, targetPath: string): Uint8Array | null {
-  const normalized = targetPath.replace(/^\/+/, '');
-  if (files[normalized]) return files[normalized]!;
-  let decoded = normalized;
-  try {
-    decoded = decodeURIComponent(normalized);
-  } catch {
-    // keep raw
-  }
-  if (files[decoded]) return files[decoded]!;
-  const lower = decoded.toLowerCase();
-  for (const key of Object.keys(files)) {
-    if (key.toLowerCase() === lower) {
-      return files[key]!;
-    }
-  }
-  return null;
-}
-
-function resolveOpfRelativePath(opfDir: string, href: string): string {
-  const cleanHref = href.split('#')[0]!.split('?')[0]!;
-  const joined = opfDir
-    ? posix.normalize(posix.join(opfDir, cleanHref))
-    : posix.normalize(cleanHref);
-  return joined.replace(/^\/+/, '');
 }
 
 function normalizeIsbnCandidate(raw: string): string | null {

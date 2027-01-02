@@ -26,6 +26,8 @@ class PlayerFormattersTest {
     @Test
     fun formatOfflineClock_formatsMinutesAndHours() {
         assertEquals("0:00", formatOfflineClock(-5.0))
+        assertEquals("0:00", formatOfflineClock(Double.NaN))
+        assertEquals("0:00", formatOfflineClock(Double.POSITIVE_INFINITY))
         assertEquals("0:09", formatOfflineClock(9.8))
         assertEquals("12:34", formatOfflineClock(754.0))
         assertEquals("1:02:03", formatOfflineClock(3723.0))
@@ -40,6 +42,42 @@ class PlayerFormattersTest {
         assertEquals("42m", formatCompactDuration(42 * 60.0 + 15.0))
         assertEquals("2h", formatCompactDuration(2 * 3600.0))
         assertEquals("12h 10m", formatCompactDuration(12 * 3600.0 + 10 * 60.0 + 11.0))
+    }
+
+    @Test
+    fun formatPlaybackRate_respectsDecimalPrecisionAndTrimsTrailingZeros() {
+        assertEquals("1x", formatPlaybackRate(1.0f))
+        assertEquals("1.025x", formatPlaybackRate(1.025f))
+        assertEquals("1.075x", formatPlaybackRate(1.075f))
+        assertEquals("1.25x", formatPlaybackRate(1.25f))
+        assertEquals("1.5x", formatPlaybackRate(1.50f))
+        assertEquals("10x", formatPlaybackRate(10.0f, decimals = 0))
+        assertEquals("1.03x", formatPlaybackRate(1.025f, decimals = 2))
+        assertEquals("1.5x", formatPlaybackRate(1.50f, decimals = 2))
+        assertEquals("2x", formatPlaybackRate(2.0f, decimals = 2))
+    }
+
+    @Test
+    fun formatFileSizeLabel_formatsNullableBytesAcrossUnits() {
+        assertNull(formatFileSizeLabel(null))
+        assertNull(formatFileSizeLabel(0L))
+        assertNull(formatFileSizeLabel(-5L))
+        assertEquals("512 B", formatFileSizeLabel(512L))
+        assertEquals("1.5 KB", formatFileSizeLabel(1536L))
+        assertEquals("100 KB", formatFileSizeLabel(102400L))
+        assertEquals("5.0 MB", formatFileSizeLabel(5L * 1024L * 1024L))
+        assertEquals("150 MB", formatFileSizeLabel(150L * 1024L * 1024L))
+        assertEquals("1.5 GB", formatFileSizeLabel((1.5 * 1024 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun formatStorageMb_formatsOfflineStorageSummary() {
+        assertEquals("0 MB", formatStorageMb(0L))
+        assertEquals("0 MB", formatStorageMb(-10L))
+        assertEquals("< 1 MB", formatStorageMb(512L * 1024L))
+        assertEquals("5 MB", formatStorageMb(5L * 1024L * 1024L))
+        assertEquals("150 MB", formatStorageMb(150L * 1024L * 1024L))
+        assertEquals("1.5 GB", formatStorageMb((1.5 * 1024 * 1024 * 1024).toLong()))
     }
 
     @Test

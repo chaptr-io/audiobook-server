@@ -1,10 +1,7 @@
 package com.audiobookserver.app.ui
 
-import com.audiobookserver.app.data.SsoPkceHelper
-import com.audiobookserver.app.data.suspendRunCatching
-
-
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
@@ -14,61 +11,32 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ValueCallback
+import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.Toast
-import android.webkit.CookieManager
-import android.webkit.ValueCallback
-import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -88,21 +56,22 @@ import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
 import com.audiobookserver.app.data.PlayerPreferencesDto
 import com.audiobookserver.app.data.SavedServer
+import com.audiobookserver.app.data.ServerConfigStore
+import com.audiobookserver.app.data.suspendRunCatching
 import com.audiobookserver.app.media.AudiobookMediaService
 import com.audiobookserver.app.widget.WidgetUpdater
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.ceil
+import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : ComponentActivity() {
 
@@ -126,6 +95,9 @@ class MainActivity : ComponentActivity() {
     internal var reloadTrigger = 0
     internal var downloadsSnapshot = DownloadsSnapshotDto()
     internal var playerSnapshot = NativePlayerStateSnapshot()
+    internal var pendingWebViewStatePush: NativePlayerStateSnapshot? = null
+    internal var lastWebViewPushedSnapshot: NativePlayerStateSnapshot? = null
+    internal var lastWebViewStatePushElapsedMs: Long = 0L
     internal val connectionController by lazy { MainActivityConnectionController(this) }
 
     internal val mainHandler = Handler(Looper.getMainLooper())
@@ -137,7 +109,7 @@ class MainActivity : ComponentActivity() {
     internal var overlayComposeView: ComposeView? = null
     internal var overlayComposeState: OverlayComposeState? = null
     internal val nativeChromeState = NativeChromeState()
-    internal val navJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    internal val navJson = Json { ignoreUnknownKeys = true }
     internal var activeCoverLoadJob: Job? = null
     internal var activeCoverLoadedBookId: String? = null
     internal var snapshotOverlayView: ImageView? = null
@@ -149,7 +121,7 @@ class MainActivity : ComponentActivity() {
     internal var wasStoppedBeforeResume = false
     internal var deferredInsetSyncRunnable: Runnable? = null
     internal val reloadDiagnosticLock = Any()
-    internal val serverProfileMutex = kotlinx.coroutines.sync.Mutex()
+    internal val serverProfileMutex = Mutex()
     internal var pendingReloadDiagnostic: ReloadDiagnosticDto? = null
     internal var snapshotCaptureInFlight = false
     internal var pendingSnapshotToken = 0L
@@ -171,10 +143,7 @@ class MainActivity : ComponentActivity() {
     @Volatile
     internal var servedFromShellCacheThisLoad = false
     internal var mainFrameLoadFailed = false
-    internal val shellRevalidateJobRef = java.util.concurrent.atomic.AtomicReference<Job?>(null)
-    internal fun cancelShellRevalidateJob() {
-        shellRevalidateJobRef.getAndSet(null)?.cancel()
-    }
+    internal val shellRevalidateJobRef = AtomicReference<Job?>(null)
     internal var preferencesFlushJob: Job? = null
 
     internal class NativeChromeState {
@@ -297,62 +266,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    internal fun AppThemeHost(content: @Composable () -> Unit) {
-        val themeId by app.serverConfigStore.visualThemeIdFlow.collectAsState()
-        val customThemeJson by app.serverConfigStore.customVisualThemeJsonFlow.collectAsState()
-        val themeStyleJson by app.serverConfigStore.visualThemeStyleJsonFlow.collectAsState()
-        val baseTheme = remember(themeId, customThemeJson, themeStyleJson) {
-            VisualThemes.resolve(themeId, customThemeJson, themeStyleJson)
-        }
-        val activeBookId = nativeChromeState.playerSnapshot.bookId?.takeIf { it.isNotBlank() }
-        val activeCoverUrl = nativeChromeState.activeBook?.coverUrl.orEmpty()
-        val activeServerId = app.serverConfigStore.activeServerId.orEmpty()
-        val activePaletteKey = activeBookId?.let { "$activeServerId|$it|$activeCoverUrl" }
-        val activeCoverBitmap = nativeChromeState.activeCoverBitmap
-        val activeCoverPalette by produceState<CoverAmbientPalette?>(
-            initialValue = activePaletteKey?.takeIf { baseTheme.style.chameleonMode != "off" }
-                ?.let { CoverPaletteExtractor.getCached(it) },
-            key1 = activePaletteKey,
-            key2 = activeCoverBitmap,
-            key3 = baseTheme.style.chameleonMode,
-        ) {
-            if (activePaletteKey == null || baseTheme.style.chameleonMode == "off") {
-                value = null
-            } else {
-                val cached = CoverPaletteExtractor.getCached(activePaletteKey)
-                if (cached != null) {
-                    value = cached
-                } else if (activeCoverBitmap != null) {
-                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        CoverPaletteExtractor.extractAndCache(activePaletteKey, activeCoverBitmap)
-                    }
-                } else {
-                    value = null
-                }
-            }
-        }
-        val theme = remember(baseTheme, activeCoverPalette) {
-            VisualThemes.applyChameleonTint(baseTheme, activeCoverPalette)
-        }
-        LaunchedEffect(theme) {
-            applySystemBarTheme(theme)
-        }
-        val colorScheme = remember(theme) {
-            theme.toMaterialColorScheme()
-        }
-        CompositionLocalProvider(LocalVisualTheme provides theme) {
-            MaterialTheme(
-                colorScheme = colorScheme,
-                content = content,
-            )
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
 
@@ -385,141 +302,148 @@ class MainActivity : ComponentActivity() {
         jsBridge = AudiobookJsBridge(
             scope = lifecycleScope,
             webViewProvider = { webView },
-            controllerProvider = { mediaController },
-            authTokenStoreProvider = { app.authTokenStore },
-            apiClientProvider = { app.apiClient },
-            downloadManagerProvider = { app.downloadManager },
-            downloadStoreProvider = { app.downloadStore },
-            offlineSyncStoreProvider = { app.offlineSyncStore },
-            serverConfigStoreProvider = { app.serverConfigStore },
-            onOpenServerSettings = {
-                openServerSetupScreen()
-            },
-            onRequestStateSync = {
-                jsBridge.pushState(AudiobookMediaService.sharedStateFlow.value)
-                jsBridge.pushDownloads(app.downloadManager.getSnapshot())
-            },
-            onConsumePendingExpandPlayer = {
-                synchronized(expandLock) {
-                    if (!pendingExpandPlayer) {
-                        null
-                    } else {
-                        pendingExpandPlayer = false
-                        val bookId = pendingExpandBookId
-                        pendingExpandBookId = null
-                        PendingExpandPlayerRequest(bookId = bookId)
+            authDeps = BridgeAuthDeps(
+                authTokenStoreProvider = { app.authTokenStore },
+                apiClientProvider = { app.apiClient },
+                onStartSsoLogin = { slug ->
+                    launchSsoCustomTab(slug)
+                },
+                onAuthTokensSaved = {
+                    returnToServerIdOnBack = null
+                },
+                onBeforeCrossUserTokenSave = { serverId ->
+                    wipeOfflineStorageForUserSwitchSync(serverId, savedServerUrl)
+                },
+                onCrossUserSignIn = { serverId ->
+                    resetLiveUiForUserSwitch(serverId)
+                },
+                onAuthCleared = {
+                    handleExplicitLogout()
+                },
+                currentPageUrlProvider = { lastWebUrl },
+                expectedServerUrlProvider = { savedServerUrl ?: app.serverConfigStore.serverUrl },
+            ),
+            playbackDeps = BridgePlaybackDeps(
+                controllerProvider = { mediaController },
+                downloadManagerProvider = { app.downloadManager },
+                downloadStoreProvider = { app.downloadStore },
+                offlineSyncStoreProvider = { app.offlineSyncStore },
+                onRequestStateSync = {
+                    jsBridge.pushState(AudiobookMediaService.sharedStateFlow.value)
+                    jsBridge.pushDownloads(app.downloadManager.getSnapshot())
+                },
+                onPreferencesUpdated = {
+                    mainHandler.post {
+                        val fresh = readCurrentPlayerPreferences()
+                        nativeChromeState.playerPreferences = fresh
+                        overlayComposeState?.playerPreferences = fresh
                     }
-                }
-            },
-            activeServerIdProvider = {
-                app.serverConfigStore.activeServerId
-                    ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
-            },
-            currentServerAccountsProvider = { buildCurrentServerAccounts() },
-            onSwitchServerProfile = { profileId ->
-                app.serverConfigStore.savedServers.firstOrNull { it.id == profileId }?.let { target ->
-                    switchToServer(target)
-                }
-            },
-            onAddAccountForCurrentServer = {
-                app.serverConfigStore.activeServer?.let { current ->
-                    addAccountOnServer(current)
-                }
-            },
-            onRemoveServerProfile = { profileId ->
-                removeSavedServer(profileId)
-            },
-            onStartSsoLogin = { slug ->
-                launchSsoCustomTab(slug)
-            },
-            onDownloadAndInstallApk = {
-                apkUpdateController.downloadAndInstallApk(app.apiClient)
-            },
-            onAuthTokensSaved = {
-                returnToServerIdOnBack = null
-            },
-            onBeforeCrossUserTokenSave = { serverId ->
-                wipeOfflineStorageForUserSwitchSync(serverId, savedServerUrl)
-            },
-            onCrossUserSignIn = { serverId ->
-                resetLiveUiForUserSwitch(serverId)
-            },
-            onAuthCleared = {
-                handleExplicitLogout()
-            },
-            onSyncNavState = { rawJson ->
-                val parsed = runCatching { navJson.decodeFromString<NativeNavStateDto>(rawJson) }.getOrNull()
-                if (parsed != null) {
-                    nativeChromeState.navState = parsed
-                    nativeChromeState.isOnline = hasActiveNetwork()
-                    if (!parsed.visible) {
-                        nativeChromeState.moreSheetOpen = false
-                        nativeChromeState.playerExpanded = false
-                        nativeChromeState.playerSheetMotion.requestSnapTo(false)
+                },
+            ),
+            serverDeps = BridgeServerDeps(
+                activeServerIdProvider = {
+                    app.serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
+                },
+                currentServerAccountsProvider = { buildCurrentServerAccounts() },
+                serverConfigStoreProvider = { app.serverConfigStore },
+                onOpenServerSettings = {
+                    openServerSetupScreen()
+                },
+                onSwitchServerProfile = { profileId ->
+                    app.serverConfigStore.savedServers.firstOrNull { it.id == profileId }?.let { target ->
+                        switchToServer(target)
                     }
-                    syncOnlineOverlayVisibility()
-                }
-            },
-            onSetVisualTheme = { themeId ->
-                val normalized = themeId.trim().lowercase()
-                val resolved = VisualThemes.resolve(
-                    normalized,
-                    app.serverConfigStore.customVisualThemeJson,
-                    app.serverConfigStore.visualThemeStyleJson,
-                )
-                app.serverConfigStore.visualThemeId = if (normalized == "custom") "custom" else resolved.id
-                applySystemBarTheme(resolved)
-            },
-            onSetCustomVisualTheme = { customThemeJson ->
-                app.serverConfigStore.customVisualThemeJson = customThemeJson
-                if (app.serverConfigStore.visualThemeId == "custom") {
+                },
+                onAddAccountForCurrentServer = {
+                    app.serverConfigStore.activeServer?.let { current ->
+                        addAccountOnServer(current)
+                    }
+                },
+                onRemoveServerProfile = { profileId ->
+                    removeSavedServer(profileId)
+                },
+                onDownloadAndInstallApk = {
+                    apkUpdateController.downloadAndInstallApk(app.apiClient)
+                },
+            ),
+            chromeDeps = BridgeChromeDeps(
+                onSyncNavState = { rawJson ->
+                    val parsed = runCatching { navJson.decodeFromString<NativeNavStateDto>(rawJson) }.getOrNull()
+                    if (parsed != null) {
+                        nativeChromeState.navState = parsed
+                        nativeChromeState.isOnline = hasActiveNetwork()
+                        if (!parsed.visible) {
+                            nativeChromeState.moreSheetOpen = false
+                            nativeChromeState.playerExpanded = false
+                            nativeChromeState.playerSheetMotion.requestSnapTo(false)
+                        }
+                        syncOnlineOverlayVisibility()
+                    }
+                },
+                onSetVisualTheme = { themeId ->
+                    val normalized = themeId.trim().lowercase()
+                    val resolved = VisualThemes.resolve(
+                        normalized,
+                        app.serverConfigStore.customVisualThemeJson,
+                        app.serverConfigStore.visualThemeStyleJson,
+                    )
+                    app.serverConfigStore.visualThemeId = if (normalized == "custom") "custom" else resolved.id
+                    applySystemBarTheme(resolved)
+                },
+                onSetCustomVisualTheme = { customThemeJson ->
+                    app.serverConfigStore.customVisualThemeJson = customThemeJson
+                    if (app.serverConfigStore.visualThemeId == "custom") {
+                        applySystemBarTheme(
+                            VisualThemes.resolve(
+                                "custom",
+                                customThemeJson,
+                                app.serverConfigStore.visualThemeStyleJson,
+                            )
+                        )
+                    }
+                },
+                onSetVisualThemeStyle = { themeStyleJson ->
+                    app.serverConfigStore.visualThemeStyleJson = themeStyleJson
                     applySystemBarTheme(
                         VisualThemes.resolve(
-                            "custom",
-                            customThemeJson,
-                            app.serverConfigStore.visualThemeStyleJson,
+                            app.serverConfigStore.visualThemeId,
+                            app.serverConfigStore.customVisualThemeJson,
+                            themeStyleJson,
                         )
                     )
-                }
-            },
-            onSetVisualThemeStyle = { themeStyleJson ->
-                app.serverConfigStore.visualThemeStyleJson = themeStyleJson
-                applySystemBarTheme(
-                    VisualThemes.resolve(
-                        app.serverConfigStore.visualThemeId,
-                        app.serverConfigStore.customVisualThemeJson,
-                        themeStyleJson,
+                },
+                onOpenNativePlayer = {
+                    if (playerSnapshot.bookId != null) {
+                        expandOnlinePlayer()
+                    }
+                },
+                onOpenImageExternally = { url, title ->
+                    openImageExternally(url, title)
+                },
+                onConsumePendingExpandPlayer = {
+                    synchronized(expandLock) {
+                        if (!pendingExpandPlayer) {
+                            null
+                        } else {
+                            pendingExpandPlayer = false
+                            val bookId = pendingExpandBookId
+                            pendingExpandBookId = null
+                            PendingExpandPlayerRequest(bookId = bookId)
+                        }
+                    }
+                },
+                onConsumePendingReloadDiagnostic = {
+                    consumePendingReloadDiagnostic()
+                },
+                insetsJsonProvider = {
+                    val isIme = imeVisible
+                    formatNativeInsetsJson(
+                        topPx = insetTopPx,
+                        bottomPx = if (isIme) 0 else insetBottomPx,
+                        bottomChromeCssPx = if (isIme) 0 else bottomChromeHeightCssPx,
                     )
-                )
-            },
-            onOpenNativePlayer = {
-                if (playerSnapshot.bookId != null) {
-                    expandOnlinePlayer()
-                }
-            },
-            onOpenImageExternally = { url, title ->
-                openImageExternally(url, title)
-            },
-            onPreferencesUpdated = {
-                mainHandler.post {
-                    val fresh = readCurrentPlayerPreferences()
-                    nativeChromeState.playerPreferences = fresh
-                    overlayComposeState?.playerPreferences = fresh
-                }
-            },
-            onConsumePendingReloadDiagnostic = {
-                consumePendingReloadDiagnostic()
-            },
-            insetsJsonProvider = {
-                val isIme = imeVisible
-                formatNativeInsetsJson(
-                    topPx = insetTopPx,
-                    bottomPx = if (isIme) 0 else insetBottomPx,
-                    bottomChromeCssPx = if (isIme) 0 else bottomChromeHeightCssPx,
-                )
-            },
-            currentPageUrlProvider = { lastWebUrl },
-            expectedServerUrlProvider = { savedServerUrl ?: app.serverConfigStore.serverUrl },
+                },
+            ),
         )
         nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
 
@@ -558,86 +482,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        bottomChromeComposeView = ComposeView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM,
-            )
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                updateBottomChromeHeightInset(view)
-            }
-            setContent {
-                AppThemeHost {
-                    val sheetMotion = nativeChromeState.playerSheetMotion
-                    val miniDragScope = rememberCoroutineScope()
-                    BindPlayerSheetMotion(
-                        motionState = sheetMotion,
-                        onSettled = { syncOnlineOverlayVisibility() },
-                    )
-                    val nav = nativeChromeState.navState
-                    if (nav.visible) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            val activeBookId = nativeChromeState.playerSnapshot.bookId
-                            if (activeBookId != null) {
-                                NativeMiniPlayer(
-                                    bookDetail = nativeChromeState.activeBook,
-                                    fallbackTitle = downloadsSnapshot.items.firstOrNull { it.bookId == activeBookId }?.title,
-                                    playerState = nativeChromeState.playerSnapshot,
-                                    coverBitmap = nativeChromeState.activeCoverBitmap,
-                                    includeNavBarsPadding = false,
-                                    motionState = sheetMotion,
-                                    onDragStart = {
-                                        nativeChromeState.moreSheetOpen = false
-                                        nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
-                                        nativeChromeState.isOnline = hasActiveNetwork()
-                                        sheetMotion.beginDrag()
-                                        syncOnlineOverlayVisibility()
-                                    },
-                                    onDragDelta = { deltaY ->
-                                        sheetMotion.dragBy(deltaY, miniDragScope)
-                                    },
-                                    onDragEnd = { velocityY ->
-                                        sheetMotion.endDrag(
-                                            velocityPxPerSec = velocityY,
-                                            startedExpanded = false,
-                                            onTargetDecided = { expanded ->
-                                                nativeChromeState.playerExpanded = expanded
-                                            },
-                                        )
-                                    },
-                                    onExpand = { expandOnlinePlayer() },
-                                    onTogglePlay = { jsBridge.togglePlayNative() },
-                                    onSkip = { delta -> jsBridge.skipNative(delta) },
-                                    onClose = {
-                                        nativeChromeState.playerExpanded = false
-                                        sheetMotion.requestSnapTo(false)
-                                        jsBridge.closePlayerNative()
-                                        syncOnlineOverlayVisibility()
-                                    },
-                                )
-                            }
-                            NativeBottomNavBar(
-                                navState = nav,
-                                moreOpen = nativeChromeState.moreSheetOpen,
-                                stackedBelowMiniPlayer = activeBookId != null,
-                                motionState = sheetMotion,
-                                onSelectItem = { item ->
-                                    nativeChromeState.moreSheetOpen = false
-                                    syncOnlineOverlayVisibility()
-                                    jsBridge.pushNavigate(item.to)
-                                },
-                                onToggleMore = {
-                                    nativeChromeState.moreSheetOpen = !nativeChromeState.moreSheetOpen
-                                    syncOnlineOverlayVisibility()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        bottomChromeComposeView = createBottomChromeComposeView()
         loadingScrimView = View(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -682,122 +527,7 @@ class MainActivity : ComponentActivity() {
             addView(bottomChromeComposeView)
             addView(overlayImage)
         }
-        onlineOverlayComposeView = ComposeView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            visibility = View.GONE
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                AppThemeHost {
-                    val activeBookId = nativeChromeState.playerSnapshot.bookId
-                    if (nativeChromeState.moreSheetOpen) {
-                        NativeMoreSheet(
-                            items = nativeChromeState.navState.overflow,
-                            onSelectItem = { item ->
-                                nativeChromeState.moreSheetOpen = false
-                                syncOnlineOverlayVisibility()
-                                jsBridge.pushNavigate(item.to)
-                            },
-                            onDismiss = {
-                                nativeChromeState.moreSheetOpen = false
-                                syncOnlineOverlayVisibility()
-                            },
-                        )
-                    } else if (
-                        activeBookId != null &&
-                        (nativeChromeState.playerExpanded || nativeChromeState.playerSheetMotion.isOverlayVisible)
-                    ) {
-                        val downloadedDetail by produceState<BookDetailDto?>(
-                            initialValue = null,
-                            key1 = activeBookId,
-                            key2 = nativeChromeState.activeBook == null,
-                        ) {
-                            value = if (nativeChromeState.activeBook == null) {
-                                withContext(Dispatchers.IO) {
-                                    app.downloadStore.getDownloadedBook(activeBookId)?.book
-                                }
-                            } else {
-                                null
-                            }
-                        }
-                        val detail = nativeChromeState.activeBook ?: downloadedDetail
-                        val activeDownloadState by remember(activeBookId) {
-                            kotlinx.coroutines.flow.combine(
-                                app.downloadManager.stateFlow.map { snap ->
-                                    snap.items.firstOrNull { it.bookId == activeBookId }
-                                }.distinctUntilChanged(),
-                                kotlinx.coroutines.flow.flow {
-                                    emit(null)
-                                    app.downloadManager.progressFlow.collect { upd ->
-                                        if (upd.bookId == activeBookId) emit(upd)
-                                    }
-                                },
-                            ) { item, progressUpd ->
-                                if (item != null && progressUpd != null && item.status == "downloading") {
-                                    item.copy(
-                                        bytesDownloaded = progressUpd.bytesDownloaded,
-                                        totalBytes = progressUpd.totalBytes,
-                                    )
-                                } else {
-                                    item
-                                }
-                            }.distinctUntilChanged()
-                        }.collectAsState(initial = null)
-                        val controls = remember(activeBookId, detail) {
-                            buildBasePlayerControlsCallbacks().copy(
-                                onUpdatePreferences = { prefs ->
-                                    updateOfflinePlayerPreferences(prefs)
-                                    nativeChromeState.playerPreferences = prefs
-                                },
-                                onCreateBookmark = { note -> createNativeBookmark(activeBookId, note) },
-                                onUpdateBookmark = { id, newTitle -> updateNativeBookmark(activeBookId, id, newTitle) },
-                                onDeleteBookmark = { id -> deleteNativeBookmark(activeBookId, id) },
-                                onRefreshBookmarks = { refreshNativeBookmarks(activeBookId) },
-                                onJumpToBookmark = { bm -> jumpToNativeBookmark(detail, bm) },
-                                onRefreshPlaybackHistory = { refreshNativePlaybackHistory(activeBookId) },
-                                onClearPlaybackHistory = { clearNativePlaybackHistory(activeBookId) },
-                            )
-                        }
-                        OfflineNowPlayingSheet(
-                            title = detail?.title ?: "Playing",
-                            author = detail?.author,
-                            coverBitmap = nativeChromeState.activeCoverBitmap,
-                            bookDetail = detail,
-                            playerState = nativeChromeState.playerSnapshot,
-                            preferences = nativeChromeState.playerPreferences,
-                            serverId = app.serverConfigStore.activeServerId.orEmpty(),
-                            bookmarks = nativeChromeState.bookmarks,
-                            bookmarksError = nativeChromeState.bookmarksError,
-                            bookmarksBusy = nativeChromeState.bookmarksBusy,
-                            playbackHistory = nativeChromeState.playbackHistory,
-                            isOnline = nativeChromeState.isOnline,
-                            downloadState = activeDownloadState,
-                            onCollapse = { collapseOnlinePlayer() },
-                            onClosePlayer = {
-                                nativeChromeState.playerExpanded = false
-                                nativeChromeState.playerSheetMotion.requestSnapTo(false)
-                                jsBridge.closePlayerNative()
-                                syncOnlineOverlayVisibility()
-                            },
-                            controls = controls,
-                            onOpenBookDetail = if (nativeChromeState.isOnline) {
-                                {
-                                    collapseOnlinePlayer()
-                                    jsBridge.pushNavigate("/books/$activeBookId")
-                                }
-                            } else null,
-                            onStartDownload = { app.downloadManager.enqueueDownload(activeBookId) },
-                            onCancelDownload = { app.downloadManager.cancelDownload(activeBookId) },
-                            onRemoveDownload = { app.downloadManager.deleteDownload(activeBookId) },
-                            motionState = nativeChromeState.playerSheetMotion,
-                            onDragDismissTarget = { nativeChromeState.playerExpanded = false },
-                        )
-                    }
-                }
-            }
-        }
+        onlineOverlayComposeView = createOnlineOverlayComposeView()
         rootLayout = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1047,85 +777,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private var pendingWebViewStatePush: NativePlayerStateSnapshot? = null
-    internal var lastWebViewPushedSnapshot: NativePlayerStateSnapshot? = null
-    internal var lastWebViewStatePushElapsedMs: Long = 0L
-
-    private fun isWebViewVisible(): Boolean = !nativeChromeState.playerExpanded && !showOfflineLibrary
-
-    private fun flushPendingWebViewStateIfVisible() {
-        val pending = pendingWebViewStatePush ?: return
-        if (isWebViewVisible()) {
-            pendingWebViewStatePush = null
-            lastWebViewPushedSnapshot = pending
-            lastWebViewStatePushElapsedMs = SystemClock.elapsedRealtime()
-            jsBridge.pushState(pending)
-        }
-    }
-
-    private fun expandOnlinePlayer() {
-        nativeChromeState.moreSheetOpen = false
-        nativeChromeState.playerExpanded = true
-        nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
-        nativeChromeState.isOnline = hasActiveNetwork()
-        nativeChromeState.playerSheetMotion.requestAnimateTo(expanded = true)
-        syncOnlineOverlayVisibility()
-    }
-
-    private fun collapseOnlinePlayer() {
-        nativeChromeState.playerExpanded = false
-        nativeChromeState.playerSheetMotion.requestAnimateTo(expanded = false)
-    }
-
-    internal fun syncOnlineOverlayVisibility() {
-        val visible = shouldShowOnlineOverlay(
-            needsComposeOverlay = needsComposeOverlay(),
-            playerExpanded = nativeChromeState.playerExpanded,
-            hasActiveBook = nativeChromeState.playerSnapshot.bookId != null,
-            moreSheetOpen = nativeChromeState.moreSheetOpen,
-            playerSheetVisible = nativeChromeState.playerSheetMotion.isOverlayVisible,
-        )
-        onlineOverlayComposeView.visibility = if (visible) View.VISIBLE else View.GONE
-        flushPendingWebViewStateIfVisible()
-    }
-
-    internal fun loadActiveCoverBitmap(book: BookDetailDto?) {
-        val bookId = book?.id
-        if (bookId == null) {
-            activeCoverLoadJob?.cancel()
-            activeCoverLoadedBookId = null
-            nativeChromeState.activeCoverBitmap = null
-            return
-        }
-        val serverIdForCover = app.serverConfigStore.activeServerId.orEmpty()
-        val coverKey = "$serverIdForCover|$bookId|${book.coverUrl.orEmpty()}"
-        if (coverKey == activeCoverLoadedBookId && nativeChromeState.activeCoverBitmap != null) return
-        activeCoverLoadJob?.cancel()
-        activeCoverLoadJob = lifecycleScope.launch(Dispatchers.IO) {
-            val localFile = app.downloadStore.getLocalCoverFile(bookId)
-            val localBitmap = localFile?.let { f ->
-                runCatching { decodeDownsampledCoverFile(f.absolutePath, 768) }.getOrNull()
-            }
-            val bitmap = localBitmap ?: suspendRunCatching {
-                val bytes = app.apiClient.fetchCoverBytes(bookId, 512) ?: return@suspendRunCatching null
-                decodeDownsampledCoverBytes(bytes, 768)
-            }.getOrNull()
-            if (bitmap != null) {
-                CoverPaletteExtractor.extractAndCache(coverKey, bitmap)
-            }
-            withContext(Dispatchers.Main) {
-                activeCoverLoadedBookId = coverKey
-                nativeChromeState.activeCoverBitmap = bitmap
-            }
-        }
-    }
-
-    private fun decodeDownsampledCoverFile(path: String, maxDimPx: Int): android.graphics.Bitmap? =
-        CoverBitmapDecoder.decodeDownsampledFile(path, maxDimPx)
-
-    private fun decodeDownsampledCoverBytes(bytes: ByteArray, maxDimPx: Int): android.graphics.Bitmap? =
-        CoverBitmapDecoder.decodeDownsampledBytes(bytes, maxDimPx)
-
     internal fun startDownloadStateCollectionIfNeeded() {
         if (hasStartedDownloadCollection) return
         hasStartedDownloadCollection = true
@@ -1149,62 +800,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun needsComposeOverlay(): Boolean =
-        showServerSetup || savedServerUrl.isNullOrBlank() || showOfflineLibrary || webErrorMessage != null
-
-    internal fun syncOverlayComposeState(state: OverlayComposeState) {
-        state.savedServerUrl = savedServerUrl
-        state.savedServers = app.serverConfigStore.savedServers
-        state.activeServerId = app.serverConfigStore.activeServerId
-        state.showServerSetup = showServerSetup
-        state.webErrorMessage = webErrorMessage
-        state.showOfflineLibrary = showOfflineLibrary
-        state.offlinePlayerExpanded = offlinePlayerExpanded
-        state.offlineSearchQuery = offlineSearchQuery
-        state.isReconnectingToServer = isReconnectingToServer
-        state.offlineReconnectError = offlineReconnectError
-        state.downloadsSnapshot = downloadsSnapshot
-        state.playerSnapshot = playerSnapshot
-        state.playerPreferences = readCurrentPlayerPreferences()
-    }
-
     internal fun readCurrentPlayerPreferences(): PlayerPreferencesDto =
         app.serverConfigStore.readPlayerPreferencesDto()
-
-    internal fun buildBasePlayerControlsCallbacks(): PlayerControlsCallbacks = PlayerControlsCallbacks(
-        onTogglePlay = { jsBridge.togglePlayNative() },
-        onSkip = { delta -> jsBridge.skipNative(delta) },
-        onSeekOverall = { sec -> jsBridge.seekOverallNative(sec) },
-        onPrevChapter = { jsBridge.prevChapterNative() },
-        onNextChapter = { jsBridge.nextChapterNative() },
-        onPrevTrack = { jsBridge.prevTrackNative() },
-        onNextTrack = { jsBridge.nextTrackNative() },
-        onSelectChapter = { chId -> jsBridge.selectChapterNative(chId, true) },
-        onSelectTrack = { idx -> jsBridge.selectTrackNative(idx, 0.0, true) },
-        onSetPlaybackRate = { rate -> jsBridge.setPlaybackRateNative(rate) },
-        onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoostNative(db) },
-        onSetAudioLeveling = { autoNorm ->
-            jsBridge.setAudioLevelingNative(
-                autoNormalizeEnabled = autoNorm,
-                bookLoudnessLufs = playerSnapshot.bookLoudnessLufs ?: Double.NaN,
-                bookTruePeakDb = Double.NaN,
-            )
-        },
-        onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabledNative(enabled) },
-        onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEqNative(preset, bandsJson) },
-        onResetBookAudioOverride = { field -> jsBridge.resetBookAudioOverrideNative(field) },
-        onSetSleepMinutes = { mins -> jsBridge.setSleepMinutesNative(mins) },
-        onSetSleepSeconds = { secs -> jsBridge.setSleepSecondsNative(secs) },
-        onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapterNative() },
-        onUpdatePreferences = { prefs -> updateOfflinePlayerPreferences(prefs) },
-        onPlayTonePreview = { event, preset, loudness, duckPercent ->
-            jsBridge.playTonePreviewWithDuckingNative(event, preset, loudness, duckPercent)
-        },
-        onReturnFromBookmark = { jsBridge.returnFromBookmarkNative() },
-        onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPositionNative() },
-        onJumpToHistoryEntry = { entry -> jumpToNativeHistoryEntry(entry) },
-        onDismissPlaybackError = { AudiobookMediaService.dismissPlaybackError() },
-    )
 
     internal fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {
         // Persist SharedPreferences synchronously so settings survive immediate app close,
@@ -1239,188 +836,6 @@ class MainActivity : ComponentActivity() {
             }
             suspendRunCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
         }
-    }
-
-    internal fun ensureOverlayComposeView(): ComposeView {
-        overlayComposeView?.let { existing ->
-            overlayComposeState?.let { syncOverlayComposeState(it) }
-            return existing
-        }
-        val state = OverlayComposeState().also { syncOverlayComposeState(it) }
-        overlayComposeState = state
-        val composeView = ComposeView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                AppThemeHost {
-                    val serverUrl = state.savedServerUrl
-                    val errorMsg = state.webErrorMessage
-                    if (state.showServerSetup || serverUrl.isNullOrBlank()) {
-                        ServerSetupScreen(
-                            savedServers = state.savedServers,
-                            activeServerId = state.activeServerId,
-                            serverUsernameProvider = { serverId ->
-                                app.authTokenStore.usernameForServer(serverId)
-                            },
-                            serverDownloadCountProvider = { serverId ->
-                                app.downloadStore.listDownloadedBookCountForServer(serverId)
-                            },
-                            canCancel = !serverUrl.isNullOrBlank(),
-                            onValidateUrl = { raw -> app.apiClient.checkHealth(raw) },
-                            onAddServer = { normalized, label ->
-                                addAndConnectServer(normalized, label)
-                            },
-                            onSelectServer = { target ->
-                                switchToServer(target)
-                            },
-                            onAddAccount = { target ->
-                                addAccountOnServer(target)
-                            },
-                            onRenameServer = { serverId, newLabel ->
-                                renameSavedServer(serverId, newLabel)
-                            },
-                            onRemoveServer = { serverId ->
-                                removeSavedServer(serverId)
-                            },
-                            onCancel = {
-                                showServerSetup = false
-                                syncUiState()
-                            },
-                        )
-                    } else if (state.showOfflineLibrary) {
-                        OfflineLibraryScreen(
-                            snapshot = state.downloadsSnapshot,
-                            playerStateProvider = { state.playerSnapshot },
-                            preferences = state.playerPreferences,
-                            serverId = app.serverConfigStore.activeServerId.orEmpty(),
-                            coverFileProvider = { bookId -> app.downloadStore.getLocalCoverFile(bookId) },
-                            bookDetailProvider = { bookId -> app.downloadStore.getDownloadedBook(bookId)?.book },
-                            isPlayerExpanded = state.offlinePlayerExpanded,
-                            onPlayerExpandedChange = { expanded ->
-                                offlinePlayerExpanded = expanded
-                                syncUiState()
-                            },
-                            initialSearchQuery = state.offlineSearchQuery,
-                            onSearchQueryConsumed = {
-                                if (offlineSearchQuery.isNotEmpty()) {
-                                    offlineSearchQuery = ""
-                                    syncUiState()
-                                }
-                            },
-                            onPlayBook = { bookId ->
-                                mediaController?.sendCustomCommand(
-                                    SessionCommand(AudiobookMediaService.CMD_PLAY_BOOK, Bundle.EMPTY),
-                                    AudiobookMediaService.playBookBundle(bookId, "", 0.0, true),
-                                )
-                            },
-                            onReadBook = { bookId, ebookId ->
-                                val baseUrl = (savedServerUrl ?: app.serverConfigStore.serverUrl).orEmpty().trimEnd('/')
-                                if (baseUrl.isNotBlank()) {
-                                    val targetUrl = if (!ebookId.isNullOrBlank()) {
-                                        "$baseUrl/books/${android.net.Uri.encode(bookId)}/read/${android.net.Uri.encode(ebookId)}"
-                                    } else {
-                                        "$baseUrl/books/${android.net.Uri.encode(bookId)}/read"
-                                    }
-                                    webErrorMessage = null
-                                    bypassShellCacheOnce = false
-                                    pendingRestoreUrl = targetUrl
-                                    lastWebUrl = targetUrl
-                                    showOfflineLibrary = false
-                                    syncUiState()
-                                    val wv = webView
-                                    if (wv != null && wv.url != targetUrl) {
-                                        wv.loadUrl(targetUrl)
-                                    }
-                                }
-                            },
-                            playerControls = remember {
-                                buildBasePlayerControlsCallbacks().copy(
-                                    onCreateBookmark = { note ->
-                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                        if (!activeId.isNullOrBlank()) {
-                                            createNativeBookmark(activeId, note)
-                                        }
-                                    },
-                                    onUpdateBookmark = { id, newTitle ->
-                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                        if (!activeId.isNullOrBlank()) {
-                                            updateNativeBookmark(activeId, id, newTitle)
-                                        }
-                                    },
-                                    onDeleteBookmark = { id ->
-                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                        if (!activeId.isNullOrBlank()) {
-                                            deleteNativeBookmark(activeId, id)
-                                        }
-                                    },
-                                    onRefreshBookmarks = {
-                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                        if (!activeId.isNullOrBlank()) {
-                                            refreshNativeBookmarks(activeId)
-                                        }
-                                    },
-                                    onRefreshPlaybackHistory = {
-                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                        if (!activeId.isNullOrBlank()) {
-                                            refreshNativePlaybackHistory(activeId)
-                                        }
-                                    },
-                                    onClearPlaybackHistory = {
-                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                        if (!activeId.isNullOrBlank()) {
-                                            clearNativePlaybackHistory(activeId)
-                                        }
-                                    },
-                                )
-                            },
-                            onJumpToBookmark = { detail, bm -> jumpToNativeBookmark(detail, bm) },
-                            bookmarks = nativeChromeState.bookmarks.takeIf {
-                                val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                activeId != null && nativeChromeState.bookmarksBookId == activeId
-                            },
-                            playbackHistory = nativeChromeState.playbackHistory,
-                            onClosePlayer = {
-                                offlinePlayerExpanded = false
-                                jsBridge.closePlayerNative()
-                                syncUiState()
-                            },
-                            onDeleteDownload = { bookId -> app.downloadManager.deleteDownload(bookId) },
-                            onRetryConnection = {
-                                connectionController.attemptReconnectToServer(userInitiated = true)
-                            },
-                            onChangeServer = {
-                                openServerSetupScreen()
-                            },
-                            isReconnecting = state.isReconnectingToServer,
-                            reconnectError = state.offlineReconnectError,
-                        )
-                    } else if (errorMsg != null) {
-                        ConnectionErrorOverlay(
-                            errorMessage = errorMsg,
-                            hasDownloads = state.downloadsSnapshot.items.any { it.status == "downloaded" },
-                            isReconnecting = state.isReconnectingToServer,
-                            onOpenOfflineDownloads = {
-                                clearResumeSnapshot()
-                                showOfflineLibrary = true
-                                syncUiState()
-                            },
-                            onRetry = {
-                                connectionController.attemptReconnectToServer(userInitiated = true)
-                            },
-                            onChangeServer = {
-                                openServerSetupScreen()
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        overlayComposeView = composeView
-        rootLayout.addView(composeView)
-        return composeView
     }
 
     internal fun ensureWebViewAttached(serverUrl: String, forceRecreate: Boolean = false) {
@@ -1497,185 +912,6 @@ class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
     }
 
-    internal fun launchSsoCustomTab(slug: String) {
-        val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
-        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        val verifier = SsoPkceHelper.generateVerifier()
-        val challenge = SsoPkceHelper.computeS256Challenge(verifier)
-        val startedAtMs = System.currentTimeMillis()
-        pendingSsoCodeVerifier = verifier
-        pendingSsoStartedAtMs = startedAtMs
-        app.authTokenStore.savePendingSsoPkce(verifier, startedAtMs)
-        val url =
-            "$base/api/auth/sso/${Uri.encode(slug)}/start?client=android&deviceName=${Uri.encode(deviceName)}" +
-                "&code_challenge=${Uri.encode(challenge)}&code_challenge_method=S256"
-        val uri = Uri.parse(url)
-        try {
-            val customTabsIntent = CustomTabsIntent.Builder()
-                .setShowTitle(true)
-                .build()
-            customTabsIntent.launchUrl(this, uri)
-        } catch (_: Throwable) {
-            runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, uri))
-            }
-        }
-    }
-
-    internal fun handleSsoCallbackUri(data: Uri) {
-        val persisted = app.authTokenStore.consumePendingSsoPkce()
-        val verifier = pendingSsoCodeVerifier ?: persisted?.first
-        val startedAtMs = if (pendingSsoStartedAtMs > 0L) pendingSsoStartedAtMs else (persisted?.second ?: 0L)
-        // Reject unsolicited deep-link callbacks when no SSO flow was initiated by this app
-        if (!SsoPkceHelper.isPendingSsoValid(verifier, startedAtMs)) {
-            pendingSsoCodeVerifier = null
-            pendingSsoStartedAtMs = 0L
-            android.util.Log.w("MainActivity", "Ignored unsolicited or expired SSO callback intent")
-            return
-        }
-        pendingSsoCodeVerifier = null
-        pendingSsoStartedAtMs = 0L
-
-        val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
-        fun navigateWebView(targetUrl: String) {
-            val wv = webView
-            if (wv != null) {
-                lastWebUrl = targetUrl
-                wv.loadUrl(targetUrl)
-            } else {
-                pendingRestoreUrl = targetUrl
-                syncUiState()
-            }
-        }
-        val errorCode = data.getQueryParameter("error")?.takeIf { it.isNotBlank() }
-        if (errorCode != null) {
-            navigateWebView("$base/?sso_error=${Uri.encode(errorCode)}")
-            return
-        }
-        val ticket = data.getQueryParameter("ticket")?.takeIf { it.isNotBlank() } ?: return
-        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        val expectedServerId = app.serverConfigStore.activeServerId
-            ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
-        val previousOwner = app.serverConfigStore.getLastSignedInUsername(expectedServerId)
-            ?: app.authTokenStore.usernameForServer(expectedServerId)
-        lifecycleScope.launch {
-            val result = app.apiClient.exchangeSsoTicket(ticket, deviceName, verifier)
-            val currentServerId = app.serverConfigStore.activeServerId
-                ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
-            if (currentServerId != expectedServerId) return@launch
-            if (result.isSuccess) {
-                val nextUsername = result.getOrNull()?.user?.username
-                if (com.audiobookserver.app.data.ServerConfigStore.isDifferentSignedInUser(previousOwner, nextUsername)) {
-                    withContext(Dispatchers.IO) {
-                        webCoverCache.clear(base, serverId = expectedServerId)
-                    }
-                    OfflineCoverCache.evictAll()
-                    CoverPaletteExtractor.clearCache()
-                    resetLiveUiForUserSwitch(expectedServerId)
-                }
-                returnToServerIdOnBack = null
-                navigateWebView("$base/")
-            } else {
-                navigateWebView("$base/?sso_error=token_exchange_failed")
-            }
-        }
-    }
-
-    internal fun handleLaunchIntent(launchIntent: Intent?) {
-        if (launchIntent == null) return
-        val intentData = launchIntent.data
-        if (
-            launchIntent.action == Intent.ACTION_VIEW &&
-            intentData != null &&
-            intentData.scheme == "audiobookserver" &&
-            intentData.host == "auth" &&
-            intentData.path == "/sso-callback"
-        ) {
-            launchIntent.data = null
-            handleSsoCallbackUri(intentData)
-            return
-        }
-        if (launchIntent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
-            val query = launchIntent.getStringExtra(android.app.SearchManager.QUERY)?.trim()
-            launchIntent.action = null
-            launchIntent.removeExtra(android.app.SearchManager.QUERY)
-            if (showServerSetup || savedServerUrl.isNullOrBlank()) return
-            if (showOfflineLibrary || !hasActiveNetwork()) {
-                clearResumeSnapshot()
-                if (!query.isNullOrBlank()) {
-                    offlineSearchQuery = query
-                }
-                showOfflineLibrary = true
-                webContentReady = true
-                syncUiState()
-                return
-            }
-            val searchUrl = buildSearchUrlForMediaIntent(savedServerUrl, query) ?: return
-            val activeWebView = webView
-            if (activeWebView != null && !needsComposeOverlay()) {
-                activeWebView.loadUrl(searchUrl)
-            } else {
-                pendingRestoreUrl = searchUrl
-                reloadTrigger++
-                syncUiState()
-            }
-            return
-        }
-        val shouldExpand = launchIntent.action == ACTION_OPEN_EXPANDED_PLAYER ||
-            launchIntent.getBooleanExtra(EXTRA_EXPAND_PLAYER, false)
-        if (!shouldExpand) return
-
-        val resolvedBookId = launchIntent.getStringExtra(EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() }
-            ?: AudiobookMediaService.sharedStateFlow.value.bookId
-            ?: app.serverConfigStore.lastPlayed?.bookId
-
-        launchIntent.removeExtra(EXTRA_EXPAND_PLAYER)
-        launchIntent.removeExtra(EXTRA_BOOK_ID)
-        if (launchIntent.action == ACTION_OPEN_EXPANDED_PLAYER) {
-            launchIntent.action = null
-        }
-
-        if (showServerSetup || savedServerUrl.isNullOrBlank()) return
-
-        if (showOfflineLibrary) {
-            offlinePlayerExpanded = true
-            syncUiState()
-            return
-        }
-
-        if (playerSnapshot.bookId != null || nativeChromeState.playerSnapshot.bookId != null) {
-            pendingNativeExpandPlayer = false
-            expandOnlinePlayer()
-        } else {
-            pendingNativeExpandPlayer = true
-        }
-    }
-
-    internal fun handleExplicitLogout() {
-        app.downloadManager.cancelAllActiveDownloads()
-        pendingNativeExpandPlayer = false
-        offlinePlayerExpanded = false
-        app.serverConfigStore.lastPlayed = null
-        app.serverConfigStore.miniPlayerOpen = false
-        jsBridge.closePlayerNative(skipSync = true)
-        val empty = NativePlayerStateSnapshot()
-        playerSnapshot = empty
-        overlayComposeState?.playerSnapshot = empty
-        nativeChromeState.playerSnapshot = empty
-        nativeChromeState.activeBook = null
-        nativeChromeState.bookmarks = emptyList()
-        nativeChromeState.bookmarksBookId = null
-        nativeChromeState.bookmarksError = null
-        nativeChromeState.playbackHistory = emptyList()
-        nativeChromeState.playerExpanded = false
-        nativeChromeState.playerSheetMotion.requestSnapTo(false)
-        OfflineCoverCache.evictAll()
-        CoverPaletteExtractor.clearCache()
-        loadActiveCoverBitmap(null)
-        syncOnlineOverlayVisibility()
-        WidgetUpdater.requestUpdate(this)
-    }
-
     internal fun hasActiveNetwork(): Boolean = connectionController.hasActiveNetwork()
 
     internal fun clearDeferredStartup() {
@@ -1731,10 +967,10 @@ class MainActivity : ComponentActivity() {
 
     internal fun isViewingLocalOfflineReader(): Boolean {
         val url = lastWebUrl ?: return false
-        val path = runCatching { android.net.Uri.parse(url).path }.getOrNull() ?: return false
+        val path = runCatching { Uri.parse(url).path }.getOrNull() ?: return false
         val m = Regex("^/books/([^/]+)/read(?:/([^/]+))?/?$").matchEntire(path) ?: return false
-        val bookId = android.net.Uri.decode(m.groupValues[1])
-        val ebookId = m.groupValues[2].takeIf { it.isNotBlank() }?.let { android.net.Uri.decode(it) }
+        val bookId = Uri.decode(m.groupValues[1])
+        val ebookId = m.groupValues[2].takeIf { it.isNotBlank() }?.let { Uri.decode(it) }
         return runCatching {
             app.downloadStore.getLocalEbookFile(bookId, ebookId)?.exists() == true
         }.getOrDefault(false)
@@ -1963,7 +1199,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @android.annotation.SuppressLint("RestrictedApi")
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (isBackNavigationKeyEvent(event.keyCode, event.isAltPressed)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -2013,199 +1249,6 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
-    internal fun revalidateShellCacheInBackground(
-        serverUrl: String,
-        targetUrl: String,
-        reloadIfChanged: Boolean,
-    ) {
-        val expectedServerId = app.serverConfigStore.activeServerId
-        val nextJob = lifecycleScope.launch(Dispatchers.IO) {
-            val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
-            val freshHtml = when (val fetchRes = app.apiClient.fetchHtmlDocumentDetailed(targetUrl, cookie)) {
-                is com.audiobookserver.app.data.HtmlFetchResult.Ok -> fetchRes.bytes
-                is com.audiobookserver.app.data.HtmlFetchResult.Redirect -> {
-                    val upgraded = fetchRes.upgradedServerUrl
-                    if (
-                        upgraded != null &&
-                        upgraded != serverUrl &&
-                        shouldApplyServerScopedResult(
-                            expectedServerId = expectedServerId,
-                            currentServerId = app.serverConfigStore.activeServerId,
-                            expectedUrl = serverUrl,
-                            currentUrl = savedServerUrl,
-                        )
-                    ) {
-                        val activeId = app.serverConfigStore.activeServerId
-                        if (activeId != null && activeId == expectedServerId) {
-                            app.serverConfigStore.updateServerUrl(activeId, upgraded)
-                        }
-                        mainHandler.post {
-                            if (
-                                !isFinishing &&
-                                !isDestroyed &&
-                                shouldApplyServerScopedResult(
-                                    expectedServerId = expectedServerId,
-                                    currentServerId = app.serverConfigStore.activeServerId,
-                                    expectedUrl = serverUrl,
-                                    currentUrl = savedServerUrl,
-                                )
-                            ) {
-                                savedServerUrl = upgraded
-                                pendingRestoreUrl = upgraded
-                                bypassShellCacheOnce = true
-                                reloadTrigger++
-                                syncUiState()
-                            }
-                        }
-                    }
-                    // Do not treat an HTTP redirect as server-unreachable / offline
-                    return@launch
-                }
-                com.audiobookserver.app.data.HtmlFetchResult.Unreachable -> null
-            }
-            if (freshHtml == null) {
-                if (reloadIfChanged) {
-                    val hasDownloads = app.downloadStore.listDownloadedBooks().isNotEmpty()
-                    mainHandler.post {
-                        if (
-                            !isFinishing &&
-                            !isDestroyed &&
-                            shouldApplyServerScopedResult(
-                                expectedServerId = expectedServerId,
-                                currentServerId = app.serverConfigStore.activeServerId,
-                                expectedUrl = serverUrl,
-                                currentUrl = savedServerUrl,
-                            ) &&
-                            !showOfflineLibrary &&
-                            webErrorMessage == null
-                        ) {
-                            if (hasDownloads) {
-                                showOfflineLibrary = true
-                                clearResumeSnapshot()
-                                startMediaControllerAndSync()
-                            } else {
-                                webErrorMessage = "Unable to reach the server. Check your connection and try again."
-                            }
-                            syncUiState()
-                        }
-                    }
-                }
-                return@launch
-            }
-            val assetPaths = WebAssetCache.extractShellAssetPaths(freshHtml)
-            if (assetPaths.isEmpty()) return@launch
-            val missingUrls = assetPaths.mapNotNull { assetPath ->
-                val assetUrl = WebAssetCache.resolveAssetUrl(serverUrl, assetPath) ?: return@mapNotNull null
-                if (!webAssetCache.hasCachedAsset(serverUrl, assetUrl)) assetUrl else null
-            }
-            if (missingUrls.isNotEmpty()) {
-                val semaphore = kotlinx.coroutines.sync.Semaphore(4)
-                kotlinx.coroutines.coroutineScope {
-                    for (assetUrl in missingUrls) {
-                        launch(Dispatchers.IO) {
-                            semaphore.acquire()
-                            try {
-                                val assetBytes = app.apiClient.fetchAssetBytes(assetUrl, cookie)
-                                if (assetBytes != null) {
-                                    webAssetCache.writeCachedAsset(serverUrl, assetUrl, assetBytes)
-                                }
-                            } finally {
-                                semaphore.release()
-                            }
-                        }
-                    }
-                }
-            }
-            val result = webShellCache.writeCachedHtml(serverUrl, freshHtml)
-            webAssetCache.pruneToMaxFiles(
-                serverUrl = serverUrl,
-                keepFilenames = assetPaths.map { it.substringAfterLast('/') }.toSet(),
-            )
-            if (reloadIfChanged && result.replacedPrevious) {
-                mainHandler.post {
-                    if (
-                        !isFinishing &&
-                        !isDestroyed &&
-                        shouldApplyServerScopedResult(
-                            expectedServerId = expectedServerId,
-                            currentServerId = app.serverConfigStore.activeServerId,
-                            expectedUrl = serverUrl,
-                            currentUrl = savedServerUrl,
-                        ) &&
-                        !showOfflineLibrary &&
-                        !showServerSetup &&
-                        webErrorMessage == null
-                    ) {
-                        recordPendingReloadDiagnostic(
-                            cause = "Shell cache updated",
-                            detail = "Fresh index.html detected in background",
-                        )
-                        bypassShellCacheOnce = true
-                        webView?.reload()
-                    }
-                }
-            }
-        }
-        shellRevalidateJobRef.getAndSet(nextJob)?.cancel()
-    }
-
-    @Composable
-    internal fun ConnectionErrorOverlay(
-        errorMessage: String,
-        hasDownloads: Boolean,
-        isReconnecting: Boolean = false,
-        onOpenOfflineDownloads: () -> Unit,
-        onRetry: () -> Unit,
-        onChangeServer: () -> Unit,
-    ) {
-        val theme = LocalVisualTheme.current
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(theme.bg)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("Connection Error", color = theme.text, style = MaterialTheme.typography.titleLarge)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(errorMessage, color = theme.muted, style = MaterialTheme.typography.bodyMedium)
-            Spacer(modifier = Modifier.height(20.dp))
-            Row {
-                Button(
-                    onClick = onRetry,
-                    enabled = !isReconnecting,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = theme.accent,
-                        contentColor = theme.onAccent,
-                    ),
-                ) {
-                    Text(if (isReconnecting) "Retrying..." else "Retry")
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                OutlinedButton(onClick = onChangeServer) {
-                    Text("Change Server", color = theme.text)
-                }
-            }
-            if (hasDownloads) {
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(onClick = onOpenOfflineDownloads) {
-                    Text("Open Offline Downloads", color = theme.accent)
-                }
-            }
-        }
-    }
-
-    internal fun readSystemBarInsets(insets: WindowInsetsCompat): Pair<Int, Int> {
-        val bars = insets.getInsets(
-            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-        )
-        val density = resources.displayMetrics.density.coerceAtLeast(1f)
-        val topPx = ceil(bars.top / density).toInt()
-        val bottomPx = ceil(bars.bottom / density).toInt()
-        return topPx to bottomPx
-    }
-
     internal val apkUpdateController: ApkUpdateController by lazy {
         ApkUpdateController(this, unknownSourcesPermissionLauncher)
     }
@@ -2234,61 +1277,6 @@ class MainActivity : ComponentActivity() {
             captureResumeSnapshot = { show, onDone -> captureResumeSnapshot(show, onDone) },
             clearResumeSnapshot = ::clearResumeSnapshot,
         )
-
-    internal fun updateBottomChromeHeightInset(view: View) {
-        val next = computeNativeBottomChromeCssPx(
-            heightPx = view.height,
-            density = resources.displayMetrics.density,
-            visible = view.visibility == View.VISIBLE,
-            imeVisible = imeVisible,
-        )
-        if (next != bottomChromeHeightCssPx) {
-            bottomChromeHeightCssPx = next
-            injectInsetsIntoWebView()
-        }
-    }
-
-    internal fun scrollFocusedWebInputIntoView() {
-        val wv = webView ?: return
-        wv.post {
-            wv.evaluateJavascript(buildScrollFocusedWebInputJs(), null)
-        }
-    }
-
-    internal fun cancelDeferredInsetSync() {
-        deferredInsetSyncRunnable?.let { mainHandler.removeCallbacks(it) }
-        deferredInsetSyncRunnable = null
-    }
-
-    internal fun injectInsetsIntoWebView() {
-        val wv = webView ?: return
-        if (insetTopPx == 0 && insetBottomPx == 0) {
-            ViewCompat.getRootWindowInsets(window.decorView)?.let { rootInsets ->
-                val (topPx, bottomPx) = readSystemBarInsets(rootInsets)
-                insetTopPx = topPx
-                insetBottomPx = bottomPx
-            }
-        }
-        hasAppliedInsets = true
-        val suppressBottomChromeDuringImeTransition =
-            !imeVisible &&
-                wasImeVisibleOnPause &&
-                (isActivityPaused || isActivityStopped || deferredInsetSyncRunnable != null)
-        val effectiveBottomPx = if (imeVisible) 0 else insetBottomPx
-        val effectiveBottomChromeCssPx =
-            if (imeVisible || suppressBottomChromeDuringImeTransition) 0 else bottomChromeHeightCssPx
-        val js =
-            "document.documentElement.style.setProperty('--native-inset-top', '${insetTopPx}px');" +
-                "document.documentElement.style.setProperty('--native-inset-bottom', '${effectiveBottomPx}px');" +
-                "document.documentElement.style.setProperty('--native-bottom-chrome-height', '${effectiveBottomChromeCssPx}px');"
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            wv.evaluateJavascript(js, null)
-        } else {
-            wv.post {
-                wv.evaluateJavascript(js, null)
-            }
-        }
-    }
 
     companion object {
         internal const val APP_BACKGROUND_COLOR = 0xFF0C0A09.toInt()

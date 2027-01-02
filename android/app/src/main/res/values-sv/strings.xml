@@ -5,7 +5,6 @@
     <string name="action_close">Stäng</string>
     <string name="action_keep">Behåll</string>
     <string name="action_remove">Ta bort</string>
-    <string name="action_set">Ange</string>
     <string name="download_cancel_title">Avbryt nedladdning?</string>
     <string name="download_cancel_message">Sluta ladda ner \"%1$s\" för offlinelyssning?</string>
     <string name="download_cancel_confirm">Avbryt nedladdning</string>

@@ -10,8 +10,8 @@ import {
   resolveCanonicalEbookFilename,
   sanitizeEbookFilename,
   syncLibraryEbookFilename,
-  validateEpubBuffer,
 } from './ebook-files';
+import { validateEbookBuffer } from './ebook-formats';
 
 function makeMinimalValidEpubBytes(): Uint8Array {
   const header = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
@@ -21,19 +21,25 @@ function makeMinimalValidEpubBytes(): Uint8Array {
 
 describe('ebook-files helpers', () => {
   it('validates valid EPUB ZIP headers containing META-INF/container.xml', () => {
-    expect(validateEpubBuffer(makeMinimalValidEpubBytes())).toEqual({ ok: true });
+    expect(validateEbookBuffer(makeMinimalValidEpubBytes(), 'book.epub')).toEqual({
+      ok: true,
+      format: 'epub',
+      extension: '.epub',
+      mimeType: 'application/epub+zip',
+    });
   });
 
   it('rejects empty, non-ZIP, or non-EPUB ZIP buffers', () => {
-    expect(validateEpubBuffer(new Uint8Array(10)).ok).toBe(false);
+    expect(validateEbookBuffer(new Uint8Array(10), 'book.epub').ok).toBe(false);
     expect(
-      validateEpubBuffer(new TextEncoder().encode('not a zip file at all 1234567890')).ok
+      validateEbookBuffer(new TextEncoder().encode('not a zip file at all 1234567890'), 'book.epub')
+        .ok
     ).toBe(false);
     const nonEpubZip = Buffer.concat([
       Buffer.from([0x50, 0x4b, 0x03, 0x04]),
       Buffer.from('some/other/file.txt padding padding padding', 'utf8'),
     ]);
-    expect(validateEpubBuffer(new Uint8Array(nonEpubZip)).ok).toBe(false);
+    expect(validateEbookBuffer(new Uint8Array(nonEpubZip), 'book.epub').ok).toBe(false);
   });
 
   it('sanitizes filenames and preserves .epub extension', () => {

@@ -9,7 +9,10 @@ import type {
   User,
 } from '../../db/schema';
 import { detectEbookFormat, getEbookExtension } from '../../lib/ebook-formats';
+import { parseJsonStringArray } from '../../lib/metadata-utils';
 import type { AuthContext } from '../../types';
+
+export { parseJsonStringArray };
 
 export const ABS_SERVER_VERSION = '2.26.0';
 
@@ -17,19 +20,6 @@ export function toUnixMs(iso: string | null | undefined): number {
   if (!iso) return 0;
   const parsed = Date.parse(iso);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-export function parseJsonStringArray(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((v): v is string => typeof v === 'string');
-    }
-  } catch {
-    // ignore malformed JSON
-  }
-  return [];
 }
 
 export function buildAbsServerSettings() {

@@ -8,8 +8,8 @@ import type { BookGroup } from '../services/scanner/walk-and-group';
 import { formatMatchSourceLabel, isBookMatched, normalizeMatchSourceUrl } from './match-status';
 import {
   readSidecarMetadata,
-  writeSidecarChapters,
-  writeSidecarLoudness,
+  writeSidecarChaptersAsync,
+  writeSidecarLoudnessAsync,
   writeSidecarMetadata,
 } from './sidecar';
 
@@ -242,7 +242,7 @@ describe('sidecar match status & formatting', () => {
     expect(preserved.finalMatchedAt).toBe('2026-01-01T00:00:00.000Z');
   });
 
-  test('writes, preserves, and reads loudness data in metadata.json', () => {
+  test('writes, preserves, and reads loudness data in metadata.json', async () => {
     const dir = makeTempDir();
     const sidecarPath = join(dir, 'metadata.json');
 
@@ -255,7 +255,7 @@ describe('sidecar match status & formatting', () => {
       'utf8'
     );
 
-    const ok = writeSidecarLoudness(sidecarPath, {
+    const ok = await writeSidecarLoudnessAsync(sidecarPath, {
       integratedLufs: -18.426,
       truePeakDb: -1.194,
       lra: 6.512,
@@ -396,7 +396,7 @@ describe('sidecar match status & formatting', () => {
     expect(preserved.finalLoudnessAnalyzedAt).toBe('2026-06-01T00:00:00.000Z');
   });
 
-  test('round-trips comma-containing authors/narrators, spaced series sequence, rating, audioTranscript, and explicit clears', () => {
+  test('round-trips comma-containing authors/narrators, spaced series sequence, rating, audioTranscript, and explicit clears', async () => {
     const dir = makeTempDir();
     const sidecarPath = join(dir, 'metadata.json');
 
@@ -474,7 +474,7 @@ describe('sidecar match status & formatting', () => {
       audioTranscript: null,
       rating: null,
     });
-    writeSidecarChapters(sidecarPath, []);
+    await writeSidecarChaptersAsync(sidecarPath, []);
 
     const cleared = readSidecarMetadata(sidecarPath);
     expect(cleared?.subtitle).toBeNull();

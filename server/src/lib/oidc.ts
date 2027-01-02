@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { parseJsonStringArray } from './metadata-utils';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { type SsoProviderRow, users } from '../db/schema';
@@ -134,17 +135,7 @@ export function normalizeSlug(raw: string): string {
 }
 
 export function parseStringListJson(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is string => typeof item === 'string')
-      .map((item) => item.trim())
-      .filter((item) => item.length > 0);
-  } catch {
-    return [];
-  }
+  return parseJsonStringArray(raw, { trim: true });
 }
 
 export function generatePkcePair(): { codeVerifier: string; codeChallenge: string } {

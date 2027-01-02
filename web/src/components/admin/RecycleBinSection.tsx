@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePlayerShallow } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
-import { formatBytes } from '../../lib/format';
+import { formatBytes, formatShortDate } from '../../lib/format';
 import { useAppQuery, useAppQueryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/query-keys';
 import {
@@ -45,6 +45,7 @@ import { BookCover } from '../library/BookCover';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { EbookPreviewModal } from '../shared/EbookPreviewModal';
 import { ClearableInput } from '../ui/ClearableInput';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
 import { Select } from '../ui/Select';
 import { SortDropdown } from '../ui/SortDropdown';
@@ -132,102 +133,58 @@ function RecycleBinConfirmModal({
     const restoreConfirmLabel = count === 1 ? 'Restore' : `Restore ${count}`;
 
     return (
-      <Modal
-        onClose={onClose}
-        disableClose={busy}
-        ariaLabelledBy="recycle-bin-restore-confirm-title"
-        panelClassName="max-w-lg rounded-2xl border border-emerald-500/40 bg-stone-900 shadow-2xl"
-      >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <ArchiveRestore className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <h2
-                id="recycle-bin-restore-confirm-title"
-                className="text-base font-semibold text-stone-100"
-              >
-                {restoreHeading}
-              </h2>
-              <p className="mt-0.5 text-xs text-stone-400">{restoreSubtitle}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Close confirmation dialog"
-            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-medium text-stone-400">
-              <span>
-                {count} {noun} to restore
-              </span>
-              {totalBytes > 0 && (
-                <span className="inline-flex items-center gap-1 text-stone-300">
-                  <HardDrive className="h-3 w-3 text-stone-500" />
-                  {formatBytes(totalBytes)}
+      <ConfirmModal
+        title={restoreHeading}
+        message={
+          <div className="space-y-4">
+            <p className="text-stone-400">{restoreSubtitle}</p>
+            <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-medium text-stone-400">
+                <span>
+                  {count} {noun} to restore
                 </span>
-              )}
+                {totalBytes > 0 && (
+                  <span className="inline-flex items-center gap-1 text-stone-300">
+                    <HardDrive className="h-3 w-3 text-stone-500" />
+                    {formatBytes(totalBytes)}
+                  </span>
+                )}
+              </div>
+              <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-stone-300">
+                {previewItems.map((item) => (
+                  <li key={item.id} className="truncate">
+                    • <span className="font-medium text-stone-100">{item.title}</span>
+                    {item.versionLabel && (
+                      <span className="text-stone-400"> ({item.versionLabel})</span>
+                    )}
+                    {item.author && <span className="text-stone-500"> — {item.author}</span>}
+                  </li>
+                ))}
+                {extraCount > 0 && (
+                  <li className="pt-1 font-medium text-stone-400">
+                    …and {extraCount} more {getRecycleItemNoun(items, extraCount)}
+                  </li>
+                )}
+              </ul>
             </div>
-            <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-stone-300">
-              {previewItems.map((item) => (
-                <li key={item.id} className="truncate">
-                  • <span className="font-medium text-stone-100">{item.title}</span>
-                  {item.versionLabel && (
-                    <span className="text-stone-400"> ({item.versionLabel})</span>
-                  )}
-                  {item.author && <span className="text-stone-500"> — {item.author}</span>}
-                </li>
-              ))}
-              {extraCount > 0 && (
-                <li className="pt-1 font-medium text-stone-400">
-                  …and {extraCount} more {getRecycleItemNoun(items, extraCount)}
-                </li>
-              )}
-            </ul>
+            <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5 text-xs leading-relaxed text-stone-300">
+              {allVersions
+                ? 'Recycled audio version files will be moved back and reattached to their audiobook.'
+                : allInbox
+                  ? 'Recycled files will be moved back to the Inbox.'
+                  : 'Recycled files will be moved back to their original location and restored to your library.'}
+            </p>
           </div>
-
-          <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5 text-xs leading-relaxed text-stone-300">
-            {allVersions
-              ? 'Recycled audio version files will be moved back and reattached to their audiobook.'
-              : allInbox
-                ? 'Recycled files will be moved back to the Inbox.'
-                : 'Recycled files will be moved back to their original location and restored to your library.'}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="w-full rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50 sm:w-auto"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onConfirm}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 sm:w-auto"
-          >
-            {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <ArchiveRestore className="h-3.5 w-3.5" />
-            )}
-            {restoreConfirmLabel}
-          </button>
-        </div>
-      </Modal>
+        }
+        confirmLabel={restoreConfirmLabel}
+        confirmingLabel={restoreConfirmLabel}
+        tone="success"
+        panelMaxWidthClass="max-w-lg"
+        icon={<ArchiveRestore className="h-4 w-4" />}
+        busy={busy}
+        onConfirm={onConfirm}
+        onClose={onClose}
+      />
     );
   }
 
@@ -526,16 +483,6 @@ const RETENTION_PRESETS = [
   { label: '60 days', value: 60 },
   { label: '90 days', value: 90 },
 ];
-
-function formatRelativeDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
-  return new Date(ms).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
 
 export function RecycleBinSection({
   libraries,
@@ -1348,7 +1295,7 @@ export function RecycleBinSection({
                             {item.originalRelativePath}
                           </p>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
-                            <span>Deleted {formatRelativeDate(item.trashedAt)}</span>
+                            <span>Deleted {formatShortDate(item.trashedAt) || item.trashedAt}</span>
                             {item.trashedByUsername && <span>by {item.trashedByUsername}</span>}
                             {isVersionItem && item.versionTrackCount ? (
                               <span>
@@ -1586,7 +1533,9 @@ export function RecycleBinSection({
                               )}
                             </div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
-                              <span>Deleted {formatRelativeDate(entry.trashedAt)}</span>
+                              <span>
+                                Deleted {formatShortDate(entry.trashedAt) || entry.trashedAt}
+                              </span>
                               {entry.trashedByUsername && <span>by {entry.trashedByUsername}</span>}
                               {entry.totalSizeBytes !== null && (
                                 <span>{formatBytes(entry.totalSizeBytes)}</span>

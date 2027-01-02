@@ -19,6 +19,7 @@ import {
   computeRatingSortPrior,
   type RatingSortPrior,
 } from '../lib/bayesian-rating';
+import { parseJsonStringArray } from '../lib/metadata-utils';
 import { canAccessBook, canAccessLibrary } from '../lib/permissions';
 import type { AppDependencies, AuthContext } from '../types';
 
@@ -271,20 +272,6 @@ export function parseSmartRulesJson(raw: string | null | undefined): SmartCollec
   }
 }
 
-function parseJsonStringArray(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is string => typeof item === 'string')
-      .map((s) => s.trim())
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 function parseSeriesIndexNumber(raw: string | null | undefined): number | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -512,8 +499,10 @@ function loadCachedSmartEvalCatalog(deps: AppDependencies): SmartEvalCatalogBook
       }
     }
 
-    const genresLower = parseJsonStringArray(b.genresJson).map((g) => g.toLowerCase());
-    const tagsLower = parseJsonStringArray(b.tagsJson).map((t) => t.toLowerCase());
+    const genresLower = parseJsonStringArray(b.genresJson, { trim: true }).map((g) =>
+      g.toLowerCase()
+    );
+    const tagsLower = parseJsonStringArray(b.tagsJson, { trim: true }).map((t) => t.toLowerCase());
 
     return {
       id: b.id,
@@ -1030,8 +1019,8 @@ export function getSmartCollectionFilterOptions(
   };
 
   for (const b of accessibleBooks) {
-    for (const g of parseJsonStringArray(b.genresJson)) addValue(genreMap, g);
-    for (const t of parseJsonStringArray(b.tagsJson)) addValue(tagMap, t);
+    for (const g of parseJsonStringArray(b.genresJson, { trim: true })) addValue(genreMap, g);
+    for (const t of parseJsonStringArray(b.tagsJson, { trim: true })) addValue(tagMap, t);
     if (b.author) {
       for (const a of b.author.split(',')) addValue(authorMap, a);
     }

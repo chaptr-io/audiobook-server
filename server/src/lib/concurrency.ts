@@ -1,7 +1,83 @@
-function createLimiterAbortError(): Error {
-  const err = new Error('Operation aborted');
-  err.name = 'AbortError';
-  return err;
+function createLimiterAbortError(message = 'Operation aborted'): Error {
+  return new DOMException(message, 'AbortError');
+}
+
+/**
+ * Sleeps for `ms` milliseconds, rejecting early with an `AbortError` if `signal` aborts.
+ */
+export function sleepWithSignal(
+  ms: number,
+  signal?: AbortSignal,
+  abortMessage = 'Operation aborted'
+): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createLimiterAbortError(abortMessage));
+  }
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createLimiterAbortError(abortMessage));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export interface ReadBoundedStreamTextOptions {
+  failOnExceed?: boolean;
+  label?: string;
+}
+
+/**
+ * Reads a `ReadableStream<Uint8Array>` into a UTF-8 string capped at `maxBytes`.
+ * By default truncates silently; set `failOnExceed: true` to cancel and throw.
+ */
+export async function readBoundedStreamText(
+  stream: ReadableStream<Uint8Array> | null | undefined,
+  maxBytes: number,
+  options?: ReadBoundedStreamTextOptions
+): Promise<string> {
+  if (!stream) return '';
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let keptBytes = 0;
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (options?.failOnExceed && totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(
+          `${options.label ?? 'Stream'} exceeded maximum allowed output size (${maxBytes} bytes)`
+        );
+      }
+      if (keptBytes < maxBytes) {
+        const remaining = maxBytes - keptBytes;
+        const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+        chunks.push(slice);
+        keptBytes += slice.byteLength;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 0) return '';
+  const merged = new Uint8Array(keptBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
 }
 
 export interface ConcurrencyLimiter {

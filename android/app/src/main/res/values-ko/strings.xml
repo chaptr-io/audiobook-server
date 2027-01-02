@@ -5,7 +5,6 @@
     <string name="action_close">닫기</string>
     <string name="action_keep">유지</string>
     <string name="action_remove">제거</string>
-    <string name="action_set">설정</string>
     <string name="download_cancel_title">다운로드를 취소할까요?</string>
     <string name="download_cancel_message">오프라인 청취를 위한 \"%1$s\" 다운로드를 중지할까요?</string>
     <string name="download_cancel_confirm">다운로드 취소</string>

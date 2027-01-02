@@ -3,7 +3,7 @@ import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix } from 'node:path';
 import { strFromU8, strToU8, type Unzipped, unzipSync, type Zippable, zipSync } from 'fflate';
 import { MAX_EBOOK_BYTES, validateEbookBuffer } from './ebook-formats';
-import { decodeHtmlEntities } from './epub-text-extract';
+import { parseXmlAttributes, resolveOpfRelativePath } from './epub-xml';
 import { unzipAsync, zipAsync } from './fflate-async';
 import { EMBED_TMP_PREFIX } from './temp-names';
 
@@ -66,22 +66,6 @@ function escapeXmlText(value: string): string {
 
 function escapeXmlAttr(value: string): string {
   return escapeXmlText(value).replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
-
-function parseXmlAttributes(tag: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const attrRe = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m: RegExpExecArray | null;
-  while ((m = attrRe.exec(tag)) !== null) {
-    attrs[m[1]!.toLowerCase()] = decodeHtmlEntities(m[2] ?? m[3] ?? '');
-  }
-  return attrs;
-}
-
-function resolveOpfRelativePath(opfDir: string, href: string): string {
-  const cleanHref = href.split('#')[0]!.split('?')[0]!;
-  const joined = opfDir ? posix.join(opfDir, cleanHref) : cleanHref;
-  return posix.normalize(joined).replace(/^\/+/, '');
 }
 
 function findZipEntryKey(files: Record<string, Uint8Array>, targetPath: string): string | null {

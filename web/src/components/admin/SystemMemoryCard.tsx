@@ -1,23 +1,11 @@
 import { Activity, Cpu, Pause, Play, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../lib/api';
+import { formatBytes } from '../../lib/format';
 import { useAppQuery } from '../../lib/query-client';
 import { queryKeys } from '../../lib/query-keys';
 import type { AdminMemorySample, AdminSystemDiagnostics } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
-}
 
 function formatUptime(uptimeSec: number): string {
   const sec = Math.max(0, Math.floor(uptimeSec));
@@ -60,7 +48,7 @@ function MemorySparkline({ samples }: { samples: AdminMemorySample[] }) {
       <div className="mb-1 flex items-center justify-between text-[10px] text-stone-500">
         <span>Recent RAM ({samples.length} pts)</span>
         <span>
-          {formatBytes(minVal)} – {formatBytes(maxVal)}
+          {formatBytes(minVal, { binary: true })} – {formatBytes(maxVal, { binary: true })}
         </span>
       </div>
       <svg
@@ -114,7 +102,7 @@ export function SystemMemoryCard() {
   const peakBytes = data ? Math.max(data.process.peakRssBytes, data.container.peakBytes ?? 0) : 0;
 
   const memorySummary = data
-    ? `${formatBytes(currentBytes)} (${Math.round(usagePercent)}%)`
+    ? `${formatBytes(currentBytes, { binary: true })} (${Math.round(usagePercent)}%)`
     : loading
       ? '…'
       : 'Unavailable';
@@ -186,10 +174,12 @@ export function SystemMemoryCard() {
             <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <span className="font-medium text-stone-200">
                 {data.container.currentBytes !== null ? 'Container RAM' : 'Process RSS'}:{' '}
-                <span className="text-amber-300">{formatBytes(currentBytes)}</span>
+                <span className="text-amber-300">
+                  {formatBytes(currentBytes, { binary: true })}
+                </span>
               </span>
               <span className="text-stone-400">
-                {usagePercent.toFixed(1)}% of {formatBytes(limitBytes)}{' '}
+                {usagePercent.toFixed(1)}% of {formatBytes(limitBytes, { binary: true })}{' '}
                 {isContainerLimited ? 'container limit' : 'host RAM'}
               </span>
             </div>
@@ -205,7 +195,7 @@ export function SystemMemoryCard() {
             <div className="rounded-lg border border-stone-800/80 bg-stone-950/50 px-2.5 py-2">
               <div className="text-[11px] text-stone-400">Process RSS</div>
               <div className="mt-0.5 text-sm font-semibold text-stone-100">
-                {formatBytes(data.process.rssBytes)}
+                {formatBytes(data.process.rssBytes, { binary: true })}
               </div>
             </div>
             <div className="rounded-lg border border-stone-800/80 bg-stone-950/50 px-2.5 py-2">
@@ -213,24 +203,24 @@ export function SystemMemoryCard() {
                 {data.container.peakBytes !== null ? 'Container Peak' : 'Session Peak'}
               </div>
               <div className="mt-0.5 text-sm font-semibold text-stone-100">
-                {formatBytes(peakBytes)}
+                {formatBytes(peakBytes, { binary: true })}
               </div>
             </div>
             <div className="rounded-lg border border-stone-800/80 bg-stone-950/50 px-2.5 py-2">
               <div className="text-[11px] text-stone-400">JS Heap</div>
               <div className="mt-0.5 text-sm font-semibold text-stone-100">
-                {formatBytes(data.process.heapUsedBytes)}
+                {formatBytes(data.process.heapUsedBytes, { binary: true })}
                 <span className="ml-1 text-[11px] font-normal text-stone-500">
-                  / {formatBytes(data.process.heapTotalBytes)}
+                  / {formatBytes(data.process.heapTotalBytes, { binary: true })}
                 </span>
               </div>
             </div>
             <div className="rounded-lg border border-stone-800/80 bg-stone-950/50 px-2.5 py-2">
               <div className="text-[11px] text-stone-400">Host Free</div>
               <div className="mt-0.5 text-sm font-semibold text-stone-100">
-                {formatBytes(data.host.freeBytes)}
+                {formatBytes(data.host.freeBytes, { binary: true })}
                 <span className="ml-1 text-[11px] font-normal text-stone-500">
-                  / {formatBytes(data.host.totalBytes)}
+                  / {formatBytes(data.host.totalBytes, { binary: true })}
                 </span>
               </div>
             </div>

@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   archiveBookCover,
-  cleanupAllCoverHistory,
   cleanupBookCoverHistory,
   hasArchivedBookCover,
   isValidCoverHash,
@@ -74,10 +73,5 @@ describe('cover-history', () => {
     cleanupBookCoverHistory(coversDir, bookId);
     expect(hasArchivedBookCover(coversDir, bookId, hashA)).toBe(false);
     expect(hasArchivedBookCover(coversDir, bookId, hashB)).toBe(false);
-
-    // Re-archive and test cleanupAllCoverHistory
-    expect(archiveBookCover(coversDir, bookId, coverFilename, hashB)).toBe(true);
-    cleanupAllCoverHistory(coversDir);
-    expect(existsSync(join(coversDir, 'history'))).toBe(false);
   });
 });

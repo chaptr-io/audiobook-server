@@ -1,6 +1,6 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { realpath as realpathAsync, stat as statAsync } from 'node:fs/promises';
-import { basename, extname, join, resolve, sep } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { appSettings, libraryFolders } from '../../db/schema';
@@ -47,7 +47,11 @@ import { detectMultiBookFolderAnomaly } from '../../lib/multi-book-detector';
 import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import { combineProbeAndPathMetadata } from '../../lib/path-metadata';
-import { normalizeRelPosix } from '../../lib/path-safety';
+import {
+  normalizeRelPosix,
+  pathIsSameOrInsideCaseInsensitive,
+  resolveCanonicalPath,
+} from '../../lib/path-safety';
 import { isStandaloneBookFileRelativePath } from '../../lib/series-folder';
 import {
   readSidecarMetadataAsync,
@@ -283,15 +287,6 @@ async function withFsProbeTimeout<T>(
   }
 }
 
-function resolveCanonicalPath(p: string): string {
-  const abs = resolve(p);
-  try {
-    return realpathSync(abs);
-  } catch {
-    return abs;
-  }
-}
-
 async function resolveCanonicalPathAsync(
   p: string,
   timeoutMs: number,
@@ -305,12 +300,6 @@ async function resolveCanonicalPathAsync(
     if (isAbortError(err)) throw err;
     return abs;
   }
-}
-
-function pathIsSameOrInsideCaseInsensitive(child: string, parent: string): boolean {
-  const c = child.toLowerCase();
-  const p = parent.toLowerCase();
-  return c === p || c.startsWith(p + sep);
 }
 
 function validateInboxPathOverlaps(

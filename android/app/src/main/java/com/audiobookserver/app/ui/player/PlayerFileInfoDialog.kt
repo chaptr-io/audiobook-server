@@ -43,6 +43,9 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.media.LocalAudioInspector
 import com.audiobookserver.app.media.LocalAudioMetadata
+import com.audiobookserver.app.media.formatCompactDuration
+import com.audiobookserver.app.media.formatFileSizeLabel
+import com.audiobookserver.app.media.formatOfflineClock
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -77,50 +80,6 @@ internal fun formatChannelsLabel(channels: Int?, monoFallback: Boolean? = null):
         true -> "Mono (1 ch)"
         false -> "Stereo (2 ch)"
         null -> null
-    }
-}
-
-internal fun formatFileSizeLabel(bytes: Long?): String? {
-    if (bytes == null || bytes <= 0L) return null
-    val units = arrayOf("B", "KB", "MB", "GB")
-    var value = bytes.toDouble()
-    var unitIndex = 0
-    while (value >= 1024.0 && unitIndex < units.lastIndex) {
-        value /= 1024.0
-        unitIndex++
-    }
-    val pattern = when {
-        unitIndex == 0 -> "%.0f %s"
-        value >= 100.0 -> "%.0f %s"
-        else -> "%.1f %s"
-    }
-    return String.format(Locale.US, pattern, value, units[unitIndex])
-}
-
-internal fun formatDurationShortLabel(totalSec: Double): String {
-    if (totalSec <= 0.0 || !totalSec.isFinite()) return "0m"
-    val rounded = totalSec.toLong()
-    val hours = rounded / 3600
-    val mins = (rounded % 3600) / 60
-    val secs = rounded % 60
-    return when {
-        hours > 0 && mins > 0 -> "${hours}h ${mins}m"
-        hours > 0 -> "${hours}h"
-        mins > 0 -> "${mins}m"
-        else -> "${secs}s"
-    }
-}
-
-internal fun formatClockLabel(seconds: Double): String {
-    if (seconds < 0.0 || !seconds.isFinite()) return "0:00"
-    val rounded = seconds.toLong()
-    val hours = rounded / 3600
-    val mins = (rounded % 3600) / 60
-    val secs = rounded % 60
-    return if (hours > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
-    } else {
-        String.format(Locale.US, "%d:%02d", mins, secs)
     }
 }
 
@@ -250,7 +209,7 @@ internal fun PlayerFileInfoDialog(
                     }
                     FileInfoRow(label = "Format", value = containerFormat)
                     FileInfoRow(label = "Total size", value = formatFileSizeLabel(totalSizeBytes))
-                    FileInfoRow(label = "Total duration", value = formatDurationShortLabel(totalDurationSec))
+                    FileInfoRow(label = "Total duration", value = formatCompactDuration(totalDurationSec))
                     FileInfoRow(label = "Tracks", value = tracks.size.toString())
                     FileInfoRow(label = "Chapters", value = (bookDetail?.chapters?.size ?: 0).toString())
                 }
@@ -275,7 +234,7 @@ internal fun PlayerFileInfoDialog(
                         )
                         FileInfoRow(
                             label = "Track duration",
-                            value = formatClockLabel(activeTrack.durationSec.takeIf { it > 0.0 } ?: localMeta?.durationSec ?: 0.0),
+                            value = formatOfflineClock(activeTrack.durationSec.takeIf { it > 0.0 } ?: localMeta?.durationSec ?: 0.0),
                         )
                     }
                 }
@@ -329,7 +288,7 @@ internal fun PlayerFileInfoDialog(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     val metaParts = buildList {
-                                        add(formatClockLabel(track.durationSec))
+                                        add(formatOfflineClock(track.durationSec))
                                         formatFileSizeLabel(track.sizeBytes)?.let { add(it) }
                                         formatBitrateLabel(track.bitrate)?.let { add(it) }
                                     }

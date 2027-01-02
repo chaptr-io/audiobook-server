@@ -15,6 +15,7 @@ import {
   type AudibleBookMatch,
   type AudibleRegion,
   buildAudibleProductUrl,
+  dedupeStrings,
   fetchAudibleProductByAsin,
   fetchAudnexusByAsin,
   isReleasedAudibleBook,
@@ -132,20 +133,6 @@ function parseRegion(
 ): AudibleRegion {
   const parsed = AudibleRegionSchema.safeParse(raw);
   return parsed.success ? parsed.data : fallback;
-}
-
-function dedupeStrings(values: Array<string | null | undefined>): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const trimmed = raw?.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(trimmed);
-  }
-  return out;
 }
 
 const getMissingAudibleBookRoute = createRoute({

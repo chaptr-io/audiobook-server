@@ -162,12 +162,19 @@ export function formatThroughputRate(
  */
 export function formatDurationMs(
   ms: number,
-  options?: { style?: 'clock' | 'minutes' | 'minutes_full' }
+  options?: { style?: 'clock' | 'minutes' | 'minutes_full' | 'minutes_rounded' }
 ): string {
   if (!Number.isFinite(ms) || ms < 0) return '0ms';
   if (ms < 1000) return `${Math.round(ms)}ms`;
   const sec = ms / 1000;
   const style = options?.style ?? 'clock';
+  if (style === 'minutes_rounded') {
+    const roundedSec = Math.round(sec);
+    if (roundedSec < 60) return `${roundedSec}s`;
+    const mins = Math.floor(roundedSec / 60);
+    const remSec = roundedSec % 60;
+    return `${mins}m ${remSec}s`;
+  }
   if (sec < 60) {
     if (style === 'minutes_full') return `${sec.toFixed(1)}s`;
     return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
@@ -230,7 +237,28 @@ export function detectDeviceName(): string {
   return `${browser} on ${os}`;
 }
 
-export function formatBytes(bytes: number): string {
+export interface FormatBytesOptions {
+  /** Use binary IEC units (KiB/MiB/GiB/TiB) with rounded sub-KiB values and 0 decimals at >= 100. */
+  binary?: boolean;
+  /** Use 0 decimal places for sub-KB values and values >= 100, and 1 decimal place for GB < 100. */
+  compactHundreds?: boolean;
+}
+
+export function formatBytes(bytes: number, options?: FormatBytesOptions): string {
+  if (options?.binary || options?.compactHundreds) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+    const units = options.binary ? ['B', 'KiB', 'MiB', 'GiB', 'TiB'] : ['B', 'KB', 'MB', 'GB'];
+    let value = bytes;
+    let unitIndex = 0;
+    while (value >= 1024 && unitIndex < units.length - 1) {
+      value /= 1024;
+      unitIndex += 1;
+    }
+    if (unitIndex === 0) {
+      return `${options.binary ? Math.round(value) : value.toFixed(0)} B`;
+    }
+    return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
+  }
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(1)} KB`;

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -18,6 +17,7 @@ import com.audiobookserver.app.data.FileAtomics
 import com.audiobookserver.app.data.LastPlayedSnapshot
 import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.media.AudiobookMediaService
+import com.audiobookserver.app.ui.CoverBitmapDecoder
 import com.audiobookserver.app.ui.MainActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -196,12 +196,11 @@ object NowPlayingWidget {
     ): Bitmap? = withContext(Dispatchers.IO) {
         val file = ensureCoverCached(context, app, bookId, coverVersion) ?: return@withContext null
         runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, MAX_DECODE_DIMENSION_PX)
-            }
-            BitmapFactory.decodeFile(file.absolutePath, opts)
+            CoverBitmapDecoder.decodeDownsampledFile(
+                path = file.absolutePath,
+                maxDimPx = MAX_DECODE_DIMENSION_PX,
+                config = Bitmap.Config.ARGB_8888,
+            )
         }.getOrNull()
     }
 }
@@ -239,18 +238,7 @@ internal fun computeSampleSize(
     srcWidth: Int,
     srcHeight: Int,
     maxDimension: Int = MAX_DECODE_DIMENSION_PX,
-): Int {
-    if (srcWidth <= 0 || srcHeight <= 0 || maxDimension <= 0) return 1
-    var sampleSize = 1
-    var halfW = srcWidth / 2
-    var halfH = srcHeight / 2
-    while (halfW >= maxDimension || halfH >= maxDimension) {
-        sampleSize *= 2
-        halfW /= 2
-        halfH /= 2
-    }
-    return sampleSize
-}
+): Int = CoverBitmapDecoder.computeSampleSize(srcWidth, srcHeight, maxDimension)
 
 internal fun computeCenterCropRect(
     srcWidth: Int,

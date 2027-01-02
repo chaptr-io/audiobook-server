@@ -5,7 +5,6 @@
     <string name="action_close">Luk</string>
     <string name="action_keep">Behold</string>
     <string name="action_remove">Fjern</string>
-    <string name="action_set">Angiv</string>
     <string name="download_cancel_title">Annuller download?</string>
     <string name="download_cancel_message">Vil du stoppe download af \"%1$s\" til offline lytning?</string>
     <string name="download_cancel_confirm">Annuller download</string>

@@ -6,9 +6,6 @@ import androidx.compose.ui.graphics.luminance
 import kotlinx.serialization.json.Json
 
 object VisualThemes {
-    const val DEFAULT_ID = "warm-stone"
-    const val DEFAULT_LIGHT_ID = "teenage-op1"
-
     val DUOTONE_SECONDARY_ACCENTS: Map<String, Color> = mapOf(
         "synthwave-84" to Color(0xFF36F9F6),
         "cyberpunk" to Color(0xFF00F0FF),
