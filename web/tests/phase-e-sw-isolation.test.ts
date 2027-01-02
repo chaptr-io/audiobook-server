@@ -1,12 +1,48 @@
-import { beforeAll, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import 'fake-indexeddb/auto';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { getOfflineMeta, setOfflineMeta } from '../src/lib/offline-db';
 
+const OFFLINE_DB_NAME = 'audiobook_offline_v1';
+
 describe('Offline DB v7 meta store & Service Worker sync hardening (F-07, F-25)', () => {
-  beforeAll(() => {
-    // fake-indexeddb/auto initializes globalThis.indexedDB
+  const originalIndexedDbDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const originalKeyRangeDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'IDBKeyRange');
+  let factory: IDBFactory;
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      writable: true,
+      value: factory,
+    });
+    Object.defineProperty(globalThis, 'IDBKeyRange', {
+      configurable: true,
+      writable: true,
+      value: IDBKeyRange,
+    });
+  });
+
+  afterEach(async () => {
+    // deleteDatabase fires onversionchange on any cached connection in offline-db.ts, closing it and resetting dbPromise.
+    await new Promise<void>((resolve) => {
+      const req = factory.deleteDatabase(OFFLINE_DB_NAME);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
+    if (originalIndexedDbDescriptor) {
+      Object.defineProperty(globalThis, 'indexedDB', originalIndexedDbDescriptor);
+    } else {
+      delete (globalThis as { indexedDB?: unknown }).indexedDB;
+    }
+    if (originalKeyRangeDescriptor) {
+      Object.defineProperty(globalThis, 'IDBKeyRange', originalKeyRangeDescriptor);
+    } else {
+      delete (globalThis as { IDBKeyRange?: unknown }).IDBKeyRange;
+    }
   });
 
   it('persists and clears ownerUserId and offlineEpoch in IndexedDB meta store', async () => {
